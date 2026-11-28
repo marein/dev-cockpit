@@ -169,6 +169,19 @@ func PipelineTarget(project string) string { return "pipeline:" + project }
 // project report under, one per project like the pipelines.
 func CommentsTarget(project string) string { return "comments:" + project }
 
+// PluginTargetPrefix names the targets of the events a compiled plugin's
+// handler skipped, one per plugin (`plugin:<id>`).
+const PluginTargetPrefix = "plugin:"
+
+// PluginTarget is the target id one plugin's skipped events report under.
+func PluginTarget(id string) string { return PluginTargetPrefix + id }
+
+// PluginTargetID answers the plugin such an id names, false for an id that
+// is none of them.
+func PluginTargetID(targetID string) (string, bool) {
+	return strings.CutPrefix(targetID, PluginTargetPrefix)
+}
+
 // TargetInfo carries display context resolved at ingest time.
 type TargetInfo struct {
 	Name    string
@@ -329,6 +342,12 @@ func (s *Service) AddOnce(targetID, key string) {
 // happens, a failed run nothing keeps for a resolver to look up.
 func (s *Service) AddResolved(targetID string, info TargetInfo) {
 	s.add(targetID, info, "")
+}
+
+// AddResolvedOnce is AddResolved for such news that may be rung for a second
+// time, under key like AddOnce.
+func (s *Service) AddResolvedOnce(targetID string, info TargetInfo, key string) {
+	s.add(targetID, info, key)
 }
 
 func (s *Service) add(targetID string, info TargetInfo, key string) {

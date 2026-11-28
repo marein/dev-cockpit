@@ -218,7 +218,7 @@ func (m *Manifest) check() error {
 	}
 	for i, source := range m.Events {
 		if !definedSources[source] || slices.Contains(m.Events[:i], source) {
-			return fmt.Errorf("The event source %q is unknown or listed twice, use job, coder or compose.", cut(source))
+			return fmt.Errorf("The event source %q is unknown or listed twice, use job, coder, compose or forge.", cut(source))
 		}
 	}
 	return nil

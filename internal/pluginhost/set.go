@@ -12,7 +12,6 @@ import (
 type Set struct {
 	compiled []*Serve
 	host     *Host
-	events   events
 }
 
 // NewSet joins the compiled Serves always on with the host's live ones, host

@@ -1,0 +1,23 @@
+package render
+
+import (
+	"strings"
+	"testing"
+)
+
+// Must 7 of the plugin delivery: the docs state what a plugin can rely on
+// with events: at least once and in order, the ids, the resume, the gap and
+// that the outbox is not part of a backup.
+func TestThePluginDocsStateTheEventContract(t *testing.T) {
+	var events string
+	for _, item := range docsPluginsTopic().Items {
+		if item.Title == "Events" {
+			events = string(item.Desc)
+		}
+	}
+	for _, words := range []string{"at least once and in order", "<code>id</code>", "<code>seq</code>", "<code>Last-Event-ID</code>", "<code>?after=</code>", "<code>id</code> line without data", "<code>gap</code>", "starts at the newest event", "three times", "not part of a backup", "started over"} {
+		if !strings.Contains(events, words) {
+			t.Errorf("the docs of the events do not say %q", words)
+		}
+	}
+}

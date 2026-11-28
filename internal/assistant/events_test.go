@@ -1982,7 +1982,7 @@ func TestAnEditSurvivesARestart(t *testing.T) {
 func TestOnPublishSeesEveryEvent(t *testing.T) {
 	f := newEventFixture(t)
 	var seen []CockpitEvent
-	f.reactor.OnPublish(func(ev CockpitEvent) { seen = append(seen, ev) })
+	f.reactor.OnPublish(func(ev CockpitEvent, _ bool) { seen = append(seen, ev) })
 	f.reactor.Coder("term-1", CoderKindAsks, "")
 	f.reactor.Publish(CockpitEvent{Source: EventCompose, Kind: ComposeKindDone, Headline: "up", Body: strings.Repeat("x", maxEventBodyRunes+10)})
 	if len(seen) != 2 || seen[0].Source != EventCoder || seen[0].Kind != CoderKindAsks || seen[1].Source != EventCompose {

@@ -79,10 +79,16 @@ func (f *eventFixture) wantPending(t *testing.T, id string, want ...string) {
 	}
 }
 
-// publishes counts what the plugins are handed from here on.
+// publishes counts the events published from here on. The ends a start
+// reads out of the store are not among them, the outbox takes each of those
+// once, see TestARestartAddsTheEndsAReportLostToTheOutbox.
 func (f *eventFixture) publishes() *int {
 	n := new(int)
-	f.reactor.OnPublish(func(CockpitEvent) { *n++ })
+	f.reactor.OnPublish(func(_ CockpitEvent, stored bool) {
+		if !stored {
+			*n++
+		}
+	})
 	return n
 }
 
@@ -126,7 +132,7 @@ func TestARestartDeliversNoJobEndAgain(t *testing.T) {
 		f.reactor.Tick()
 		f.waitQuiet(t)
 		if *published != 0 {
-			t.Fatalf("restart %d handed %d events to the plugins", round, *published)
+			t.Fatalf("restart %d published %d events", round, *published)
 		}
 		for _, trigger := range done {
 			if fresh, _ := f.reactor.Get(trigger.ID); fresh.Fired != fired[trigger.ID] || len(fresh.Pending) != 0 {
@@ -161,10 +167,10 @@ func TestAJobEndOfTheCrashWindowIsTakenOnce(t *testing.T) {
 		f.wantPending(t, done.ID, "Job done: crashed in demo")
 		f.wantPending(t, closed.ID, "Job done: crashed in demo")
 		f.wantPending(t, blocked.ID)
-		// The plugins hear of an end from the report alone, which this job
-		// never got to: no register says which of them missed it.
+		// Nothing is published again: the end reaches the plugins' outbox
+		// out of the store, see TestARestartAddsTheEndsAReportLostToTheOutbox.
 		if *published != 0 {
-			t.Fatalf("restart %d handed %d events to the plugins", round, *published)
+			t.Fatalf("restart %d published %d events", round, *published)
 		}
 	}
 	if fresh, _ := f.reactor.Get(done.ID); fresh.Pending[0].Body != "the report of crashed" {

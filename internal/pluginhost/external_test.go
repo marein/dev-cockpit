@@ -87,12 +87,17 @@ func helperPlugin(mode string) {
 			return
 		}
 		defer res.Body.Close()
-		line, err := bufio.NewReader(res.Body).ReadString('\n')
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
-			return
+		reader := bufio.NewReader(res.Body)
+		var message strings.Builder
+		for !strings.Contains(message.String(), "data: ") || !strings.HasSuffix(message.String(), "\n\n") {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusBadGateway)
+				return
+			}
+			message.WriteString(line)
 		}
-		_, _ = w.Write([]byte(line))
+		_, _ = w.Write([]byte(message.String()))
 	})
 	mux.HandleFunc("/call", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -116,6 +121,7 @@ func helperPlugin(mode string) {
 // assistant surface is bound by the test that needs it.
 type testHost struct {
 	*Host
+	box         *Outbox
 	stateDir    string
 	projectsDir string
 	assistants  *Assistants
@@ -126,7 +132,13 @@ type testHost struct {
 func newTestHost(t *testing.T, compiled ...*Serve) *testHost {
 	t.Helper()
 	th := &testHost{stateDir: t.TempDir(), projectsDir: t.TempDir(), assistants: &Assistants{}}
+	box, err := OpenOutbox(OutboxDir(th.stateDir), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th.box = box
 	th.Host = NewHost(HostConfig{
+		Outbox:      box,
 		StateDir:    th.stateDir,
 		ProjectsDir: th.projectsDir,
 		Compiled:    compiled,

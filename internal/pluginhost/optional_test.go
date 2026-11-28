@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/settings"
+	"github.com/marein/dev-cockpit/internal/statefile"
 	"github.com/marein/dev-cockpit/plugin"
 )
 
@@ -91,8 +92,12 @@ func newOptionalHost(t *testing.T, stateDir string, lamp plugin.ServePlugin) *op
 	if err != nil {
 		t.Fatal(err)
 	}
-	th := &testHost{stateDir: stateDir, projectsDir: t.TempDir(), assistants: assistants}
-	th.Host = NewHost(HostConfig{StateDir: stateDir, ProjectsDir: th.projectsDir, Compiled: required, Wiring: wiring, Assistants: assistants, CSRFField: "csrf_token"})
+	box, err := OpenOutbox(OutboxDir(stateDir), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	th := &testHost{stateDir: stateDir, projectsDir: t.TempDir(), assistants: assistants, box: box}
+	th.Host = NewHost(HostConfig{StateDir: stateDir, ProjectsDir: th.projectsDir, Compiled: required, Wiring: wiring, Assistants: assistants, CSRFField: "csrf_token", Outbox: box})
 	t.Cleanup(func() {
 		th.Close()
 		_ = os.RemoveAll(runRoot(stateDir))
@@ -233,32 +238,69 @@ func TestSwitchingAnOptionalPluginConfiguresAndEndsIt(t *testing.T) {
 	}
 }
 
-// An off plugin's event handler hears nothing, an on one hears what happens.
+// Must 5: an off plugin's event handler hears nothing. A switch on starts
+// at the newest event, a switch off drops the cursor, so the next switch on
+// hears nothing of what came while it was off. A cursor a kill left behind
+// a switch off goes at the next start.
 func TestAnOptionalPluginHearsEventsOnlyWhileOn(t *testing.T) {
+	stateDir := t.TempDir()
 	lamp := &lampPlugin{events: make(chan plugin.Event, 4)}
-	oh := newOptionalHost(t, t.TempDir(), lamp)
+	oh := newOptionalHost(t, stateDir, lamp)
 	oh.start()
-	oh.set.Publish(plugin.Event{Source: plugin.EventJob, Headline: "while off"})
+	add := func(headline string) {
+		oh.box.Add(plugin.Event{Source: plugin.EventJob, Headline: headline}, nil, false)
+	}
+	heard := func(want string) {
+		t.Helper()
+		select {
+		case ev := <-lamp.events:
+			if ev.Headline != want {
+				t.Fatalf("the lamp heard %q, want %q", ev.Headline, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("the switched on lamp never heard %q", want)
+		}
+	}
+	silent := func(when string) {
+		t.Helper()
+		select {
+		case ev := <-lamp.events:
+			t.Fatalf("%s the lamp heard %q", when, ev.Headline)
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	cursor := oh.cursors.path("lamp")
+	add("while off")
 	if err := oh.SetEnabled("lamp", true); err != nil {
 		t.Fatal(err)
 	}
-	oh.set.Publish(plugin.Event{Source: plugin.EventJob, Headline: "while on"})
-	select {
-	case ev := <-lamp.events:
-		if ev.Headline != "while on" {
-			t.Fatalf("the lamp heard %q first", ev.Headline)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the switched on lamp heard nothing")
-	}
+	add("while on")
+	heard("while on")
 	if err := oh.SetEnabled("lamp", false); err != nil {
 		t.Fatal(err)
 	}
-	oh.set.Publish(plugin.Event{Source: plugin.EventJob, Headline: "off again"})
-	select {
-	case ev := <-lamp.events:
-		t.Fatalf("the switched off lamp heard %q", ev.Headline)
-	case <-time.After(200 * time.Millisecond):
+	if _, err := os.Stat(cursor); !os.IsNotExist(err) {
+		t.Fatalf("the switch off left the cursor: %v", err)
+	}
+	add("off again")
+	silent("switched off")
+	if err := oh.SetEnabled("lamp", true); err != nil {
+		t.Fatal(err)
+	}
+	silent("switched on again")
+	add("on again")
+	heard("on again")
+	if err := oh.SetEnabled("lamp", false); err != nil {
+		t.Fatal(err)
+	}
+	oh.Close()
+
+	if err := statefile.Write(cursor, 0o600, cursorState{Seq: 1}); err != nil {
+		t.Fatal(err)
+	}
+	newOptionalHost(t, stateDir, lamp).start()
+	if _, err := os.Stat(cursor); !os.IsNotExist(err) {
+		t.Fatalf("a cursor of the lamp switched off survived the start: %v", err)
 	}
 }
 

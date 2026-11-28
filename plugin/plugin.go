@@ -77,7 +77,22 @@ const (
 	EventCoder = "coder"
 	// EventCompose is a compose run ending.
 	EventCompose = "compose"
+	// EventForge is the forge of a project's checked out branch: its
+	// pipeline ended, or a review comment came on its change request.
+	EventForge = "forge"
 )
+
+// EventGap is the source of the one event that stands in for events a
+// plugin can no longer read, so it never misses them in silence. Of the
+// kind missed, the outbox let them go, older than seven days or behind the
+// newest 10,000, before the plugin came to them. Of the kind started-over,
+// the outbox started over below the plugin's place, it is not part of a
+// backup and a lost one starts again at 1, and the plugin goes on from the
+// newest event. No handler subscribes to it, every handler and every stream
+// gets it. Seq is where the plugin goes on after it, Missed says how many
+// events it stands for, of an outbox that started over those of the new one
+// it passes over.
+const EventGap = "gap"
 
 // Event is one thing that happened in the cockpit, as an assistant's trigger
 // sees it. Fields are only ever added. The JSON names are what an external
@@ -96,8 +111,18 @@ type Event struct {
 	// job's report.
 	Headline string `json:"headline"`
 	Body     string `json:"body,omitempty"`
-	// Project names the project the event is about, where one is known.
+	// Project names the project the event is about, where one is known, and
+	// Branch the branch of a forge event.
 	Project string `json:"project,omitempty"`
+	Branch  string `json:"branch,omitempty"`
+	// ID names the event apart from every other and stays the same however
+	// often it is handed, so a plugin that sees an id again drops the repeat.
+	ID string `json:"id,omitempty"`
+	// Seq is the event's place in the cockpit's outbox, every event one more
+	// than the one before.
+	Seq int64 `json:"seq,omitempty"`
+	// Missed is how many events a gap stands for, see EventGap.
+	Missed int64 `json:"missed,omitempty"`
 }
 
 // ErrProjectExists is what Projects.Create answers when a project of that
@@ -172,10 +197,18 @@ type Serve interface {
 	// file is kept. A switch off leaves the written files as they are.
 	AddAssistantMemory(files fs.FS, overwrite bool)
 	// AddEventHandler subscribes the plugin to the events of the named
-	// sources, each one of the Event constants, any other panics. Every
-	// handler runs on the cockpit's one event goroutine in publish order, so
-	// it returns quickly and hands longer work to a goroutine of its own.
-	// Events that arrive while the plugins fall behind are dropped.
+	// sources, each one of the Event constants, any other panics. The
+	// handlers get every such event at least once and in order, read from
+	// the cockpit's outbox on a goroutine of the plugin's own, so a slow
+	// handler holds up neither the cockpit nor another plugin, only the next
+	// event of its own plugin. The cockpit keeps a cursor per plugin and
+	// moves it once the handlers returned: a restart or a kill goes on from
+	// there, and an event a kill cut short comes again with the same ID. A
+	// handler that panics gets the event again, after the third panic it is
+	// skipped for that handler, logged and rung on the bell. A plugin that
+	// is new, or switched on again, starts at the newest event; a switch off
+	// drops its cursor. Where the outbox let events go before the plugin
+	// read them, an event of EventGap stands in for them.
 	AddEventHandler(sources []string, handler func(Event))
 	// AddSettings adds values to the settings store, key to value. Applied at
 	// serve start before anything reads the store, in plugin order, an

@@ -86,7 +86,8 @@ var scanInterval = 2 * time.Second
 // ids. CreateProject and ProjectChanged are the web UI's paths the callback
 // API delegates to, Assistants the assistant surface. CSRFField is the form field a proxied request never
 // forwards. PluginAPI is a dev build's release stub, see APIURLEnv,
-// CheckEvery the update check cadence, 0 for the default.
+// CheckEvery the update check cadence, 0 for the default. Outbox is what
+// every plugin reads its events from, nil for none.
 type HostConfig struct {
 	StateDir       string
 	ProjectsDir    string
@@ -98,17 +99,21 @@ type HostConfig struct {
 	CSRFField      string
 	PluginAPI      string
 	CheckEvery     time.Duration
+	Outbox         *Outbox
 }
 
 // Hooks are the cockpit's reactions to plugins loading and leaving. Prepare
 // puts a plugin's assets through the asset pipeline while their directory
 // is open, an error marks the plugin broken. Release drops them, Loaded
 // applies settings and memory, Changed announces that the set changed.
+// Skipped reports an event a compiled plugin's handler failed on too often,
+// with what it panicked with.
 type Hooks struct {
 	Prepare func(*Serve) error
 	Release func(id string)
 	Loaded  func(*Serve)
 	Changed func()
+	Skipped func(id string, ev plugin.Event, failure string)
 }
 
 // Host runs the external plugins of one serving cockpit. It follows the
@@ -123,6 +128,7 @@ type Host struct {
 	compiled map[string]bool
 	optional []*optional
 	client   *http.Client
+	cursors  *cursors
 
 	ops      sync.Mutex
 	checking sync.Mutex
@@ -178,6 +184,7 @@ func NewHost(cfg HostConfig) *Host {
 		compiled: compiled,
 		optional: optionals,
 		client:   fetchClient(cfg.PluginAPI),
+		cursors:  &cursors{dir: CursorsDir(cfg.StateDir)},
 		entries:  map[string]*entry{},
 		offers:   map[string]*Offer{},
 		feeds:    map[string]*update.Feed{},
@@ -211,8 +218,9 @@ func (h *Host) Scan() {
 	h.startOptional()
 }
 
-// Start sets the hooks, prepares and starts every plugin Scan loaded, then
-// follows the folder and checks for updates.
+// Start sets the hooks, prepares and starts every plugin Scan loaded, has
+// the compiled ones read their events, then follows the folder and checks
+// for updates.
 func (h *Host) Start(hooks Hooks) {
 	h.ops.Lock()
 	h.mu.Lock()
@@ -229,6 +237,7 @@ func (h *Host) Start(hooks Hooks) {
 		h.activate(e, false)
 	}
 	h.prepareOptional(hooks)
+	h.deliverCompiled()
 	h.mu.Lock()
 	resume := h.resume
 	h.resume = nil

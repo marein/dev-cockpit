@@ -16,6 +16,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/web"
+	"github.com/marein/dev-cockpit/plugin"
 )
 
 // notifyResolver enriches notifications with the name, project, and target
@@ -260,6 +261,13 @@ func postScriptNews(name string, run project.PostScriptRun) (title, detail strin
 	}
 	excerpt, _ := markdown.Excerpt(run.Err+": "+strings.Join(lines, " "), assistant.PreviewRunes)
 	return "Post script failed.", newsDetail(name, excerpt)
+}
+
+// skipNews is what an event a plugin's handler skipped says: what the event
+// said and what the handler panicked with.
+func skipNews(id string, ev plugin.Event, failure string) (title, detail string) {
+	excerpt, _ := markdown.Excerpt(markdown.Escape(ev.Headline+": "+failure), assistant.PreviewRunes)
+	return "Plugin skipped an event.", newsDetail(id, excerpt)
 }
 
 // pipelineNews is what a failed pipeline says: the branch it ran for in its

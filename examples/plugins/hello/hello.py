@@ -48,17 +48,27 @@ def cockpit(method, path, body=None):
 
 
 def listen():
-    """Keeps the last events, reconnecting when the stream ends."""
+    """Keeps the last events, reconnecting when the stream ends right after
+    the last one it read."""
+    last = None
     while True:
         try:
+            headers = {"Authorization": "Bearer " + TOKEN}
+            if last is not None:
+                headers["Last-Event-ID"] = last
             conn = CockpitConnection(timeout=60)
-            conn.request("GET", "/v1/events", headers={"Authorization": "Bearer " + TOKEN})
+            conn.request("GET", "/v1/events", headers=headers)
+            pending = None
             for raw in conn.getresponse():
                 line = raw.decode().strip()
                 if line.startswith("data: "):
                     with lock:
                         events.append(json.loads(line[6:]))
                         del events[:-20]
+                elif line.startswith("id: "):
+                    pending = line[4:]
+                elif not line and pending is not None:
+                    last, pending = pending, None
         except (OSError, ValueError, http.client.HTTPException):
             pass
         time.sleep(2)

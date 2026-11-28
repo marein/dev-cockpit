@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -147,20 +148,40 @@ func (s *supervisor) callbackHandler(pluginStateDir string) http.Handler {
 }
 
 // streamEvents streams the events of the manifest's sources as server sent
-// events, one JSON object per data line. A ping comment every 15 seconds
-// reveals a dead stream.
+// events, one JSON object per data line under the id of its Seq. A stream
+// begins after the Seq its Last-Event-ID or ?after= names, without one at
+// the newest event, and reads the outbox at its own pace: one that lags
+// reads behind, a gap event stands in for what the outbox let go meanwhile
+// and for an outbox that started over below the Seq it names. At the head
+// an id line without data tells the client where the stream read up to,
+// past events of other sources too, so a plugin of a rare source resumes
+// from there and no false gap reaches it once the outbox let those go.
+// A ping comment every 15 seconds reveals a dead stream.
 func (s *supervisor) streamEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeError(w, http.StatusInternalServerError, "The socket cannot stream.")
 		return
 	}
-	stream, ok := s.openStream()
-	if !ok {
+	box := s.host.cfg.Outbox
+	after, err := streamAfter(r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if box == nil {
+		writeError(w, http.StatusServiceUnavailable, "The cockpit keeps no outbox.")
+		return
+	}
+	if !s.openStream() {
 		writeError(w, http.StatusTooManyRequests, "At most 8 event streams per plugin.")
 		return
 	}
-	defer s.closeStream(stream)
+	defer s.closeStream()
+	sent := after
+	if after < 0 {
+		after = box.Head()
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
@@ -168,24 +189,69 @@ func (s *supervisor) streamEvents(w http.ResponseWriter, r *http.Request) {
 	ping := time.NewTicker(15 * time.Second)
 	defer ping.Stop()
 	for {
+		wake := box.Wait()
+		events, more, err := box.Pending(after)
+		for _, ev := range events {
+			if ev.Source == plugin.EventGap || s.sources[ev.Source] {
+				raw, err := json.Marshal(ev)
+				if err != nil {
+					continue
+				}
+				if _, err := fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.Seq, raw); err != nil {
+					return
+				}
+				sent = ev.Seq
+			}
+			after = ev.Seq
+		}
+		if !more && sent != after {
+			if _, err := fmt.Fprintf(w, "id: %d\n\n", after); err != nil {
+				return
+			}
+			sent = after
+		}
+		flusher.Flush()
+		if more {
+			continue
+		}
+		var retry <-chan time.Time
+		if err != nil {
+			wake, retry = nil, time.After(readPause)
+		}
 		select {
 		case <-r.Context().Done():
 			return
-		case ev := <-stream:
-			raw, err := json.Marshal(ev)
-			if err != nil {
-				continue
-			}
-			if _, err := fmt.Fprintf(w, "data: %s\n\n", raw); err != nil {
-				return
-			}
+		case <-wake:
+		case <-retry:
 		case <-ping.C:
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil {
 				return
 			}
+			flusher.Flush()
 		}
-		flusher.Flush()
 	}
+}
+
+// streamAfter reads where an event stream begins: the Seq of its
+// Last-Event-ID header, which a client sets when it reconnects, or of
+// ?after=, -1 for neither.
+func streamAfter(r *http.Request) (int64, error) {
+	refused := errors.New("Resume the events with a Last-Event-ID or ?after= of the Seq last read, once.")
+	given := r.Header.Values("Last-Event-ID")
+	if len(given) == 0 {
+		given = r.URL.Query()["after"]
+	}
+	if len(given) == 1 && strings.TrimSpace(given[0]) == "" {
+		given = nil
+	}
+	if len(given) == 0 {
+		return -1, nil
+	}
+	seq, err := strconv.ParseInt(strings.TrimSpace(given[0]), 10, 64)
+	if len(given) > 1 || err != nil || seq < 0 {
+		return 0, refused
+	}
+	return seq, nil
 }
 
 // assistantsStatus is the status of an error of the assistant surface,

@@ -120,9 +120,10 @@ func (h *Host) prepareOptional(hooks Hooks) {
 }
 
 // switchOptional switches one optional plugin, under ops. Off ends its
-// Serve and drops its routes, assets, mounts and events, what its settings
-// and memory wrote stays. On configures it fresh, prepares its assets and
-// applies its settings and memory before it joins the set. A failure writes
+// Serve and drops its routes, assets, mounts, events and cursor, what its
+// settings and memory wrote stays. On configures it fresh, prepares its
+// assets and applies its settings and memory before it joins the set and
+// reads its events from the newest on. A failure writes
 // the switch off and refuses with why. One already on stays as it is.
 func (h *Host) switchOptional(o *optional, on bool) error {
 	if !on {
@@ -130,6 +131,7 @@ func (h *Host) switchOptional(o *optional, on bool) error {
 			return err
 		}
 		h.endOptional(o)
+		h.dropCursor(o.id)
 		h.changed()
 		return nil
 	}
@@ -166,6 +168,9 @@ func (h *Host) switchOptional(o *optional, on bool) error {
 	h.mu.Lock()
 	o.serve, o.problem, o.title = s, "", pageTitle(s)
 	h.mu.Unlock()
+	if started {
+		h.deliver(s)
+	}
 	h.changed()
 	return nil
 }

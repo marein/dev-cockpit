@@ -25,7 +25,9 @@ import (
 	"github.com/marein/dev-cockpit/internal/docker"
 	"github.com/marein/dev-cockpit/internal/forge"
 	"github.com/marein/dev-cockpit/internal/notify"
+	"github.com/marein/dev-cockpit/internal/pluginhost"
 	"github.com/marein/dev-cockpit/internal/statefile"
+	"github.com/marein/dev-cockpit/plugin"
 )
 
 // The stress test of the events. It plays random rounds over several
@@ -250,6 +252,15 @@ func newStressSeen(owner string, since time.Time, fired int) *stressSeen {
 	}
 }
 
+// stressBoxed is one event the outbox added, by its key on the books and by
+// the ID and the Seq it got there.
+type stressBoxed struct {
+	key    stressKey
+	id     string
+	seq    int64
+	source string
+}
+
 // stressTurn is one reaction a fire wrote on a trigger.
 type stressTurn struct {
 	owner, trigger string
@@ -289,6 +300,14 @@ type stressWorld struct {
 	draining  sync.Mutex
 	heard     string
 	kept      []stressKey
+	// outbox is the plugins' outbox, every event goes there the way runServe
+	// wires it, and boxing holds a kill off while it writes: a process dies
+	// between two writes of one file, never inside one.
+	outbox *pluginhost.Outbox
+	boxing sync.Mutex
+	// barOnRing makes a barrier where ringFuse kills: the end of the job is
+	// closed and its report is not published yet.
+	barOnRing func()
 	dead      atomic.Bool
 	// gone is closed once the directory moved: from then on nothing this
 	// world writes lands.
@@ -301,10 +320,19 @@ type stressWorld struct {
 	// its listener came back and the record still holds the event, or the
 	// record let it go and somebody else just heard of it. ringFuse counts
 	// down the rings for a report: the thread holds it and nobody heard yet.
-	// ringing is the one ring at a time whose entry the test reads back.
-	fuse, pubFuse, turnFuse, srcFuse, ringFuse atomic.Int64
-	published                                  atomic.Int64
-	ringing                                    sync.Mutex
+	// boxFuse counts down the events the outbox is about to write, the ends
+	// a start reads out of the store among them, and kills right before the
+	// write, where pubFuse kills right behind it. ringing is the one ring at
+	// a time whose entry the test reads back.
+	fuse, pubFuse, turnFuse, srcFuse, ringFuse, boxFuse atomic.Int64
+	published                                           atomic.Int64
+	ringing                                             sync.Mutex
+	// plugins are the plugins of the world over its outbox. plugFuse counts
+	// down the calls of their handlers that get through, plugBehind says
+	// whether the kill comes behind the handler's work or right before it.
+	plugins    atomic.Pointer[pluginhost.Host]
+	plugFuse   atomic.Int64
+	plugBehind atomic.Bool
 }
 
 type stress struct {
@@ -370,6 +398,20 @@ type stress struct {
 	terminal  int
 	serial    int
 	failure   string
+
+	// box are the books of the outbox: what it added, in the order it added
+	// it, and the keys of that. boxBegan is when the outbox of an epoch was
+	// made, an end of a job that closed before is none of its own. boxCuts
+	// are the kills right before a write of the outbox, boxBehind the kills
+	// right behind one, before any trigger took the event.
+	boxMu     sync.Mutex
+	box       []stressBoxed
+	boxKeys   map[stressKey]bool
+	boxBegan  time.Time
+	boxCuts   int
+	boxBehind int
+	// plugs are the books of the plugins, see plugBoot.
+	plugs *stressPlugs
 
 	count map[string]*stressCount
 	// takes are the takes of every source but the schedules, which tick with
@@ -467,6 +509,9 @@ func (s *stress) boot() *stressWorld {
 			s.mu.Lock()
 			s.reportsUnrung++
 			s.mu.Unlock()
+			if w.barOnRing != nil {
+				w.barOnRing()
+			}
 			s.kill(w)
 			return
 		}
@@ -491,18 +536,35 @@ func (s *stress) boot() *stressWorld {
 		}
 		return s.tick()
 	}
-	w.reactor.OnPublish(func(CockpitEvent) {
-		if w.dead.Load() {
+	// A state directory without an outbox is a first start, or the update
+	// from the release before, which kept none.
+	if _, err := os.Stat(pluginhost.OutboxDir(w.dir)); err != nil {
+		s.boxMu.Lock()
+		s.box, s.boxKeys, s.boxBegan = nil, map[stressKey]bool{}, time.Unix(0, s.clock.Load()).UTC()
+		s.boxMu.Unlock()
+		s.plugs.newOutbox()
+	}
+	box, err := pluginhost.OpenOutbox(pluginhost.OutboxDir(w.dir), s.tick)
+	if err != nil {
+		s.t.Fatalf("open the outbox: %v", err)
+	}
+	w.outbox = box
+	w.reactor.OnPublish(func(ev CockpitEvent, stored bool) {
+		if w.dead.Load() || !s.outboxed(w, ev, stored) || stored {
 			return
 		}
 		w.published.Add(1)
 		if w.pubFuse.Load() > 0 && w.pubFuse.Add(-1) == 0 {
+			s.mu.Lock()
+			s.boxBehind++
+			s.mu.Unlock()
 			s.kill(w)
 		}
 	})
 	w.watcher = NewWatcher(w.svc, w.reactor.jobs, nil, nil)
 	w.watcher.now = s.tick
 	s.wire(w)
+	s.plugBoot(w)
 	return w
 }
 
@@ -542,6 +604,103 @@ func (s *stress) ring(w *stressWorld, owner, message string) {
 	}
 	if after > 1 || s.reportRings[message] > 1 {
 		s.fail("the report %s of %s rang %d times and the notification center holds it %d times", message, owner, s.reportRings[message], after)
+	}
+}
+
+// outboxed hands an event to the outbox of a world the way runServe does
+// and books what it added, and answers whether the world lived through it.
+func (s *stress) outboxed(w *stressWorld, ev CockpitEvent, stored bool) bool {
+	if w.boxFuse.Load() > 0 && w.boxFuse.Add(-1) == 0 {
+		s.mu.Lock()
+		s.boxCuts++
+		s.mu.Unlock()
+		s.kill(w)
+		return false
+	}
+	w.boxing.Lock()
+	defer w.boxing.Unlock()
+	if w.dead.Load() {
+		return false
+	}
+	added, ok := w.outbox.Add(plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time, Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Branch: ev.Branch}, ev.Names(), stored)
+	s.boxed(ev, added, ok, stored)
+	return true
+}
+
+// boxed books what the outbox answered for one event: what it adds is new,
+// under the Seq one more than the last, and what it passes over it holds
+// already, or it is an end out of the store that closed before the outbox
+// was made.
+func (s *stress) boxed(ev CockpitEvent, added plugin.Event, ok, stored bool) {
+	s.boxMu.Lock()
+	defer s.boxMu.Unlock()
+	key := stressKeyOf(ev)
+	named := len(ev.Names()) > 0
+	want := int64(1)
+	if n := len(s.box); n > 0 {
+		want = s.box[n-1].seq + 1
+	}
+	problem := ""
+	switch {
+	case !ok && !s.boxKeys[key] && !(stored && !ev.Time.After(s.boxBegan)):
+		problem = fmt.Sprintf("the outbox passed over %q, which it does not hold", key)
+	case !ok:
+	case named && s.boxKeys[key]:
+		problem = fmt.Sprintf("the outbox added %q twice", key)
+	case ev.Source == EventJob && !ev.Time.After(s.boxBegan):
+		problem = fmt.Sprintf("the outbox added the end %q, which closed before the outbox was made", key)
+	case added.Seq != want || added.ID == "":
+		problem = fmt.Sprintf("the outbox added %q as %d under the id %q, want %d", key, added.Seq, added.ID, want)
+	}
+	if problem != "" {
+		s.mu.Lock()
+		s.fail("%s", problem)
+		s.mu.Unlock()
+	}
+	if ok {
+		s.boxKeys[key] = true
+		s.box = append(s.box, stressBoxed{key: key, id: added.ID, seq: added.Seq, source: ev.Source})
+	}
+}
+
+// boxCheck holds the outbox of a world against the books, at every start
+// before anything ran and at the quiet moments: on disk it holds what it
+// added in that order, the newest of it where the retention let the oldest
+// go, and every event a trigger took is in it. Not in it are what it
+// was never handed, a schedule's tick and an event without a name, which
+// stood in a window of the release before or was made for a trigger alone,
+// and the ends of the jobs that closed before it was made.
+func (s *stress) boxCheck(w *stressWorld) {
+	w.boxing.Lock()
+	defer w.boxing.Unlock()
+	if w.dead.Load() {
+		return
+	}
+	events, err := outboxEvents(w.outbox, 0)
+	s.boxMu.Lock()
+	defer s.boxMu.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil || len(events) > len(s.box) {
+		s.fail("the outbox reads %d events, the books hold %d: %v", len(events), len(s.box), err)
+		return
+	}
+	for i, ev := range events {
+		if want := s.box[len(s.box)-len(events)+i]; ev.ID != want.id || ev.Seq != want.seq {
+			s.fail("the outbox holds %s as %d at %d, the books %s as %d", ev.ID, ev.Seq, i, want.id, want.seq)
+			return
+		}
+	}
+	for id, seen := range s.seen {
+		for key := range seen.taken {
+			e := s.events[key]
+			switch {
+			case strings.HasPrefix(string(key), "unnamed "), strings.HasPrefix(string(key), "cron "):
+			case e != nil && e.ev.Source == EventJob && !e.ev.Time.After(s.boxBegan):
+			case !s.boxKeys[key]:
+				s.fail("trigger %s took %q, which the outbox lacks", id, key)
+			}
+		}
 	}
 }
 
@@ -914,7 +1073,9 @@ func (s *stress) told(w *stressWorld, a approval.Approval, outcome approval.Outc
 // kill is the kill -9: the directory goes away under the world. The
 // processes of its reactions live on, like the detached ones they are.
 func (s *stress) kill(w *stressWorld) {
+	w.boxing.Lock()
 	if !w.dead.CompareAndSwap(false, true) {
+		w.boxing.Unlock()
 		return
 	}
 	if err := os.Rename(w.dir, w.next); err != nil {
@@ -922,7 +1083,11 @@ func (s *stress) kill(w *stressWorld) {
 		s.fail("move the state away: %v", err)
 		s.mu.Unlock()
 	}
+	w.boxing.Unlock()
 	close(w.gone)
+	if host := w.plugins.Load(); host != nil {
+		go host.Close()
+	}
 	// The questions of a dead world wait for nobody: their goroutines end
 	// here instead of in half an hour.
 	for _, q := range w.broker.Questions() {
@@ -1971,12 +2136,17 @@ func (s *stress) total() int {
 // read once more included.
 func (s *stress) start() {
 	for {
+		// A world is marked dead a moment before its directory moves, and
+		// the next one is built over the moved directory.
+		<-s.world.gone
 		old := s.world.dir
 		s.gen++
 		w := s.boot()
 		s.world = w
 		s.observe(w)
 		s.book(w)
+		// What the kill left, before anything heals it.
+		s.boxCheck(w)
 		s.keep(w, old)
 		s.letGo(w)
 		s.down(w, s.bothDown)
@@ -1988,7 +2158,7 @@ func (s *stress) start() {
 				}
 			}
 		}
-		switch s.rng.Intn(8) {
+		switch s.rng.Intn(9) {
 		case 0:
 			w.fuse.Store(1 + s.rng.Int63n(40))
 		case 1:
@@ -1997,6 +2167,11 @@ func (s *stress) start() {
 			w.srcFuse.Store(1 + s.rng.Int63n(4))
 		case 3:
 			w.ringFuse.Store(1)
+		case 4:
+			w.boxFuse.Store(1 + s.rng.Int63n(12))
+		case 5:
+			w.plugFuse.Store(1 + s.rng.Int63n(30))
+			w.plugBehind.Store(s.rng.Intn(2) == 0)
 		}
 		s.mu.Lock()
 		keep := map[string]bool{}
@@ -2024,6 +2199,8 @@ func (s *stress) start() {
 		w.turnFuse.Store(0)
 		w.srcFuse.Store(0)
 		w.ringFuse.Store(0)
+		w.boxFuse.Store(0)
+		w.plugFuse.Store(0)
 		s.quiet(w)
 		if w.dead.Load() {
 			s.crashes++
@@ -2033,12 +2210,15 @@ func (s *stress) start() {
 		s.book(w)
 		s.handed(w, at)
 		s.check(w)
+		s.boxCheck(w)
 		s.answered(w)
 		s.noted(w)
 		s.again(w, s.rng, 1+s.rng.Intn(4))
 		s.quiet(w)
 		s.observe(w)
 		s.check(w)
+		s.boxCheck(w)
+		s.plugCheck(w)
 		before, published := s.total(), w.published.Load()
 		w.watcher.Recover(nil)
 		w.reactor.Recover()
@@ -2353,14 +2533,25 @@ func (s *stress) play() {
 		})
 	case 4, 5, 6, 7:
 		w.fuse.Store(1 + s.rng.Int63n(40))
-	case 8, 9, 10:
+	case 8, 9:
 		w.pubFuse.Store(1 + s.rng.Int63n(3))
+	case 10, 16:
+		w.boxFuse.Store(1 + s.rng.Int63n(4))
 	case 11, 12:
 		w.turnFuse.Store(1 + s.rng.Int63n(3))
 	case 13, 14:
 		w.srcFuse.Store(1 + s.rng.Int63n(6))
 	case 15:
 		w.ringFuse.Store(1 + s.rng.Int63n(3))
+	case 17, 18:
+		w.plugFuse.Store(1 + s.rng.Int63n(40))
+		w.plugBehind.Store(s.rng.Intn(2) == 0)
+	}
+	if s.rng.Intn(5) == 0 {
+		s.plugs.mu.Lock()
+		on := !s.plugs.books["switch"].on
+		s.plugs.mu.Unlock()
+		run(func(*rand.Rand) { s.plugSwitch(w, on) })
 	}
 	s.runner.mu.Lock()
 	s.runner.commandErr = errors.New("the coder refuses to start")
@@ -2490,6 +2681,8 @@ func (s *stress) play() {
 	w.turnFuse.Store(0)
 	w.srcFuse.Store(0)
 	w.ringFuse.Store(0)
+	w.boxFuse.Store(0)
+	w.plugFuse.Store(0)
 	switch {
 	case w.dead.Load():
 		s.crashes++
@@ -2529,6 +2722,10 @@ func (s *stress) epoch(rounds int) {
 	}
 	s.releaseBefore(w)
 	s.kill(w)
+	// The release before kept no outbox.
+	if err := os.RemoveAll(pluginhost.OutboxDir(w.next)); err != nil {
+		s.t.Fatalf("take the outbox away: %v", err)
+	}
 	s.start()
 
 	// A window that takes more than it holds whole, of every source, in
@@ -2622,13 +2819,16 @@ func (s *stress) epoch(rounds int) {
 
 	// And every source that keeps a record is cut short once in every run,
 	// at the moment the reactor hears of its event, before any trigger took
-	// it: the kill leaves the event in the record, and the start after has to
-	// hand it. That start also finds what came while no world ran. The last
+	// it, every other one right before the outbox writes it and the others
+	// right behind: the kill leaves the event in the record, and the start
+	// after has to hand it. That start also finds what came while no world
+	// ran. The last
 	// two are approvals the user approves, cut short in the middle of their
 	// run: one before the run started, whose end says that nobody knows how
 	// far it got, and one behind the start of a run that went through, whose
 	// only end is the run's own.
-	for _, shape := range []string{stressSignal, stressRun, stressPipeline, stressReview, stressApproval, "approved " + stressRun, "started " + stressRun} {
+	before := s.rng.Intn(2)
+	for i, shape := range []string{stressSignal, stressRun, stressPipeline, stressReview, stressApproval, "approved " + stressRun, "started " + stressRun} {
 		w = s.world
 		switch w.pubFuse.Store(1); shape {
 		case stressApproval:
@@ -2650,6 +2850,10 @@ func (s *stress) epoch(rounds int) {
 				}
 			}()
 		default:
+			if i%2 == before {
+				w.pubFuse.Store(0)
+				w.boxFuse.Store(1)
+			}
 			s.hand(w, s.event(s.rng, shape, s.owners[0], stressProjects[0]))
 		}
 		for deadline := time.Now().Add(5 * time.Second); !w.dead.Load(); time.Sleep(100 * time.Microsecond) {
@@ -2679,6 +2883,17 @@ func (s *stress) epoch(rounds int) {
 		case strings.HasSuffix(cut, "that landed"):
 			w.fuse.Store(1)
 		case strings.HasSuffix(cut, "nobody heard of"):
+			// A barrier made right there takes the end out of the store,
+			// before the report publishes it.
+			other := s.newTerminal(owner)
+			w.watcher.Steer(Job{Owner: owner, Terminal: other, Name: other, Project: "demo"})
+			w.barOnRing = func() {
+				if _, err := w.reactor.Add(TriggerSpec{Owner: owner, Event: "job-closed", All: true, Targets: targets(terminal, other), Task: "NOTE", BatchSet: true}); err != nil {
+					s.mu.Lock()
+					s.fail("a barrier behind a close: %v", err)
+					s.mu.Unlock()
+				}
+			}
 			w.ringFuse.Store(1)
 		default:
 			w.turnFuse.Store(1)
@@ -2697,6 +2912,36 @@ func (s *stress) epoch(rounds int) {
 		if !s.failed() && s.reportsCut+s.reportsTold == before {
 			s.t.Fatalf("the kill over %s left no job carrying its report", cut)
 		}
+	}
+
+	// And the optional plugin is switched on, off and on again in every run,
+	// with an event in the outbox that came while it was off, which it does
+	// not hear. A plugin's handler is cut short right before its work and
+	// right behind it: the start after each goes on from the cursor, so
+	// nothing is lost and only the event cut short comes again.
+	w = s.world
+	s.plugSwitch(w, true)
+	s.plugSwitch(w, false)
+	off := w.outbox.Head()
+	s.hand(w, s.event(s.rng, stressSignal, s.owners[0], stressProjects[0]))
+	for deadline := time.Now().Add(5 * time.Second); w.outbox.Head() == off; time.Sleep(100 * time.Microsecond) {
+		if time.Now().After(deadline) {
+			s.t.Fatalf("the signal handed while the plugin was off never reached the outbox")
+		}
+	}
+	s.plugSwitch(w, true)
+	for _, behind := range []bool{false, true} {
+		w = s.world
+		w.plugBehind.Store(behind)
+		w.plugFuse.Store(1)
+		s.hand(w, s.event(s.rng, stressSignal, s.owners[0], stressProjects[0]))
+		for deadline := time.Now().Add(5 * time.Second); !w.dead.Load(); time.Sleep(100 * time.Microsecond) {
+			if time.Now().After(deadline) {
+				s.t.Fatalf("no handler of a plugin reached the point it was to die at")
+			}
+		}
+		s.crashes++
+		s.start()
 	}
 
 	for range rounds {
@@ -2756,6 +3001,13 @@ func (s *stress) epoch(rounds int) {
 // them before it hands on the next, tells of a pipeline's end once they hold
 // it, hands on no note of the token's own account, and loses nothing to a
 // working copy that changes its branch or to a forge that fails a read.
+//
+// And for the plugins' outbox: it adds every event once, under the Seq one
+// more than the one before, holds on disk what it added in that order, and
+// holds every event a trigger took, whatever killed the world right before
+// or right behind its write, also the end of a job whose report died with
+// the process. It adds none of the ends of the jobs the release before
+// closed, which kept no outbox.
 func TestEventsUnderStress(t *testing.T) {
 	seed, rounds := time.Now().UnixNano(), stressRounds
 	if raw := os.Getenv(stressSeedEnv); raw != "" {
@@ -2776,7 +3028,7 @@ func TestEventsUnderStress(t *testing.T) {
 	log.SetOutput(io.Discard)
 	defer log.SetOutput(out)
 
-	s := &stress{t: t, seed: seed, rng: rand.New(rand.NewSource(seed)), root: t.TempDir(), count: map[string]*stressCount{}}
+	s := &stress{t: t, seed: seed, rng: rand.New(rand.NewSource(seed)), root: t.TempDir(), count: map[string]*stressCount{}, plugs: newStressPlugs()}
 	for _, source := range stressSources {
 		s.count[source] = &stressCount{}
 	}
@@ -2788,8 +3040,8 @@ func TestEventsUnderStress(t *testing.T) {
 			t.Fatalf("clear the state: %v", err)
 		}
 	}
-	summary := fmt.Sprintf("seed %d, %d rounds in %s: %d kills, %d starts checked, widest window %d, %d reactions, %d of them waiting for a slot at a kill, %d of them a one shot's with more than a turn reads whole, %d approvals a restart declined, %d ends of approvals told again, %d branches changed, %d reads of a failing forge, %d reports of jobs, %d of them cut short between the close and the thread, %d behind the thread before the job let go, %d kills before the ring of a report, %d barriers named behind their window, %d approved runs a kill cut behind their start",
-		seed, s.round, time.Since(started).Round(time.Millisecond), s.crashes, s.recovered, s.maxWindow, s.reactions, s.waited, s.lastTurns, s.lost, s.retold, s.switches, s.failedReads, s.reports, s.reportsCut, s.reportsTold, s.reportsUnrung, s.barriers, s.resumed)
+	summary := fmt.Sprintf("seed %d, %d rounds in %s: %d kills, %d starts checked, widest window %d, %d reactions, %d of them waiting for a slot at a kill, %d of them a one shot's with more than a turn reads whole, %d approvals a restart declined, %d ends of approvals told again, %d branches changed, %d reads of a failing forge, %d reports of jobs, %d of them cut short between the close and the thread, %d behind the thread before the job let go, %d kills before the ring of a report, %d barriers named behind their window, %d approved runs a kill cut behind their start, %d kills right before a write of the outbox and %d right behind one, %d events in the last outbox",
+		seed, s.round, time.Since(started).Round(time.Millisecond), s.crashes, s.recovered, s.maxWindow, s.reactions, s.waited, s.lastTurns, s.lost, s.retold, s.switches, s.failedReads, s.reports, s.reportsCut, s.reportsTold, s.reportsUnrung, s.barriers, s.resumed, s.boxCuts, s.boxBehind, len(s.box))
 	stressed := s.recovered > 0 && s.maxWindow == maxTriggerWindowNotes && s.lastTurns > 0
 	for _, source := range stressSources {
 		c := s.count[source]
@@ -2803,7 +3055,8 @@ func TestEventsUnderStress(t *testing.T) {
 		// some come while no world runs.
 		stressed = stressed && (c.left > c.down && c.down > 0 || source == EventJob || source == EventCron)
 	}
-	stressed = stressed && s.lost > 0 && s.retold > 0 && s.switches > 0 && s.failedReads > 0 && s.reports > 0 && s.reportsCut > 0 && s.reportsTold > 0 && s.reportsUnrung > 0 && s.barriers > 0 && s.resumed > 0
+	stressed = stressed && s.lost > 0 && s.retold > 0 && s.switches > 0 && s.failedReads > 0 && s.reports > 0 && s.reportsCut > 0 && s.reportsTold > 0 && s.reportsUnrung > 0 && s.barriers > 0 && s.resumed > 0 && s.boxCuts > 0 && s.boxBehind > 0 && s.plugs.stressed()
+	summary += "\n" + s.plugs.summary()
 	if s.failure != "" {
 		t.Fatalf("%s\nround %d: %s\nagain with %s=%d %s=%d", summary, s.round, s.failure, stressSeedEnv, seed, stressRoundsEnv, rounds)
 	}

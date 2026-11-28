@@ -1,6 +1,7 @@
 package plugin_test
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -8,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 	"unicode"
 
 	"github.com/marein/dev-cockpit/plugin"
@@ -100,5 +102,37 @@ func TestTheAssistantStructsTakeAnyNewField(t *testing.T) {
 		if first := typ.Field(0); first.Name != "_" || first.Type.Size() != 0 {
 			t.Errorf("%s does not open with a blank field of no size, an unkeyed literal builds it", typ.Name())
 		}
+	}
+}
+
+// Must 3: an event of this release read by a plugin built against the one
+// before, which knew no id, seq or branch and ignores what it does not know,
+// reads every field it knew as before.
+func TestAnEventReadsTheSameToAPluginOfTheReleaseBefore(t *testing.T) {
+	type before struct {
+		Source   string    `json:"source"`
+		Kind     string    `json:"kind"`
+		Target   string    `json:"target,omitempty"`
+		Time     time.Time `json:"time"`
+		Headline string    `json:"headline"`
+		Body     string    `json:"body,omitempty"`
+		Project  string    `json:"project,omitempty"`
+	}
+	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	raw, err := json.Marshal(plugin.Event{Source: plugin.EventForge, Kind: "forge-pipeline-failed", Time: at, Headline: "Pipeline failed: main in shop", Body: "the log", Project: "shop", Branch: "main", ID: "5f2c9a0e7b1d3c48", Seq: 42})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{`"id":"5f2c9a0e7b1d3c48"`, `"seq":42`, `"branch":"main"`} {
+		if !strings.Contains(string(raw), field) {
+			t.Fatalf("the event %s lacks %s", raw, field)
+		}
+	}
+	var old before
+	if err := json.Unmarshal(raw, &old); err != nil {
+		t.Fatal(err)
+	}
+	if want := (before{Source: "forge", Kind: "forge-pipeline-failed", Time: at, Headline: "Pipeline failed: main in shop", Body: "the log", Project: "shop"}); old != want {
+		t.Fatalf("the release before reads %+v, want %+v", old, want)
 	}
 }

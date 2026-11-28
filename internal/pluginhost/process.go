@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/proctree"
-	"github.com/marein/dev-cockpit/plugin"
 )
 
 // Supervision timing. A plugin has startBudget to answer HTTP on its socket.
@@ -69,7 +68,8 @@ type supervisor struct {
 	reason    string
 	token     string
 	transport *http.Transport
-	streams   map[chan plugin.Event]struct{}
+	sources   map[string]bool
+	streams   int
 	cancel    context.CancelFunc
 	done      chan struct{}
 }
@@ -85,6 +85,12 @@ func newSupervisor(h *Host, m *Manifest, dir, runDir, pluginStateDir string) *su
 		env:    pluginEnv(h, m, dir, runDir, pluginStateDir),
 		log:    &ring{},
 		state:  StateStarting,
+	}
+	for _, source := range m.Events {
+		if s.sources == nil {
+			s.sources = map[string]bool{}
+		}
+		s.sources[source] = true
 	}
 	s.callback = s.callbackHandler(pluginStateDir)
 	return s

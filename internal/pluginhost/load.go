@@ -136,9 +136,6 @@ func (h *Host) build(dir string, root *os.Root, m *Manifest) (*Serve, *superviso
 	if p.memory != nil {
 		s.AddAssistantMemory(p.memory, m.Memory.Overwrite)
 	}
-	if len(m.Events) > 0 {
-		s.AddEventHandler(m.Events, sup.deliverEvent)
-	}
 	s.live = &liveServe{generation: h.gen.Add(1), running: sup.running}
 	s.sealed = true
 	return s, sup, roots, nil

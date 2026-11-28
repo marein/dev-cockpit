@@ -429,7 +429,7 @@ func TestEverySourceNamesItsEvents(t *testing.T) {
 	f := newEventFixture(t)
 	f.create(t)
 	var got []string
-	f.reactor.OnPublish(func(ev CockpitEvent) { got = append(got, ev.ID) })
+	f.reactor.OnPublish(func(ev CockpitEvent, _ bool) { got = append(got, ev.ID) })
 	for _, source := range eventSources {
 		f.handed(source, 7)
 	}

@@ -335,7 +335,7 @@ The switches live in `<state-dir>/external-plugins.json` (`on`), beside those of
   "page": {"title": "Hello notes", "icon": "ti-notes", "nav_label": "Hello", "html": "page.html"},
   "settings": {"values": {"hello-greeting": "Hi"}, "overwrite": false},
   "memory": {"dir": "memory", "overwrite": false},
-  "events": ["job", "coder", "compose"]
+  "events": ["job", "coder", "compose", "forge"]
 }
 ```
 
@@ -406,9 +406,35 @@ HTTP on `DEV_COCKPIT_SOCKET` with `Authorization: Bearer <DEV_COCKPIT_TOKEN>`, J
   field or query parameter these calls do not know answers `400`, so a plugin notices a cockpit older than
   the field.
 * `GET /v1/events`: server sent events of the sources in `events`, `job` (a steered job closed), `coder` (a
-  coder ended its turn or asks) and `compose` (a compose run ended). One JSON object per `data:` line with
-  `source`, `kind`, `target`, `time`, `headline`, `body` and `project`, a comment line every 15 seconds.
-  Events are dropped while a stream lags behind.
+  coder ended its turn or asks), `compose` (a compose run ended) and `forge` (the pipeline of a project's
+  checked out branch ended or a review comment came on its change request). One JSON object per `data:` line
+  with `source`, `kind`, `target`, `time`, `headline`, `body`, `project`, `branch`, `id` and `seq`, behind an
+  `id:` line with its `seq`, and a comment line every 15 seconds. `id` names the event and stays the same
+  however often it comes, `seq` is its place in the cockpit's outbox, one more for every event.
+* A stream begins at the newest event. One sent with `Last-Event-ID: <seq>` or `?after=<seq>` begins right
+  after that event, the header before the query, and anything else answers `400`. At the newest event the
+  stream sends an `id:` line without data with the `seq` it read up to, past events of other sources too,
+  and a stream without a position begins with one. A plugin that keeps the last `id:` it read, as a server
+  sent events client does, gets every event at least once and in order, across its own restart and the
+  cockpit's, and drops a repeat by its `id`. A stream that lags reads behind, nothing is dropped.
+* Events the outbox let go before a stream or a compiled plugin read them come as one event of the source
+  `gap` and the kind `missed`, with `missed`, how many there were, and `seq`, the last of them. Every stream
+  and every handler gets it, whatever its sources.
+* A `Last-Event-ID`, `?after=` or cursor past the newest event read an outbox that started over since, one
+  lost or replaced. Such a plugin gets one `gap` of the kind `started-over` with the newest `seq` and goes on
+  from there, `missed` counts the events of the new outbox it passes over.
+* A compiled plugin's handlers read the outbox on a goroutine of the plugin's own, from a cursor the cockpit
+  keeps in `<state-dir>/plugin-cursors`, beside the outbox so it outlives one that starts over, and moves
+  once they returned. A restart goes on from there, a
+  plugin new to the build or switched on again starts at the newest event, a switch off or a build without
+  it drops the cursor. A handler that panics three times on one event skips it: a journal line names the
+  plugin, the event's `id` and the panic, and the bell rings once at the plugin.
+* Every event lands in the outbox, `<state-dir>/plugin-outbox`, before any trigger takes it, and an event
+  handed again after a crash lands once. It keeps the events of the last 7 days, at most the last 10,000, in
+  append only segments. Neither the outbox nor the cursors are part of a backup, a restore leaves both as
+  they are. After a rollback to a release
+  without the outbox and the update back, the job ends of that window reach the plugins once more, now with
+  an `id`: the release before handed them without one.
 
 An answer may leave out a field whose value is empty, so a plugin reads every field with a default.
 

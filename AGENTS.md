@@ -52,7 +52,9 @@ cannot show stays at that function, within the comment rule below.
   deletes based on a read must treat an empty read as "unknown", never as
   "nothing there". A read, modify and write that must not drop other
   entries reads with `statefile.Read`, which reports a file it could not
-  read.
+  read. The one log beside it is the plugins' outbox
+  (`internal/pluginhost/outbox.go`): append only segments of JSON lines
+  that its retention removes whole, never read and written back.
 - **One writer per state directory.** All state lives under one
   `--state-dir`, which belongs to one serve process. Other processes,
   including the assistant, never write state files, they call the server

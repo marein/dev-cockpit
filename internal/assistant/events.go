@@ -143,6 +143,31 @@ func foldInto(events []CockpitEvent, ev CockpitEvent) []CockpitEvent {
 // screen.
 const maxEventBodyRunes = 4000
 
+func eventBody(body string) string {
+	return truncateRunes(strings.TrimSpace(body), maxEventBodyRunes)
+}
+
+// Names are what tell this event apart from every other, the way the
+// account of a trigger does, see Trigger.took: a job's end by its terminal
+// and when it closed, also under the key the terminal was steered under
+// where it took another id since, every other event by the ID its source
+// gave it. An event its source named nothing has no name, it is never
+// handed twice.
+func (ev CockpitEvent) Names() []string {
+	if ev.Source != EventJob {
+		if ev.ID == "" {
+			return nil
+		}
+		return []string{ev.ID}
+	}
+	closed := " " + ev.Time.UTC().Format(time.RFC3339Nano)
+	names := []string{"job " + ev.Target + closed}
+	if ev.was != "" {
+		names = append(names, "job "+ev.was+closed)
+	}
+	return names
+}
+
 // Reactor turns events into reactions. There is one for the whole cockpit,
 // built with the service: it holds every assistant's triggers, matches an
 // event against them, collects what arrives inside a batch window, enforces
@@ -164,9 +189,9 @@ type Reactor struct {
 	// in, for the headline of a coder's event. Wired in main, where the coder
 	// managers are; nil names the terminal by its id.
 	coderName func(terminal string) (name, project string)
-	// published sees every event before any trigger does. Wired in main
-	// before the first event, nil for none.
-	published func(CockpitEvent)
+	// published sees every event before any trigger takes it, see
+	// OnPublish. Wired in main before the first event, nil for none.
+	published func(ev CockpitEvent, stored bool)
 
 	// mu serializes a fire with the tick: both read a trigger, decide and
 	// write it back, and two of them at once could spend two reactions for one
@@ -331,6 +356,7 @@ func (r *Reactor) seedArrivedLocked(trigger Trigger) {
 			continue
 		}
 		if ev, ok := jobEvent(job); ok && trigger.matches(ev) {
+			r.stored(ev)
 			r.take(trigger, ev)
 		}
 	}
@@ -515,9 +541,23 @@ func (r *Reactor) Coder(terminal, kind, entry string) {
 	})
 }
 
-// OnPublish installs fn to see every published event, matched by a trigger
-// or not. fn must not block.
-func (r *Reactor) OnPublish(fn func(CockpitEvent)) { r.published = fn }
+// OnPublish installs fn to see every event before any trigger takes it,
+// matched by a trigger or not: every published event, stored false, and the
+// ends of jobs read out of the store, stored true: at every Recover the end
+// of every closed job the store holds, because the report that publishes an
+// end can die with the process after the close, and the end a barrier takes
+// when it is made. So the same event comes more than once, its Names tell
+// it. fn must not block.
+func (r *Reactor) OnPublish(fn func(ev CockpitEvent, stored bool)) { r.published = fn }
+
+// stored hands an end of a job read out of the store to the hook of
+// OnPublish.
+func (r *Reactor) stored(ev CockpitEvent) {
+	if r.published != nil {
+		ev.Body = eventBody(ev.Body)
+		r.published(ev, true)
+	}
+}
 
 // Publish matches one event against the triggers it may fire and takes it into
 // each of them: at once when the trigger has no batch window, into the open
@@ -527,9 +567,9 @@ func (r *Reactor) Publish(ev CockpitEvent) {
 	if ev.Time.IsZero() {
 		ev.Time = r.now().UTC()
 	}
-	ev.Body = truncateRunes(strings.TrimSpace(ev.Body), maxEventBodyRunes)
+	ev.Body = eventBody(ev.Body)
 	if r.published != nil {
-		r.published(ev)
+		r.published(ev, false)
 	}
 	owners := r.triggers.Owners()
 	if ev.Owner != "" {
@@ -1137,6 +1177,9 @@ func (r *Reactor) Recover() {
 	r.mu.Lock()
 	for _, owner := range r.triggers.Owners() {
 		ends, written, _ := r.jobEnds(owner)
+		for _, ev := range ends {
+			r.stored(ev)
+		}
 		for _, trigger := range r.triggers.Of(owner).List() {
 			for _, ev := range ends {
 				if trigger.missed(ev) {

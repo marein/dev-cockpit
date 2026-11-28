@@ -268,6 +268,13 @@ func runServe(opts serveOptions) error {
 	if err != nil {
 		return err
 	}
+	// Every plugin reads its events out of the outbox, the compiled ones from
+	// a cursor the cockpit keeps, the external ones from where their stream
+	// resumes.
+	outbox, err := pluginhost.OpenOutbox(pluginhost.OutboxDir(cfg.StateDir), nil)
+	if err != nil {
+		return err
+	}
 	// Sweep ends what a previous process left running, no plugin runs twice.
 	// Scan builds every enabled external plugin's Serve without starting it
 	// and configures the switched on optional ones. From here on every
@@ -283,6 +290,7 @@ func runServe(opts serveOptions) error {
 		CSRFField:      web.CSRFField,
 		PluginAPI:      devPluginAPI(),
 		CheckEvery:     devPluginCheckEvery(),
+		Outbox:         outbox,
 	})
 	pluginHost.Sweep()
 	pluginHost.Scan()
@@ -426,7 +434,7 @@ func runServe(opts serveOptions) error {
 			}
 			return names
 		},
-		func(id string) bool { return !conversations.Gone(id) },
+		func(target string) bool { return targetStands(target, pluginHost.Installed, conversations.Gone) },
 	)
 	restorer.SetLauncherReady(func(name string, timeout time.Duration) bool {
 		return name != ollama.Executable || launcher.WaitReachable(timeout)
@@ -517,6 +525,7 @@ func runServe(opts serveOptions) error {
 		pluginhost.ApplySettings([]*pluginhost.Serve{p}, settingsStore)
 		applyPluginMemory(cfg.StateDir, assistantService, []*pluginhost.Serve{p})
 	}
+	pluginHooks.Skipped = pluginSkipped(notifier)
 	pluginAssistants.Bind(srv.PluginAssistants())
 	pluginHost.Start(pluginHooks)
 	// A finished answer is normal cockpit news, and a change refreshes the open
@@ -542,9 +551,10 @@ func runServe(opts serveOptions) error {
 	// question or wants a permission, every other name is a turn that ended. The
 	// headline names the coder the way a notification does.
 	events := conversations.Events()
-	// The same events reach the plugins that subscribed to their source.
-	events.OnPublish(func(ev assistant.CockpitEvent) {
-		plugins.Publish(plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time, Headline: ev.Headline, Body: ev.Body, Project: ev.Project})
+	// The same events land in the plugins' outbox before any trigger takes
+	// them, and the plugins read them from there.
+	events.OnPublish(func(ev assistant.CockpitEvent, stored bool) {
+		outbox.Add(pluginEvent(ev), ev.Names(), stored)
 	})
 	events.SetCoderNamer(func(terminal string) (string, string) {
 		info := resolveTarget(terminal)
