@@ -430,6 +430,16 @@ dc-host-status.dc-cockpit-icon { display: flex; }
 .dc-empty-title { font-size: 1rem; font-weight: 600; color: var(--tblr-body-color); margin-bottom: 4px; }
 /* Login and error pages. */
 .dc-login { min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: var(--tblr-body-bg); overflow: auto; }
+.dc-safe-top { display: none; }
+/* WebKit's rules for the strip: https://github.com/rexdotsh/ios-pwa-top-blur */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    :root { --dc-safe-top: calc(11px + env(safe-area-inset-top, 0px)); }
+    .dc-safe-top { display: block; position: fixed; top: 0; left: 0; right: 0; z-index: 999; height: var(--dc-safe-top); background: var(--tblr-body-bg); }
+    .dc-app { padding-top: var(--dc-safe-top); }
+    .dc-login { padding-top: calc(24px + var(--dc-safe-top)); }
+  }
+}
 .dc-login-box { width: 100%; max-width: 380px; }
 .dc-login-brand { display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; font-size: 1.1rem; margin-bottom: 20px; }
 .dc-error-code { font-family: var(--tblr-font-monospace); font-size: 3.5rem; font-weight: 700; color: var(--tblr-secondary); line-height: 1; }

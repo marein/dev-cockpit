@@ -226,6 +226,13 @@
 </head>
 {{end}}
 
+{{/* iOS blurs the top of an installed web app unless a fixed, opaque box
+     more than 10px high spans the width there. The app starts below the
+     status bar with an inset of 0, so the strip has a height of its own.
+     It shows in installed iOS web apps alone. The rules come from
+     https://github.com/rexdotsh/ios-pwa-top-blur. */}}
+{{define "safe_top.gohtml"}}<div class="dc-safe-top" aria-hidden="true"></div>{{end}}
+
 {{/* One alert for a flash that belongs to no project row. The pages put it at
      the top of their work body through work_body.gohtml, so it sits inside the
      column that scrolls and never widens the shell. */}}
@@ -252,6 +259,7 @@
 
 {{define "login_start.gohtml"}}{{template "html_head.gohtml" .}}{{$appName := "Dev Cockpit"}}
 <body class="dc-body">
+  {{template "safe_top.gohtml"}}
   <div data-page-content>
   <main class="dc-login">
     <div class="dc-login-box">
@@ -285,6 +293,7 @@
      reads its presence from the DOM. */}}
 {{define "app_start.gohtml"}}{{template "html_head.gohtml" .}}
 <body class="dc-body">
+  {{template "safe_top.gohtml"}}
   <div data-page-content>
   <div class="dc-app" data-area="{{.ActiveTab}}">
   {{if .User}}{{template "shell_rail.gohtml" .}}{{else if .Access.Guest}}{{template "guest_rail.gohtml" .}}{{end}}
