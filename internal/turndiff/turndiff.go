@@ -37,6 +37,11 @@ const (
 	snapshotLimit = time.Minute
 )
 
+// SettingKey is the settings store key that switches the turns on (value
+// "on"). Off by default, as every snapshot is a walk of the whole working
+// copy. Off, turns kept earlier stay on disk and show again once it is on.
+const SettingKey = "assistant-turn-changes"
+
 var idPattern = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
 // Snapshot is the working copy of a project at one moment. Tree is empty
@@ -105,18 +110,22 @@ type indexEntry struct {
 type Service struct {
 	root    string
 	resolve func(project string) (string, bool)
+	on      func() bool
 	now     func() time.Time
 	mu      sync.Mutex
 }
 
-// New keeps its state under root. resolve answers the folder of a project.
-func New(root string, resolve func(project string) (string, bool)) *Service {
-	return &Service{root: root, resolve: resolve, now: time.Now}
+// New keeps its state under root. resolve answers the folder of a project,
+// on whether the turns are switched on, asked on every call.
+func New(root string, resolve func(project string) (string, bool), on func() bool) *Service {
+	return &Service{root: root, resolve: resolve, on: on, now: time.Now}
 }
+
+func (s *Service) enabled() bool { return s != nil && s.on() }
 
 // Take snapshots the project now.
 func (s *Service) Take(project string) Snapshot {
-	if s == nil {
+	if !s.enabled() {
 		return Snapshot{Project: project}
 	}
 	snap := Snapshot{Project: project, At: s.now().UTC()}
@@ -138,7 +147,7 @@ func (s *Service) Take(project string) Snapshot {
 
 // Begin starts a leg at start, in place of any leg its coder had.
 func (s *Service) Begin(leg Leg, start Snapshot) {
-	if s == nil || !idPattern.MatchString(leg.Owner) || leg.Terminal == "" {
+	if !s.enabled() || !idPattern.MatchString(leg.Owner) || leg.Terminal == "" {
 		return
 	}
 	s.mu.Lock()
@@ -194,7 +203,7 @@ func (s *Service) Finish(leg Leg, messageID string, terminals ...string) {
 		statefile.Save(s.legsPath(), 0o600, legs)
 	}
 	s.mu.Unlock()
-	if key == "" || open.Start.Tree == "" {
+	if key == "" || open.Start.Tree == "" || !s.enabled() {
 		return
 	}
 	end := s.Take(open.Start.Project)
@@ -254,7 +263,7 @@ func (s *Service) keep(owner, messageID string, turn Turn) {
 
 // Summaries answers the line of every turn an assistant keeps, by report.
 func (s *Service) Summaries(owner string) map[string]Summary {
-	if s == nil || !idPattern.MatchString(owner) {
+	if !s.enabled() || !idPattern.MatchString(owner) {
 		return nil
 	}
 	var index []indexEntry

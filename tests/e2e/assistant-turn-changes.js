@@ -7,7 +7,9 @@ const { guestPage } = require("./project-share-guest");
 
 // What a steered coder changed, under the report of its job
 // (dc-turn-changes over GET /assistants/:id/messages/:messageId/changes,
-// internal/turndiff), chromium. A job is steered on a coder of a git project
+// internal/turndiff), chromium. Off by default: a job that changes files
+// reports without a fold until the switch under Settings › Assistants › Jobs
+// is on, which the runner then flips in the browser. A job is steered on a coder of a git project
 // whose working copy is already dirty, the turn is faked: the runner edits,
 // adds, deletes and renames files in the project, commits the rename the
 // way a coder would, and rings the coder's Stop hook, so the check reports
@@ -24,7 +26,8 @@ const { guestPage } = require("./project-share-guest");
 // diff scrolling sideways in its own box. A guest of a link to the assistant
 // opens the fold and a file's diff under the link, every request staying
 // under it, and the changes route of another assistant answers the plain
-// 404.
+// 404. Switched off again the fold leaves the owner's and the guest's report
+// and comes back with the switch.
 //
 // Instance: like assistant-share.js's (tests/e2e/fakes first on PATH, a
 // scratch HOME, --projects-dir and --state-dir of its own) with the claude
@@ -114,13 +117,34 @@ async function bringUp(page, url) {
   await dismissUpdate(page);
 }
 
+// switchTurnChanges flips the switch under Settings › Assistants › Jobs the
+// way a user does and reads it back from a fresh load.
+async function switchTurnChanges(page, on) {
+  await bringUp(page, `${BASE}/settings/assistant/jobs`);
+  const box = page.locator("#assistant-turn-changes");
+  await box.waitFor({ state: "visible", timeout: 10000 });
+  await box.setChecked(on);
+  await Promise.all([
+    page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/assistant/jobs", { timeout: 10000 }),
+    page.click('#settings-assistant-jobs button[type="submit"]'),
+  ]);
+  await bringUp(page, `${BASE}/settings/assistant/jobs`);
+  await box.waitFor({ state: "visible", timeout: 10000 });
+  assert((await box.isChecked()) === on, `the switch reads ${!on} after it was saved ${on}`);
+}
+
+async function openThread(page, owner) {
+  await bringUp(page, `${BASE}/assistants/${owner}`);
+  await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+}
+
 L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, bag }) => {
   assert(NOTIFY_DIR, "NOTIFY_DIR is not set: run with -v <state-dir>/notification-inbox/claude:/inbox -e NOTIFY_DIR=/inbox, "
     + "without the notify inbox no check reports and this runner would check nothing");
   const fx = { coders: [] };
   const report = () => `#message-${fx.report}`;
   try {
-    await run("a job's report carries one closed fold counting what its coder changed", async () => {
+    await run("with the switch off by default a job's report carries no fold", async () => {
       await bringUp(page, `${BASE}/projects`);
       for (const name of [REPO, PLAIN]) await L.createProject(page, name);
       fx.dir = await L.projectPath(page, REPO);
@@ -142,6 +166,24 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       assert(fx.a && fx.b, "no assistant made");
       fx.coder = await newCoder(page, fx.dir, `turn-${TAG}`);
       fx.coders.push(fx.coder);
+
+      await bringUp(page, `${BASE}/settings/assistant/jobs`);
+      const box = page.locator("#assistant-turn-changes");
+      await box.waitFor({ state: "visible", timeout: 10000 });
+      assert(!(await box.isChecked()), "the switch stands on without anybody switching it");
+      await steer(page, fx.a, fx.coder);
+      write(fx.dir, "while-off.txt", "written while the switch is off\n");
+      ring(fx.coder);
+      await waitDone(page, fx.a, fx.coder);
+      await openThread(page, fx.a);
+      await reports(page).first().waitFor({ state: "attached", timeout: 15000 });
+      assert(await reports(page).count() === 1, `the thread holds ${await reports(page).count()} reports`);
+      assert(await page.locator("[data-turn-changes]").count() === 0, "switched off a report carries a fold");
+      fx.offReport = await reports(page).first().getAttribute("data-message-id");
+    });
+
+    await run("a job's report carries one closed fold counting what its coder changed once switched on", async () => {
+      await switchTurnChanges(page, true);
       await steer(page, fx.a, fx.coder);
 
       write(fx.dir, "src/app.js", "const a = 1;\nconst b = 20;\nconst c = 3;\nconst d = 4;\n");
@@ -153,10 +195,11 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       ring(fx.coder);
       await waitDone(page, fx.a, fx.coder);
 
-      await bringUp(page, `${BASE}/assistants/${fx.a}`);
-      await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
-      await reports(page).first().waitFor({ state: "attached", timeout: 15000 });
+      await openThread(page, fx.a);
+      await page.waitForFunction(() => document.querySelectorAll('[data-assistant-message] [data-assistant-wake="done"]').length >= 2, null, { timeout: 15000 });
       fx.report = await reports(page).last().getAttribute("data-message-id");
+      assert(fx.report !== fx.offReport, "the new report did not land");
+      assert(await page.locator(`#message-${fx.offReport} [data-turn-changes]`).count() === 0, "the report that landed while off carries a fold once on");
       assert(await page.locator(`${report()} [data-turn-changes]`).count() === 1, "the report carries no fold, or more than one");
       assert(await shown(page, `${report()} [data-turn-changes-summary]`), "the fold's line is not on the screen");
       const line = (await page.locator(`${report()} [data-turn-changes-line]`).textContent()).trim();
@@ -244,9 +287,9 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       await waitDone(page, fx.a, fx.plainCoder);
       await bringUp(page, `${BASE}/assistants/${fx.a}`);
       await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
-      await page.waitForFunction(() => document.querySelectorAll('[data-assistant-message] [data-assistant-wake="done"]').length >= 3, null, { timeout: 15000 });
+      await page.waitForFunction(() => document.querySelectorAll('[data-assistant-message] [data-assistant-wake="done"]').length >= 4, null, { timeout: 15000 });
       const folds = await reports(page).evaluateAll((rows) => rows.map((row) => row.querySelectorAll("[data-turn-changes]").length));
-      assert(folds.join(",") === "1,0,0", `the reports carry ${folds.join(",")} folds`);
+      assert(folds.join(",") === "0,1,0,0", `the reports carry ${folds.join(",")} folds`);
     });
 
     await run("on a phone the open fold and a long diff line stay inside the bubble", async () => {
@@ -296,6 +339,27 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       assert(outside.length === 0, `the guest's page asked outside the link: ${outside.join(", ")}`);
       const other = await guest.page.evaluate(async (u) => (await fetch(u)).status, `${base}/assistants/${fx.b}/messages/${fx.report}/changes`);
       assert(other === 404, `another assistant's changes answered ${other}`);
+    });
+
+    await run("switched off again the fold leaves the owner's and the guest's report, and comes back once on", async () => {
+      await switchTurnChanges(page, false);
+      await openThread(page, fx.a);
+      await page.locator(report()).waitFor({ state: "visible", timeout: 15000 });
+      assert(await page.locator("[data-turn-changes]").count() === 0, "switched off the owner's report keeps its fold");
+      const base = new URL(fx.link).pathname;
+      await fx.guest.page.goto(`${fx.link}/assistants/${fx.a}`, { waitUntil: "domcontentloaded" });
+      await fx.guest.page.locator(report()).waitFor({ state: "visible", timeout: 15000 });
+      assert(await fx.guest.page.locator("[data-turn-changes]").count() === 0, "switched off the guest's report keeps its fold");
+      const tree = await fx.guest.page.evaluate(async (u) => (await fetch(u)).status, `${base}/assistants/${fx.a}/messages/${fx.report}/changes`);
+      assert(tree === 404, `switched off the guest's tree answered ${tree}`);
+
+      await switchTurnChanges(page, true);
+      await openThread(page, fx.a);
+      await page.locator(`${report()} [data-turn-changes]`).waitFor({ state: "visible", timeout: 15000 });
+      const line = (await page.locator(`${report()} [data-turn-changes-line]`).textContent()).trim();
+      assert(line === "5 files changed", `switched on again the fold reads ${line}`);
+      await fx.guest.page.reload({ waitUntil: "domcontentloaded" });
+      await fx.guest.page.locator(`${report()} [data-turn-changes]`).waitFor({ state: "visible", timeout: 15000 });
     });
   } finally {
     if (fx.guest) await fx.guest.ctx.close().catch(() => {});

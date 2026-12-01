@@ -1,6 +1,9 @@
 package web
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,9 +28,10 @@ func gitAt(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// reportWithChanges makes app a repository, lets a leg of a job of the
-// shared assistant change it and lands the report m3 under it.
-func reportWithChanges(t *testing.T, sa *sharedAssistant) {
+// turnsOnApp makes app a repository and hands the server the turns,
+// switched by the settings store the way runServe wires them. It answers the
+// folder the turns keep their state in.
+func turnsOnApp(t *testing.T, sa *sharedAssistant) string {
 	t.Helper()
 	s := sa.s
 	root, err := s.projects.EnsureRoot()
@@ -47,21 +51,35 @@ func reportWithChanges(t *testing.T, sa *sharedAssistant) {
 	gitAt(t, app, "config", "commit.gpgsign", "false")
 	gitAt(t, app, "add", "-A")
 	gitAt(t, app, "commit", "-qm", "base")
-	s.turns = turndiff.New(t.TempDir(), func(name string) (string, bool) {
+	state := t.TempDir()
+	s.turns = turndiff.New(state, func(name string) (string, bool) {
 		p, err := s.projects.FindByName(name)
 		return p.Path, err == nil
-	})
+	}, func() bool { return s.settings.Get(turndiff.SettingKey) == "on" })
+	return state
+}
+
+// landReport lets a leg of a job of the shared assistant change app and
+// lands the report m3 under it.
+func landReport(t *testing.T, sa *sharedAssistant) turndiff.Leg {
+	t.Helper()
+	s := sa.s
+	app, err := s.projects.FindByName("app")
+	if err != nil {
+		t.Fatal(err)
+	}
 	job := assistant.Job{Owner: sa.id, Terminal: "coder-1", Project: "app", CreatedAt: time.Now().UTC()}
-	s.beginTurn(job, turndiff.Snapshot{})
-	if err := os.MkdirAll(filepath.Join(app, "src", "web"), 0o755); err != nil {
+	s.beginTurn(job, s.turnStart("WAKE_DONE: changed", app.Path))
+	if err := os.MkdirAll(filepath.Join(app.Path, "src", "web"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{"README.md": "x\ny\n", "src/web/page.html": "<script>alert(1)</script>\n"} {
-		if err := os.WriteFile(filepath.Join(app, name), []byte(body), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(app.Path, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s.turns.Finish(turndiff.Leg{Owner: job.Owner, Terminal: job.Terminal, Job: job.CreatedAt}, "m3")
+	leg := turndiff.Leg{Owner: job.Owner, Terminal: job.Terminal, Job: job.CreatedAt}
+	s.turns.Finish(leg, "m3")
 	inst, err := s.assistants.Get(sa.id)
 	if err != nil {
 		t.Fatal(err)
@@ -69,13 +87,71 @@ func reportWithChanges(t *testing.T, sa *sharedAssistant) {
 	inst.Messages = append(inst.Messages, assistant.Message{ID: "m3", Role: assistant.RoleCockpit, Content: "The job is finished.", State: assistant.StateComplete, CreatedAt: time.Now(),
 		Note: &assistant.Note{Source: assistant.NoteCheck, Headline: "DONE: coder-1", Verdict: "done", Terminal: "coder-1", Project: "app"}})
 	assistant.NewStore(s.cfg.StateDir).Save(inst)
+	return leg
+}
+
+func (sa *sharedAssistant) switchTurnChanges(t *testing.T, values ...string) *httptest.ResponseRecorder {
+	t.Helper()
+	return sa.post(assistantJobsSettingsPath, url.Values{"turn_changes": values})
+}
+
+func TestTurnChangesAreOffUntilSwitchedOn(t *testing.T) {
+	path := os.Getenv("PATH")
+	sa := newSharedAssistant(t)
+	t.Setenv("PATH", path)
+	state := turnsOnApp(t, sa)
+	if page := sa.get(assistantJobsSettingsPath); !strings.Contains(page, `name="turn_changes" value="1" role="switch"`) || strings.Contains(page, `aria-label="Show what a coder changed" checked`) {
+		t.Fatal("the jobs tab lacks the switch, or shows it on without a stored setting")
+	}
+
+	leg := landReport(t, sa)
+
+	if sa.s.turns.Started(leg) {
+		t.Fatal("switched off a leg was opened")
+	}
+	if entries, _ := os.ReadDir(state); len(entries) != 0 {
+		t.Fatalf("switched off the turns wrote %v", entries)
+	}
+	if page := sa.get("/assistants/" + sa.id); strings.Contains(page, "<dc-turn-changes") {
+		t.Fatal("switched off a report carries a fold")
+	}
+	if rec := sa.switchTurnChanges(t, "0", "1"); rec.Code != http.StatusSeeOther || sa.s.settings.Get(turndiff.SettingKey) != "on" {
+		t.Fatalf("switching on answered %d", rec.Code)
+	}
+	if page := sa.get(assistantJobsSettingsPath); !strings.Contains(page, `aria-label="Show what a coder changed" checked`) {
+		t.Fatal("the jobs tab shows the switch off after it was switched on")
+	}
+	if page := sa.get("/assistants/" + sa.id); strings.Contains(page, "<dc-turn-changes") {
+		t.Fatal("a report that landed while off carries a fold once on")
+	}
+}
+
+func TestTheTurnChangesSwitchRefusesAnythingButOnAndOff(t *testing.T) {
+	sa := newSharedAssistant(t)
+	sa.switchTurnChanges(t, "0", "1")
+	rec := sa.switchTurnChanges(t, "0", "yes")
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "data-assistant-turn-changes-error") {
+		t.Fatalf("a switch posted as yes answered %d", rec.Code)
+	}
+	if sa.s.settings.Get(turndiff.SettingKey) != "on" {
+		t.Fatal("a refused post moved the switch")
+	}
+	if rec := sa.post(assistantJobsSettingsPath, url.Values{"max_checks": {"3"}}); rec.Code != http.StatusSeeOther || sa.s.settings.Get(turndiff.SettingKey) != "on" {
+		t.Fatal("a post without the switch moved it")
+	}
+	sa.switchTurnChanges(t, "0")
+	if _, ok := sa.s.settings.Lookup(turndiff.SettingKey); ok {
+		t.Fatal("switching off stored a copy of the default")
+	}
 }
 
 func TestAReportCarriesTheChangesOfItsLegForTheOwnerAndTheGuest(t *testing.T) {
 	path := os.Getenv("PATH")
 	sa := newSharedAssistant(t)
 	t.Setenv("PATH", path)
-	reportWithChanges(t, sa)
+	turnsOnApp(t, sa)
+	sa.switchTurnChanges(t, "0", "1")
+	landReport(t, sa)
 
 	page := sa.get("/assistants/" + sa.id)
 	fold := `<dc-turn-changes class="d-block mt-2" src="/assistants/` + sa.id + `/messages/m3/changes"`
@@ -110,6 +186,24 @@ func TestAReportCarriesTheChangesOfItsLegForTheOwnerAndTheGuest(t *testing.T) {
 	sa.notFound(t, "another assistant's report", base+"/assistants/"+sa.other+"/messages/m3/changes")
 	sa.notFound(t, "a message without changes", base+"/assistants/"+sa.id+"/messages/m2/changes")
 	sa.notFound(t, "a message that is no report", base+"/assistants/"+sa.id+"/messages/nope/changes")
+
+	sa.switchTurnChanges(t, "0")
+	if page := sa.get("/assistants/" + sa.id); strings.Contains(page, "<dc-turn-changes") {
+		t.Fatal("switched off the owner's report carries its fold")
+	}
+	if page := sa.guest(base + "/assistants/" + sa.id).Body.String(); strings.Contains(page, "<dc-turn-changes") {
+		t.Fatal("switched off the guest's report carries its fold")
+	}
+	if rec := sa.guest(base + "/assistants/" + sa.id + "/messages/m3/changes"); rec.Code != http.StatusNotFound {
+		t.Fatalf("switched off the guest's tree answered %d", rec.Code)
+	}
+	sa.switchTurnChanges(t, "0", "1")
+	if page := sa.guest(base + "/assistants/" + sa.id).Body.String(); !strings.Contains(page, `src="`+base+`/assistants/`+sa.id+`/messages/m3/changes"`) {
+		t.Fatal("switched on again the guest's report lacks the fold kept before")
+	}
+	if one := sa.get("/assistants/" + sa.id + "/messages/m3"); !strings.Contains(one, fold) {
+		t.Fatal("switched on again the owner's report lacks the fold kept before")
+	}
 
 	sa.s.deleteAssistant(sa.id)
 	if len(sa.s.turns.Summaries(sa.id)) != 0 {
@@ -173,7 +267,7 @@ func TestTheTreeCountsOnlyTheFilesTheKeptTurnLeftOut(t *testing.T) {
 	put("old/name.go", "package cart\n\nfunc Name() string { return \"cart\" }\n")
 	gitAt(t, repo, "add", "-A")
 	gitAt(t, repo, "commit", "-qm", "base")
-	turns := turndiff.New(t.TempDir(), func(string) (string, bool) { return repo, true })
+	turns := turndiff.New(t.TempDir(), func(string) (string, bool) { return repo, true }, func() bool { return true })
 	job := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 
 	leg := func(id string, change func()) render.TurnChangesView {

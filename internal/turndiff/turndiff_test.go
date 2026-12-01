@@ -37,6 +37,7 @@ func write(t *testing.T, dir, rel, content string) {
 type fixture struct {
 	svc      *Service
 	projects map[string]string
+	on       *bool
 }
 
 func newFixture(t *testing.T) fixture {
@@ -51,11 +52,12 @@ func newFixture(t *testing.T) fixture {
 	gitIn(t, repo, "add", "-A")
 	gitIn(t, repo, "commit", "-qm", "base")
 	projects := map[string]string{"repo": repo, "plain": t.TempDir()}
+	on := true
 	svc := New(t.TempDir(), func(name string) (string, bool) {
 		dir, ok := projects[name]
 		return dir, ok
-	})
-	return fixture{svc: svc, projects: projects}
+	}, func() bool { return on })
+	return fixture{svc: svc, projects: projects, on: &on}
 }
 
 var job = time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -94,6 +96,50 @@ func TestALegKeepsWhatChangedBetweenItsStartAndTheReport(t *testing.T) {
 	}
 	if _, err := f.svc.Get("assistant-2", "msg-1"); err != ErrNotFound {
 		t.Fatal("another assistant reads the turn")
+	}
+}
+
+func TestSwitchedOffNothingIsTakenAndKeptTurnsWaitForTheSwitch(t *testing.T) {
+	f := newFixture(t)
+	repo := f.projects["repo"]
+	kept := Leg{Owner: "assistant-1", Terminal: "coder-1", Job: job}
+	f.svc.Begin(kept, f.svc.Take("repo"))
+	write(t, repo, "keep.txt", "kept\n")
+	f.svc.Finish(kept, "msg-1")
+
+	*f.on = false
+	if snap := f.svc.Take("repo"); snap.Tree != "" || !snap.At.IsZero() {
+		t.Fatalf("switched off a snapshot was taken: %+v", snap)
+	}
+	if len(f.svc.Summaries("assistant-1")) != 0 {
+		t.Fatal("switched off a kept turn shows")
+	}
+	if _, err := f.svc.Get("assistant-1", "msg-1"); err != ErrNotFound {
+		t.Fatal("switched off a kept turn answers")
+	}
+	leg := Leg{Owner: "assistant-1", Terminal: "coder-2", Job: job}
+	f.svc.Begin(leg, Snapshot{Project: "repo", Tree: "abc", At: job})
+	if f.svc.Started(leg) {
+		t.Fatal("switched off a leg was opened")
+	}
+
+	*f.on = true
+	open := Leg{Owner: "assistant-1", Terminal: "coder-3", Job: job}
+	f.svc.Begin(open, f.svc.Take("repo"))
+	*f.on = false
+	write(t, repo, "keep.txt", "while off\n")
+	f.svc.Finish(open, "msg-2")
+	if f.svc.Started(open) {
+		t.Fatal("a report while off left its leg open, the next one would count both")
+	}
+
+	*f.on = true
+	sums := f.svc.Summaries("assistant-1")
+	if sums["msg-1"].Files != 1 {
+		t.Fatal("the turn kept before the switch went off is gone")
+	}
+	if _, ok := sums["msg-2"]; ok {
+		t.Fatal("a report while off kept a turn")
 	}
 }
 

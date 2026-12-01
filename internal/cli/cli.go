@@ -539,7 +539,7 @@ func runServe(opts serveOptions) error {
 	turns := turndiff.New(filepath.Join(cfg.StateDir, "turn-changes"), func(name string) (string, bool) {
 		p, err := projectRepo.FindByName(name)
 		return p.Path, err == nil
-	})
+	}, func() bool { return settingsStore.Get(turndiff.SettingKey) == "on" })
 	conversations.BeforeReport(func(job assistant.Job, messageID string) {
 		turns.Finish(turndiff.Leg{Owner: job.Owner, Terminal: job.Terminal, Job: job.CreatedAt}, messageID, job.MovedFrom)
 	})
