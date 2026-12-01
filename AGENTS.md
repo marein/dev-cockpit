@@ -260,6 +260,8 @@ The layers are listed top down, a layer imports only the layers below it.
    extension itself, zipped per browser with `browser`,
    `@dc/browser-context` and `@dc/filter`),
    `update`, `askpass`, `sshagent`, `activity`, `hostinfo`, `terminalstate`,
+   `turndiff` (what a steered coder changed per leg of its job, kept under
+   the job's report),
    `cost` (one ledger for every coder CLI, one source per CLI under it,
    `claude`, and the list prices by provider and model in `cost/price`) and
    `forge` (the forge a project's origin lives on, one subpackage per

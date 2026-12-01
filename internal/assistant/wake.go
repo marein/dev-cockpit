@@ -231,6 +231,9 @@ func (s *Service) killChecks(terminal string) {
 // are two files as well, and the process may have died between them, so such
 // a report is rung for again, under its id: whoever rings holds it once.
 func (s *Service) recordWake(job Job, messageID string, verdict Verdict, text, model string) string {
+	if s.beforeReport != nil {
+		s.beforeReport(job, messageID)
+	}
 	s.mu.Lock()
 	c, ok := s.store.Load(job.Owner)
 	if !ok {

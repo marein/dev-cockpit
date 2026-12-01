@@ -1,0 +1,65 @@
+/* The changes under a job's report: one summary row, a tree of folders and
+   files, and a file's diff as text, its lines tinted by their mark alone.
+   Rows are tall enough to tap on a phone, a long line scrolls inside the
+   diff and never widens the thread. */
+.dc-turn-changes > summary,
+.dc-turn-tree summary { list-style: none; }
+.dc-turn-changes > summary::-webkit-details-marker,
+.dc-turn-tree summary::-webkit-details-marker { display: none; }
+
+.dc-turn-row {
+  display: flex;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2rem;
+  padding: 0 .25rem;
+  border-radius: var(--tblr-border-radius);
+  cursor: pointer;
+  user-select: none;
+}
+.dc-turn-row:hover { background: var(--tblr-bg-surface-secondary); }
+.dc-turn-chevron { transition: transform .15s ease; }
+details[open] > summary > .dc-turn-chevron { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .dc-turn-chevron { transition: none; }
+}
+
+.dc-turn-changes {
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  padding: .125rem .25rem;
+}
+.dc-turn-body { padding: .25rem 0 .25rem .25rem; }
+.dc-turn-tree .dc-turn-tree { padding-left: .875rem; }
+.dc-turn-counts { font-family: var(--tblr-font-monospace); font-size: .75rem; white-space: nowrap; }
+
+.dc-turn-status {
+  width: 1.125rem;
+  text-align: center;
+  font-family: var(--tblr-font-monospace);
+  font-size: .75rem;
+  font-weight: 600;
+  color: var(--tblr-secondary);
+}
+.dc-turn-A { color: var(--tblr-green); }
+.dc-turn-M, .dc-turn-T { color: var(--tblr-yellow); }
+.dc-turn-D { color: var(--tblr-red); }
+.dc-turn-R, .dc-turn-C { color: var(--tblr-blue); }
+
+.dc-turn-diff {
+  margin: .125rem 0 .375rem 1.5rem;
+  border: 1px solid var(--tblr-border-color);
+  border-radius: var(--tblr-border-radius);
+  overflow-x: auto;
+  font-family: var(--tblr-font-monospace);
+  font-size: .75rem;
+  line-height: 1.45;
+}
+.dc-turn-lines { display: inline-block; min-width: 100%; }
+.dc-turn-line { display: block; white-space: pre; padding: 0 .5rem; }
+.dc-turn-add { background-color: rgba(var(--tblr-green-rgb), .12); }
+.dc-turn-del { background-color: rgba(var(--tblr-red-rgb), .12); }
+.dc-turn-hunk { color: var(--tblr-secondary); background-color: var(--tblr-bg-surface-secondary); }
+.dc-turn-meta { padding: .25rem .5rem; color: var(--tblr-secondary); white-space: normal; }
+[data-bs-theme="dark"] .dc-turn-add { background-color: rgba(var(--tblr-green-rgb), .2); }
+[data-bs-theme="dark"] .dc-turn-del { background-color: rgba(var(--tblr-red-rgb), .2); }

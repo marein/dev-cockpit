@@ -43,6 +43,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/sshagent"
+	"github.com/marein/dev-cockpit/internal/turndiff"
 	"github.com/marein/dev-cockpit/internal/update"
 	"github.com/marein/dev-cockpit/internal/voice"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -189,6 +190,7 @@ type Server struct {
 	// forgeHeads where the branches its poller keeps were last pushed.
 	forge      *forge.Service
 	forgeHeads *forgeHeads
+	turns      *turndiff.Service
 	// forgePublishMu holds one publish of line comments at a time, so a
 	// comment two of them name is posted once.
 	forgePublishMu sync.Mutex

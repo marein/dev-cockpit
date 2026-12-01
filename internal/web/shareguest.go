@@ -294,7 +294,8 @@ var neverTrees = []string{
 
 // guestAssistantReads are the reads of the assistants' tree a link reaches,
 // each a GET: the area's entry, the conversation, its stream, the files the
-// messages link, the lists of its projects, jobs and triggers, a project
+// messages link, the changes under a job's report, the lists of its
+// projects, jobs and triggers, a project
 // opened in that list and the diff of a file it lists. Everything
 // else of it, the memory, the trigger forms, the drafts, the uploads, the
 // model picks and the speech, stays the owner's like the rest of the trees
@@ -302,7 +303,7 @@ var neverTrees = []string{
 // keeps the git of the projects tab polled.
 var (
 	guestAssistantReads = []string{
-		"/assistants", "/assistants/:id", "/assistants/:id/stream", "/assistants/:id/media/*path",
+		"/assistants", "/assistants/:id", "/assistants/:id/stream", "/assistants/:id/media/*path", assistantTurnChangesPath,
 		assistantProjectsPath, assistantProjectViewPath, assistantProjectDiffPath, assistantJobsPath, assistantTriggersPath,
 	}
 	guestAssistantPolls = []string{assistantProjectsWatchPath}
@@ -414,6 +415,7 @@ func (s *Server) registerShareRoutes(r *gin.Engine) {
 	g.read(http.MethodGet, "/assistants/:id", s.guestAssistant, s.handleShareAssistant)
 	g.read(http.MethodGet, "/assistants/:id/stream", s.guestAssistant, s.handleShareAssistantStream)
 	g.read(http.MethodGet, "/assistants/:id/media/*path", s.guestAssistant, s.handleShareAssistantMedia)
+	g.read(http.MethodGet, assistantTurnChangesPath, s.guestAssistant, s.handleShareAssistantTurnChanges)
 
 	shell := s.guestTerminal("shell")
 	g.read(http.MethodGet, "/shells/:id", shell, s.handleShellAttach)

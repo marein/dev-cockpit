@@ -215,6 +215,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// one answer spoken, synthesized per request.
 	auth.POST("/assistants/:id/stt", s.handleAssistantSTT)
 	auth.GET("/assistants/:id/messages/:messageId/audio", s.handleAssistantMessageAudio)
+	auth.GET(assistantTurnChangesPath, s.handleAssistantTurnChanges)
 	auth.GET("/assistants/:id/media/*path", s.handleAssistantMedia)
 	// The @ of a message box: the projects as rows, then one project's files
 	// out of the quick open index, each with the text that names it.

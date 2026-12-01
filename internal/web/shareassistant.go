@@ -368,6 +368,7 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, linked map[st
 	paths.allowed = func(name string) bool { return slices.Contains(on, name) }
 	linkChatViews(views, paths.linkedText)
 	linkChatViews(views, newCoderLinker(s.guestShownCoders(g), g.base).linkedText)
+	s.attachTurnChanges(inst.ID, g.base, views)
 	return views
 }
 
