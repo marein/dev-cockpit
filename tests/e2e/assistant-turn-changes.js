@@ -183,6 +183,8 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       assert(rows.filter((r) => r.folder).every((r) => r.open), "a folder stands closed");
       assert(rows.filter((r) => !r.folder).every((r) => !r.open), "a file stands open");
       assert(!rows.some((r) => /dirty/.test(r.path)), "what was dirty before the job counts");
+      const hidden = await page.evaluate((s) => ({ marks: document.querySelectorAll(`${s} [data-turn-hidden]`).length, text: document.querySelector(`${s} [data-turn-tree]`).innerText }), report());
+      assert(hidden.marks === 0 && !/counted but not listed/.test(hidden.text), `a tree that lists every file reads ${JSON.stringify(hidden)}`);
       const statuses = Object.fromEntries(rows.filter((r) => !r.folder).map((r) => [r.path, r.status]));
       assert(statuses["docs/manual.md"] === "renamed" && statuses["old.txt"] === "deleted" && statuses["src/app.js"] === "modified" && statuses["src/lib/deep/util.js"] === "added",
         `the statuses read ${JSON.stringify(statuses)}`);
@@ -287,6 +289,7 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       await guest.page.waitForSelector(`${report()} [data-turn-tree]`, { timeout: 10000 });
       const rows = await treeOf(guest.page, report());
       assert(rows.filter((r) => !r.folder).length === 5, `the guest's tree reads ${JSON.stringify(rows)}`);
+      assert(await guest.page.locator(`${report()} [data-turn-hidden]`).count() === 0, "the guest's tree that lists every file says some are not listed");
       await guest.page.click(`${report()} [data-turn-file="src/app.js"] > summary`);
       await guest.page.waitForFunction((s) => document.querySelector(`${s} [data-turn-file="src/app.js"] [data-turn-diff]`)?.checkVisibility(), report(), { timeout: 5000 });
       const outside = gfx.requests.filter((r) => { const p = r.split(" ")[1]; return !p.startsWith(`${base}/`) && p !== base && !/^\/(js|css)\//.test(p) && !/^\/[\w.-]+\.(svg|png|json)$/.test(p); });

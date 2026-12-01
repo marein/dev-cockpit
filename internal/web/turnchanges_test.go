@@ -151,3 +151,81 @@ func TestTheTreeFoldsLoneFoldersAndSumsTheirCounts(t *testing.T) {
 		t.Fatal(line)
 	}
 }
+
+func TestTheTreeCountsOnlyTheFilesTheKeptTurnLeftOut(t *testing.T) {
+	repo := t.TempDir()
+	gitAt(t, repo, "init", "-q")
+	gitAt(t, repo, "config", "user.email", "t@example.com")
+	gitAt(t, repo, "config", "user.name", "t")
+	gitAt(t, repo, "config", "commit.gpgsign", "false")
+	put := func(rel, content string) {
+		t.Helper()
+		full := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("cart.go", "package cart\n\nfunc Total() int { return 0 }\n")
+	put("price.go", "package cart\n\nconst Tax = 19\n")
+	put("old/name.go", "package cart\n\nfunc Name() string { return \"cart\" }\n")
+	gitAt(t, repo, "add", "-A")
+	gitAt(t, repo, "commit", "-qm", "base")
+	turns := turndiff.New(t.TempDir(), func(string) (string, bool) { return repo, true })
+	job := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	leg := func(id string, change func()) render.TurnChangesView {
+		t.Helper()
+		l := turndiff.Leg{Owner: "assistant-1", Terminal: "coder-1", Job: job}
+		turns.Begin(l, turns.Take("app"))
+		change()
+		turns.Finish(l, id)
+		turn, err := turns.Get("assistant-1", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn.Summary != turns.Summaries("assistant-1")[id] {
+			t.Fatalf("the kept turn reads %+v, the index %+v", turn.Summary, turns.Summaries("assistant-1")[id])
+		}
+		return render.NewTurnChangesView(turn)
+	}
+
+	view := leg("rename", func() {
+		put("new/name.go", "package cart\n\nfunc Name() string { return \"cart\" }\n")
+		if err := os.RemoveAll(filepath.Join(repo, "old")); err != nil {
+			t.Fatal(err)
+		}
+		put("cart.go", "package cart\n\nfunc Total() int { return 1 }\n")
+		put("price.go", "package cart\n\nconst Tax = 7\n")
+	})
+	if view.Hidden != 0 {
+		t.Fatalf("a turn of 3 listed files with a rename hides %d", view.Hidden)
+	}
+
+	view = leg("add", func() {
+		put("coupon.go", "package cart\n")
+		put("cart.go", "package cart\n\nfunc Total() int { return 2 }\n")
+	})
+	if view.Hidden != 0 {
+		t.Fatalf("a turn of 2 listed files hides %d", view.Hidden)
+	}
+
+	view = leg("capped", func() {
+		for i := 0; i < 302; i++ {
+			put(filepath.Join("many", strings.Repeat("f", 1+i/26)+string(rune('a'+i%26))+".txt"), "x\n")
+		}
+	})
+	listed := 0
+	for _, node := range view.Nodes {
+		listed += len(node.Children)
+	}
+	if view.Hidden != 2 || listed != 300 {
+		t.Fatalf("a turn of 302 files lists %d and hides %d", listed, view.Hidden)
+	}
+
+	if hidden := render.NewTurnChangesView(turndiff.Turn{Files: []turndiff.File{{Path: "a"}, {Path: "b"}}}).Hidden; hidden != 0 {
+		t.Fatalf("a turn that counts fewer files than it lists hides %d", hidden)
+	}
+}

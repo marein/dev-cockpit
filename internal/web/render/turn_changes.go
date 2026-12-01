@@ -28,7 +28,8 @@ func (v ChatChangesView) Line() string {
 }
 
 // TurnChangesView is assistant_turn_changes.gohtml, the tree of a turn.
-// Hidden counts the files the turn counted but does not list.
+// Hidden counts the files the turn counted but does not list, never below
+// zero for a turn kept without its count.
 type TurnChangesView struct {
 	Nodes  []TurnNode
 	Hidden int
@@ -73,7 +74,7 @@ func NewTurnChangesView(turn turndiff.Turn) TurnChangesView {
 		at.Children = append(at.Children, fileNode(f, parts[len(parts)-1]))
 	}
 	sum(root)
-	return TurnChangesView{Nodes: compact(root.Children), Hidden: turn.Summary.Files - len(turn.Files)}
+	return TurnChangesView{Nodes: compact(root.Children), Hidden: max(0, turn.Summary.Files-len(turn.Files))}
 }
 
 func folder(parent *TurnNode, name, path string) *TurnNode {

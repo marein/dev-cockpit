@@ -87,9 +87,10 @@ type Summary struct {
 }
 
 // Turn is what one leg changed. Summary counts every file, Files holds the
-// first maxFiles of them.
+// first maxFiles of them. Summary stands under its own key, embedded flat its
+// files count would share the key of the list and be dropped.
 type Turn struct {
-	Summary
+	Summary `json:"summary"`
 	Project string    `json:"project"`
 	At      time.Time `json:"at"`
 	Files   []File    `json:"files"`
