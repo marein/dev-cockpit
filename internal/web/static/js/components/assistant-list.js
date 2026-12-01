@@ -1,3 +1,4 @@
+import { deferred, filled } from "@dc/deferred";
 import { syncAnimations } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { getText, postForm, postJSON, ensureOk } from "@dc/http";
@@ -38,7 +39,8 @@ class AssistantList extends HTMLElement {
     // A list of coders draws their sessions, which move by their own signals.
     const follows = (this.getAttribute("follow") || "").split(" ").filter(Boolean);
     for (const type of follows) onServerEvent(type, () => void this.refresh(), { signal: this.ac.signal });
-    if (follows.some(missedServerEvent)) void this.refresh();
+    this.deferring = deferred(this, () => this.refresh());
+    if (!this.deferring && follows.some(missedServerEvent)) void this.refresh();
     this.addEventListener("submit", (event) => void this.onAction(event), { signal: this.ac.signal });
     this.addEventListener("click", (event) => {
       const older = event.target.closest("[data-assistant-older]");
@@ -82,9 +84,11 @@ class AssistantList extends HTMLElement {
     this.revealActive(true);
     this.dropGonePlaces();
     if (this.hasAttribute("pane")) {
+      const waits = this.querySelector(":scope > [data-assistant-body] [data-deferred-wait]");
       this.place = assistantPlace(this, {
         older: () => this.foldOlder(true),
         project: (back) => this.openProject(back.name, back.section, back),
+        filled: waits ? () => filled(this) : null,
       });
     }
   }
@@ -171,11 +175,10 @@ class AssistantList extends HTMLElement {
     document.addEventListener("shown.bs.tab", () => back(true), { signal });
     this.sheet?.addEventListener("shown.bs.offcanvas", () => back(false), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
-    // A page renders its cards before git read them, so it never waits on a
-    // large working copy: the list pulls the read once it stands.
-    const missed = ["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent);
-    if (missed || this.querySelector(":scope > [data-assistant-body][data-assistant-projects-pending]")) void this.refresh();
-    if (missed) void this.refreshView();
+    if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
+      if (!this.deferring) void this.refresh();
+      void this.refreshView();
+    }
     void this.renewWatch();
     void this.threads.draw();
   }

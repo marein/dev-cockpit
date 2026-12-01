@@ -114,7 +114,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 	}
 	base := guestAssistantURL(g, inst.ID)
 	linked := map[string]bool{}
-	jobs, older := s.guestJobViews(g, inst.ID, false)
+	jobs, _ := s.guestJobViews(g, inst.ID, false)
 	data := render.GuestAssistantData{
 		Page:            s.page(c, title, "assistants"),
 		ID:              inst.ID,
@@ -124,9 +124,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		Messages:        s.guestChatViews(g, inst, linked),
 		Ctx:             s.guestAssistantsCtx(g, "/assistants/"+inst.ID),
 		Running:         activity.Mark(s.assistants.RunningSince(inst.ID)),
-		Jobs:            jobs,
 		JobsOpen:        openJobs(jobs),
-		JobsOlder:       older,
 		JobsListURL:     g.base + assistantJobsPath + "?assistant=" + url.QueryEscape(inst.ID),
 		Triggers:        s.guestTriggersData(g, inst.ID, false),
 		TriggersListURL: g.base + assistantTriggersPath + "?assistant=" + url.QueryEscape(inst.ID),

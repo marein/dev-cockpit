@@ -112,7 +112,7 @@ func (s *Server) projectFileDiff(ctx context.Context, owner, name, list, path st
 	}
 	unread := errors.New("git did not answer.")
 	repo := git.New(p.Path)
-	read, listed, err := projectChangeList(ctx, p, list)
+	read, listed, err := s.projectChangeList(ctx, p, list)
 	if err != nil {
 		return projectDiff{}, http.StatusBadGateway, unread
 	}
@@ -209,7 +209,7 @@ func irregularFile(root, rel string) bool {
 // list and where the view lists no file: a project without a repository of
 // its own, one below the root of another repository included, a repository
 // without a commit, and a pair that has no comparison.
-func projectChangeList(ctx context.Context, p project.Project, list string) (git.Comparison, bool, error) {
+func (s *Server) projectChangeList(ctx context.Context, p project.Project, list string) (git.Comparison, bool, error) {
 	if !p.GitRepo {
 		return git.Comparison{}, false, nil
 	}
@@ -221,7 +221,11 @@ func projectChangeList(ctx context.Context, p project.Project, list string) (git
 	default:
 		return git.Comparison{}, false, nil
 	}
-	read, err := git.New(p.Path).Since(ctx)
+	got := s.projectGit.read(ctx, p)
+	if !got.ok {
+		return git.Comparison{}, false, git.ErrNoAnswer
+	}
+	read, err := got.since, got.err
 	switch {
 	case errors.Is(err, git.ErrNoSplit), errors.Is(err, git.ErrRevision):
 		return git.Comparison{}, false, nil

@@ -21,8 +21,10 @@ const { execFileSync } = require("child_process");
 // turn, the news dot, read by opening the coder. Closed rows past the newest
 // three stand behind "Show N older coders", which reads "Show fewer coders"
 // while they stand.
-// The page opens before git answered: a repository's card reads "reading
-// git…" until the aside's one pull fills it.
+// The page opens before git answered: the aside's two lists and the hidden
+// switcher are secondary regions (@dc/deferred), a repository's card reads
+// "reading git…" and the Coders tab holds its count and a spinner, and the
+// three pull side by side once the page stands, none waiting for another.
 // The tab's count stays hidden while no project needs the user. A project
 // opened in the aside leads back with "Projects", never underlined, its
 // keyboard focus ringed. A changed file, a commit and a checkout made on disk
@@ -281,7 +283,7 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       return `${REPO} on work +1 -0, ${PLAIN} without git, 3 of 4 closed rows shown`;
     });
 
-    await run("the page opens before git answered, its cards reading until the aside's pull fills them", async () => {
+    await run("the page opens before git answered, its secondary regions pulling side by side until they fill", async () => {
       const LIST = new RegExp(`/assistants/projects\\?assistant=${owner}`);
       let pulls = 0;
       let release = () => {};
@@ -291,15 +293,34 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
         await held;
         await route.continue();
       };
+      const asked = [];
+      const note = (request) => {
+        const url = request.url();
+        if (/\/assistants\/jobs\?assistant=|\/terminal-tabs\?path=/.test(url)) asked.push(url);
+      };
       await page.route(LIST, hold);
+      page.on("request", note);
       try {
         await openPage(page, owner);
         const served = await page.evaluate(() => fetch(location.pathname, { cache: "no-store" }).then((r) => r.text()));
-        assert(served.includes("data-assistant-projects-pending") && !served.includes("data-assistant-project-branch"),
+        assert(served.includes("data-assistant-projects-list deferred>") && !served.includes("data-assistant-project-branch"),
           "the page answered with git read or without the mark for the pull");
+        assert(served.includes("data-assistant-jobs-list deferred>") && !served.includes("data-assistant-job=") && served.includes("<terminal-tabs hidden deferred"),
+          "the page answered with the coders or the switcher's rows");
         const end = Date.now() + 10000;
         while (pulls === 0 && Date.now() < end) await sleep(50);
         assert(pulls >= 1, "the aside never pulled its cards");
+        const others = await page.waitForFunction(() => {
+          const coders = document.querySelector("#assistant-coders");
+          const strip = document.querySelector("terminal-tabs[hidden]");
+          return coders && !coders.hasAttribute("deferred") && coders.querySelector("[data-assistant-job]") && strip && !strip.hasAttribute("deferred") && strip.querySelector("[data-tabs-new]")
+            ? { rows: coders.querySelectorAll("[data-assistant-job]").length, wait: coders.querySelectorAll("[data-deferred-wait]").length } : null;
+        }, null, { timeout: 10000 }).then((handle) => handle.jsonValue());
+        assert(others.rows >= 1 && others.wait === 0, `the coders tab filled as ${JSON.stringify(others)}`);
+        assert(asked.some((url) => url.includes("/assistants/jobs?assistant=")) && asked.some((url) => url.includes("/terminal-tabs?path=")),
+          `the other regions did not pull while the cards' pull was held: ${asked.join(", ")}`);
+        const projectsList = await page.evaluate(() => document.querySelector("#assistant-projects").hasAttribute("deferred"));
+        assert(projectsList, "the cards' region lost its mark before its pull answered");
         const reading = await page.evaluate(({ repo, plain }) => {
           const at = (name) => document.querySelector(`#assistant-projects [data-assistant-project="${name}"]`);
           const mark = at(repo)?.querySelector("[data-assistant-project-pending]");
@@ -318,14 +339,15 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
         release();
         const repo = await until(page, REPO, (c) => c.branch === "work", "the pull did not fill the card");
         assert(repo.ahead === "1" && repo.behind === "0" && repo.changed === "0", `the filled card reads ${JSON.stringify(repo)}`);
-        const left = await page.evaluate(() => [...document.querySelectorAll("#assistant-projects [data-assistant-project-pending], #assistant-projects [data-assistant-projects-pending]")].length);
+        const left = await page.evaluate(() => [...document.querySelectorAll("#assistant-projects [data-assistant-project-pending], #assistant-projects[deferred]")].length);
         assert(left === 0, `${left} reading marks stayed after the pull`);
         const after = pulls;
         await sleep(1500);
         assert(pulls === after, `the aside kept pulling: ${after} then ${pulls}`);
-        return `pulled ${pulls} times, the card read work +1 -0 after it`;
+        return `pulled ${pulls} times, the card read work +1 -0 after it, the coders and the switcher filled meanwhile`;
       } finally {
         release();
+        page.off("request", note);
         await page.unroute(LIST, hold);
       }
     });

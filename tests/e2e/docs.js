@@ -8,7 +8,7 @@ const { assert, BASE } = L;
 // list column and as one section each on the work surface, a list group of
 // title/description rows per section. Built from Tabler components only.
 
-const TOPICS = ["navigation", "terminals", "editor", "docker", "browser", "notifications", "push", "settings"];
+const TOPICS = ["navigation", "terminals", "editor", "docker", "browser", "notifications", "push", "settings", "loading"];
 
 const docsText = (page) => page.locator(".dc-work-body").evaluate((el) => el.textContent);
 
@@ -99,5 +99,42 @@ L.runFeature("DOCS", async ({ page, run }) => {
     assert(JSON.stringify(seen.heads) === JSON.stringify(["Chrome and Edge", "Firefox", "Safari", "Setup"]), `the blocks are ${JSON.stringify(seen.heads)}`);
     assert(JSON.stringify(seen.bold) === JSON.stringify(["The extension is not signed, signing can be added if it is wanted."]), `the bold text is ${JSON.stringify(seen.bold)}`);
     assert(!/Xcode|developer account|addons\.mozilla\.org/.test(await docsText(page)), "the docs still explain signing");
+  });
+
+  await run("how a page loads draws its before and after as inline diagrams in the page's colors, loading nothing", async () => {
+    const fetched = [];
+    page.on("request", (request) => fetched.push(request.url()));
+    await page.goto(`${BASE}/docs#loading`, { waitUntil: "load" });
+    const seen = await page.evaluate(() => {
+      const topic = document.querySelector("section#loading");
+      const rows = [...topic.querySelectorAll(".list-group-item")];
+      const svg = (title) => rows.find((row) => row.querySelector(".dc-docs-item-head").textContent.trim() === title)?.querySelector("svg");
+      const read = (node) => {
+        if (!node) return null;
+        const box = node.getBoundingClientRect();
+        const label = node.querySelector("text");
+        return {
+          width: box.width,
+          height: box.height,
+          external: [...node.querySelectorAll("[href], [src], image, use, script, foreignObject")].length,
+          texts: [...node.querySelectorAll("text")].map((text) => text.textContent),
+          ink: label && getComputedStyle(label).fill,
+          paper: getComputedStyle(document.body).color,
+        };
+      };
+      return { before: read(svg("Before")), after: read(svg("Now")) };
+    });
+    for (const [name, diagram] of Object.entries(seen)) {
+      assert(diagram, `the ${name} diagram is missing`);
+      assert(diagram.width > 300 && diagram.height > 100, `the ${name} diagram is ${diagram.width}x${diagram.height}`);
+      assert(diagram.external === 0, `the ${name} diagram refers to something outside it`);
+      assert(diagram.ink === diagram.paper, `the ${name} diagram's names wear ${diagram.ink}, the page ${diagram.paper}`);
+    }
+    assert(seen.before.texts.some((text) => text.includes("git")) && seen.before.texts.includes("the page swaps only now"), `before reads ${JSON.stringify(seen.before.texts)}`);
+    for (const want of ["GET /assistants/projects", "GET /assistants/jobs", "GET /terminal-tabs", "fingerprint held: no git", "one read per round"]) {
+      assert(seen.after.texts.includes(want), `the after diagram lacks ${want}: ${JSON.stringify(seen.after.texts)}`);
+    }
+    const foreign = fetched.filter((url) => !url.startsWith(BASE) && !url.includes("cdn.jsdelivr.net") && !url.startsWith("data:"));
+    assert(!foreign.length, `the docs fetched ${foreign.join(", ")}`);
   });
 });

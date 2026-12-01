@@ -288,4 +288,57 @@ func TestFingerprintMovedComparesBothParts(t *testing.T) {
 	if !base.Moved(Fingerprint{Base: "z", Worktree: "b"}) {
 		t.Fatal("a moved base is not reported")
 	}
+	if !base.Moved(Fingerprint{Base: "a", Worktree: "b", From: "m"}) {
+		t.Fatal("a moved main branch is not reported")
+	}
+}
+
+// What a branch brought since the main branch moves when main moves, with
+// HEAD and the working copy standing still: a pull of main in another
+// checkout, a fetch that moves origin's branch. The fingerprint carries main's
+// commit, so a cache keyed by it reads that branch again.
+func TestGlanceCarriesTheMainBranchAndTheSummaryOfOneStatus(t *testing.T) {
+	dir := t.TempDir()
+	compareRepo(t, dir)
+	runGit(t, dir, "switch", "-q", "feature")
+	writeAt(t, dir, "loose.txt", "untracked\n")
+	repo := New(dir)
+	ctx := context.Background()
+
+	glance, ok := repo.Glance(ctx)
+	if !ok || !glance.Repo {
+		t.Fatalf("a repository answers: %v %+v", ok, glance)
+	}
+	if glance.Print.From != gitOut(t, dir, "rev-parse", "main") || glance.Print.Base != gitOut(t, dir, "rev-parse", "HEAD") {
+		t.Fatalf("the fingerprint names main's commit and HEAD: %+v", glance.Print)
+	}
+	summary, _ := repo.Summary(ctx)
+	if glance.Summary != summary || summary.Branch.Name != "feature" || summary.Changed != 1 {
+		t.Fatalf("the glance's summary is Summary's: %+v %+v", glance.Summary, summary)
+	}
+	if print, _ := repo.Fingerprint(ctx); print != glance.Print {
+		t.Fatalf("Fingerprint is the glance's: %+v %+v", print, glance.Print)
+	}
+
+	runGit(t, dir, "branch", "-f", "main", "HEAD")
+	moved, _ := repo.Fingerprint(ctx)
+	if !moved.Moved(glance.Print) || moved.Base != glance.Print.Base || moved.Worktree != glance.Print.Worktree {
+		t.Fatalf("main moving moves the fingerprint and nothing else: %+v %+v", moved, glance.Print)
+	}
+}
+
+// Without a main branch there is nothing a branch is measured against, which
+// is an answer like any other.
+func TestGlanceWithoutAMainBranchHasNoFrom(t *testing.T) {
+	dir := t.TempDir()
+	commitRepo(t, dir)
+	runGit(t, dir, "symbolic-ref", "HEAD", "refs/heads/work")
+	writeAt(t, dir, "a.txt", "one\n")
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", "first")
+
+	glance, ok := New(dir).Glance(context.Background())
+	if !ok || !glance.Repo || glance.Print.From != "" || glance.Print.Base == "" {
+		t.Fatalf("no main branch: %v %+v", ok, glance)
+	}
 }

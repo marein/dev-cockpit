@@ -451,7 +451,10 @@ func TestAGuestReadsTheJobsAndTriggersOfItsAssistantAlone(t *testing.T) {
 			}
 		}
 	}
-	for name, html := range map[string]string{"page": page, "jobs": jobsList} {
+	if !strings.Contains(page, "data-assistant-jobs-list deferred>") || strings.Contains(page, "data-assistant-job=") {
+		t.Fatal("the guest's page does not leave its jobs to the list's own pull")
+	}
+	for name, html := range map[string]string{"jobs": jobsList} {
 		for _, want := range []string{`data-assistant-job="own-shop"`, `data-assistant-job="own-blog"`, `href="` + base + `/projects/shop/editor"`} {
 			if !strings.Contains(html, want) {
 				t.Fatalf("the guest's %s lacks %s", name, want)

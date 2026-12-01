@@ -617,6 +617,7 @@ func DocsTopics() []DocsTopic {
 		docsForgeTopic(),
 		docsSharingTopic(),
 		docsPluginsTopic(),
+		docsLoadingTopic(),
 		{
 			Key:      "settings",
 			Title:    "Settings and data",

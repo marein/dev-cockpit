@@ -65,7 +65,6 @@ func (s *Server) handleAssistantsEntry(c *gin.Context) {
 		Path:       "/assistants",
 		Coders:     s.assistantCoderOptions(),
 		NewCoderID: s.assistantLastCoderID(),
-		JobsURL:    assistantJobsPath,
 		PostURL:    "/assistants/new",
 	}
 	data.Ctx = s.assistantCtxData(c, data.Path, "assistant-ctx-new")
@@ -210,7 +209,7 @@ func (s *Server) assistantData(current assistant.Instance, all bool) render.Assi
 	base := "/assistants/" + current.ID
 	messages, earlier, allURL := assistantWindow(s.assistantMessageViews(current, blocked != ""), base, all)
 	s.linkOwnerChat(messages, current.ID)
-	jobs, olderJobs := s.assistantJobViews(current.ID, false)
+	jobs, _ := s.assistantJobViews(current.ID, false)
 	// Every assistant has a stream of its own, however many of them are open at
 	// once.
 	streamURL := base + "/stream"
@@ -232,10 +231,7 @@ func (s *Server) assistantData(current assistant.Instance, all bool) render.Assi
 		Running:         activity.Mark(s.assistants.RunningSince(current.ID)),
 		Blocked:         blocked,
 		NewCoderID:      s.assistantNewCoderID(current),
-		Jobs:            jobs,
 		JobsOpen:        openJobs(jobs),
-		JobsOlder:       olderJobs,
-		JobsURL:         assistantJobsPath,
 		JobsListURL:     assistantJobsPath + "?assistant=" + url.QueryEscape(current.ID),
 		TriggersListURL: assistantTriggersPath + "?assistant=" + url.QueryEscape(current.ID),
 		TriggersNewURL:  assistantTriggersPath + "?form=new&assistant=" + url.QueryEscape(current.ID),

@@ -409,20 +409,50 @@ func (r *Repo) DefaultCompare(ctx context.Context) ComparePreset {
 // remote tracking branch itself when it does not, else a local main or
 // master. Empty when nothing of that exists.
 func (r *Repo) mainBranch(ctx context.Context) string {
-	if out, err := r.run(ctx, []string{"symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"}, nil); err == nil {
-		remote := strings.TrimSpace(string(out))
-		if remote != "" {
-			local := strings.TrimPrefix(remote, "origin/")
-			if _, err := r.run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + local}, nil); err == nil {
-				return local
-			}
-			return remote
+	main, _ := r.mainRef(ctx)
+	return main.name
+}
+
+// branchRef is a branch by its name and the commit it points at.
+type branchRef struct {
+	name string
+	sha  string
+}
+
+// mainRef is mainBranch with its commit, empty where the branch names none.
+// The error says git did not answer, which is no answer about the branch.
+func (r *Repo) mainRef(ctx context.Context) (branchRef, error) {
+	out, err := r.run(ctx, []string{"symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"}, nil)
+	if errors.Is(err, ErrNoAnswer) {
+		return branchRef{}, err
+	}
+	if remote := strings.TrimSpace(string(out)); err == nil && remote != "" {
+		local := strings.TrimPrefix(remote, "origin/")
+		sha, err := r.refSHA(ctx, "refs/heads/"+local)
+		if err != nil || sha != "" {
+			return branchRef{name: local, sha: sha}, err
 		}
+		sha, err = r.refSHA(ctx, "refs/remotes/"+remote)
+		return branchRef{name: remote, sha: sha}, err
 	}
 	for _, name := range []string{"main", "master"} {
-		if _, err := r.run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + name}, nil); err == nil {
-			return name
+		sha, err := r.refSHA(ctx, "refs/heads/"+name)
+		if err != nil || sha != "" {
+			return branchRef{name: name, sha: sha}, err
 		}
 	}
-	return ""
+	return branchRef{}, nil
+}
+
+// refSHA is the commit a full ref points at, empty where the ref does not
+// exist.
+func (r *Repo) refSHA(ctx context.Context, ref string) (string, error) {
+	out, err := r.run(ctx, []string{"rev-parse", "--verify", "--quiet", ref}, nil)
+	switch {
+	case errors.Is(err, ErrNoAnswer):
+		return "", err
+	case err != nil:
+		return "", nil
+	}
+	return strings.TrimSpace(string(out)), nil
 }

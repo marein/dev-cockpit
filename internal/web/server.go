@@ -94,6 +94,9 @@ type Server struct {
 	// gitWatchers keeps the editor's per-project git poller alive only while a
 	// client says it is watching.
 	gitWatchers *gitWatchers
+	// projectGit keeps the aside's git read of every working copy under the
+	// fingerprint it was read at, for every tab and request alike.
+	projectGit projectGitCache
 	// fileWatchers keeps the editor's per-project file tick alive only while a
 	// client says it is watching, and holds the union of what those clients
 	// have on the screen.

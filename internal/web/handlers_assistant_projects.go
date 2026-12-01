@@ -268,7 +268,8 @@ func (s *Server) countProjectReviews(cards []render.AssistantProjectCard) {
 
 // readProjectGit fills each card's git state from one status read of its
 // working copy and one read of the pair the editor's compare opens on, a few
-// at a time. It answers the reads of the pairs.
+// at a time, through the cache that answers an unchanged working copy without
+// git. It answers the reads of the pairs.
 func (s *Server) readProjectGit(ctx context.Context, cards []render.AssistantProjectCard, projects []project.Project) []git.Since {
 	reads := make([]git.Since, len(cards))
 	slots := make(chan struct{}, projectGitReads)
@@ -278,17 +279,16 @@ func (s *Server) readProjectGit(ctx context.Context, cards []render.AssistantPro
 			continue
 		}
 		wg.Add(1)
-		go func(card *render.AssistantProjectCard, read *git.Since, path string) {
+		go func(card *render.AssistantProjectCard, read *git.Since, p project.Project) {
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			repo := git.New(path)
-			summary, ok := repo.Summary(ctx)
-			if !ok {
+			got := s.projectGit.read(ctx, p)
+			if !got.ok || !got.glance.Repo {
 				return
 			}
-			since, err := repo.Since(ctx)
-			*read = since
+			*read = got.since
+			summary := got.glance.Summary
 			card.Git = render.AssistantProjectGit{
 				Repo:     true,
 				Read:     true,
@@ -299,9 +299,9 @@ func (s *Server) readProjectGit(ctx context.Context, cards []render.AssistantPro
 				Ahead:    summary.Branch.Ahead,
 				Behind:   summary.Branch.Behind,
 				Changed:  summary.Changed,
-				Since:    sinceView(since, err),
+				Since:    sinceView(got.since, got.err),
 			}
-		}(&cards[i], &reads[i], projects[i].Path)
+		}(&cards[i], &reads[i], projects[i])
 	}
 	wg.Wait()
 	return reads

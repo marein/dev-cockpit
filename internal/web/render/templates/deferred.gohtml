@@ -1,0 +1,5 @@
+{{/* What a secondary region shows until its first pull answers (@dc/deferred):
+     the page renders the region as a placeholder carrying `deferred` and the
+     address of its fragment, and a region with nothing cheap to show in the
+     meantime shows this. */}}
+{{define "deferred_wait.gohtml"}}<div class="text-center py-4" role="status" aria-label="Loading" data-deferred-wait><span class="spinner-border spinner-border-sm text-secondary" aria-hidden="true"></span></div>{{end}}

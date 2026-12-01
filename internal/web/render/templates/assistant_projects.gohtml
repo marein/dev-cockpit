@@ -4,7 +4,7 @@
      rows of the jobs tab wear them, cut to the state and the way to the
      coder: the rest of a job is one tab over. */}}
 {{define "assistant_projects_list.gohtml"}}
-<div data-assistant-body data-assistant-projects-needs="{{.Needs}}"{{if .Pending}} data-assistant-projects-pending{{end}}>
+<div data-assistant-body data-assistant-projects-needs="{{.Needs}}">
   {{if .Projects}}
   <div class="d-flex flex-column gap-2" data-assistant-projects>
     {{range .Projects}}

@@ -147,12 +147,21 @@ func (s *Server) watchProjectGit(p project.Project, set editorSettings) bool {
 // here as well, and the next watch answers that there is nothing to renew.
 func (s *Server) pollProjectGit(p project.Project) {
 	repo := git.New(p.Path)
+	// Every round hands its fingerprint to the cache of the aside's reads, so
+	// a request between two rounds trusts the last one instead of asking git.
+	// A round that could not ask git takes it back: nothing vouches for the
+	// working copy then.
+	run := s.projectGit.startPoll()
+	defer s.projectGit.endPoll(run, p.Name)
 	// The opening read is a round like any other, so whether it could ask git
 	// counts here too: its zero value is indistinguishable from a directory
 	// that is no repository, and taking it as the baseline would make the
 	// first healthy round report a move that never happened, base included.
 	// Until one round has answered, there is nothing to compare against.
 	last, haveBase := repo.Fingerprint(context.Background())
+	if haveBase {
+		s.projectGit.poll(run, p, last)
+	}
 	for {
 		seconds := s.editorSettings().GitPollSeconds
 		if seconds <= 0 {
@@ -168,8 +177,10 @@ func (s *Server) pollProjectGit(p project.Project) {
 		// answer and waits: publishing on it would send every open editor after
 		// a status that did not move, and again when the next round recovers.
 		if !ok {
+			s.projectGit.endPoll(run, p.Name)
 			continue
 		}
+		s.projectGit.poll(run, p, fingerprint)
 		if !haveBase {
 			last, haveBase = fingerprint, true
 			continue
@@ -179,6 +190,6 @@ func (s *Server) pollProjectGit(p project.Project) {
 		}
 		baseMoved := fingerprint.Base != last.Base
 		last = fingerprint
-		s.publishGit(p.Name, baseMoved)
+		s.signalGit(p.Name, baseMoved)
 	}
 }

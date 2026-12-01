@@ -188,9 +188,7 @@ type GuestAssistantData struct {
 	Messages         []AssistantMessageView
 	Ctx              *AssistantCtxData
 	Running          int64
-	Jobs             []AssistantJobView
 	JobsOpen         int
-	JobsOlder        int
 	JobsListURL      string
 	Triggers         AssistantTriggersData
 	TriggersListURL  string

@@ -27,8 +27,9 @@ const landed = new WeakSet();
 // back quietly, the write that ends the landing drops it and dates the place,
 // which is what keeps it among the kept. A list that connects again moved
 // with its aside into a fresh surface, and a moved box loses its scroll, the
-// open tab's list gives it back. restore lends the list's pulls: older(), and
-// project(saved), which answers whether the project stands.
+// open tab's list gives it back. restore lends the list's pulls: older(),
+// project(saved), which answers whether the project stands, and filled() of a
+// list that waits for its first pull (@dc/deferred).
 export function assistantPlace(list, restore) {
   const aside = list.closest("[data-assistant-aside]");
   const id = aside?.dataset.assistantAside;
@@ -87,6 +88,9 @@ function land(place, list, restore) {
   }
   let top = saved.scroll;
   const pulls = [];
+  // A list the page rendered as a bare placeholder has no rows to unfold or
+  // scroll before its first pull.
+  if (restore.filled) pulls.push(restore.filled().then(() => unfold(list, saved.folds)));
   if (saved.older.includes(pane)) pulls.push(restore.older());
   if (pane === "projects" && saved.project) {
     pulls.push(restore.project({ ...saved.project, folds: saved.folds }).then((stands) => {

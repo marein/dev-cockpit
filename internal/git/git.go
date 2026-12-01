@@ -39,8 +39,6 @@ package git
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -421,71 +419,4 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
-}
-
-// Fingerprint is what the poller compares between two rounds. It carries two
-// parts, because they answer two different questions and one of them is
-// expensive to answer wrongly.
-//
-// Base is the commit HEAD points at, the one thing the editor's diff is built
-// against. It moves on a commit and on nothing cheaper.
-//
-// Worktree is what the working copy looks like, the status output itself. It
-// moves on every keystroke that reaches the disk, this editor's own saves
-// included.
-//
-// Both empty means the directory is no repository, which is a state like any
-// other and stays that way between rounds. "git could not be asked" is not that
-// state, and Fingerprint says so with its second return value instead of
-// answering the zero value: a round that failed knows nothing, and treating
-// nothing as a change publishes a move that never happened, twice, once on the
-// failure and once when the next healthy round finds the old value again.
-type Fingerprint struct {
-	Base     string
-	Worktree string
-}
-
-// Moved reports whether anything at all changed between two rounds.
-func (f Fingerprint) Moved(other Fingerprint) bool {
-	return f.Base != other.Base || f.Worktree != other.Worktree
-}
-
-// Fingerprint reads both parts in one pass. Splitting them is what lets a
-// client tell "somebody saved a file" from "the commit I am comparing against
-// moved": the first needs a fresh status and nothing else, the second is the
-// only reason to fetch the revision again.
-func (r *Repo) Fingerprint(ctx context.Context) (Fingerprint, bool) {
-	if _, ok, err := r.resolveErr(ctx); !ok {
-		// "This is no repository" is an answer and stays one between rounds.
-		// "git could not be asked" is not, and it arrives here first: this is
-		// the call every round starts with, so flattening the two would let a
-		// stalled disk publish an empty fingerprint as a moved base, and the
-		// next healthy round would publish the move back.
-		if err != nil {
-			return Fingerprint{}, false
-		}
-		return Fingerprint{}, true
-	}
-	status, err := r.run(ctx, statusArgs, nil)
-	if err != nil {
-		return Fingerprint{}, false
-	}
-	// An empty base is the repository without a first commit, and git says so
-	// with an exit code. A call that answered nothing at all says nothing
-	// about HEAD either, and taking it for the unborn state would publish a
-	// moved base on the failure and the move back on the recovery, which is
-	// the one thing this second return value exists to prevent.
-	base := ""
-	head, err := r.run(ctx, []string{"rev-parse", "HEAD"}, nil)
-	switch {
-	case err == nil:
-		base = strings.TrimSpace(string(head))
-	case errors.Is(err, ErrNoAnswer):
-		return Fingerprint{}, false
-	}
-	work := sha256.Sum256(status)
-	return Fingerprint{
-		Base:     base,
-		Worktree: hex.EncodeToString(work[:]),
-	}, true
 }
