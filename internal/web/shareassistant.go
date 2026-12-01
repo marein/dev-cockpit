@@ -133,7 +133,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 	}
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs(g.base, inst.ID)
 	if c.GetHeader(pullHeader) == "" {
-		data.Projects = s.guestProjectsData(c.Request.Context(), g, inst.ID, false)
+		data.Projects = s.guestProjectsTab(g, s.assistantProjectsPending(inst.ID))
 	}
 	data.WatchingOpen = data.JobsOpen + data.Triggers.Open
 	s.guestFiles.put(inst.ID, threadPrint(inst), linked)

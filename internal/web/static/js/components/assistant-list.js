@@ -171,10 +171,11 @@ class AssistantList extends HTMLElement {
     document.addEventListener("shown.bs.tab", () => back(true), { signal });
     this.sheet?.addEventListener("shown.bs.offcanvas", () => back(false), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
-    if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
-      void this.refresh();
-      void this.refreshView();
-    }
+    // A page renders its cards before git read them, so it never waits on a
+    // large working copy: the list pulls the read once it stands.
+    const missed = ["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent);
+    if (missed || this.querySelector(":scope > [data-assistant-body][data-assistant-projects-pending]")) void this.refresh();
+    if (missed) void this.refreshView();
     void this.renewWatch();
     void this.threads.draw();
   }

@@ -131,9 +131,9 @@ func (s *Server) assistantSurface(c *gin.Context, current assistant.Instance) re
 	data.Page = s.page(c, title, "assistants")
 	data.Triggers = s.assistantTriggersData(render.Page{CSRFToken: s.csrfToken(c)}, current.ID, false)
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs("", current.ID)
-	// A pull keeps the aside it stands beside, so it reads no working copy.
+	// A pull keeps the aside it stands beside, so it renders no cards.
 	if c.GetHeader(pullHeader) == "" {
-		data.Projects = s.assistantProjectsData(c.Request.Context(), current.ID, false)
+		data.Projects = s.assistantProjectsPending(current.ID)
 		data.Projects.CSRFToken = data.CSRFToken
 	}
 	// The one number on the button that opens the aside: both kinds of standing

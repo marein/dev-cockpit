@@ -21,6 +21,8 @@ const { execFileSync } = require("child_process");
 // turn, the news dot, read by opening the coder. Closed rows past the newest
 // three stand behind "Show N older coders", which reads "Show fewer coders"
 // while they stand.
+// The page opens before git answered: a repository's card reads "reading
+// git…" until the aside's one pull fills it.
 // The tab's count stays hidden while no project needs the user. A project
 // opened in the aside leads back with "Projects", never underlined, its
 // keyboard focus ringed. A changed file, a commit and a checkout made on disk
@@ -277,6 +279,55 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       }, worker);
       assert(same, "the card's state icon is not the jobs tab's");
       return `${REPO} on work +1 -0, ${PLAIN} without git, 3 of 4 closed rows shown`;
+    });
+
+    await run("the page opens before git answered, its cards reading until the aside's pull fills them", async () => {
+      const LIST = new RegExp(`/assistants/projects\\?assistant=${owner}`);
+      let pulls = 0;
+      let release = () => {};
+      const held = new Promise((resolve) => { release = resolve; });
+      const hold = async (route) => {
+        pulls++;
+        await held;
+        await route.continue();
+      };
+      await page.route(LIST, hold);
+      try {
+        await openPage(page, owner);
+        const served = await page.evaluate(() => fetch(location.pathname, { cache: "no-store" }).then((r) => r.text()));
+        assert(served.includes("data-assistant-projects-pending") && !served.includes("data-assistant-project-branch"),
+          "the page answered with git read or without the mark for the pull");
+        const end = Date.now() + 10000;
+        while (pulls === 0 && Date.now() < end) await sleep(50);
+        assert(pulls >= 1, "the aside never pulled its cards");
+        const reading = await page.evaluate(({ repo, plain }) => {
+          const at = (name) => document.querySelector(`#assistant-projects [data-assistant-project="${name}"]`);
+          const mark = at(repo)?.querySelector("[data-assistant-project-pending]");
+          return {
+            text: mark?.textContent.trim() || "",
+            shown: !!mark && mark.getClientRects().length > 0 && getComputedStyle(mark).visibility !== "hidden",
+            branch: !!at(repo)?.querySelector("[data-assistant-project-branch]"),
+            changes: !!at(repo)?.querySelector("[data-assistant-project-changes]"),
+            plain: !!at(plain)?.querySelector("[data-assistant-project-norepo]"),
+            plainPending: !!at(plain)?.querySelector("[data-assistant-project-pending]"),
+          };
+        }, { repo: REPO, plain: PLAIN });
+        assert(reading.shown && reading.text === "reading git…" && !reading.branch && !reading.changes,
+          `the repository's card before the pull reads ${JSON.stringify(reading)}`);
+        assert(reading.plain && !reading.plainPending, `the plain card before the pull reads ${JSON.stringify(reading)}`);
+        release();
+        const repo = await until(page, REPO, (c) => c.branch === "work", "the pull did not fill the card");
+        assert(repo.ahead === "1" && repo.behind === "0" && repo.changed === "0", `the filled card reads ${JSON.stringify(repo)}`);
+        const left = await page.evaluate(() => [...document.querySelectorAll("#assistant-projects [data-assistant-project-pending], #assistant-projects [data-assistant-projects-pending]")].length);
+        assert(left === 0, `${left} reading marks stayed after the pull`);
+        const after = pulls;
+        await sleep(1500);
+        assert(pulls === after, `the aside kept pulling: ${after} then ${pulls}`);
+        return `pulled ${pulls} times, the card read work +1 -0 after it`;
+      } finally {
+        release();
+        await page.unroute(LIST, hold);
+      }
     });
 
     await run("a changed file, a commit and a checkout move the card live, fold and scroll kept", async () => {

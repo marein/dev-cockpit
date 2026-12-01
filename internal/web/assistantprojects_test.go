@@ -485,3 +485,73 @@ func TestAProjectCardShowsWhatTheForgePollerRead(t *testing.T) {
 		}
 	}
 }
+
+// projectCard cuts the card of name out of a rendered tab.
+func projectCard(t *testing.T, html, name string) string {
+	t.Helper()
+	_, card, ok := strings.Cut(html, `data-assistant-project="`+name+`"`)
+	if !ok {
+		t.Fatalf("no card of %s in:\n%s", name, html)
+	}
+	card, _, _ = strings.Cut(card, `data-assistant-project="`)
+	return card
+}
+
+// The page and the editor's tab of an assistant open without waiting for git:
+// a repository's card reads as not read yet and the tab marks itself for the
+// one pull that reads it, a directory without git says so at once. The pull
+// reads the working copy. A guest's page renders the cards the same way.
+func TestTheAssistantPageRendersItsCardsBeforeGitReadThem(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	path := os.Getenv("PATH")
+	sa := newSharedAssistant(t)
+	t.Setenv("PATH", path)
+	root, err := sa.s.projects.EnsureRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(root, "app")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	init := exec.Command("git", "init", "-q", "-b", "work")
+	init.Dir = repo
+	if out, err := init.CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	jobs := assistant.NewJobs(assistant.NewStore(sa.s.cfg.StateDir)).Of(sa.id)
+	now := time.Now().UTC()
+	for _, job := range []assistant.Job{
+		{Terminal: "coder-app", Project: "app", State: assistant.JobSteering, CreatedAt: now},
+		{Terminal: "coder-blog", Project: "blog", State: assistant.JobDone, CreatedAt: now},
+	} {
+		job.CoderID, job.DoneWhen = "claude", "x"
+		jobs.Save(job)
+	}
+
+	unread := func(where, page string) {
+		t.Helper()
+		if !strings.Contains(page, "data-assistant-projects-pending") {
+			t.Fatalf("%s does not mark its tab for the pull", where)
+		}
+		app, blog := projectCard(t, page, "app"), projectCard(t, page, "blog")
+		if !strings.Contains(app, "data-assistant-project-pending>reading git…") || strings.Contains(app, "data-assistant-project-branch") || strings.Contains(app, "data-assistant-project-unread") {
+			t.Fatalf("%s reads the repository's card as:\n%s", where, app)
+		}
+		if !strings.Contains(blog, "data-assistant-project-norepo") || strings.Contains(blog, "data-assistant-project-pending") {
+			t.Fatalf("%s reads the plain directory's card as:\n%s", where, blog)
+		}
+	}
+	unread("the page", sa.get("/assistants/"+sa.id))
+	unread("the editor's tab", sa.get("/assistants/"+sa.id+"/tab"))
+
+	list := sa.get(assistantProjectsPath + "?assistant=" + sa.id)
+	if strings.Contains(list, "pending") || !strings.Contains(projectCard(t, list, "app"), `data-assistant-project-branch>work</span>`) {
+		t.Fatalf("the pull did not read the working copy:\n%s", list)
+	}
+
+	base := sa.link(t, []string{"app"}, sa.id)
+	unread("the guest's page", sa.guest(base+"/assistants/"+sa.id).Body.String())
+}

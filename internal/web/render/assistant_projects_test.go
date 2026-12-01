@@ -34,7 +34,8 @@ func TestAChangesListGitCutEndsSayingSo(t *testing.T) {
 }
 
 // A card's review line counts what is open, and where the card has no changes
-// line into its project and nothing is open, the resolved threads.
+// line into its project and nothing is open, the resolved threads. A card whose
+// git is still being read gets its changes line with the read.
 func TestAReviewLineCountsResolvedThreadsWhereNothingElseLeadsIn(t *testing.T) {
 	for _, c := range []struct {
 		card AssistantProjectCard
@@ -43,6 +44,7 @@ func TestAReviewLineCountsResolvedThreadsWhereNothingElseLeadsIn(t *testing.T) {
 		{AssistantProjectCard{Threads: 2, Resolved: 1, Unpublished: 1}, "2 open threads · 1 unpublished comment"},
 		{AssistantProjectCard{Resolved: 2}, "2 resolved threads"},
 		{AssistantProjectCard{Resolved: 2, Git: AssistantProjectGit{Repo: true, Read: true}}, ""},
+		{AssistantProjectCard{Resolved: 2, Git: AssistantProjectGit{Repo: true, Pending: true}}, ""},
 		{AssistantProjectCard{Unpublished: 1, Resolved: 1}, "1 unpublished comment"},
 	} {
 		if got := c.card.ReviewLine(); got != c.want {
