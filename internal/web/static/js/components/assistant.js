@@ -7,7 +7,8 @@ import { watchFileDrop } from "@dc/filedrop";
 import { resolveHostlessLinks } from "@dc/docker";
 import { SwipeNav, isCurrentPage, swipeBlockedAt, watchSwipe } from "@dc/swipe";
 import { ChatStream, appendLive, keepUnfolded, showTool as showToolLine, writeLive } from "@dc/chat-stream";
-import { ChatFollow } from "@dc/chat-follow";
+import { ChatFollow, carrySizes } from "@dc/chat-follow";
+import { ChatEarlier, placeEarlier, pullPath } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -27,7 +28,6 @@ const DRAFT_DEBOUNCE_MS = 200;
 const VOICE_MODE_KEY = "dc-assistant-voice-mode";
 const VOICE_VOLUME_KEY = "dc-assistant-voice-volume";
 const VOICE_VOLUME_DEFAULT = 100;
-const PLACE_KEY = "dc-assistant-place";
 
 const MIN_CLIP_MS = 1000;
 const TALK_SLICE_MS = 1000;
@@ -71,6 +71,7 @@ function renderAttachment(file) {
     const image = document.createElement("img");
     image.src = file.url;
     image.alt = file.name;
+    image.loading = "lazy";
     image.className = "dc-assistant-media";
     sizeMedia(image, file);
     link.append(image);
@@ -80,7 +81,7 @@ function renderAttachment(file) {
     const player = document.createElement(file.media);
     player.src = file.url;
     player.controls = true;
-    player.preload = "metadata";
+    player.preload = "none";
     player.className = file.media === "video" ? "dc-assistant-media" : "dc-assistant-audio";
     if (file.media === "video") player.playsInline = true;
     sizeMedia(player, file);
@@ -155,7 +156,8 @@ class Assistant extends HTMLElement {
 
     this.running = this.hasAttribute("running");
     this.pending = null;
-    this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), signal }) : null;
+    this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), shown: () => this.pullHeld(), signal }) : null;
+    this.earlier = this.follow ? new ChatEarlier(this, this.log, this.follow) : null;
 
     this.form?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -278,30 +280,15 @@ class Assistant extends HTMLElement {
     this.stream.open();
     this.onInput();
     if (!this.tab) this.takeFocus();
-    // The earlier messages load as the whole transcript, a page of its own;
-    // the message the reader was looking at keeps its place in the viewport
-    // across it, carried in the fragment and the session store.
+    // The earlier messages come a batch at a time, in place, on the page and
+    // in a tab alike; the message the reader was looking at keeps its place
+    // in the viewport.
     this.addEventListener("click", (event) => {
-      const all = event.target.closest("[data-assistant-all]");
-      if (!all) return;
-      if (this.tab) {
-        event.preventDefault();
-        event.stopPropagation();
-        void this.showAll(all.getAttribute("href").split("#")[0]);
-        return;
-      }
-      const place = this.readingPlace();
-      if (!place) return;
+      const earlier = event.target.closest("[data-assistant-earlier-url]");
+      if (!earlier) return;
       event.preventDefault();
       event.stopPropagation();
-      try {
-        window.sessionStorage.setItem(PLACE_KEY, JSON.stringify(place));
-      } catch (error) {
-        void error;
-      }
-      const target = all.getAttribute("href").split("#")[0] + "#message-" + encodeURIComponent(place.id);
-      if (window.app?.navigate) window.app.navigate(target);
-      else window.location.href = target;
+      void this.earlier?.show(earlier);
     }, { signal });
 
     this.setAttribute("ready", "");
@@ -325,14 +312,14 @@ class Assistant extends HTMLElement {
     const carried = this.carried;
     this.carried = null;
     if (carried) {
-      this.follow.adopt(carried, (place) => this.anchorTo(place.id, place.offset));
+      this.follow.adopt(carried, (place) => this.earlier.anchor(place.id, place.offset));
       return;
     }
     if (this.tab || !this.landOnHash()) this.follow.toEnd();
   }
 
   pullUrl() {
-    return this.getAttribute("page-url") || window.location.pathname + window.location.search;
+    return pullPath(this.getAttribute("page-url") || window.location.pathname + window.location.search, this.getAttribute("pull-from"));
   }
 
   // Alt Alt and the keys of the document belong to the page's one surface,
@@ -349,7 +336,9 @@ class Assistant extends HTMLElement {
     const next = document.adoptNode(fresh);
     // Read before the aside moves: the thread beside it widens once it is
     // gone, and the place would be read off a reflowed thread.
-    next.carried = this.follow?.carry(this.readingPlace());
+    next.carried = this.follow?.carry(this.earlier.readingPlace());
+    carrySizes(this, next);
+    this.keepEarlier(next);
     const aside = this.querySelector("[data-assistant-aside]");
     if (aside) next.querySelector("[data-assistant-aside]")?.replaceWith(aside);
     next.toggleAttribute("active", this.hasAttribute("active"));
@@ -363,52 +352,27 @@ class Assistant extends HTMLElement {
     return next;
   }
 
-  // A tab has no address of its own to navigate to, so the earlier messages
-  // come in place, and the tab keeps pulling the whole transcript from then on.
-  async showAll(url) {
-    try {
-      const html = await getText(url, { headers: { "X-DC-Pull": "1" } });
-      const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("dc-assistant");
-      if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id") || !this.isConnected) return;
-      await this.swapIn(fresh);
-    } catch (error) {
-      notifyError(error.message || "The earlier messages could not be loaded.");
-    }
-  }
-
-  readingPlace() {
-    if (!this.scroller) return null;
-    const top = this.scroller.getBoundingClientRect().top;
-    for (const message of this.scroller.querySelectorAll("[data-assistant-message][data-message-id]")) {
-      const rect = message.getBoundingClientRect();
-      if (rect.bottom > top) return { id: message.getAttribute("data-message-id"), offset: rect.top - top };
-    }
-    return null;
+  // A fresh render that starts at a message this one lacks leaves a gap
+  // nothing could fill, it then stands alone.
+  keepEarlier(next) {
+    const log = next.querySelector("[data-assistant-log]");
+    const first = log?.querySelector(":scope > [data-message-id]");
+    const here = first && this.bubble(first.getAttribute("data-message-id"));
+    if (!here || here.parentElement !== this.log || here === this.log.firstElementChild) return;
+    const older = [];
+    for (let node = this.log.firstElementChild; node !== here; node = node.nextElementSibling) older.push(node);
+    log.prepend(...older);
+    placeEarlier(next, log, this.querySelector("[data-assistant-earlier]"));
   }
 
   // A notification link names the answer it announces in the fragment. The
-  // page lands on it when it is rendered, and pulls the whole transcript
-  // once when the window held it back. A place stored by the show earlier
-  // link puts the message back where the reader had it instead.
+  // page lands on it when it is rendered, and when it stands above the thread
+  // it loads what lies between and lands there once it is in, at the end
+  // meanwhile and for a message the thread does not hold.
   landOnHash() {
     const hash = window.location.hash;
     if (!hash.startsWith("#message-")) return false;
-    const id = decodeURIComponent(hash.slice("#message-".length));
-    let place = null;
-    try {
-      place = JSON.parse(window.sessionStorage.getItem(PLACE_KEY) || "null");
-      window.sessionStorage.removeItem(PLACE_KEY);
-    } catch (error) {
-      void error;
-    }
-    if (place && place.id === id && this.anchorTo(id, place.offset)) return true;
-    if (this.focusMessage(id)) return true;
-    const all = this.querySelector("[data-assistant-all]");
-    if (!all || new URLSearchParams(window.location.search).has("all")) return false;
-    const target = all.getAttribute("href").split("#")[0] + hash;
-    if (window.app?.navigate) window.app.navigate(target);
-    else window.location.href = target;
-    return false;
+    return this.earlier.land(decodeURIComponent(hash.slice("#message-".length)));
   }
 
   // A page rendered while a turn ran hears its end over the stream alone, and
@@ -443,13 +407,25 @@ class Assistant extends HTMLElement {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const fresh = doc.querySelector("dc-assistant");
       if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id")) return;
+      // A batch on its way lands first, so the swap carries it along.
+      await this.earlier?.loading;
+      if (!this.isConnected) return;
       // The name comes from the first message once its turn ends, which moves
       // no message of the thread.
       const title = this.querySelector("[data-assistant-title]");
       const name = fresh.querySelector("[data-assistant-title]")?.textContent;
       if (title && name && title.textContent !== name) title.textContent = name;
       const moved = lastMessage(fresh) !== lastMessage(this) || lacksMessage(this, fresh) || fresh.hasAttribute("blocked") !== this.hasAttribute("blocked");
+      // The messages that came over the stream are the fresh render's, so the
+      // next pull starts at its window.
+      if (!moved && fresh.hasAttribute("pull-from")) this.setAttribute("pull-from", fresh.getAttribute("pull-from"));
       if (!moved || composerHoldsUnsavedWords(this, fresh) || this.running) return;
+      // A tab behind another has no reading place to carry, the swap waits
+      // until it shows again.
+      if (this.follow && !this.follow.shown()) {
+        this.pullWhenShown = true;
+        return;
+      }
       // The aside holds what the reader put where: the open tab, an unfolded
       // row, where it is scrolled. Its two lists refresh themselves on this
       // same event, so the one that stands comes along instead of being
@@ -464,6 +440,12 @@ class Assistant extends HTMLElement {
         void (next?.isConnected ? next : this).syncFromServer?.();
       }
     }
+  }
+
+  pullHeld() {
+    if (!this.pullWhenShown) return;
+    this.pullWhenShown = false;
+    void this.syncFromServer();
   }
 
   // Only a bare Alt counts as a tap, everything else resets the machine, so
@@ -540,26 +522,6 @@ class Assistant extends HTMLElement {
 
   viewportHeight() {
     return this.scroller ? this.scroller.clientHeight : window.innerHeight;
-  }
-
-  // focusMessage brings one message to the top of the transcript, the way a
-  // notification's link lands on the answer it announced, and lets go of the
-  // end so the settling page does not drag the reader away from it.
-  focusMessage(messageId) {
-    const node = this.bubble(messageId);
-    if (!node || !this.follow) return false;
-    this.follow.release();
-    this.follow.place(() => node.scrollIntoView({ block: "start", behavior: "instant" }));
-    return true;
-  }
-
-  anchorTo(messageId, offset) {
-    const node = this.bubble(messageId);
-    if (!node || !this.follow) return false;
-    this.follow.release();
-    const shift = node.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top - offset;
-    this.follow.place(() => { this.scroller.scrollTop += shift; });
-    return true;
   }
 
   // A tab moved into another group of the editor leaves the document for a

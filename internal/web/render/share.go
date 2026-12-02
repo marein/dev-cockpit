@@ -175,17 +175,19 @@ type ShareEditData struct {
 }
 
 // GuestAssistantData feeds a guest's page of an assistant on a link: the
-// whole conversation, the stream it follows and the page it pulls again, the
-// owner's list column of the link's assistants, the turn running since when,
-// and the aside of the owner's page under the names AssistantData gives it,
-// read only.
+// conversation from its window or further back with the button over it, the
+// stream it follows and the page it pulls again from PullFrom on, the owner's
+// list column of the link's assistants, the turn running since when, and the
+// aside of the owner's page under the names AssistantData gives it, read only.
 type GuestAssistantData struct {
 	Page
 	ID               string
 	Name             string
 	StreamURL        string
 	PageURL          string
+	PullFrom         string
 	Messages         []AssistantMessageView
+	Earlier          AssistantEarlier
 	Ctx              *AssistantCtxData
 	Running          int64
 	Jobs             []AssistantJobView

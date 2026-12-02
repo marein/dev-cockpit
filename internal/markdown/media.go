@@ -27,6 +27,10 @@ type Media struct {
 	// under it down the moment it decodes.
 	Width  int
 	Height int
+	// Lazy loads the file only once it is needed: a picture as it nears the
+	// screen, a clip or a recording when it plays. Its box stands from the
+	// start all the same.
+	Lazy bool
 }
 
 // MediaResolver maps a destination as written in the Markdown onto a Media.
@@ -139,6 +143,9 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 				image.Destination = []byte(media.URL)
 				image.SetAttributeString("class", mediaClass)
 				setSize(image, media)
+				if media.Lazy {
+					image.SetAttributeString("loading", "lazy")
+				}
 				return ast.WalkContinue, nil
 			}
 		}
@@ -189,8 +196,9 @@ func mediaRatioStyle(media Media) string {
 	return fmt.Sprintf("--dc-media-ratio:%d/%d", media.Width, media.Height)
 }
 
-// mediaRenderer renders the media node. preload is metadata on purpose: a
-// phone opening a long transcript must not start pulling every video in it.
+// mediaRenderer renders the media node. preload is metadata at most and none
+// for lazy media: a phone opening a long transcript must not start pulling
+// every video in it.
 type mediaRenderer struct{}
 
 func (r *mediaRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
@@ -204,13 +212,17 @@ func (r *mediaRenderer) render(w util.BufWriter, _ []byte, node ast.Node, enteri
 	n := node.(*mediaNode)
 	url := util.EscapeHTML(util.URLEscape([]byte(n.media.URL), true))
 	label := util.EscapeHTML([]byte(n.label))
+	loading, preload := "", "metadata"
+	if n.media.Lazy {
+		loading, preload = ` loading="lazy"`, "none"
+	}
 	switch n.media.Kind {
 	case "image":
-		fmt.Fprintf(w, `<a href="%s" target="_blank" rel="noopener"><img src="%s" alt="%s" class="%s"%s></a>`, url, url, label, mediaClass, sizeAttributes(n.media))
+		fmt.Fprintf(w, `<a href="%s" target="_blank" rel="noopener"><img src="%s" alt="%s" class="%s"%s%s></a>`, url, url, label, mediaClass, loading, sizeAttributes(n.media))
 	case "video":
-		fmt.Fprintf(w, `<video src="%s" class="%s"%s controls playsinline preload="metadata"></video>`, url, mediaClass, sizeAttributes(n.media))
+		fmt.Fprintf(w, `<video src="%s" class="%s"%s controls playsinline preload="%s"></video>`, url, mediaClass, sizeAttributes(n.media), preload)
 	case "audio":
-		fmt.Fprintf(w, `<audio src="%s" class="dc-assistant-audio" controls preload="metadata"></audio>`, url)
+		fmt.Fprintf(w, `<audio src="%s" class="dc-assistant-audio" controls preload="%s"></audio>`, url, preload)
 	default:
 		fmt.Fprintf(w, `<a href="%s" download>%s</a>`, url, label)
 	}

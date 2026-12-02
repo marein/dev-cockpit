@@ -1,11 +1,5 @@
 {{define "assistant_thread.gohtml"}}
-{{if .EarlierCount}}
-<div class="text-center mb-3">
-  <a href="{{.AllURL}}" class="btn btn-sm" data-assistant-all>
-    <i class="ti ti-chevron-up me-1"></i>Show {{.EarlierCount}} earlier message{{if ne .EarlierCount 1}}s{{end}}
-  </a>
-</div>
-{{end}}
+{{template "assistant_earlier.gohtml" .Earlier}}
 <div class="d-flex flex-column gap-3" data-assistant-log aria-live="polite" aria-label="Conversation">
   {{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}
 </div>
@@ -23,6 +17,21 @@
 </div>
 {{end}}
 {{end}}
+
+{{/* The button over a thread that brings the batch before its first
+     message. The element loads the fragment in place, a browser that opens
+     the link itself gets the page with that batch. */}}
+{{define "assistant_earlier.gohtml"}}
+{{if .Count}}
+<div class="text-center mb-3" data-assistant-earlier>
+  <a href="{{.PageURL}}" class="btn btn-sm" data-assistant-earlier-url="{{.URL}}">
+    <i class="ti ti-chevron-up me-1"></i>Show {{.Count}} earlier message{{if ne .Count 1}}s{{end}}
+  </a>
+</div>
+{{end}}
+{{end}}
+
+{{define "assistant_earlier_batch.gohtml"}}{{template "assistant_earlier.gohtml" .Earlier}}{{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}{{end}}
 
 {{define "assistant_composer.gohtml"}}
 {{if .Blocked}}

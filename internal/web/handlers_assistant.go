@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -99,6 +100,9 @@ func (s *Server) assistantEntryTarget() string {
 // toast or push. Reading is the client's decision, it posts a read only for
 // a surface that is visible in a focused window.
 func (s *Server) handleAssistantPage(c *gin.Context) {
+	if retiredWholeThread(c) {
+		return
+	}
 	id := strings.TrimSpace(c.Param("id"))
 	current, err := s.assistants.Get(id)
 	if err != nil {
@@ -108,6 +112,26 @@ func (s *Server) handleAssistantPage(c *gin.Context) {
 	data := s.assistantSurface(c, current)
 	data.Ctx = s.assistantCtxData(c, data.Path, "assistant-ctx-new")
 	c.HTML(http.StatusOK, "assistant_page.gohtml", data)
+}
+
+// retiredWholeThread forwards an address of the whole thread, ?all=1, to the
+// thread without it, the rest of the query kept. The browser keeps the
+// fragment across the redirect, and the page loads what lies between the
+// message it names and the window.
+// TODO(v2.0.0): Show earlier opened the whole thread there, and pushes and
+// open tabs still carry the address.
+func retiredWholeThread(c *gin.Context) bool {
+	query := c.Request.URL.Query()
+	if !query.Has("all") {
+		return false
+	}
+	query.Del("all")
+	target := c.Request.URL.Path
+	if len(query) > 0 {
+		target += "?" + query.Encode()
+	}
+	c.Redirect(http.StatusPermanentRedirect, target)
+	return true
 }
 
 // assistantSurface builds what one assistant's surface renders, on its page
@@ -122,7 +146,7 @@ func (s *Server) assistantSurface(c *gin.Context, current assistant.Instance) re
 	if c.GetHeader(pullHeader) == "" {
 		s.assistantRecent.Touch(current.ID)
 	}
-	data := s.assistantData(current, c.Query("all") != "")
+	data := s.assistantData(current, c.Query("from"))
 	data.Name = strings.TrimSpace(current.Title)
 	title := "Assistant"
 	if data.Name != "" {
@@ -203,12 +227,14 @@ func (s *Server) assistantCards() []render.AssistantCard {
 	return cards
 }
 
-// assistantData builds the model one assistant's page renders.
-func (s *Server) assistantData(current assistant.Instance, all bool) render.AssistantData {
+// assistantData builds the model one assistant's page renders, its thread
+// from the message from names on, at least its window.
+func (s *Server) assistantData(current assistant.Instance, from string) render.AssistantData {
 	blocked := s.assistantBlockedReason(current)
 	draft, _ := s.assistants.Draft(current.ID)
 	base := "/assistants/" + current.ID
-	messages, earlier, allURL := assistantWindow(s.assistantMessageViews(current, blocked != ""), base, all)
+	start, pullFrom := assistantWindow(current.Messages, from)
+	messages := s.assistantMessageViews(current, blocked != "", start, len(current.Messages))
 	s.linkOwnerChat(messages, current.ID)
 	jobs, olderJobs := s.assistantJobViews(current.ID, false)
 	// Every assistant has a stream of its own, however many of them are open at
@@ -227,8 +253,8 @@ func (s *Server) assistantData(current assistant.Instance, all bool) render.Assi
 		CoderLabel:      render.CoderLabel(current.CoderID),
 		Coders:          s.assistantCoderOptions(),
 		Messages:        messages,
-		EarlierCount:    earlier,
-		AllURL:          allURL,
+		Earlier:         assistantEarlier(current.Messages, base, start),
+		PullFrom:        pullFrom,
 		Running:         activity.Mark(s.assistants.RunningSince(current.ID)),
 		Blocked:         blocked,
 		NewCoderID:      s.assistantNewCoderID(current),
@@ -311,17 +337,46 @@ func (s *Server) assistantDraftFiles(instanceID string, draft assistant.Draft) s
 // through history nobody asked for.
 const assistantWindowSize = 20
 
-// assistantWindow cuts the transcript down to its last messages and returns the
-// link that brings the rest back. The link carries the oldest message that
-// stays on screen as its fragment, so opening the whole transcript lands on the
-// message the reader was looking at instead of at either end.
-func assistantWindow(views []render.AssistantMessageView, base string, all bool) ([]render.AssistantMessageView, int, string) {
-	if all || len(views) <= assistantWindowSize {
-		return views, 0, ""
+// assistantEarlierSize is how many older messages the button over the thread
+// brings at a time.
+const assistantEarlierSize = 50
+
+// assistantWindow answers where the page starts its thread and the first
+// message of its window. The window is the last messages; a from that names an
+// older message starts the thread there, so a pull keeps every message the
+// reader loaded above it and a link opens that far back. A from the thread does
+// not hold starts at the window.
+func assistantWindow(messages []assistant.Message, from string) (int, string) {
+	if len(messages) == 0 {
+		return 0, ""
 	}
-	earlier := len(views) - assistantWindowSize
-	views = views[earlier:]
-	return views, earlier, base + "?all=1#message-" + views[0].ID
+	start := max(0, len(messages)-assistantWindowSize)
+	window := messages[start].ID
+	if at := messageIndex(messages, from); at >= 0 && at < start {
+		start = at
+	}
+	return start, window
+}
+
+// assistantEarlier is the button over a thread that starts at start: the batch
+// before it, as a fragment and as the page that shows it, which lands on the
+// message the thread started at.
+func assistantEarlier(messages []assistant.Message, base string, start int) render.AssistantEarlier {
+	if start <= 0 || start >= len(messages) {
+		return render.AssistantEarlier{}
+	}
+	first := messages[start].ID
+	return render.AssistantEarlier{
+		Count:   start,
+		URL:     base + "/messages?before=" + url.QueryEscape(first),
+		PageURL: base + "?from=" + url.QueryEscape(messages[max(0, start-assistantEarlierSize)].ID) + "#message-" + url.PathEscape(first),
+	}
+}
+
+// messageIndex is where the message id names stands in the thread, -1 for
+// none.
+func messageIndex(messages []assistant.Message, id string) int {
+	return slices.IndexFunc(messages, func(m assistant.Message) bool { return m.ID == id })
 }
 
 func (s *Server) assistantCoderOptions() []render.AssistantCoderOption {

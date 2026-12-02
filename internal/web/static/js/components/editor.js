@@ -10941,13 +10941,16 @@ async function init(root) {
       notifyError("The assistant could not be loaded.");
       return;
     }
+    // The elements load before the surface goes in, so it upgrades as it
+    // connects and lands before its first paint: a surface that waits for its
+    // module paints its thread at the top first.
+    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const fresh = parsed.querySelector("dc-assistant");
+    if (fresh) await window.app?.loadElements?.(parsed.body);
     a.loading = false;
-    if (!tabs.includes(tab)) return;
-    const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("dc-assistant");
-    if (!fresh) return;
+    if (!fresh || !tabs.includes(tab)) return;
     a.box.replaceChildren(document.adoptNode(fresh));
     markAsstActive();
-    await window.app?.loadElements?.(a.box);
     if (a.wantFocus && tabs.includes(tab) && tab === activeTab()) focusAsst(tab);
   }
 

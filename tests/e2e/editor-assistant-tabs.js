@@ -1024,6 +1024,10 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
       }
     });
 
+    const h = { newAssistant, postAs, openEditor, hostSel, ready, project };
+    const long = await require("./editor-assistant-tabs-earlier").earlierChecks({ browser, engine, bag, page, run, h });
+    await require("./editor-assistant-tabs-place").placeChecks({ browser, engine, bag, page, run, h, id: long });
+
     await run("guest: a project link's editor shows no assistant, and a hand built request reaches none", async () => {
       const link = await postAs(page, "/settings/sharing/new", [["amount", "1"], ["unit", "hours"], ["name", `eat-${tag.slice(-5)}`], ["project", project]].reduce((o, [k, v]) => Object.assign(o, { [k]: v }), {}));
       const url = (link.text.match(/value="([^"]*\/share\/[^"]+)"/) || [])[1];

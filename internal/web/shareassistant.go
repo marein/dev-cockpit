@@ -3,6 +3,7 @@ package web
 import (
 	"hash/fnv"
 	"html/template"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -19,7 +20,8 @@ import (
 )
 
 // An assistant on a link is a guest face of the owner's assistant page: its
-// whole conversation, read only and live, the files its messages link, its
+// conversation, read only and live, from its last messages back a batch at a
+// time like the owner's, the files its messages link, its
 // jobs and its triggers beside it, and the running coders of its jobs among
 // the link's terminals. Nothing of its composer, memory, approvals, drafts,
 // model picks, uploads or speech reaches a guest, no job or trigger is made,
@@ -100,9 +102,10 @@ func (s *Server) handleShareAssistantsEntry(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, guestAssistantURL(g, ids[0]))
 }
 
-// handleShareAssistant renders an assistant's conversation for a guest, from
-// the first message on, with its jobs and triggers beside it. The page pulls
-// itself again whenever its stream says the thread moved, the two lists pull
+// handleShareAssistant renders an assistant's conversation for a guest the
+// way the owner's page renders it, its window or from the message from names
+// on, with its jobs and triggers beside it. The page pulls itself again from
+// its window whenever its stream says the thread moved, the two lists pull
 // themselves on the assistant signal.
 func (s *Server) handleShareAssistant(c *gin.Context) {
 	g, _ := guestOf(c)
@@ -113,7 +116,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		title = name + " - " + assistant.Name
 	}
 	base := guestAssistantURL(g, inst.ID)
-	linked := map[string]bool{}
+	start, pullFrom := assistantWindow(inst.Messages, c.Query("from"))
 	jobs, older := s.guestJobViews(g, inst.ID, false)
 	data := render.GuestAssistantData{
 		Page:            s.page(c, title, "assistants"),
@@ -121,7 +124,9 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		Name:            name,
 		StreamURL:       base + "/stream",
 		PageURL:         base,
-		Messages:        s.guestChatViews(g, inst, linked),
+		Messages:        s.guestChatViews(g, inst, start, len(inst.Messages)),
+		Earlier:         assistantEarlier(inst.Messages, base, start),
+		PullFrom:        pullFrom,
 		Ctx:             s.guestAssistantsCtx(g, "/assistants/"+inst.ID),
 		Running:         activity.Mark(s.assistants.RunningSince(inst.ID)),
 		Jobs:            jobs,
@@ -136,8 +141,25 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		data.Projects = s.guestProjectsData(c.Request.Context(), g, inst.ID, false)
 	}
 	data.WatchingOpen = data.JobsOpen + data.Triggers.Open
-	s.guestFiles.put(inst.ID, threadPrint(inst), linked)
 	c.HTML(http.StatusOK, "guest_assistant.gohtml", data)
+}
+
+// handleShareAssistantEarlier is the owner's batch of earlier messages for a
+// guest, of the assistant the link binds the request to, rendered the way the
+// guest's page renders its window. A message the thread does not hold answers
+// like an address that does not exist.
+func (s *Server) handleShareAssistantEarlier(c *gin.Context) {
+	g, _ := guestOf(c)
+	inst := g.assistant
+	start, end, err := earlierSpan(inst.Messages, c.Query("before"), c.Query("since"))
+	if err != nil {
+		s.handleNotFound(c)
+		return
+	}
+	c.HTML(http.StatusOK, "assistant_earlier_batch.gohtml", render.AssistantEarlierData{
+		Earlier:  assistantEarlier(inst.Messages, guestAssistantURL(g, inst.ID), start),
+		Messages: s.guestChatViews(g, inst, start, end),
+	})
 }
 
 // handleShareAssistantJobs is the list of an assistant's jobs a guest's page
@@ -260,7 +282,7 @@ func guestFrame(_ assistant.Instance, ev assistant.StreamEvent) (assistant.Strea
 func (s *Server) handleShareAssistantMedia(c *gin.Context) {
 	g, _ := guestOf(c)
 	rel := path.Clean(strings.TrimPrefix(c.Param("path"), "/"))
-	if !s.guestLinkedFiles(g, g.assistant)[rel] {
+	if !s.guestLinksFile(g.assistant, rel) {
 		s.handleNotFound(c)
 		return
 	}
@@ -269,26 +291,35 @@ func (s *Server) handleShareAssistantMedia(c *gin.Context) {
 	}
 }
 
-// guestLinkedFiles answers the files a guest's render of the conversation
-// links, as paths inside the workspace: the set the page rendered last, as
-// long as the thread is the one it rendered, and a render of its own after
-// the thread moved. A file is reachable exactly when the page shows it.
-func (s *Server) guestLinkedFiles(g *guest, inst assistant.Instance) map[string]bool {
-	sum := threadPrint(inst)
-	if files, ok := s.guestFiles.get(inst.ID, sum); ok {
-		return files
+// guestLinksFile answers whether a message of the conversation links the
+// file at rel, a path inside the workspace. A guest reaches every message a
+// batch at a time, so a file is reachable exactly when a message shows it.
+// Each message's files are read once for what it holds: by the render that
+// showed it, or here for one no guest render showed yet.
+func (s *Server) guestLinksFile(inst assistant.Instance, rel string) bool {
+	known := s.guestFiles.of(inst.ID)
+	now := make(map[string]chatFileSet, len(inst.Messages))
+	found := false
+	for _, m := range inst.Messages {
+		set := chatFileSet{sum: messagePrint(m)}
+		if old, ok := known[m.ID]; ok && old.sum == set.sum {
+			set.files = old.files
+		} else {
+			set.files = map[string]bool{}
+			s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{linked: set.files})
+		}
+		now[m.ID] = set
+		found = found || set.files[rel]
 	}
-	files := map[string]bool{}
-	s.guestChatViews(g, inst, files)
-	s.guestFiles.put(inst.ID, sum, files)
-	return files
+	s.guestFiles.keep(inst.ID, now)
+	return found
 }
 
-// chatFiles remembers, by assistant, the files the last guest render of its
-// conversation linked and the print of the thread that render read.
+// chatFiles remembers, by assistant and message, the files a guest's render
+// of the message linked and the print of the message that render read.
 type chatFiles struct {
 	mu   sync.Mutex
-	sets map[string]chatFileSet
+	sets map[string]map[string]chatFileSet
 }
 
 type chatFileSet struct {
@@ -296,20 +327,33 @@ type chatFileSet struct {
 	files map[string]bool
 }
 
-func (f *chatFiles) get(id string, sum uint64) (map[string]bool, bool) {
+func (f *chatFiles) of(id string) map[string]chatFileSet {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	set, ok := f.sets[id]
-	return set.files, ok && set.sum == sum
+	return maps.Clone(f.sets[id])
 }
 
-func (f *chatFiles) put(id string, sum uint64, files map[string]bool) {
+func (f *chatFiles) put(id, message string, set chatFileSet) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.sets == nil {
-		f.sets = map[string]chatFileSet{}
+		f.sets = map[string]map[string]chatFileSet{}
 	}
-	f.sets[id] = chatFileSet{sum: sum, files: files}
+	if f.sets[id] == nil {
+		f.sets[id] = map[string]chatFileSet{}
+	}
+	f.sets[id][message] = set
+}
+
+// keep replaces what is known of an assistant with the messages its thread
+// holds now, so a message that left takes its files along.
+func (f *chatFiles) keep(id string, sets map[string]chatFileSet) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.sets == nil {
+		f.sets = map[string]map[string]chatFileSet{}
+	}
+	f.sets[id] = sets
 }
 
 func (f *chatFiles) drop(id string) {
@@ -318,39 +362,39 @@ func (f *chatFiles) drop(id string) {
 	delete(f.sets, id)
 }
 
-// threadPrint is a hash of what a render of the thread reads of it: every
-// message, its text, its state and its files.
-func threadPrint(inst assistant.Instance) uint64 {
+// messagePrint is a hash of what a render of a message reads of it: its id,
+// its text, its state and its files.
+func messagePrint(m assistant.Message) uint64 {
 	h := fnv.New64a()
-	for _, m := range inst.Messages {
-		for _, part := range []string{m.ID, string(m.Role), string(m.State), m.Content} {
-			h.Write([]byte(part))
-			h.Write([]byte{0})
-		}
-		for _, a := range m.Attachments {
-			h.Write([]byte(a.Name))
-			h.Write([]byte{0})
-			h.Write([]byte(a.Path))
-			h.Write([]byte{0})
-		}
-		h.Write([]byte{1})
+	for _, part := range []string{m.ID, string(m.Role), string(m.State), m.Content} {
+		h.Write([]byte(part))
+		h.Write([]byte{0})
+	}
+	for _, a := range m.Attachments {
+		h.Write([]byte(a.Name))
+		h.Write([]byte{0})
+		h.Write([]byte(a.Path))
+		h.Write([]byte{0})
 	}
 	return h.Sum64()
 }
 
-// guestChatViews renders the whole conversation for a guest, from the first
-// message: no retry, no discard and no speaker, the files the messages link
-// served under the link's address, and every path of the cockpit a message
-// links leading inside the share where the link opens its target and plain
-// text where it does not. A project's path links its file there when the
-// project is on the link, a coder's id its page when the link shows the
-// coder. linked, when given, collects the files as paths inside the
-// workspace.
-func (s *Server) guestChatViews(g *guest, inst assistant.Instance, linked map[string]bool) []render.AssistantMessageView {
-	media := chatMedia{base: guestAssistantURL(g, inst.ID) + "/media/", linked: linked}
-	views := make([]render.AssistantMessageView, 0, len(inst.Messages))
-	for i, m := range inst.Messages {
-		view := s.messageView(inst.ID, m, false, false, inst.CoderID, media)
+// guestChatViews renders the messages of the conversation from the one at
+// from up to the one at to for a guest, each at its place in the whole
+// thread: no retry, no discard and no speaker, the files the messages link
+// served under the link's address, loaded only once they are needed, and
+// every path of the cockpit a message links leading inside the share where
+// the link opens its target and plain text where it does not. A project's
+// path links its file there when the project is on the link, a coder's id its
+// page when the link shows the coder. The files each message links are noted
+// for guestLinksFile.
+func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int) []render.AssistantMessageView {
+	views := make([]render.AssistantMessageView, 0, to-from)
+	for i := from; i < to; i++ {
+		m := inst.Messages[i]
+		set := chatFileSet{sum: messagePrint(m), files: map[string]bool{}}
+		view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{base: guestAssistantURL(g, inst.ID) + "/media/", linked: set.files, lazy: true})
+		s.guestFiles.put(inst.ID, m.ID, set)
 		view.AudioURL = ""
 		answerChoices(&view, inst.Messages, i, choicesAnswering{})
 		views = append(views, view)

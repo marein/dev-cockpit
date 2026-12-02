@@ -51,6 +51,9 @@ type AssistantAttachmentView struct {
 	// they arrive.
 	Width  int
 	Height int
+	// Lazy loads a picture only as it nears the screen and a clip or a
+	// recording only once it plays, in the box the size reserves.
+	Lazy bool
 }
 
 // AssistantJobView is one steered job on the assistant page: what an assistant
@@ -164,15 +167,16 @@ type AssistantData struct {
 	// counts: the aside shows the coders this assistant holds, not everybody's.
 	JobsURL     string
 	JobsListURL string
-	// EarlierCount is how many messages are held back above the rendered
-	// window, and AllURL renders the whole transcript, anchored at the oldest
-	// message that was already on the page.
-	EarlierCount int
-	AllURL       string
-	StreamURL    string
-	PostURL      string
-	MessageURL   string
-	UploadURL    string
+	// Earlier is the button over the thread that brings the messages before
+	// the first one shown. PullFrom is the first message of the window, the
+	// one the next pull renders from: everything before it stays as the
+	// reader loaded it.
+	Earlier    AssistantEarlier
+	PullFrom   string
+	StreamURL  string
+	PostURL    string
+	MessageURL string
+	UploadURL  string
 	// SttURL takes a recorded clip and answers its transcript. Empty while
 	// speech to text is off, which is what takes the talk button away.
 	SttURL string
@@ -524,3 +528,20 @@ type AssistantNoteView struct {
 // AssistantMessageData is the model for the single-message fragment the browser
 // pulls when a streamed answer finished.
 type AssistantMessageData = ChatMessageData
+
+// AssistantEarlier is the button that loads the messages before the first one
+// a thread shows: Count of them stand before it, URL answers the next batch as
+// a fragment, PageURL is the page that shows that batch with the thread after
+// it, for a browser that opens the link itself.
+type AssistantEarlier struct {
+	Count   int
+	URL     string
+	PageURL string
+}
+
+// AssistantEarlierData is one batch of earlier messages, with the button that
+// loads the batch before it.
+type AssistantEarlierData struct {
+	Earlier  AssistantEarlier
+	Messages []AssistantMessageView
+}

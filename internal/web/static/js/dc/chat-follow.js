@@ -25,13 +25,18 @@ const SCROLL_KEYS = new Set([...UP_KEYS, "ArrowDown", "PageDown", "End", " "]);
 // the layout and before the paint of the same frame, so a follower never sees
 // the end below the edge. A key with the focus on the page itself steers only
 // where hears says yes: of several conversations side by side, the one in
-// front.
+// front. A scroller without a box, a tab behind another, has no end and no
+// place to read, so nothing is decided there; the browser keeps its scroll
+// offset, and shown is told when the box is back.
 export class ChatFollow {
-  constructor(scroller, { button = null, hears = () => true, signal }) {
+  constructor(scroller, { button = null, hears = () => true, shown = () => {}, signal }) {
     this.scroller = scroller;
     this.button = button;
     this.hears = hears;
+    this.onShown = shown;
+    this.away = false;
     this.pinned = true;
+    this.anchorEnd();
     this.readerLeft = false;
     this.ownTop = null;
     this.lastTop = scroller.scrollTop;
@@ -75,9 +80,21 @@ export class ChatFollow {
     return this.scroller.scrollHeight - this.scroller.scrollTop - this.scroller.clientHeight;
   }
 
+  shown() {
+    return this.scroller.clientHeight > 0;
+  }
+
   // A size change alone can bring the reader to the end, a taller scroller
   // fires no scroll.
   settle() {
+    if (!this.shown()) {
+      this.away = true;
+      return;
+    }
+    if (this.away) {
+      this.away = false;
+      this.onShown();
+    }
     if (this.pinned) {
       if (this.holding()) this.later();
       else this.toEnd();
@@ -112,6 +129,16 @@ export class ChatFollow {
     this.ownTop = this.lastTop = this.scroller.scrollTop;
   }
 
+  // shift runs a move of the page's own that keeps the reader's place over
+  // what changed above it. The end their input aims at moved with the content,
+  // so it moves by as much: a tap that brought messages in above would read
+  // the move as a scroll to the end it aimed at.
+  shift(move) {
+    const top = this.scroller.scrollTop;
+    this.place(move);
+    this.aim += this.scroller.scrollTop - top;
+  }
+
   // keep runs a change that lays the page out on its way, a box measured at
   // one line before it grows, and puts the scroller back where it stood:
   // WebKit keeps the clamp to that passing layout, and the clamp is nobody's.
@@ -125,8 +152,16 @@ export class ChatFollow {
   pin() {
     this.pinned = true;
     this.readerLeft = false;
+    this.anchorEnd();
     this.toEnd();
     this.paint();
+  }
+
+  // A follower's anchor is the end. The browser's own anchoring would move
+  // them up when a message above the screen moves below it, which changes no
+  // height and reads as a scroll of theirs.
+  anchorEnd() {
+    this.scroller.style.overflowAnchor = this.pinned ? "none" : "";
   }
 
   // release lets go of the end. The page lets go too, for a landing on a
@@ -137,11 +172,12 @@ export class ChatFollow {
     this.from = null;
     if (!this.pinned) return;
     this.pinned = false;
+    this.anchorEnd();
     this.paint();
   }
 
   pinIfNear(distance) {
-    if (!this.pinned && !this.readerLeft && this.rest() < distance) this.pin();
+    if (!this.pinned && !this.readerLeft && this.shown() && this.rest() < distance) this.pin();
   }
 
   // carry hands what the reader had to the surface that replaces this one,
@@ -282,5 +318,24 @@ export class ChatFollow {
     this.lastTop = top;
     this.lastHeight = height;
     this.paint();
+  }
+}
+
+// carrySizes hands the messages of a surface that replaces this one the size
+// each stands at here. A message off screen keeps the size it was last drawn
+// at, and a fresh render has drawn none, so without it the thread above the
+// reading place would change its height across the swap. Only the messages
+// the fresh render holds are measured, a long thread loaded far back costs
+// what the render brings.
+export function carrySizes(from, to) {
+  const here = new Map();
+  for (const node of from.querySelectorAll("[data-assistant-message][data-message-id]")) here.set(node.getAttribute("data-message-id"), node);
+  for (const node of to.querySelectorAll("[data-assistant-message][data-message-id]")) {
+    const old = here.get(node.getAttribute("data-message-id"));
+    if (!old) continue;
+    const box = getComputedStyle(old);
+    const frame = parseFloat(box.paddingTop) + parseFloat(box.paddingBottom) + parseFloat(box.borderTopWidth) + parseFloat(box.borderBottomWidth);
+    const size = old.getBoundingClientRect().height - frame;
+    if (size > 0) node.style.containIntrinsicBlockSize = `auto ${size}px`;
   }
 }

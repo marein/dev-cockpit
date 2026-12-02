@@ -1121,6 +1121,11 @@ coder-file-upload {
 .dc-msg-assistant { border-left-color: var(--dc-steer); }
 .dc-msg-info { border-left-color: var(--tblr-border-color); }
 .dc-msg-coder { border-left-color: var(--dc-ok); }
+/* Off screen a message costs no layout and no paint, at the size it was last
+   drawn at. The last ones, where a thread opens, always draw, so its first
+   frame stands at the true end. */
+:is([data-assistant-log], [data-share-log]) > .dc-msg { contain-intrinsic-block-size: auto 6rem; }
+:is([data-assistant-log], [data-share-log]) > .dc-msg:not(:nth-last-child(-n+20)) { content-visibility: auto; }
 .dc-msg .markdown p:last-child { margin-bottom: 0; }
 .dc-msg .markdown code { font-size: 12px; }
 .dc-msg-user [data-assistant-text] { font-size: 1rem; line-height: 1.7142857; white-space: pre-wrap; }

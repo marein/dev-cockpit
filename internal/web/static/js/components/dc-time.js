@@ -8,6 +8,10 @@ export function relativeTime(value) {
   return Math.round(seconds / 86400) + "d ago";
 }
 
+// One formatter for every stamp: a thread moved into a fresh surface
+// connects all of its stamps again, and building the format is what costs.
+const STAMP = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 class DcTime extends HTMLElement {
   static observedAttributes = ["datetime"];
 
@@ -24,10 +28,11 @@ class DcTime extends HTMLElement {
     if (Number.isNaN(stamp.getTime())) return;
     if (this.hasAttribute("relative")) {
       this.textContent = relativeTime(stamp);
-      this.title = stamp.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+      this.title = STAMP.format(stamp);
       return;
     }
-    this.textContent = stamp.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+    const text = STAMP.format(stamp);
+    if (this.textContent !== text) this.textContent = text;
   }
 }
 

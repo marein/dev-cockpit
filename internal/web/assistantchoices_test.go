@@ -97,7 +97,8 @@ func TestTheAnswerStandsAsASlimRowUnderItsBlock(t *testing.T) {
 		CreatedAt: time.Date(2026, 10, 20, 21, 3, 0, 0, time.UTC),
 		Answers:   &assistant.Answers{Message: "a1", Picks: []assistant.Pick{{Option: 0}, {Option: 1}}}}
 	next := assistant.Message{ID: "a2", Role: assistant.RoleAssistant, State: assistant.StateComplete, Content: "Done."}
-	views := choicesServer(t).assistantMessageViews(assistant.Instance{Summary: assistant.Summary{ID: choicesInstance, CoderID: "claude"}, Messages: choicesThread(reply, next)}, false)
+	thread := choicesThread(reply, next)
+	views := choicesServer(t).assistantMessageViews(assistant.Instance{Summary: assistant.Summary{ID: choicesInstance, CoderID: "claude"}, Messages: thread}, false, 0, len(thread))
 	var ids []string
 	for _, view := range views {
 		ids = append(ids, view.ID)
@@ -122,7 +123,8 @@ func TestAThreadThatMovedOnLeavesTheBlockBehind(t *testing.T) {
 	if !strings.Contains(html, `data-choices-state="passed"`) || !strings.Contains(html, "Not answered") || strings.Contains(html, " checked") || strings.Contains(html, "post-url") {
 		t.Fatalf("want the block over without a pick: %s", html)
 	}
-	views := choicesServer(t).assistantMessageViews(assistant.Instance{Summary: assistant.Summary{ID: choicesInstance, CoderID: "claude"}, Messages: choicesThread(other)}, false)
+	thread := choicesThread(other)
+	views := choicesServer(t).assistantMessageViews(assistant.Instance{Summary: assistant.Summary{ID: choicesInstance, CoderID: "claude"}, Messages: thread}, false, 0, len(thread))
 	row := renderTemplate(t, testTemplates(t), "chat_message.gohtml", render.ChatMessageData{Message: views[1]})
 	if strings.Contains(row, "data-assistant-answered") || !strings.Contains(row, "something else") {
 		t.Fatalf("want the other message as it always stood, no answered row: %s", row)
@@ -212,7 +214,7 @@ func choicesOwner(t *testing.T) (*Server, assistant.Instance) {
 func TestTheOwnersPageStartsFromTheDraftAndABlockedOneShowsNone(t *testing.T) {
 	s, created := choicesOwner(t)
 	for blocked, want := range map[bool]bool{false: true, true: false} {
-		views := s.assistantMessageViews(created, blocked)
+		views := s.assistantMessageViews(created, blocked, 0, len(created.Messages))
 		html := renderTemplate(t, testTemplates(t), "chat_message.gohtml", render.ChatMessageData{Message: views[0]})
 		filled := strings.Contains(html, "half an answer of the owner") && strings.Contains(html, `value="1" id="choices-a1-0-1" autocomplete="off" checked`)
 		if filled != want || blocked && (strings.Contains(html, " checked") || !strings.Contains(html, `data-choices-state="readonly"`)) {

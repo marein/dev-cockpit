@@ -208,6 +208,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.GET("/assistants/:id", s.handleAssistantPage)
 	auth.POST("/assistants/:id", s.handleAssistantAction)
 	auth.GET("/assistants/:id/stream", s.handleAssistantStream)
+	auth.GET("/assistants/:id/messages", s.handleAssistantEarlier)
 	auth.GET("/assistants/:id/messages/:messageId", s.handleAssistantMessage)
 	auth.GET("/assistants/:id/draft", s.handleAssistantDraft)
 	auth.POST("/assistants/:id/user-upload", s.handleAssistantUpload)

@@ -336,8 +336,9 @@ templates plus ES modules.
   calls stands under `.Access.Base`, in scripts through `appPath`
   (`@dc/http`). A guest never reaches the session, the owner's state or
   news, and its `@dc/store` keys stand apart from the owner's. A guest's
-  assistant is the owner's bubbles (`chat_message.gohtml`) and stream
-  (`@dc/chat-stream`) under `dc-share-chat` between the owner's list column
+  assistant is the owner's bubbles (`chat_message.gohtml`), stream
+  (`@dc/chat-stream`) and batches of earlier messages (`@dc/chat-earlier`,
+  rendered by `guestChatViews`) under `dc-share-chat` between the owner's list column
   (`assistant_ctx.gohtml`) and aside (`assistant_aside.gohtml`),
   `dc-assistant` never runs for a guest. A guest's status line is the
   owner's (`shell_status.gohtml`) without the spend, the songs and the update
@@ -384,7 +385,9 @@ templates plus ES modules.
   (`@dc/rowdrag`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
-  (`@dc/chat-follow` over `chat_end.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one terminal
+  (`@dc/chat-follow` over `chat_end.gohtml`), one paging back of a long
+  conversation through its batches of earlier messages (`@dc/chat-earlier`
+  over `assistant_earlier.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question

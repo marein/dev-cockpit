@@ -87,3 +87,29 @@ func TestMediaLeavesForeignImagesAlone(t *testing.T) {
 		t.Fatalf("the foreign image was touched: %q", html)
 	}
 }
+
+// Lazy media loads only once it is needed, in the box its size reserves: a
+// picture as it nears the screen, a clip or a recording when it plays.
+func TestLazyMediaLoadsOnlyOnceNeeded(t *testing.T) {
+	picture := Media{URL: "/media/shot.png", Kind: "image", Width: 640, Height: 400, Lazy: true}
+	for _, c := range []struct {
+		src   string
+		media Media
+		wants []string
+	}{
+		{"![the board](shot.png)\n", picture, []string{`loading="lazy"`, `width="640"`, `height="400"`}},
+		{"[the board](shot.png)\n", picture, []string{`loading="lazy"`, `width="640"`, `height="400"`}},
+		{"![the run](shot.mp4)\n", Media{URL: "/media/shot.mp4", Kind: "video", Width: 640, Height: 400, Lazy: true}, []string{`<video src="/media/shot.mp4"`, `preload="none"`, `width="640"`}},
+		{"![the memo](shot.wav)\n", Media{URL: "/media/shot.wav", Kind: "audio", Lazy: true}, []string{`<audio src="/media/shot.wav"`, `preload="none"`}},
+	} {
+		html, _, err := RenderGFMWithMediaAround(c.src, sizedResolver(c.media), -1)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		for _, want := range c.wants {
+			if !strings.Contains(html, want) || strings.Contains(html, `preload="metadata"`) {
+				t.Fatalf("want %s and no metadata preload in %q", want, html)
+			}
+		}
+	}
+}

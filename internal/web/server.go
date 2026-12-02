@@ -130,9 +130,9 @@ type Server struct {
 	// the plus button, which offers the coder the assistant opened last runs
 	// on instead of whichever the list happens to return first.
 	assistantRecent *recent.Store
-	// guestFiles is which files the conversation of each shared assistant
-	// links, so a guest's request of one renders the thread again only when
-	// it moved.
+	// guestFiles is which files each message of a shared assistant's
+	// conversation links, so a guest's request of one renders only the
+	// messages that moved.
 	guestFiles chatFiles
 	// askpassBroker and askpassScript are the bridge a user-triggered git
 	// action may ask the browser through; nil keeps every prompt failing

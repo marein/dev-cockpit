@@ -63,7 +63,7 @@ func TestThePageReadsLeaveTheNotificationUnread(t *testing.T) {
 			c.String(http.StatusNotFound, err.Error())
 			return
 		}
-		data := s.assistantData(instance, false)
+		data := s.assistantData(instance, "")
 		data.Ctx = s.assistantCtxData(c, data.Path, "assistant-ctx-new")
 		_ = s.assistantMemoryData(c, "memory")
 		if len(data.Ctx.Assistants) != 1 || data.Ctx.Assistants[0].ID != instance.ID {

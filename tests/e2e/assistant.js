@@ -11,7 +11,7 @@ const path = require("path");
 // beside it holds every assistant (the phone opens it as a sheet from the tab
 // bar), the steered coders and the memory stand in an aside that is inline
 // from xl up and a sheet the head's buttons open below. A notification link
-// (/assistants/<id>#message-<id>) lands on the announced answer. The APIs stay:
+// (/assistants/<id>?from=<id>#message-<id>) lands on the announced answer. The APIs stay:
 // POST /assistants/:id dispatching on the hidden form field (message, retry,
 // cancel, draft, new, rename, delete), the SSE at
 // /assistants/:id/stream, the message fragment, uploads, drafts and the byte
@@ -2370,17 +2370,22 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     return `pending pill kept across a swap, chained to ${ids.indexOf(two)}, swiping back aborted; second finger, touchcancel, context menu, selection and a field left alone`;
   });
 
-  // ?all=1 is the same thread shown whole, so a round that lands back on the
-  // assistant already open aborts the load in flight and keeps that address,
-  // for Ctrl+Tab and for the swipe alike. Every other assistant's page is held
-  // back, so each step after the first chains from the pending one: once a
-  // step back, once a whole round forward over every row. A same page check
-  // that compares the query again reads the open row's plain address as
-  // another page and loads it.
-  await run("a step or a swipe back onto the open assistant keeps ?all=1 and loads nothing", async () => {
+  // ?from=<id> is the same thread shown from an earlier message, so a round
+  // that lands back on the assistant already open aborts the load in flight
+  // and keeps that address, for Ctrl+Tab and for the swipe alike. Every other
+  // assistant's page is held back, so each step after the first chains from
+  // the pending one: once a step back, once a whole round forward over every
+  // row. A same page check that compares the query again reads the open row's
+  // plain address as another page and loads it.
+  await run("a step or a swipe back onto the open assistant keeps ?from= and loads nothing", async () => {
     if (engine !== "chromium") return "skipped, the touch gesture goes through CDP, which is chromium only";
+    // An empty thread starts nowhere, a from it does not hold renders the
+    // window, so the address alone is what is kept.
+    const first = await page.evaluate(async (u) => new DOMParser().parseFromString(await (await fetch(u)).text(), "text/html")
+      .querySelector("[data-assistant-log] > [data-message-id]")?.dataset.messageId || "", `/assistants/${chatID}`);
+    const query = `?from=${first || "none"}`;
     const round = async (p, label, steps) => {
-      await p.goto(`${BASE}/assistants/${chatID}?all=1`, { waitUntil: "domcontentloaded" });
+      await p.goto(`${BASE}/assistants/${chatID}${query}`, { waitUntil: "domcontentloaded" });
       await dismissUpdate(p);
       await p.waitForSelector(READY, { timeout: 15000 });
       await idle(p);
@@ -2399,7 +2404,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       const aborted = [];
       const watch = (request) => {
         const url = new URL(request.url());
-        if (url.pathname === `/assistants/${chatID}` && url.search !== "?all=1") plain.push(request.url());
+        if (url.pathname === `/assistants/${chatID}` && !url.searchParams.has("from")) plain.push(request.url());
       };
       const failed = (request) => {
         if (slowed(new URL(request.url()))) aborted.push(request.url());
@@ -2421,9 +2426,10 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
         await p.unroute(slowed).catch(() => {});
       }
       const url = new URL(p.url());
-      assert(url.pathname === `/assistants/${chatID}` && url.search === "?all=1", `${label} back onto the open assistant left ${p.url()}`);
+      assert(url.pathname === `/assistants/${chatID}` && url.search === query, `${label} back onto the open assistant left ${p.url()}`);
       assert(!plain.length, `${label} back onto the open assistant loaded the plain page: ${plain.join(" ")}`);
-      assert((await p.locator("[data-assistant-all]").count()) === 0, `${label}: the whole transcript went away`);
+      const start = first ? await p.locator("[data-assistant-log] > [data-assistant-message]").first().getAttribute("data-message-id") : "";
+      assert(start === first, `${label}: the thread starts at ${start}, not at ${first}`);
       assert(!(await p.locator(".dc-swipe-pill").count()), `${label} left a pill standing`);
     };
     const back = (forward, backward) => () => [forward, backward];
@@ -2454,7 +2460,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
 
     await openConversation(page, chatID);
     await openConversation(mp, chatID);
-    return "a step back and a whole round, by Ctrl+Tab and by swipe, came back to ?all=1, aborted the load and loaded nothing";
+    return "a step back and a whole round, by Ctrl+Tab and by swipe, came back to ?from=, aborted the load and loaded nothing";
   });
 
   // A name is how several of them are told apart, so the list column renames
@@ -3228,6 +3234,9 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     assert(entry.url.startsWith(`/assistants/${chatID}`), `the entry does not name the assistant's page: ${entry.url}`);
     const answered = entry.url.split("#message-")[1];
     assert(answered, `the entry does not link at a message: ${entry.url}`);
+    // The fragment never reaches the server, the query has the page rendered
+    // from the answer on, however far above the last messages it lies.
+    assert(new URL(entry.url, BASE).searchParams.get("from") === answered, `the entry does not name the answer in its query: ${entry.url}`);
 
     // An early answer, so the jump has somewhere to go: the newest one sits at
     // the end of the transcript, where an un-anchored open lands anyway.
@@ -3305,12 +3314,12 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     await openAssistant(page, chatID);
     const shown = await page.locator("[data-assistant-message]").count();
     assert(shown === 20, `the window rendered ${shown} messages instead of 20`);
-    const all = page.locator("[data-assistant-all]");
+    const all = page.locator("[data-assistant-earlier-url]");
     assert(await all.isVisible(), "no way back to the earlier messages");
 
     // A reader pressing the button has scrolled up. The message they were
     // looking at must keep its place in the viewport, the earlier messages
-    // extend above it.
+    // come in above it, in place.
     const place = await page.evaluate(() => {
       const scroller = document.querySelector("[data-assistant-scroll]");
       scroller.scrollTop = 0;
@@ -3323,9 +3332,8 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
 
     await all.click();
     await page.waitForFunction((count) => document.querySelectorAll("[data-assistant-message]").length > count, shown, { timeout: 15000 });
-    await page.waitForSelector(READY, { timeout: 15000 });
-    assert((await page.locator("[data-assistant-all]").count()) === 0, "the whole transcript still offers to show earlier messages");
-    assert(new URL(page.url()).pathname === `/assistants/${chatID}` && new URL(page.url()).search === "?all=1",
+    assert((await page.locator("[data-assistant-earlier-url]").count()) === 0, "the thread from its first message still offers to show earlier messages");
+    assert(new URL(page.url()).pathname === `/assistants/${chatID}` && !new URL(page.url()).search,
       `showing the rest landed on ${page.url()}`);
     await sleep(500);
     const after = await page.evaluate((id) => {
@@ -3337,7 +3345,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
         above: scroller.scrollTop,
       };
     }, place.id);
-    assert(after, "the anchor message is gone from the full transcript");
+    assert(after, "the anchor message is gone after the earlier messages came in");
     assert(Math.abs(after.top - place.top) < 8,
       `the anchor message moved from ${Math.round(place.top)} to ${Math.round(after.top)}`);
     assert(after.above > 0, "no earlier messages extend above the anchor");
@@ -3373,7 +3381,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     const mp = await mobilePage();
     for (const [label, p] of [["desktop", page], ["phone", mp]]) {
       await openAssistant(p, chatID);
-      const all = p.locator("[data-assistant-all]");
+      const all = p.locator("[data-assistant-earlier-url]");
       assert(await all.isVisible(), `${label}: no way back to the earlier messages`);
       const shown = await p.locator("[data-assistant-message]").count();
       const place = await p.evaluate(() => {
@@ -3389,9 +3397,8 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       await sleep(300);
       // The element's own click, not the driver's: the driver scrolls a
       // button into view first, and the place is read on the click.
-      await p.evaluate(() => document.querySelector("[data-assistant-all]").click());
+      await p.evaluate(() => document.querySelector("[data-assistant-earlier-url]").click());
       await p.waitForFunction((count) => document.querySelectorAll("[data-assistant-message]").length > count, shown, { timeout: 15000 });
-      await p.waitForSelector(READY, { timeout: 15000 });
       await sleep(500);
       const after = await p.evaluate((id) => {
         const scroller = document.querySelector("[data-assistant-scroll]");
@@ -3399,7 +3406,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
         if (!message) return null;
         return { top: message.getBoundingClientRect().top, thread: scroller.getBoundingClientRect().top };
       }, place.id);
-      assert(after, `${label}: the anchor message is gone from the full transcript`);
+      assert(after, `${label}: the anchor message is gone after the earlier messages came in`);
       assert(Math.abs(after.top - place.top) < 2,
         `${label}: the anchor message moved from ${Math.round(place.top)} to ${Math.round(after.top)} on the screen`);
       assert(Math.abs(after.thread - place.thread) < 2,

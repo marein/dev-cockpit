@@ -24,16 +24,17 @@
 {{define "guest_editor_href"}}{{.Access.Base}}{{with .Access.Project}}/projects/{{.}}/editor{{end}}{{end}}
 
 {{/* A guest's page of an assistant on a link: the owner's list column of
-     the link's assistants, the owner's bubbles of the whole conversation in
-     the owner's layout and the owner's aside of its jobs and triggers,
-     without the composer. dc-share-chat follows the conversation's stream,
-     writes the answer being written into its bubble, puts the working ring
-     on the phone's head icon while a turn runs, and pulls this page again
-     when the thread moved. */}}
+     the link's assistants, the owner's bubbles of the conversation's window
+     under the owner's button for the batch before it, in the owner's layout,
+     and the owner's aside of its jobs and triggers, without the composer.
+     dc-share-chat follows the conversation's stream, writes the answer being
+     written into its bubble, puts the working ring on the phone's head icon
+     while a turn runs, brings the earlier batches in place and pulls this
+     page again from its window when the thread moved. */}}
 {{define "guest_assistant.gohtml"}}
 {{template "app_start.gohtml" .}}
 {{template "assistant_ctx.gohtml" .Ctx}}
-<dc-share-chat class="dc-work" stream-url="{{.StreamURL}}" page-url="{{.PageURL}}">
+<dc-share-chat class="dc-work" stream-url="{{.StreamURL}}" page-url="{{.PageURL}}"{{with .PullFrom}} pull-from="{{.}}"{{end}}>
   <div class="dc-work-head">
     <span class="dc-term-icon assistant d-lg-none{{if .Running}} working{{end}}"{{with .Running}} data-working-since="{{.}}"{{end}} data-share-head-icon aria-hidden="true"><i class="ti ti-sparkles"></i></span>
     <h1 class="dc-work-title flex-fill min-w-0 text-truncate" data-share-title>{{template "assistant_title.gohtml" .Name}}</h1>
@@ -44,6 +45,7 @@
     <div class="dc-assistant-body">
       <div class="dc-assistant-main">
         <div class="dc-assistant-scroll" data-share-scroll>
+          {{template "chat_land.gohtml"}}
           <div data-share-thread>{{template "share_thread.gohtml" .}}</div>
           <div class="mt-3" data-share-ended hidden>{{template "notice.gohtml" (dict "Level" "info" "Message" "This conversation is no longer shared." "Class" "m-0")}}</div>
         </div>
@@ -57,6 +59,7 @@
 {{end}}
 
 {{define "share_thread.gohtml"}}
+{{template "assistant_earlier.gohtml" .Earlier}}
 <div class="d-flex flex-column gap-3" data-share-log aria-live="polite" aria-label="Conversation">
   {{range .Messages}}{{template "chat_message.gohtml" (dict "Message" .)}}{{end}}
 </div>

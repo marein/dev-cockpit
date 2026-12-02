@@ -124,11 +124,11 @@
   <div class="d-flex flex-column gap-2 mt-2" data-assistant-files>
     {{range .Attachments}}
     {{if eq .Media "image"}}
-    <a href="{{.URL}}" target="_blank" rel="noopener" data-assistant-file="{{.Name}}"><img src="{{.URL}}" alt="{{.Name}}" class="dc-assistant-media"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}}></a>
+    <a href="{{.URL}}" target="_blank" rel="noopener" data-assistant-file="{{.Name}}"><img src="{{.URL}}" alt="{{.Name}}" class="dc-assistant-media"{{if .Lazy}} loading="lazy"{{end}}{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}}></a>
     {{else if eq .Media "video"}}
-    <video src="{{.URL}}" class="dc-assistant-media"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}} controls playsinline preload="metadata" data-assistant-file="{{.Name}}"></video>
+    <video src="{{.URL}}" class="dc-assistant-media"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}} controls playsinline preload="{{if .Lazy}}none{{else}}metadata{{end}}" data-assistant-file="{{.Name}}"></video>
     {{else if eq .Media "audio"}}
-    <audio src="{{.URL}}" class="dc-assistant-audio" controls preload="metadata" data-assistant-file="{{.Name}}"></audio>
+    <audio src="{{.URL}}" class="dc-assistant-audio" controls preload="{{if .Lazy}}none{{else}}metadata{{end}}" data-assistant-file="{{.Name}}"></audio>
     {{else}}
     <a href="{{.URL}}?download=1" download class="d-inline-flex align-items-center gap-1 text-break" data-assistant-file="{{.Name}}">
       <i class="ti ti-paperclip flex-shrink-0"></i><span>{{.Name}}</span><span class="text-secondary small">{{.SizeText}}</span>
