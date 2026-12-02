@@ -92,6 +92,7 @@
     {{template "chat_model" (dict "Model" $.Message.Model "Name" $.Message.ModelName "Class" "d-block d-md-none mt-1")}}
     <div class="text-break markdown mt-1" data-assistant-text>{{$.Message.HTML}}</div>
   </div>
+  {{with $.Message.Changes}}{{template "turn_changes_fold" .}}{{end}}
   {{else}}
   <div class="d-flex align-items-baseline gap-2 mb-1">
     <span class="text-secondary small fw-medium text-truncate">{{.Author}}</span>

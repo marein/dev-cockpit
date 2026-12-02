@@ -4,7 +4,8 @@
 // Fetch, the fast forward Pull, the two branch moves
 // Checkout and CreateBranch, Tag and the PushTag that sends one tag,
 // Clone into a directory that holds nothing
-// yet, and Revert, which takes one path back to HEAD. Staging, stashing,
+// yet, Revert, which takes one path back to HEAD, and Snapshot, which writes
+// objects alone and never a ref, the index or HEAD. Staging, stashing,
 // merging and everything else that rewrites a repository stays with a coder
 // or the command line, and a refused write leaves the working copy as it was.
 //
@@ -111,6 +112,7 @@ type Repo struct {
 	// through the askpass bridge; nil is the default and every question
 	// fails fast. Only the user-triggered actions ever set it.
 	prompt *Prompt
+	env    []string
 }
 
 // Prompt is one action's line to the person in front of the browser: the
@@ -344,6 +346,7 @@ func (r *Repo) exec(ctx context.Context, name string, argv []string, stderrCap i
 	// A call that may ask points its helpers at the bridge instead; the
 	// last value wins, so the fail-fast defaults above stay for everything
 	// else.
+	cmd.Env = append(cmd.Env, r.env...)
 	if r.prompt != nil {
 		cmd.Env = append(cmd.Env, r.prompt.Env...)
 	}

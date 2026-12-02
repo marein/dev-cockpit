@@ -117,6 +117,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Changes in your projects are not its job: it starts a coder for the task, briefs it, and steers it from the start. It also resumes, stops and deletes coders, and creates and deletes projects. A job is one coder, one task and one criterion that decides the task is done, and you can steer any coder yourself. A steered coder that finishes, asks something or stops moving buys a check; only done and blocked reach you, at fifty checks and eight hours per job. Exactly one assistant steers a coder. A check the coder refuses to start, not logged in or an unknown model, closes the job as blocked and says why; any other failed check gets one more try.`,
 			},
 			{
+				Title:    "What a coder changed",
+				Tag:      "Jobs",
+				TagClass: "bg-blue-lt",
+				Desc:     `A job's report carries a fold <i class="ti ti-file-diff align-text-bottom" aria-hidden="true"></i> with the files its coder changed in the project since the job was steered or, after an earlier report, since the assistant wrote to it again: added, modified, deleted and renamed files, untracked ones and commits made meanwhile included, what was already uncommitted before not. Its line counts the files and the lines added and removed. Open it for the tree, folders with their sums, and tap a file for its diff. A report without changes, and one in a project without git, has none. The newest hundred reports of an assistant keep their changes, a large diff is cut, a binary file named only. They are not in a backup. A guest of a link to the assistant reads them too. It is off by default: switch on <em>Show what a coder changed</em> under Settings &rsaquo; Assistants &rsaquo; Jobs. Off, no snapshot of a project is taken and no report shows a fold, for a guest neither; the changes kept earlier stay and show again once it is back on.`,
+			},
+			{
 				Title:    "Watching: projects, coders and triggers",
 				Tag:      "Aside",
 				TagClass: "bg-blue-lt",

@@ -201,6 +201,7 @@ func (s *Server) handleCoderCreate(c *gin.Context) {
 		s.formRefused(c, "/coders/new", "A sequel needs a steered job: give the done-when that says when it is finished.")
 		return
 	}
+	start := s.turnStart(doneWhen, form.Project)
 	res, err := co.Start(
 		form.Name.String(),
 		form.Project,
@@ -257,6 +258,7 @@ func (s *Server) handleCoderCreate(c *gin.Context) {
 		}); err != nil {
 			answer["steerError"] = err.Error()
 		} else {
+			s.beginTurn(job, start)
 			answer["maxWakes"] = job.MaxWakes
 			// The session got the whole prompt, only the job's stored copy is
 			// bounded, and a cut copy must not stay silent.
@@ -509,6 +511,7 @@ func (s *Server) handleCoderInput(c *gin.Context) {
 		c.String(http.StatusBadRequest, err.Error())
 		return
 	}
+	s.beginTurnOnInput(id, s.callingAssistant(c))
 	if err := s.sendCoderInput(co, id, items); err != nil {
 		if errors.Is(err, coder.ErrNotRunning) {
 			s.coderNotRunning(c, id)

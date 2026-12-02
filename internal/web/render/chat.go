@@ -64,6 +64,8 @@ type ChatMessageView struct {
 	// as recorded; empty renders no button.
 	Copy   string
 	Picked *ChatPickedView
+	// Changes is set on a job's report whose leg changed files.
+	Changes *ChatChangesView
 }
 
 type ChatPickedView struct {

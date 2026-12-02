@@ -45,6 +45,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/settings"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/tmux"
+	"github.com/marein/dev-cockpit/internal/turndiff"
 	"github.com/marein/dev-cockpit/internal/update"
 	"github.com/marein/dev-cockpit/internal/voice"
 	"github.com/marein/dev-cockpit/internal/web"
@@ -533,6 +534,16 @@ func runServe(opts serveOptions) error {
 	// called after it is released.
 	conversations.SetHooks(srv.PublishConversations, notifier.Add)
 	conversations.OnReport(notifier.AddOnce)
+	// What a steered coder changed is kept per report, derived from its
+	// working copy and bounded, so it stays out of the backup.
+	turns := turndiff.New(filepath.Join(cfg.StateDir, "turn-changes"), func(name string) (string, bool) {
+		p, err := projectRepo.FindByName(name)
+		return p.Path, err == nil
+	}, func() bool { return settingsStore.Get(turndiff.SettingKey) == "on" })
+	conversations.BeforeReport(func(job assistant.Job, messageID string) {
+		turns.Finish(turndiff.Leg{Owner: job.Owner, Terminal: job.Terminal, Job: job.CreatedAt}, messageID, job.MovedFrom)
+	})
+	srv.SetTurnDiffs(turns)
 	srv.SetPostScriptFailed(func(name string, run project.PostScriptRun) {
 		info := notify.TargetInfo{Name: name, Project: name, URL: "/projects#project-" + name, Failed: true}
 		info.Title, info.Detail = postScriptNews(name, run)

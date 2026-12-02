@@ -1,0 +1,62 @@
+{{/* What a steered coder changed in the leg a report ends. The fold stands
+     under the report closed and loads the tree from URL when it opens, so a
+     long thread carries one line per report and no diff. The tree is plain
+     details: a folder stands open with its counts summed, a file opens its
+     diff in place. The diff is text, escaped like every value here, marked
+     per line and never highlighted. */}}
+{{define "turn_changes_fold"}}
+<dc-turn-changes class="d-block mt-2" src="{{.URL}}" data-turn-changes>
+  <details class="dc-turn-changes" data-turn-changes-fold>
+    <summary class="dc-turn-row" data-turn-changes-summary>
+      <i class="ti ti-chevron-right dc-turn-chevron flex-shrink-0" aria-hidden="true"></i>
+      <i class="ti ti-file-diff flex-shrink-0" aria-hidden="true"></i>
+      <span class="text-truncate min-w-0 flex-fill" data-turn-changes-line>{{.Line}}</span>
+      {{template "turn_counts" .}}
+    </summary>
+    <div class="dc-turn-body" data-turn-changes-body><span class="text-secondary small">Loading the changes…</span></div>
+  </details>
+</dc-turn-changes>
+{{end}}
+
+{{define "turn_counts"}}<span class="dc-turn-counts flex-shrink-0" data-turn-counts="+{{.Added}} -{{.Removed}}"><span class="text-green">+{{.Added}}</span> <span class="text-red">&minus;{{.Removed}}</span></span>{{end}}
+
+{{define "turn_nodes"}}
+<ul class="dc-turn-tree list-unstyled mb-0">
+  {{range .}}
+  <li>
+    {{if .Folder}}
+    <details open data-turn-folder="{{.Path}}">
+      <summary class="dc-turn-row">
+        <i class="ti ti-chevron-right dc-turn-chevron flex-shrink-0" aria-hidden="true"></i>
+        <i class="ti ti-folder flex-shrink-0 text-secondary" aria-hidden="true"></i>
+        <span class="text-truncate min-w-0 flex-fill" data-turn-name>{{.Name}}</span>
+        {{template "turn_counts" .}}
+      </summary>
+      {{template "turn_nodes" .Children}}
+    </details>
+    {{else}}
+    <details data-turn-file="{{.Path}}" data-turn-status="{{.Status}}">
+      <summary class="dc-turn-row" title="{{if .From}}{{.From}} &rarr; {{end}}{{.Path}}">
+        <i class="ti ti-chevron-right dc-turn-chevron flex-shrink-0" aria-hidden="true"></i>
+        <span class="dc-turn-status dc-turn-{{.Letter}} flex-shrink-0" role="img" aria-label="{{.Status}}" title="{{.Status}}">{{.Letter}}</span>
+        <span class="text-truncate min-w-0 flex-fill" data-turn-name>{{.Name}}</span>
+        {{template "turn_counts" .}}
+      </summary>
+      <div class="dc-turn-diff" data-turn-diff>
+        {{if .From}}<div class="dc-turn-meta">{{.From}} &rarr; {{.Path}}</div>{{end}}
+        {{if .Lines}}<div class="dc-turn-lines">{{range .Lines}}<span class="dc-turn-line dc-turn-{{.Kind}}" data-turn-line="{{.Kind}}">{{.Text}}</span>{{end}}</div>{{end}}
+        {{with .Note}}<div class="dc-turn-meta" data-turn-note>{{.}}</div>{{end}}
+      </div>
+    </details>
+    {{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "assistant_turn_changes.gohtml"}}
+<div data-turn-tree>
+  {{template "turn_nodes" .Nodes}}
+  {{if .Hidden}}<div class="text-secondary small mt-1" data-turn-hidden>{{.Hidden}} more {{if eq .Hidden 1}}file is{{else}}files are{{end}} counted but not listed.</div>{{end}}
+</div>
+{{end}}

@@ -2,12 +2,14 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/settings"
+	"github.com/marein/dev-cockpit/internal/turndiff"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -51,19 +53,40 @@ func ConcurrentChecks(store *settings.Store) int {
 }
 
 func (s *Server) handleSettingsAssistantJobs(c *gin.Context) {
-	c.HTML(http.StatusOK, "settings_assistant_jobs.gohtml", render.SettingsAssistantJobsData{
-		Page:        s.page(c, "Settings", "settings"),
-		SettingsNav: s.settingsNav("assistant"),
-		Section:     "jobs",
-		MaxChecks:   ConcurrentChecks(s.settings),
-		Min:         assistantChecksMin,
-		Max:         assistantChecksMax,
-		Default:     assistant.DefaultConcurrentChecks,
+	s.renderAssistantJobsSettings(c, http.StatusOK, "")
+}
+
+func (s *Server) renderAssistantJobsSettings(c *gin.Context, status int, turnChangesError string) {
+	c.HTML(status, "settings_assistant_jobs.gohtml", render.SettingsAssistantJobsData{
+		Page:             s.page(c, "Settings", "settings"),
+		SettingsNav:      s.settingsNav("assistant"),
+		Section:          "jobs",
+		MaxChecks:        ConcurrentChecks(s.settings),
+		Min:              assistantChecksMin,
+		Max:              assistantChecksMax,
+		Default:          assistant.DefaultConcurrentChecks,
+		TurnChanges:      s.settings.Get(turndiff.SettingKey) == "on",
+		TurnChangesError: turnChangesError,
 	})
 }
 
+// handleSettingsAssistantJobsSave leaves the turn changes switch alone when
+// the form did not post it, the hidden field in front of it is what makes an
+// unticked box a posted value.
 func (s *Server) handleSettingsAssistantJobsSave(c *gin.Context) {
+	turnChanges := c.PostFormArray("turn_changes")
+	if len(turnChanges) > 0 && !slices.Contains([]string{"0", "1"}, turnChanges[len(turnChanges)-1]) {
+		s.renderAssistantJobsSettings(c, http.StatusBadRequest, "The switch takes 0 or 1.")
+		return
+	}
 	s.storeInt(assistantChecksKey, c.PostForm("max_checks"), assistantChecksMin, assistantChecksMax)
+	switch {
+	case len(turnChanges) == 0:
+	case turnChanges[len(turnChanges)-1] == "1":
+		s.settings.Set(turndiff.SettingKey, "on")
+	default:
+		s.settings.Delete(turndiff.SettingKey)
+	}
 	s.redirectWithFlash(c, assistantJobsSettingsPath, "Settings saved.", "")
 }
 
