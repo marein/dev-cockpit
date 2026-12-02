@@ -27,7 +27,9 @@ const { guestPage } = require("./project-share-guest");
 // opens the fold and a file's diff under the link, every request staying
 // under it, and the changes route of another assistant answers the plain
 // 404. Switched off again the fold leaves the owner's and the guest's report
-// and comes back with the switch.
+// and comes back with the switch. Show job reports expanded, off at first,
+// opens the report of a DONE note past its preview for the owner and the
+// guest, which still folds by hand, and switched off it stands folded again.
 //
 // Instance: like assistant-share.js's (tests/e2e/fakes first on PATH, a
 // scratch HOME, --projects-dir and --state-dir of its own) with the claude
@@ -117,11 +119,11 @@ async function bringUp(page, url) {
   await dismissUpdate(page);
 }
 
-// switchTurnChanges flips the switch under Settings › Assistants › Jobs the
-// way a user does and reads it back from a fresh load.
-async function switchTurnChanges(page, on) {
+// switchJobs flips a switch under Settings › Assistants › Jobs the way a user
+// does and reads it back from a fresh load.
+async function switchJobs(page, id, on) {
   await bringUp(page, `${BASE}/settings/assistant/jobs`);
-  const box = page.locator("#assistant-turn-changes");
+  const box = page.locator(`#${id}`);
   await box.waitFor({ state: "visible", timeout: 10000 });
   await box.setChecked(on);
   await Promise.all([
@@ -130,8 +132,20 @@ async function switchTurnChanges(page, on) {
   ]);
   await bringUp(page, `${BASE}/settings/assistant/jobs`);
   await box.waitFor({ state: "visible", timeout: 10000 });
-  assert((await box.isChecked()) === on, `the switch reads ${!on} after it was saved ${on}`);
+  assert((await box.isChecked()) === on, `the switch ${id} reads ${!on} after it was saved ${on}`);
 }
+
+const switchTurnChanges = (page, on) => switchJobs(page, "assistant-turn-changes", on);
+
+// noteFold reads a note's fold: what its button says and whether its report
+// is on the screen.
+const noteFold = (p, scope) => p.evaluate((s) => {
+  const rest = document.querySelector(`${s} [data-assistant-note-rest]`);
+  return {
+    expanded: document.querySelector(`${s} [data-assistant-note-fold]`)?.getAttribute("aria-expanded") || "",
+    shown: !!rest && rest.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && rest.getBoundingClientRect().height > 0,
+  };
+}, scope);
 
 async function openThread(page, owner) {
   await bringUp(page, `${BASE}/assistants/${owner}`);
@@ -360,6 +374,50 @@ L.runFeature("assistant-turn-changes", async ({ browser, page, run, mobilePage, 
       assert(line === "5 files changed", `switched on again the fold reads ${line}`);
       await fx.guest.page.reload({ waitUntil: "domcontentloaded" });
       await fx.guest.page.locator(`${report()} [data-turn-changes]`).waitFor({ state: "visible", timeout: 15000 });
+    });
+
+    await run("Show job reports expanded opens a DONE note's report for the owner and the guest, folded by hand, and off folds it again", async () => {
+      fx.longCoder = await newCoder(page, fx.plain, `long-${TAG}`);
+      fx.coders.push(fx.longCoder);
+      await postJSON(page, "/assistants/jobs", { form: "steer", assistant: fx.a, terminal: fx.longCoder, task: "Write the notes", done_when: "WAKE_LONG: the notes are written" });
+      ring(fx.longCoder);
+      await waitDone(page, fx.a, fx.longCoder);
+      await openThread(page, fx.a);
+      await page.waitForFunction(() => document.querySelectorAll('[data-assistant-message] [data-assistant-wake="done"]').length >= 5, null, { timeout: 15000 });
+      fx.long = await reports(page).last().getAttribute("data-message-id");
+      const note = `#message-${fx.long}`;
+      await page.locator(`${note} [data-assistant-note-fold]`).waitFor({ state: "visible", timeout: 10000 });
+      let fold = await noteFold(page, note);
+      assert(fold.expanded === "false" && !fold.shown, `by default the DONE note reads ${JSON.stringify(fold)}`);
+
+      await bringUp(page, `${BASE}/settings/assistant/jobs`);
+      assert(!(await page.locator("#assistant-reports-open").isChecked()), "the reports switch stands on without anybody switching it");
+      await switchJobs(page, "assistant-reports-open", true);
+      await openThread(page, fx.a);
+      await page.locator(`${note} [data-assistant-note-rest]`).waitFor({ state: "visible", timeout: 10000 });
+      fold = await noteFold(page, note);
+      assert(fold.expanded === "true" && fold.shown, `switched on the DONE note reads ${JSON.stringify(fold)}`);
+      const text = (await page.locator(`${note} [data-assistant-note-rest] [data-assistant-text]`).innerText()).trim();
+      assert(/came back green/.test(text), `the open report reads ${text}`);
+      await page.click(`${note} [data-assistant-note-fold]`);
+      await page.locator(`${note} [data-assistant-note-rest]`).waitFor({ state: "hidden", timeout: 8000 });
+      fold = await noteFold(page, note);
+      assert(fold.expanded === "false" && !fold.shown, `folded by hand the DONE note reads ${JSON.stringify(fold)}`);
+
+      await fx.guest.page.goto(`${fx.link}/assistants/${fx.a}`, { waitUntil: "domcontentloaded" });
+      await fx.guest.page.locator(`${note} [data-assistant-note-rest]`).waitFor({ state: "visible", timeout: 15000 });
+      fold = await noteFold(fx.guest.page, note);
+      assert(fold.expanded === "true" && fold.shown, `switched on the guest's DONE note reads ${JSON.stringify(fold)}`);
+
+      await switchJobs(page, "assistant-reports-open", false);
+      await openThread(page, fx.a);
+      await page.locator(`${note} [data-assistant-note-fold]`).waitFor({ state: "visible", timeout: 10000 });
+      fold = await noteFold(page, note);
+      assert(fold.expanded === "false" && !fold.shown, `switched off the DONE note reads ${JSON.stringify(fold)}`);
+      await fx.guest.page.reload({ waitUntil: "domcontentloaded" });
+      await fx.guest.page.locator(`${note} [data-assistant-note-fold]`).waitFor({ state: "visible", timeout: 15000 });
+      fold = await noteFold(fx.guest.page, note);
+      assert(fold.expanded === "false" && !fold.shown, `switched off the guest's DONE note reads ${JSON.stringify(fold)}`);
     });
   } finally {
     if (fx.guest) await fx.guest.ctx.close().catch(() => {});

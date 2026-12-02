@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -52,11 +51,27 @@ func ConcurrentChecks(store *settings.Store) int {
 	return value
 }
 
-func (s *Server) handleSettingsAssistantJobs(c *gin.Context) {
-	s.renderAssistantJobsSettings(c, http.StatusOK, "")
+// assistantReportsOpenKey is the settings store key that shows the report
+// of a job's check unfolded (value "on"). Off by default, as a thread of many
+// reports reads by their headlines.
+const assistantReportsOpenKey = "assistant-reports-open"
+
+func (s *Server) reportsOpen() bool {
+	return s.settings.Get(assistantReportsOpenKey) == "on"
 }
 
-func (s *Server) renderAssistantJobsSettings(c *gin.Context, status int, turnChangesError string) {
+// jobsSwitchErrors is the refusal of each switch of the jobs tab, empty for
+// one that took its value.
+type jobsSwitchErrors struct {
+	turnChanges string
+	reportsOpen string
+}
+
+func (s *Server) handleSettingsAssistantJobs(c *gin.Context) {
+	s.renderAssistantJobsSettings(c, http.StatusOK, jobsSwitchErrors{})
+}
+
+func (s *Server) renderAssistantJobsSettings(c *gin.Context, status int, errs jobsSwitchErrors) {
 	c.HTML(status, "settings_assistant_jobs.gohtml", render.SettingsAssistantJobsData{
 		Page:             s.page(c, "Settings", "settings"),
 		SettingsNav:      s.settingsNav("assistant"),
@@ -66,27 +81,54 @@ func (s *Server) renderAssistantJobsSettings(c *gin.Context, status int, turnCha
 		Max:              assistantChecksMax,
 		Default:          assistant.DefaultConcurrentChecks,
 		TurnChanges:      s.settings.Get(turndiff.SettingKey) == "on",
-		TurnChangesError: turnChangesError,
+		TurnChangesError: errs.turnChanges,
+		ReportsOpen:      s.reportsOpen(),
+		ReportsOpenError: errs.reportsOpen,
 	})
 }
 
-// handleSettingsAssistantJobsSave leaves the turn changes switch alone when
-// the form did not post it, the hidden field in front of it is what makes an
-// unticked box a posted value.
+// postedSwitch reads a switch of a form: the last value posted, as the hidden
+// field in front of the box is what makes an unticked box a posted value.
+// posted is false when the form did not carry the switch, valid whether it
+// was 0 or 1.
+func postedSwitch(c *gin.Context, name string) (on, posted, valid bool) {
+	values := c.PostFormArray(name)
+	if len(values) == 0 {
+		return false, false, true
+	}
+	last := values[len(values)-1]
+	return last == "1", true, last == "0" || last == "1"
+}
+
+func (s *Server) storeSwitch(key string, on, posted bool) {
+	switch {
+	case !posted:
+	case on:
+		s.settings.Set(key, "on")
+	default:
+		s.settings.Delete(key)
+	}
+}
+
+// handleSettingsAssistantJobsSave leaves a switch alone when the form did not
+// post it.
 func (s *Server) handleSettingsAssistantJobsSave(c *gin.Context) {
-	turnChanges := c.PostFormArray("turn_changes")
-	if len(turnChanges) > 0 && !slices.Contains([]string{"0", "1"}, turnChanges[len(turnChanges)-1]) {
-		s.renderAssistantJobsSettings(c, http.StatusBadRequest, "The switch takes 0 or 1.")
+	turnChanges, turnChangesPosted, turnChangesValid := postedSwitch(c, "turn_changes")
+	reportsOpen, reportsOpenPosted, reportsOpenValid := postedSwitch(c, "reports_open")
+	if !turnChangesValid || !reportsOpenValid {
+		var errs jobsSwitchErrors
+		if !turnChangesValid {
+			errs.turnChanges = "The switch takes 0 or 1."
+		}
+		if !reportsOpenValid {
+			errs.reportsOpen = "The switch takes 0 or 1."
+		}
+		s.renderAssistantJobsSettings(c, http.StatusBadRequest, errs)
 		return
 	}
 	s.storeInt(assistantChecksKey, c.PostForm("max_checks"), assistantChecksMin, assistantChecksMax)
-	switch {
-	case len(turnChanges) == 0:
-	case turnChanges[len(turnChanges)-1] == "1":
-		s.settings.Set(turndiff.SettingKey, "on")
-	default:
-		s.settings.Delete(turndiff.SettingKey)
-	}
+	s.storeSwitch(turndiff.SettingKey, turnChanges, turnChangesPosted)
+	s.storeSwitch(assistantReportsOpenKey, reportsOpen, reportsOpenPosted)
 	s.redirectWithFlash(c, assistantJobsSettingsPath, "Settings saved.", "")
 }
 

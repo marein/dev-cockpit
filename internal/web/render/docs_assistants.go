@@ -123,6 +123,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `A job's report carries a fold <i class="ti ti-file-diff align-text-bottom" aria-hidden="true"></i> with the files its coder changed in the project since the job was steered or, after an earlier report, since the assistant wrote to it again: added, modified, deleted and renamed files, untracked ones and commits made meanwhile included, what was already uncommitted before not. Its line counts the files and the lines added and removed. Open it for the tree, folders with their sums, and tap a file for its diff. A report without changes, and one in a project without git, has none. The newest hundred reports of an assistant keep their changes, a large diff is cut, a binary file named only. They are not in a backup. A guest of a link to the assistant reads them too. It is off by default: switch on <em>Show what a coder changed</em> under Settings &rsaquo; Assistants &rsaquo; Jobs. Off, no snapshot of a project is taken and no report shows a fold, for a guest neither; the changes kept earlier stay and show again once it is back on.`,
 			},
 			{
+				Title:    "A job's report in the thread",
+				Tag:      "Jobs",
+				TagClass: "bg-blue-lt",
+				Desc:     `A note a job's check writes into the thread, <em>DONE</em>, <em>Blocked</em>, a stopped job or a plain check, shows its headline and the first words of the report; a tap on them <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> unfolds the rest and folds it again. <em>Show job reports expanded</em> under Settings › Assistants › Jobs, off by default, shows every such report unfolded, the ones already in a thread too, on the assistant's page, in the editor's assistant tab and for a guest of a shared assistant; each still folds by hand. Notes of a trigger, a compose run or an approval stay folded.`,
+			},
+			{
 				Title:    "Watching: projects, coders and triggers",
 				Tag:      "Aside",
 				TagClass: "bg-blue-lt",

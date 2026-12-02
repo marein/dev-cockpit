@@ -99,6 +99,9 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 	if view.Note != nil || view.Compact != nil {
 		view.Author = "Cockpit"
 	}
+	if view.Note != nil && view.Note.Source == assistant.NoteCheck {
+		view.Note.Open = s.reportsOpen()
+	}
 	if view.User && m.Picked != nil {
 		view.Author = "You"
 		view.HTML = plainTextHTML(m.Picked.Note)

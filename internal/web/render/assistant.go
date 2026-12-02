@@ -519,6 +519,9 @@ type AssistantNoteView struct {
 	// unfolds under the preview on a tap.
 	Preview string
 	Rest    bool
+	// Open shows a check's report unfolded under its preview, still folded
+	// by hand.
+	Open bool
 }
 
 // AssistantMessageData is the model for the single-message fragment the browser

@@ -210,9 +210,9 @@ type ApprovalRow struct {
 }
 
 // SettingsAssistantJobsData feeds the assistant settings page's jobs tab: how
-// many checks may run at once across every assistant, and whether a report
-// shows what its coder changed. Section marks the open tab the way the voice
-// tab does.
+// many checks may run at once across every assistant, whether a report
+// shows what its coder changed and whether it stands unfolded. Section marks
+// the open tab the way the voice tab does.
 type SettingsAssistantJobsData struct {
 	Page
 	SettingsNav SettingsNav
@@ -226,6 +226,8 @@ type SettingsAssistantJobsData struct {
 	Default          int
 	TurnChanges      bool
 	TurnChangesError string
+	ReportsOpen      bool
+	ReportsOpenError string
 }
 
 // VoiceEngine is one engine on the voice page.

@@ -86,9 +86,9 @@
        flex item beside the preview and never inline in it, so the second and
        third line of the preview stand under the first and not under the
        chevron. */}}
-  <button type="button" class="bg-transparent border-0 p-0 w-100 d-flex align-items-start gap-1 text-start text-secondary" data-bs-toggle="collapse" data-bs-target="#note-{{$.Message.ID}}" aria-expanded="false" aria-controls="note-{{$.Message.ID}}" data-assistant-note-fold><i class="ti ti-chevron-down flex-shrink-0" aria-hidden="true"></i><span class="flex-fill min-w-0 text-break" data-assistant-note-preview>{{.Preview}}</span></button>
+  <button type="button" class="bg-transparent border-0 p-0 w-100 d-flex align-items-start gap-1 text-start text-secondary" data-bs-toggle="collapse" data-bs-target="#note-{{$.Message.ID}}" aria-expanded="{{if .Open}}true{{else}}false{{end}}" aria-controls="note-{{$.Message.ID}}" data-assistant-note-fold><i class="ti ti-chevron-down flex-shrink-0" aria-hidden="true"></i><span class="flex-fill min-w-0 text-break" data-assistant-note-preview>{{.Preview}}</span></button>
   {{end}}
-  <div{{if .Rest}} class="collapse" id="note-{{$.Message.ID}}" data-assistant-note-rest{{end}}>
+  <div{{if .Rest}} class="collapse{{if .Open}} show{{end}}" id="note-{{$.Message.ID}}" data-assistant-note-rest{{end}}>
     {{template "chat_model" (dict "Model" $.Message.Model "Name" $.Message.ModelName "Class" "d-block d-md-none mt-1")}}
     <div class="text-break markdown mt-1" data-assistant-text>{{$.Message.HTML}}</div>
   </div>
