@@ -1,0 +1,48 @@
+{{/* The search across every assistant's thread as a sheet from the right, on
+     every page beside the memory: the magnifier in the conversation list's
+     head opens it, from the page's column and from the phone's sheet alike.
+     It renders empty and asks the server as the word is typed. */}}
+{{define "assistant_search_sheet.gohtml"}}
+<div class="offcanvas offcanvas-end dc-assistant-search d-print-none" tabindex="-1" id="assistant-search" aria-label="Search" data-assistant-search-sheet>
+  <div class="dc-ctx-head">
+    <h2 class="dc-ctx-title">Search</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#assistant-search" aria-label="Close"></button>
+  </div>
+  <dc-assistant-search class="offcanvas-body d-flex flex-column p-0" search-url="/assistants/search">
+    <div class="dc-ctx-filter">
+      <div class="dc-filter">
+        <i class="ti ti-search" aria-hidden="true"></i>
+        <input type="text" class="dc-filter-input" data-assistant-search-input placeholder="Search all assistants…" aria-label="Search all assistants" maxlength="200" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+        <span class="dc-filter-side">
+          <button type="button" class="dc-filter-clear d-none" data-assistant-search-clear aria-label="Clear the search" title="Clear the search"><i class="ti ti-x" aria-hidden="true"></i></button>
+        </span>
+      </div>
+    </div>
+    <div class="flex-fill overflow-auto" data-assistant-search-hits>{{template "assistant_search_hits.gohtml" dict}}</div>
+  </dc-assistant-search>
+</div>
+{{end}}
+
+{{/* The rows a search answers, newest first: whose thread, who spoke and
+     when, and the words around the match with the match marked. A row opens
+     the thread on that message. */}}
+{{define "assistant_search_hits.gohtml"}}
+{{if not .Query}}
+<div class="p-3 text-secondary small">Every message of every assistant, the oldest too.</div>
+{{else if .Hits}}
+<nav class="list-group list-group-flush" aria-label="Search results">
+  {{range .Hits}}
+  <a class="list-group-item list-group-item-action dc-assistant-hit" href="{{.URL}}" data-assistant-hit>
+    <span class="d-flex align-items-center gap-2 min-w-0">
+      <span class="dc-trunc fw-medium">{{template "assistant_title.gohtml" .Title}}</span>
+      <span class="ms-auto flex-shrink-0 text-secondary small text-nowrap">{{.Who}}{{if .Created}} · <dc-time datetime="{{.Created}}" relative></dc-time>{{end}}</span>
+    </span>
+    <span class="dc-assistant-hit-text text-secondary small">{{.Before}}<mark>{{.Match}}</mark>{{.After}}</span>
+  </a>
+  {{end}}
+</nav>
+{{if .More}}<div class="p-3 text-secondary small">{{.More}} older hit{{if ne .More 1}}s{{end}} not shown, a longer word narrows the search.</div>{{end}}
+{{else}}
+<div class="p-3 text-secondary small">No message carries this.</div>
+{{end}}
+{{end}}

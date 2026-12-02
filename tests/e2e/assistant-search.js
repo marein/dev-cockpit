@@ -1,0 +1,240 @@
+const L = require("./lib");
+const { assert, BASE, sleep } = L;
+
+// The search across every assistant's thread (`GET /assistants/search`,
+// `internal/assistant` `Hits`, `assistant_search.gohtml`, `dc-assistant-search`):
+// the magnifier in the list column's head beside the brain opens the sheet
+// titled Search with the field taking the keys on a fine pointer; a word lists
+// one row per message that carries it, newest first, each naming the assistant
+// and who spoke with the match marked as it was written; the arrows walk from
+// the field through the rows and back, Escape closes the sheet; Enter in the
+// field opens the first hit on its message inside the window, a click on a hit
+// older than the window opens the whole thread on it, and the sheet is gone
+// both times; a word nobody wrote answers no row and the clear button empties
+// the field. On a 390px phone the magnifier in the assistants sheet opens the
+// search over it, and a tap on a hit lands on its message.
+//
+// Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
+// claude, a scratch HOME). The run makes two assistants and deletes them.
+
+const TAG = `needle${Date.now().toString(36).slice(-5)}`;
+const SHEET = "#assistant-search";
+const FIELD = `${SHEET} [data-assistant-search-input]`;
+const HIT = `${SHEET} [data-assistant-hit]`;
+
+async function csrfOf(page) {
+  return page.evaluate(() => document.querySelector('meta[name="csrf-token"]')?.content || "");
+}
+
+async function newAssistant(page) {
+  await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+  const created = await page.request.post(`${BASE}/assistants/new`, { form: { csrf_token: await csrfOf(page), form: "new", coder: "claude" }, headers: { Accept: "application/json" } });
+  const id = (await created.json().catch(() => ({}))).id || "";
+  assert(id, `no assistant: ${created.status()}`);
+  return id;
+}
+
+async function idle(page) {
+  await page.waitForFunction(() => !document.querySelector("dc-assistant")?.hasAttribute("running"), null, { timeout: 30000 });
+}
+
+async function send(page, text) {
+  await idle(page);
+  const before = await page.locator('[data-role="assistant"]').count();
+  await page.fill("[data-assistant-input]", text);
+  await page.click("[data-assistant-send]");
+  await page.waitForFunction((count) => {
+    const answers = document.querySelectorAll('[data-role="assistant"]');
+    return answers.length > count && answers[answers.length - 1].getAttribute("data-state") !== "streaming";
+  }, before, { timeout: 30000 });
+  await idle(page);
+}
+
+async function open(page, id) {
+  await page.goto(`${BASE}/assistants/${id}`, { waitUntil: "domcontentloaded" });
+  await L.dismissUpdate(page);
+  await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+}
+
+function sheetShown(page) {
+  return page.evaluate((sel) => {
+    const node = document.querySelector(sel);
+    if (!node) return false;
+    const box = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return style.visibility !== "hidden" && style.display !== "none" && box.width > 0 && box.right > 0 && box.left < window.innerWidth;
+  }, SHEET);
+}
+
+async function sheetGone(page) {
+  for (let i = 0; i < 40; i += 1) {
+    if (!(await sheetShown(page))) return;
+    await sleep(100);
+  }
+  throw new Error("the search sheet still stands");
+}
+
+function rows(page) {
+  return page.$$eval(HIT, (links) => links.map((a) => ({
+    href: a.getAttribute("href"),
+    text: a.textContent.replace(/\s+/g, " ").trim(),
+    mark: a.querySelector("mark")?.textContent || "",
+  })));
+}
+
+async function search(page, word, count) {
+  await page.fill(FIELD, word);
+  await page.waitForFunction(({ sel, count }) => document.querySelectorAll(sel).length === count, { sel: HIT, count }, { timeout: 8000 });
+  return rows(page);
+}
+
+// landed reads whether the message the address names stands in the thread's
+// view, not just in the page.
+function landed(page) {
+  return page.evaluate(() => {
+    const id = decodeURIComponent(window.location.hash.slice("#message-".length));
+    const node = document.getElementById(`message-${id}`);
+    const scroller = document.querySelector("dc-assistant [data-assistant-scroll]");
+    if (!node || !scroller) return { found: false };
+    const box = node.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    return { found: true, inView: box.bottom > view.top && box.top < view.bottom, messages: document.querySelectorAll("[data-assistant-message]").length };
+  });
+}
+
+async function waitLanded(page, url) {
+  await page.waitForURL(url, { timeout: 15000 });
+  await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+  for (let i = 0; i < 40; i += 1) {
+    const at = await landed(page);
+    if (at.found && at.inView) return at;
+    await sleep(100);
+  }
+  return landed(page);
+}
+
+L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
+  const fx = { old: "", recent: "" };
+
+  await run("setup: one assistant with the word older than the window, one with it in its last message", async () => {
+    fx.old = await newAssistant(page);
+    await open(page, fx.old);
+    await send(page, `MAGIC the ${TAG.toUpperCase()} stands at the start`);
+    for (let i = 0; i < 10; i += 1) await send(page, `MAGIC filler ${i}`);
+    fx.recent = await newAssistant(page);
+    await open(page, fx.recent);
+    await send(page, `MAGIC a ${TAG} again`);
+    return `${fx.old.slice(0, 8)} with 22 messages, ${fx.recent.slice(0, 8)}`;
+  });
+
+  await run("the magnifier beside the brain opens the search sheet with the field taking the keys", async () => {
+    await open(page, fx.recent);
+    const order = await page.$$eval(".dc-app > .dc-ctx .dc-ctx-tools > *", (nodes) => nodes.map((n) => n.getAttribute("aria-label") || n.textContent.trim()));
+    assert(order[0] === "Search" && order[1] === "Memory", `the head's tools read ${JSON.stringify(order)}`);
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    assert(await sheetShown(page), "the sheet does not show");
+    assert((await page.textContent(`${SHEET} .dc-ctx-title`)).trim() === "Search", "the sheet is not titled Search");
+    await page.waitForFunction((sel) => document.activeElement === document.querySelector(sel), FIELD, { timeout: 4000 });
+  });
+
+  await run("a word lists every message that carries it, newest first, the match marked as written", async () => {
+    const hits = await search(page, TAG, 2);
+    assert(hits[0].href === `/assistants/${fx.recent}#message-${hits[0].href.split("#message-")[1]}`, `the recent hit links ${hits[0].href}`);
+    assert(/\?all=1#message-/.test(hits[1].href) && hits[1].href.startsWith(`/assistants/${fx.old}?`), `the old hit links ${hits[1].href}`);
+    assert(hits[0].mark === TAG && hits[1].mark === TAG.toUpperCase(), `marks read ${hits[0].mark} and ${hits[1].mark}`);
+    assert(hits.every((h) => h.text.includes("You")), `a row names who spoke: ${JSON.stringify(hits)}`);
+    return hits.map((h) => h.text).join(" | ");
+  });
+
+  await run("the arrows walk from the field through the rows and back, Escape closes the sheet", async () => {
+    const focused = () => page.evaluate(() => {
+      const el = document.activeElement;
+      if (el?.matches("[data-assistant-search-input]")) return "field";
+      return el?.matches("[data-assistant-hit]") ? [...document.querySelectorAll("#assistant-search [data-assistant-hit]")].indexOf(el) : "other";
+    });
+    await page.focus(FIELD);
+    await page.keyboard.press("ArrowDown");
+    assert(await focused() === 0, "ArrowDown does not reach the first row");
+    await page.keyboard.press("ArrowDown");
+    assert(await focused() === 1, "ArrowDown does not reach the second row");
+    await page.keyboard.press("ArrowDown");
+    assert(await focused() === 1, "ArrowDown leaves the last row");
+    await page.keyboard.press("ArrowUp");
+    await page.keyboard.press("ArrowUp");
+    assert(await focused() === "field", "ArrowUp does not lead back to the field");
+    await page.keyboard.press("Escape");
+    await sheetGone(page);
+  });
+
+  await run("Enter in the field opens the newest hit on its message and the sheet goes", async () => {
+    await open(page, fx.old);
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    await search(page, TAG, 2);
+    await page.focus(FIELD);
+    await page.keyboard.press("Enter");
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}#message-`));
+    assert(at.found && at.inView, `the hit is not in view: ${JSON.stringify(at)}`);
+    await sheetGone(page);
+  });
+
+  await run("a hit older than the window opens the whole thread on it", async () => {
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    await search(page, TAG, 2);
+    await page.click(`${HIT} >> nth=1`);
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.old}\\?all=1#message-`));
+    assert(at.found && at.inView, `the old hit is not in view: ${JSON.stringify(at)}`);
+    assert(at.messages === 22, `the whole thread shows ${at.messages} messages, want 22`);
+    await sheetGone(page);
+    return `${at.messages} messages`;
+  });
+
+  await run("a word nobody wrote answers no row, the clear button empties the field", async () => {
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    await page.fill(FIELD, `${TAG}zz`);
+    await page.waitForFunction(() => /No message carries this/.test(document.querySelector("#assistant-search [data-assistant-search-hits]").textContent), null, { timeout: 8000 });
+    assert((await page.$$(HIT)).length === 0, "rows stand for a word nobody wrote");
+    await page.click(`${SHEET} [data-assistant-search-clear]`);
+    assert(await page.inputValue(FIELD) === "", "the clear button left the field filled");
+    await page.waitForFunction(() => /Every message of every assistant/.test(document.querySelector("#assistant-search [data-assistant-search-hits]").textContent), null, { timeout: 8000 });
+    const clear = await page.$eval(`${SHEET} [data-assistant-search-clear]`, (b) => getComputedStyle(b).display);
+    assert(clear === "none", `the clear button still shows (${clear})`);
+    await page.keyboard.press("Escape");
+    await sheetGone(page);
+  });
+
+  await run("on a phone the magnifier in the assistants sheet opens the search, a tap lands on the hit", async () => {
+    if (engine !== "chromium") return "skipped, touch runs on chromium";
+    const mp = await mobilePage();
+    await open(mp, fx.recent);
+    await mp.tap('.dc-tabbar button[data-ctx-area="assistants"]');
+    await mp.waitForSelector("dc-ctx-sheet:not([hidden]) [data-assistant-search-button]", { timeout: 8000 });
+    await mp.tap("dc-ctx-sheet [data-assistant-search-button]");
+    await mp.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    await mp.waitForSelector("dc-ctx-sheet[hidden]", { state: "attached", timeout: 4000 });
+    const focused = await mp.evaluate((sel) => document.activeElement === document.querySelector(sel), FIELD);
+    assert(!focused, "the field took the focus on a coarse pointer, which opens the keyboard over the sheet");
+    const width = await mp.$eval(SHEET, (n) => n.getBoundingClientRect().width);
+    assert(width <= 390, `the sheet is ${width}px wide on a 390px phone`);
+    await mp.fill(FIELD, TAG);
+    await mp.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, HIT, { timeout: 8000 });
+    await mp.tap(`${HIT} >> nth=1`);
+    const at = await waitLanded(mp, new RegExp(`/assistants/${fx.old}\\?all=1#message-`));
+    assert(at.found && at.inView, `the old hit is not in view on the phone: ${JSON.stringify(at)}`);
+    await sheetGone(mp);
+  });
+
+  if (engine === L.engineList().slice(-1)[0]) {
+    await run("the run deletes its assistants", async () => {
+      await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+      const token = await csrfOf(page);
+      for (const id of [fx.old, fx.recent].filter(Boolean)) {
+        const res = await page.request.post(`${BASE}/assistants/${id}`, { form: { csrf_token: token, form: "delete" }, headers: { Accept: "application/json" } });
+        assert(res.ok(), `delete ${id}: ${res.status()}`);
+      }
+    });
+  }
+});

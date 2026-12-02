@@ -9,7 +9,7 @@ func docsAssistantsTopic() DocsTopic {
 		Items: []DocsItem{
 			{
 				Title: "One place, always open",
-				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
+				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the search behind the magnifier and the memory behind the brain in the list's head. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
 			},
 			{
 				Title:    "It sees the cockpit",
@@ -22,6 +22,12 @@ func docsAssistantsTopic() DocsTopic {
 				Tag:      "Memory",
 				TagClass: "bg-blue-lt",
 				Desc:     `Say remember that and it writes it down. The brain <i class="ti ti-brain align-text-bottom" aria-hidden="true"></i> in the list's head opens what it knows, to read and to correct. The memory is shared, so what you tell one they all know.`,
+			},
+			{
+				Title:    "Find what was said",
+				Tag:      "Search",
+				TagClass: "bg-blue-lt",
+				Desc:     `The magnifier <i class="ti ti-search align-text-bottom" aria-hidden="true"></i> in the list's head searches every message of every assistant for the words you type, the oldest too, upper and lower case alike, no model involved. Each hit names the assistant, who spoke and when, with the words around the match marked, newest first. A hit opens that conversation on its message, the earlier messages loaded when it lies further back. The arrows walk the hits, <kbd>Enter</kbd> in the field opens the first, <kbd>Esc</kbd> closes.`,
 			},
 			{
 				Title:    "Pictures, recordings and clips",

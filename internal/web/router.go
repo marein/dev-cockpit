@@ -168,6 +168,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// sheet.
 	auth.GET("/assistants", s.handleAssistantsEntry)
 	auth.GET("/assistants/memory", s.handleAssistantMemory)
+	auth.GET(assistantSearchPath, s.handleAssistantSearch)
 	auth.POST("/assistants/memory", s.handleAssistantMemorySave)
 	// The steered jobs sit on a path of their own, one path for every
 	// assistant's: a terminal carries at most one job, so who may steer it is a
