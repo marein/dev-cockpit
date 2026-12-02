@@ -65,7 +65,6 @@ func (s *Server) handleAssistantsEntry(c *gin.Context) {
 		Path:       "/assistants",
 		Coders:     s.assistantCoderOptions(),
 		NewCoderID: s.assistantLastCoderID(),
-		JobsURL:    assistantJobsPath,
 		PostURL:    "/assistants/new",
 	}
 	data.Ctx = s.assistantCtxData(c, data.Path, "assistant-ctx-new")
@@ -131,9 +130,9 @@ func (s *Server) assistantSurface(c *gin.Context, current assistant.Instance) re
 	data.Page = s.page(c, title, "assistants")
 	data.Triggers = s.assistantTriggersData(render.Page{CSRFToken: s.csrfToken(c)}, current.ID, false)
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs("", current.ID)
-	// A pull keeps the aside it stands beside, so it reads no working copy.
+	// A pull keeps the aside it stands beside, so it renders no cards.
 	if c.GetHeader(pullHeader) == "" {
-		data.Projects = s.assistantProjectsData(c.Request.Context(), current.ID, false)
+		data.Projects = s.assistantProjectsPending(current.ID)
 		data.Projects.CSRFToken = data.CSRFToken
 	}
 	// The one number on the button that opens the aside: both kinds of standing
@@ -210,7 +209,7 @@ func (s *Server) assistantData(current assistant.Instance, all bool) render.Assi
 	base := "/assistants/" + current.ID
 	messages, earlier, allURL := assistantWindow(s.assistantMessageViews(current, blocked != ""), base, all)
 	s.linkOwnerChat(messages, current.ID)
-	jobs, olderJobs := s.assistantJobViews(current.ID, false)
+	jobs, _ := s.assistantJobViews(current.ID, false)
 	// Every assistant has a stream of its own, however many of them are open at
 	// once.
 	streamURL := base + "/stream"
@@ -232,10 +231,7 @@ func (s *Server) assistantData(current assistant.Instance, all bool) render.Assi
 		Running:         activity.Mark(s.assistants.RunningSince(current.ID)),
 		Blocked:         blocked,
 		NewCoderID:      s.assistantNewCoderID(current),
-		Jobs:            jobs,
 		JobsOpen:        openJobs(jobs),
-		JobsOlder:       olderJobs,
-		JobsURL:         assistantJobsPath,
 		JobsListURL:     assistantJobsPath + "?assistant=" + url.QueryEscape(current.ID),
 		TriggersListURL: assistantTriggersPath + "?assistant=" + url.QueryEscape(current.ID),
 		TriggersNewURL:  assistantTriggersPath + "?form=new&assistant=" + url.QueryEscape(current.ID),
@@ -547,6 +543,7 @@ func (s *Server) deleteAssistant(id string) ([]assistant.Job, error) {
 		return nil, err
 	}
 	s.watcher.Dropped(id, held)
+	s.turns.Forget(id)
 	s.approvals.DeclineOwner(id)
 	s.docker.Disown(id)
 	s.notifier.MarkTargetRead(id)

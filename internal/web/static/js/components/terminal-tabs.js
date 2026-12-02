@@ -2,6 +2,7 @@ import { openMenu, wireRowMenus } from "@dc/contextmenu";
 import { confirm, promptText } from "@dc/dialog";
 import { el, syncAnimations } from "@dc/dom";
 import { DoubleTap } from "@dc/doubletap";
+import { deferred, filled } from "@dc/deferred";
 import { onServerEvent } from "@dc/events";
 import { ensureOk, getText, pagePath, postForm, postJSON } from "@dc/http";
 import { splitCreateItems } from "@dc/split";
@@ -60,6 +61,10 @@ class TerminalTabs extends HTMLElement {
     // paid when the context actually moved: a solo page, a re-activation and
     // the activation right after a render all match what the links carry.
     document.addEventListener("dc:terminal-activated", () => this.onPaneActivated(), { signal });
+    deferred(this, () => {
+      this.dirty = true;
+      return this.tryRefresh();
+    });
   }
 
   onPaneActivated() {
@@ -527,6 +532,10 @@ class TerminalTabs extends HTMLElement {
   }
 
   openSwitcher(direction) {
+    if (this.hasAttribute("deferred")) {
+      void filled(this).then(() => { if (this.ac && !this.switcher) this.openSwitcher(direction); });
+      return;
+    }
     this.rowDrag?.cancel();
     this.switcher = Switcher.open(this, direction, this.ac.signal);
     if (this.switcher) this.tryRefresh();
@@ -574,7 +583,7 @@ class TerminalTabs extends HTMLElement {
       ? "/splits/" + encodeURIComponent(focused.getAttribute("split-group") || "")
         + "?focus=" + encodeURIComponent(focused.getAttribute("terminal-id") || "")
       : pagePath();
-    getText(this.dataset.tabsUrl + "?path=" + encodeURIComponent(path))
+    return getText(this.dataset.tabsUrl + "?path=" + encodeURIComponent(path))
       .then((html) => {
         // A navigation may have swapped this strip away while the fragment was
         // in flight; painting a torn down element throws on its gone signal.
@@ -590,7 +599,8 @@ class TerminalTabs extends HTMLElement {
           syncAnimations(this.strip);
           this.revealActive();
         }
-        this.newMenu?.swap(fresh);
+        if (this.newMenu) this.newMenu.swap(fresh);
+        else this.adoptMenu(fresh);
         this.switcher?.rebuild();
       })
       .catch(() => {})
@@ -599,6 +609,15 @@ class TerminalTabs extends HTMLElement {
         this.inFlight = false;
         this.tryRefresh();
       });
+  }
+
+  // A switcher that stood empty takes its + menu from its first pull, the
+  // menu's rows are what the switcher offers beside the terminals.
+  adoptMenu(fresh) {
+    const dropdown = fresh.querySelector(".terminal-tabs-new");
+    if (!dropdown || !this.ac) return;
+    this.append(dropdown);
+    this.newMenu = new NewMenu(dropdown.querySelector(".terminal-tabs-new-menu"), this.ac.signal);
   }
 
   closeSwitcher() {

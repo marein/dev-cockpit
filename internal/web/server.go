@@ -43,6 +43,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/sshagent"
+	"github.com/marein/dev-cockpit/internal/turndiff"
 	"github.com/marein/dev-cockpit/internal/update"
 	"github.com/marein/dev-cockpit/internal/voice"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -93,6 +94,9 @@ type Server struct {
 	// gitWatchers keeps the editor's per-project git poller alive only while a
 	// client says it is watching.
 	gitWatchers *gitWatchers
+	// projectGit keeps the aside's git read of every working copy under the
+	// fingerprint it was read at, for every tab and request alike.
+	projectGit projectGitCache
 	// fileWatchers keeps the editor's per-project file tick alive only while a
 	// client says it is watching, and holds the union of what those clients
 	// have on the screen.
@@ -189,6 +193,7 @@ type Server struct {
 	// forgeHeads where the branches its poller keeps were last pushed.
 	forge      *forge.Service
 	forgeHeads *forgeHeads
+	turns      *turndiff.Service
 	// forgePublishMu holds one publish of line comments at a time, so a
 	// comment two of them name is posted once.
 	forgePublishMu sync.Mutex

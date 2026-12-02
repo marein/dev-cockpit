@@ -108,13 +108,15 @@
     <div class="tab-content">
       {{/* A card opens in place of the cards, in the view under them, so
            the cards keep their place while it stands and Back finds them
-           as they were. */}}
-      <dc-assistant-list class="tab-pane active dc-assistant-projects" id="{{.DOMID}}-projects" pane="projects" role="tabpanel" aria-labelledby="{{.DOMID}}-projects-tab" list-url="{{.ProjectsListURL}}" watch-url="{{.ProjectsWatchURL}}" view-url="{{.ProjectViewURL}}" diff-url="{{.ProjectDiffURL}}" data-assistant-projects-list>
+           as they were. Both lists are secondary regions: the cards come
+           without git and read it in their first pull, the coders come as
+           their count alone. */}}
+      <dc-assistant-list class="tab-pane active dc-assistant-projects" id="{{.DOMID}}-projects" pane="projects" role="tabpanel" aria-labelledby="{{.DOMID}}-projects-tab" list-url="{{.ProjectsListURL}}" watch-url="{{.ProjectsWatchURL}}" view-url="{{.ProjectViewURL}}" diff-url="{{.ProjectDiffURL}}" data-assistant-projects-list{{if .Projects.Pending}} deferred{{end}}>
         {{template "assistant_projects_list.gohtml" .Projects}}
         <div hidden data-assistant-project-view></div>
       </dc-assistant-list>
-      <dc-assistant-list class="tab-pane" id="{{.DOMID}}-coders" pane="coders" role="tabpanel" aria-labelledby="{{.DOMID}}-coders-tab" list-url="{{.JobsListURL}}" follow="terminals" data-assistant-jobs-list>
-        {{template "assistant_jobs_list.gohtml" .}}
+      <dc-assistant-list class="tab-pane" id="{{.DOMID}}-coders" pane="coders" role="tabpanel" aria-labelledby="{{.DOMID}}-coders-tab" list-url="{{.JobsListURL}}" follow="terminals" data-assistant-jobs-list deferred>
+        <div data-assistant-body data-assistant-jobs-open="{{.JobsOpen}}">{{template "deferred_wait.gohtml"}}</div>
       </dc-assistant-list>
       <dc-assistant-list class="tab-pane" id="{{.DOMID}}-triggers" pane="triggers" role="tabpanel" aria-labelledby="{{.DOMID}}-triggers-tab" list-url="{{.TriggersListURL}}" data-assistant-triggers-list>
         {{/* What makes a trigger stands at the head of the triggers, the

@@ -58,6 +58,7 @@
 {{define "assistant_project_git.gohtml"}}
 <div class="d-flex align-items-center gap-1 text-secondary small font-monospace" data-assistant-project-git>
   {{- if not .Repo}}<span class="text-truncate" data-assistant-project-norepo>no git repository</span>
+  {{- else if .Pending}}<span class="text-truncate" data-assistant-project-pending>reading git…</span>
   {{- else if not .Read}}<span class="text-truncate" data-assistant-project-unread>git did not answer</span>
   {{- else}}
   <i class="ti {{if .Detached}}ti-git-commit{{else}}ti-git-branch{{end}} flex-shrink-0" aria-hidden="true"></i>

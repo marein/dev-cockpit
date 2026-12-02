@@ -84,12 +84,15 @@ type Service struct {
 	reservedMu sync.RWMutex
 	reserved   map[string]bool
 
-	onChange  func()
-	onDone    func(instanceID string)
-	onReport  func(instanceID, messageID string)
-	onRetitle func(id string)
-	render    func(string) (string, error)
-	agent     []string
+	onChange func()
+	onDone   func(instanceID string)
+	onReport func(instanceID, messageID string)
+	// beforeReport runs outside the service lock, so a slow listener holds
+	// up the report and nothing else.
+	beforeReport func(job Job, messageID string)
+	onRetitle    func(id string)
+	render       func(string) (string, error)
+	agent        []string
 
 	// events is the reactor: where an event a source publishes goes, and where
 	// the triggers live. Built with the service, see newReactor.
@@ -146,6 +149,11 @@ func (s *Service) SetHooks(onChange func(), onDone func(instanceID string)) {
 // message with it, and tells by the id whether it rang for it before. Runs
 // outside the service lock.
 func (s *Service) OnReport(fn func(instanceID, messageID string)) { s.onReport = fn }
+
+// BeforeReport registers who hears that a job's report is about to land in
+// its thread, under the id the message will carry. It hears a report that is
+// written again after a restart a second time.
+func (s *Service) BeforeReport(fn func(job Job, messageID string)) { s.beforeReport = fn }
 
 // OnRetitle registers who hears that an assistant's title changed, by a
 // rename or by the first prompt that names it. Runs outside the service lock.

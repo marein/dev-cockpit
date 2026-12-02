@@ -619,7 +619,11 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       git(plainDir, "switch", "-q", "-c", "start");
       try {
         await openPage(page, `${BASE}/assistants/${owner}`);
-        const title = await page.getAttribute(`${PANE} [data-assistant-project="${PLAIN}"] [data-assistant-project-changes]`, "title");
+        // The card answers from the git read kept under the poller's last
+        // fingerprint, a switch made on disk shows with the poller's next round.
+        const changesLine = `${PANE} [data-assistant-project="${PLAIN}"] [data-assistant-project-changes]`;
+        await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute("title") === "Working copy since main", changesLine, { timeout: 10000 }).catch(() => {});
+        const title = await page.getAttribute(changesLine, "title");
         const fresh = await openChanges(page, PLAIN);
         assert(title === "Working copy since main" && fresh.base === "from main to Working copy" && fresh.counts === "0 commits, 0 files, +0 added, −0 removed" && fresh.none === "No file differs.",
           `a branch at main's commit reads ${title}, ${fresh.base}, ${fresh.counts}, ${fresh.none}`);

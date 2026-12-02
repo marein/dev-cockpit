@@ -281,8 +281,15 @@ func (s *Server) publishProjects() {
 // itself. It carries the movement, never the state: what changed is what the
 // client's own request answers. base says whether the commit a diff is compared
 // against moved, as opposed to the working copy alone, so a save costs every
-// open diff nothing.
+// open diff nothing. A write of the cockpit publishes before the poller saw
+// it, so the poller's fingerprint no longer vouches for the aside's cache.
 func (s *Server) publishGit(projectName string, base bool) {
+	s.projectGit.moved(projectName)
+	s.signalGit(projectName, base)
+}
+
+// signalGit is the event itself, which the poller sends for a move it read.
+func (s *Server) signalGit(projectName string, base bool) {
 	s.bus.Publish(eventbus.Event{Type: "git", Data: map[string]any{"project": projectName, "base": base}})
 }
 

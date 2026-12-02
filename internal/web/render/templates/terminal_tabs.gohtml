@@ -1,19 +1,15 @@
 {{/* The strip fragment. */}}
 {{define "terminal_tabs.gohtml"}}
 <terminal-tabs class="d-print-none" data-tabs-url="{{.Access.Base}}/terminal-tabs"{{if .Access.Guest}} data-tabs-guest{{end}}>
-  {{template "terminal_tabs_core.gohtml" .}}
-</terminal-tabs>
-{{end}}
-
-{{define "terminal_tabs_switcher.gohtml"}}
-<terminal-tabs hidden data-tabs-url="/terminal-tabs">
-  {{template "terminal_tabs_core.gohtml" .}}
-</terminal-tabs>
-{{end}}
-
-{{define "terminal_tabs_core.gohtml"}}
   {{template "terminal_tabs_strip.gohtml" .}}
   {{template "terminal_tabs_new.gohtml" .}}
+</terminal-tabs>
+{{end}}
+
+{{/* The switcher of a page without a strip, a secondary region: it stands
+     empty and fills itself from the strip fragment once the page stands. */}}
+{{define "terminal_tabs_switcher.gohtml"}}
+<terminal-tabs hidden deferred data-tabs-url="/terminal-tabs"><div data-tabs-strip></div></terminal-tabs>
 {{end}}
 
 {{/* The list of live terminals, one row each, a split view as one row. It is

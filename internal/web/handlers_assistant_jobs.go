@@ -213,6 +213,7 @@ func (s *Server) assistantSteer(c *gin.Context) {
 			return
 		}
 	}
+	start := s.turns.Take(target.Project)
 	job, err := s.watcher.Steer(assistant.Job{
 		Owner:    owner,
 		Terminal: target.Identifier,
@@ -226,6 +227,7 @@ func (s *Server) assistantSteer(c *gin.Context) {
 		s.assistantJobError(c, err)
 		return
 	}
+	s.beginTurn(job, start)
 	// A task over its bound was stored cut, and the caller has to hear that.
 	// The notice comes from the rule Add applied, so every path says the same
 	// sentence.

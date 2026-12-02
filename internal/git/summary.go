@@ -23,7 +23,11 @@ func (r *Repo) Summary(ctx context.Context) (Summary, bool) {
 	if err != nil {
 		return Summary{}, false
 	}
-	return Summary{Branch: parseBranch(out), Changed: len(parseStatus(out))}, true
+	return summaryOf(out), true
+}
+
+func summaryOf(status []byte) Summary {
+	return Summary{Branch: parseBranch(status), Changed: len(parseStatus(status))}
 }
 
 // Stashes counts the repository's stash entries.

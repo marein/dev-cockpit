@@ -260,6 +260,8 @@ The layers are listed top down, a layer imports only the layers below it.
    extension itself, zipped per browser with `browser`,
    `@dc/browser-context` and `@dc/filter`),
    `update`, `askpass`, `sshagent`, `activity`, `hostinfo`, `terminalstate`,
+   `turndiff` (what a steered coder changed per leg of its job, kept under
+   the job's report),
    `cost` (one ledger for every coder CLI, one source per CLI under it,
    `claude`, and the list prices by provider and model in `cost/price`) and
    `forge` (the forge a project's origin lives on, one subpackage per
@@ -384,7 +386,7 @@ templates plus ES modules.
   (`@dc/rowdrag`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
-  (`@dc/chat-follow` over `chat_end.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one terminal
+  (`@dc/chat-follow` over `chat_end.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -439,6 +441,24 @@ templates plus ES modules.
   stands it asks `missedServerEvent(type)` and pulls once. A ping arrives
   every 15s, the client reconnects after 45s of silence. A pull that
   answers after the page moved on is dropped.
+- **Priority and Secondary Regions**: A page answers with its priority
+  content alone, what the page is for (the conversation, the file, the
+  form), and never waits for the rest. A region is secondary when the
+  page's task goes on without it and it costs more than the priority
+  content (git, a forge, a long list of something else), or it is not on
+  the screen at first (a tab that is not open, a hidden switcher). The
+  page renders it as a placeholder carrying `deferred` and the address of
+  its fragment: what it can show cheaply (cards without git, a count), else
+  `deferred_wait.gohtml`. The fragment route renders the full region and is
+  the one the region refreshes from on its signals. Its element hands its
+  pull to `deferred` of `@dc/deferred` when it connects, which pulls every
+  region of a page side by side once the page stands, covers the signals
+  it missed and takes `deferred` off after the first pull; a list the
+  aside's place restores waits for that pull through `filled`. A secondary
+  read that is expensive is cached on the server under a key that says
+  when it is stale, like the aside's git read under the poller's
+  fingerprint (`projectGitCache`), so a signal or a second tab does not
+  read it again.
 - **Pointer and Touch**: Decide by input capability (`pointer: fine`,
   `any-pointer`), not by width. Autofocus only on a fine pointer. Keyboard
   opened menus mark their first row, pointer opened menus mark nothing.

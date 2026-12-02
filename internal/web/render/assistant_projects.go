@@ -29,6 +29,16 @@ type AssistantProjectsData struct {
 	CSRFToken string
 }
 
+// Pending says a card still waits for its git read, which the tab then pulls.
+func (d AssistantProjectsData) Pending() bool {
+	for _, card := range d.Projects {
+		if card.Git.Pending {
+			return true
+		}
+	}
+	return false
+}
+
 // OlderLabel is what the fold row of the older cards says.
 func (d AssistantProjectsData) OlderLabel() FoldLabel {
 	return FoldLabel{Shut: "Show " + plural(d.Older, "older project"), Open: "Show fewer projects"}
@@ -78,7 +88,7 @@ func (c AssistantProjectCard) ReviewLine() string {
 	if c.Unpublished > 0 {
 		parts = append(parts, plural(c.Unpublished, "unpublished comment"))
 	}
-	if len(parts) == 0 && c.Resolved > 0 && !c.Git.Read {
+	if len(parts) == 0 && c.Resolved > 0 && !c.Git.Read && !c.Git.Pending {
 		parts = append(parts, plural(c.Resolved, "resolved thread"))
 	}
 	return strings.Join(parts, " · ")
@@ -91,10 +101,13 @@ func (c AssistantProjectCard) NeedsWhy() string {
 
 // AssistantProjectGit is one status read of the project's working copy and
 // what its branch brought since its base. Repo false is a project without git,
-// Read false a status git did not answer.
+// Read false a status git did not answer. Pending is a repository not read yet:
+// a page renders its cards without git, so it never waits on a large working
+// copy, and the tab pulls the read once it stands.
 type AssistantProjectGit struct {
 	Repo     bool
 	Read     bool
+	Pending  bool
 	Branch   string
 	Detached bool
 	Upstream string

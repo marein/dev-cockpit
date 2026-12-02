@@ -117,6 +117,18 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Changes in your projects are not its job: it starts a coder for the task, briefs it, and steers it from the start. It also resumes, stops and deletes coders, and creates and deletes projects. A job is one coder, one task and one criterion that decides the task is done, and you can steer any coder yourself. A steered coder that finishes, asks something or stops moving buys a check; only done and blocked reach you, at fifty checks and eight hours per job. Exactly one assistant steers a coder. A check the coder refuses to start, not logged in or an unknown model, closes the job as blocked and says why; any other failed check gets one more try.`,
 			},
 			{
+				Title:    "What a coder changed",
+				Tag:      "Jobs",
+				TagClass: "bg-blue-lt",
+				Desc:     `A job's report carries a fold <i class="ti ti-file-diff align-text-bottom" aria-hidden="true"></i> with the files its coder changed in the project since the job was steered or, after an earlier report, since the assistant wrote to it again: added, modified, deleted and renamed files, untracked ones and commits made meanwhile included, what was already uncommitted before not. Its line counts the files and the lines added and removed. Open it for the tree, folders with their sums, and tap a file for its diff. A report without changes, and one in a project without git, has none. The newest hundred reports of an assistant keep their changes, a large diff is cut, a binary file named only. They are not in a backup. A guest of a link to the assistant reads them too. It is off by default: switch on <em>Show what a coder changed</em> under Settings &rsaquo; Assistants &rsaquo; Jobs. Off, no snapshot of a project is taken and no report shows a fold, for a guest neither; the changes kept earlier stay and show again once it is back on.`,
+			},
+			{
+				Title:    "A job's report in the thread",
+				Tag:      "Jobs",
+				TagClass: "bg-blue-lt",
+				Desc:     `A note a job's check writes into the thread, <em>DONE</em>, <em>Blocked</em>, a stopped job or a plain check, shows its headline and the first words of the report; a tap on them <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> unfolds the rest and folds it again. <em>Show job reports expanded</em> under Settings › Assistants › Jobs, off by default, shows every such report unfolded, the ones already in a thread too, on the assistant's page, in the editor's assistant tab and for a guest of a shared assistant; each still folds by hand. Notes of a trigger, a compose run or an approval stay folded.`,
+			},
+			{
 				Title:    "Watching: projects, coders and triggers",
 				Tag:      "Aside",
 				TagClass: "bg-blue-lt",
@@ -126,7 +138,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Projects: where its jobs work",
 				Tag:      "Aside",
 				TagClass: "bg-blue-lt",
-				Desc:     `<em>Projects</em> is the first tab, with a card per project a job of the assistant names, open or closed. A card stands first with a red edge, <em>Needs you</em> and the reason when the pipeline of its branch failed or the assistant's newest job there is blocked or expired, then come the cards with an open job. A card shows the branch with the commits ahead and behind, what <em>Changes</em> counts and the uncommitted files, the forge's change request and pipeline with a retry where the forge allows one, the open review threads and the assistant's coders there; a stopped coder's row resumes it. Jobs, the forge and line comments update the cards and an open project at once, git at the interval of <em>Look for changes every</em> in the editor's Git settings.`,
+				Desc:     `<em>Projects</em> is the first tab, with a card per project a job of the assistant names, open or closed. A card stands first with a red edge, <em>Needs you</em> and the reason when the pipeline of its branch failed or the assistant's newest job there is blocked or expired, then come the cards with an open job. A card shows the branch with the commits ahead and behind, what <em>Changes</em> counts and the uncommitted files, the forge's change request and pipeline with a retry where the forge allows one, the open review threads and the assistant's coders there; a stopped coder's row resumes it. The page opens without waiting for git, a card reads <em>reading git…</em> until its working copy is read, and a working copy that did not change is not read again, see <a href="#loading">How a page loads</a>. Jobs, the forge and line comments update the cards and an open project at once, git at the interval of <em>Look for changes every</em> in the editor's Git settings.`,
 			},
 			{
 				Title:    "A project's reviews",

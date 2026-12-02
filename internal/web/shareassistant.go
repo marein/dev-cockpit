@@ -114,7 +114,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 	}
 	base := guestAssistantURL(g, inst.ID)
 	linked := map[string]bool{}
-	jobs, older := s.guestJobViews(g, inst.ID, false)
+	jobs, _ := s.guestJobViews(g, inst.ID, false)
 	data := render.GuestAssistantData{
 		Page:            s.page(c, title, "assistants"),
 		ID:              inst.ID,
@@ -124,16 +124,14 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		Messages:        s.guestChatViews(g, inst, linked),
 		Ctx:             s.guestAssistantsCtx(g, "/assistants/"+inst.ID),
 		Running:         activity.Mark(s.assistants.RunningSince(inst.ID)),
-		Jobs:            jobs,
 		JobsOpen:        openJobs(jobs),
-		JobsOlder:       older,
 		JobsListURL:     g.base + assistantJobsPath + "?assistant=" + url.QueryEscape(inst.ID),
 		Triggers:        s.guestTriggersData(g, inst.ID, false),
 		TriggersListURL: g.base + assistantTriggersPath + "?assistant=" + url.QueryEscape(inst.ID),
 	}
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs(g.base, inst.ID)
 	if c.GetHeader(pullHeader) == "" {
-		data.Projects = s.guestProjectsData(c.Request.Context(), g, inst.ID, false)
+		data.Projects = s.guestProjectsTab(g, s.assistantProjectsPending(inst.ID))
 	}
 	data.WatchingOpen = data.JobsOpen + data.Triggers.Open
 	s.guestFiles.put(inst.ID, threadPrint(inst), linked)
@@ -368,6 +366,7 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, linked map[st
 	paths.allowed = func(name string) bool { return slices.Contains(on, name) }
 	linkChatViews(views, paths.linkedText)
 	linkChatViews(views, newCoderLinker(s.guestShownCoders(g), g.base).linkedText)
+	s.attachTurnChanges(inst.ID, g.base, views)
 	return views
 }
 

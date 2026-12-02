@@ -8,6 +8,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/settings"
+	"github.com/marein/dev-cockpit/internal/turndiff"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -50,20 +51,84 @@ func ConcurrentChecks(store *settings.Store) int {
 	return value
 }
 
+// assistantReportsOpenKey is the settings store key that shows the report
+// of a job's check unfolded (value "on"). Off by default, as a thread of many
+// reports reads by their headlines.
+const assistantReportsOpenKey = "assistant-reports-open"
+
+func (s *Server) reportsOpen() bool {
+	return s.settings.Get(assistantReportsOpenKey) == "on"
+}
+
+// jobsSwitchErrors is the refusal of each switch of the jobs tab, empty for
+// one that took its value.
+type jobsSwitchErrors struct {
+	turnChanges string
+	reportsOpen string
+}
+
 func (s *Server) handleSettingsAssistantJobs(c *gin.Context) {
-	c.HTML(http.StatusOK, "settings_assistant_jobs.gohtml", render.SettingsAssistantJobsData{
-		Page:        s.page(c, "Settings", "settings"),
-		SettingsNav: s.settingsNav("assistant"),
-		Section:     "jobs",
-		MaxChecks:   ConcurrentChecks(s.settings),
-		Min:         assistantChecksMin,
-		Max:         assistantChecksMax,
-		Default:     assistant.DefaultConcurrentChecks,
+	s.renderAssistantJobsSettings(c, http.StatusOK, jobsSwitchErrors{})
+}
+
+func (s *Server) renderAssistantJobsSettings(c *gin.Context, status int, errs jobsSwitchErrors) {
+	c.HTML(status, "settings_assistant_jobs.gohtml", render.SettingsAssistantJobsData{
+		Page:             s.page(c, "Settings", "settings"),
+		SettingsNav:      s.settingsNav("assistant"),
+		Section:          "jobs",
+		MaxChecks:        ConcurrentChecks(s.settings),
+		Min:              assistantChecksMin,
+		Max:              assistantChecksMax,
+		Default:          assistant.DefaultConcurrentChecks,
+		TurnChanges:      s.settings.Get(turndiff.SettingKey) == "on",
+		TurnChangesError: errs.turnChanges,
+		ReportsOpen:      s.reportsOpen(),
+		ReportsOpenError: errs.reportsOpen,
 	})
 }
 
+// postedSwitch reads a switch of a form: the last value posted, as the hidden
+// field in front of the box is what makes an unticked box a posted value.
+// posted is false when the form did not carry the switch, valid whether it
+// was 0 or 1.
+func postedSwitch(c *gin.Context, name string) (on, posted, valid bool) {
+	values := c.PostFormArray(name)
+	if len(values) == 0 {
+		return false, false, true
+	}
+	last := values[len(values)-1]
+	return last == "1", true, last == "0" || last == "1"
+}
+
+func (s *Server) storeSwitch(key string, on, posted bool) {
+	switch {
+	case !posted:
+	case on:
+		s.settings.Set(key, "on")
+	default:
+		s.settings.Delete(key)
+	}
+}
+
+// handleSettingsAssistantJobsSave leaves a switch alone when the form did not
+// post it.
 func (s *Server) handleSettingsAssistantJobsSave(c *gin.Context) {
+	turnChanges, turnChangesPosted, turnChangesValid := postedSwitch(c, "turn_changes")
+	reportsOpen, reportsOpenPosted, reportsOpenValid := postedSwitch(c, "reports_open")
+	if !turnChangesValid || !reportsOpenValid {
+		var errs jobsSwitchErrors
+		if !turnChangesValid {
+			errs.turnChanges = "The switch takes 0 or 1."
+		}
+		if !reportsOpenValid {
+			errs.reportsOpen = "The switch takes 0 or 1."
+		}
+		s.renderAssistantJobsSettings(c, http.StatusBadRequest, errs)
+		return
+	}
 	s.storeInt(assistantChecksKey, c.PostForm("max_checks"), assistantChecksMin, assistantChecksMax)
+	s.storeSwitch(turndiff.SettingKey, turnChanges, turnChangesPosted)
+	s.storeSwitch(assistantReportsOpenKey, reportsOpen, reportsOpenPosted)
 	s.redirectWithFlash(c, assistantJobsSettingsPath, "Settings saved.", "")
 }
 
