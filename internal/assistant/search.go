@@ -6,6 +6,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
 // MaxSearchHits bounds what one search across the assistants answers. The
@@ -49,19 +51,21 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 	if word == "" {
 		return nil, 0
 	}
-	var hits []Hit
+	type found struct {
+		hit     Hit
+		message Message
+	}
+	var all []found
 	for _, entry := range s.store.List() {
 		c, ok := s.store.Load(entry.ID)
 		if !ok {
 			continue
 		}
 		for i, m := range c.Messages {
-			field, at, ok := m.find(word)
-			if !ok {
+			if !m.carries(word) {
 				continue
 			}
-			before, match, after := around(field, at, utf8.RuneCountInString(word))
-			hits = append(hits, Hit{
+			all = append(all, found{message: m, hit: Hit{
 				AssistantID: c.ID,
 				Title:       c.Title,
 				MessageID:   m.ID,
@@ -69,18 +73,33 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 				Note:        m.IsNote(),
 				CreatedAt:   m.CreatedAt,
 				Later:       len(c.Messages) - 1 - i,
-				Before:      before,
-				Match:       match,
-				After:       after,
-			})
+			}})
 		}
 	}
-	sort.SliceStable(hits, func(i, j int) bool { return hits[i].CreatedAt.After(hits[j].CreatedAt) })
-	total := len(hits)
-	if total > MaxSearchHits {
-		hits = hits[:MaxSearchHits]
+	sort.SliceStable(all, func(i, j int) bool { return all[i].hit.CreatedAt.After(all[j].hit.CreatedAt) })
+	total := len(all)
+	hits := make([]Hit, 0, min(total, MaxSearchHits))
+	for _, f := range all[:min(total, MaxSearchHits)] {
+		f.hit.Before, f.hit.Match, f.hit.After = snippet(f.message, word)
+		hits = append(hits, f.hit)
 	}
 	return hits, total
+}
+
+// snippet cuts the words around the first match. Every body but the user's
+// own is Markdown, so its cut is taken from the words it renders to where the
+// match survives there, and a reader sees no stars, backticks or link
+// addresses around it. The user's message shows as typed.
+func snippet(m Message, word string) (string, string, string) {
+	field, at, _ := m.find(word)
+	if field == m.Content && m.Role != RoleUser {
+		plain := markdown.Plain(field)
+		lower := strings.ToLower(plain)
+		if i := strings.Index(lower, word); i >= 0 {
+			field, at = plain, utf8.RuneCountInString(lower[:i])
+		}
+	}
+	return around(field, at, utf8.RuneCountInString(word))
 }
 
 // around cuts the words around a match out of a field, each piece on one

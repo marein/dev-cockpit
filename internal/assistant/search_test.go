@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -79,5 +80,90 @@ func TestHitsAreBounded(t *testing.T) {
 	}
 	if hits[0].MessageID != fmt.Sprintf("m%d", MaxSearchHits+6) || hits[0].Before != "ünïcode " || hits[0].Match != "Straße" {
 		t.Fatalf("the newest hit leads and multi byte runes cut where they stand, got %+v", hits[0])
+	}
+}
+
+// Case is folded rune by rune, whatever the script: a word in capitals finds
+// the same messages as in lower case, and the match is cut where it stands
+// behind multi byte text, as it was written. No input panics, not even bytes
+// that are no UTF-8.
+func TestHitsFoldCaseAndCutBehindMultiByteText(t *testing.T) {
+	svc, store, _ := newTestService(t, nil)
+	c := Instance{Summary: Summary{ID: "44444444-4444-4444-8444-444444444444", Title: "Umlaut", CoderID: "claude"}}
+	c.Messages = []Message{
+		{ID: "a", Role: RoleUser, State: StateComplete, CreatedAt: time.Unix(1, 0), Content: "日本語 🎉 Grüße, ÜBER den Fluß"},
+		{ID: "b", Role: RoleAssistant, State: StateComplete, CreatedAt: time.Unix(2, 0), Content: "über Search\xffbroken"},
+	}
+	store.Save(c)
+	for _, word := range []string{"über", "Über", "ÜBER"} {
+		hits, total := svc.Hits(word)
+		if total != 2 || hits[1].Match != "ÜBER" || hits[1].Before != "日本語 🎉 Grüße, " || hits[1].After != " den Fluß" {
+			t.Fatalf("%q: want both messages, the older cut after its multi byte text, got %d %+v", word, total, hits)
+		}
+	}
+	for _, word := range []string{"Search", "SEARCH", "search"} {
+		if hits, total := svc.Hits(word); total != 1 || hits[0].Match != "Search" {
+			t.Fatalf("%q: want the one message as written, got %d %+v", word, total, hits)
+		}
+	}
+	if hits, total := svc.Hits("fluß"); total != 1 || hits[0].Match != "Fluß" || hits[0].After != "" {
+		t.Fatalf("ß matches itself, got %d %+v", total, hits)
+	}
+	for _, word := range []string{"\xff", "h\xffb", "🎉", "<script>", "%", "#", `"'`} {
+		svc.Hits(word)
+	}
+}
+
+// A snippet reads what the Markdown says: stars, backticks and link addresses
+// stay out of it where the word stands in the rendered words, a word only the
+// markup holds is cut from the source as written. A deleted assistant is
+// searched no more.
+func TestHitsReadMarkdownAsItsWordsAndSkipDeletedAssistants(t *testing.T) {
+	svc, store, _ := newTestService(t, nil)
+	c := Instance{Summary: Summary{ID: "55555555-5555-4555-8555-555555555555", Title: "Markup", CoderID: "claude"}}
+	c.Messages = []Message{
+		{ID: "md", Role: RoleAssistant, State: StateComplete, CreatedAt: time.Unix(1, 0), Content: "## Done\n\nThe **needle** sits in `main.go`, see [the docs](https://example.com/needle)."},
+	}
+	c.Messages = append(c.Messages, Message{ID: "typed", Role: RoleUser, State: StateComplete, CreatedAt: time.Unix(0, 0), Content: "is the **needle** in <form>?"})
+	store.Save(c)
+	hits, _ := svc.Hits("needle")
+	if len(hits) != 2 || hits[1].Before != "is the **" || hits[1].After != "** in <form>?" {
+		t.Fatalf("the user's message is cut as typed, got %+v", hits)
+	}
+	if len(hits) != 2 || hits[0].Before != "Done The " || hits[0].After != " sits in main.go, see the docs." {
+		t.Fatalf("want the rendered words around the match, got %+v", hits)
+	}
+	if hits, _ := svc.Hits("example.com"); len(hits) != 1 || hits[0].Match != "example.com" || !strings.Contains(hits[0].Before, "(https://") {
+		t.Fatalf("a word only the markup holds is cut from the source, got %+v", hits)
+	}
+	if err := store.Delete(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if hits, total := svc.Hits("needle"); total != 0 || len(hits) != 0 {
+		t.Fatalf("a deleted assistant still answers: %+v", hits)
+	}
+}
+
+// BenchmarkHits searches 45 threads of 300 messages of about 600 runes each,
+// a store larger than a busy install holds, for a word in none of them, one
+// in most and a single letter.
+func BenchmarkHits(b *testing.B) {
+	dir := b.TempDir()
+	store := NewStore(dir)
+	svc := newService(store, NewRunStore(dir), fakeCoders{}, &fakeWorkdirs{root: filepath.Join(dir, "projects")})
+	body := strings.Repeat("the cockpit runs a **coder** in `tmux`, see [docs](https://example.com) and ", 8)
+	for a := range 45 {
+		c := Instance{Summary: Summary{ID: fmt.Sprintf("%08d-0000-4000-8000-000000000000", a), Title: fmt.Sprintf("Thread %d", a), CoderID: "claude"}}
+		for i := range 300 {
+			c.Messages = append(c.Messages, Message{ID: fmt.Sprintf("m%d", i), Role: RoleAssistant, State: StateComplete, Content: body, CreatedAt: time.Unix(int64(a*1000+i), 0)})
+		}
+		store.Save(c)
+	}
+	for _, word := range []string{"xylophone", "the", "e"} {
+		b.Run(word, func(b *testing.B) {
+			for b.Loop() {
+				svc.Hits(word)
+			}
+		})
 	}
 }

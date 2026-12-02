@@ -10,8 +10,10 @@ const { assert, BASE, sleep } = L;
 // the field through the rows and back, Escape closes the sheet; Enter in the
 // field opens the first hit on its message inside the window, a click on a hit
 // older than the window opens the whole thread on it, and the sheet is gone
-// both times; a word nobody wrote answers no row and the clear button empties
-// the field. On a 390px phone the magnifier in the assistants sheet opens the
+// both times; a hit in the open thread lands on it and back returns to the
+// page before; typing fast ends on the last word, odd characters answer
+// without markup or error, and the word stays for the next opening; a word
+// nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
 // search over it, and a tap on a hit lands on its message.
 //
 // Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
@@ -189,6 +191,52 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     assert(at.messages === 22, `the whole thread shows ${at.messages} messages, want 22`);
     await sheetGone(page);
     return `${at.messages} messages`;
+  });
+
+  await run("a hit in the open thread lands on it, back returns to where the reader was", async () => {
+    await open(page, fx.recent);
+    const before = page.url();
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    await search(page, TAG, 2);
+    await page.click(`${HIT} >> nth=0`);
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}#message-`));
+    assert(at.found && at.inView, `the hit in the open thread is not in view: ${JSON.stringify(at)}`);
+    await sheetGone(page);
+    await page.goBack();
+    await page.waitForURL(before, { timeout: 8000 });
+    await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+    await sheetGone(page);
+  });
+
+  await run("typing fast ends on the last word, odd characters answer rows without markup, reopening keeps the word", async () => {
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    assert(await page.inputValue(FIELD) === TAG, "reopening lost the word");
+    await page.fill(FIELD, "");
+    await page.type(FIELD, `${TAG}zz`, { delay: 15 });
+    for (let i = 0; i < TAG.length + 2; i += 1) await page.keyboard.press("Backspace", { delay: 5 });
+    await page.type(FIELD, "MAGIC filler 7", { delay: 5 });
+    await page.waitForFunction((sel) => {
+      const rows = [...document.querySelectorAll(sel)];
+      return rows.length === 1 && rows[0].querySelector("mark")?.textContent === "MAGIC filler 7";
+    }, HIT, { timeout: 8000 });
+    await sleep(600);
+    const last = await rows(page);
+    assert(last.length === 1 && last[0].mark === "MAGIC filler 7", `the list ended on an older word: ${JSON.stringify(last)}`);
+    for (const word of ["<script>alert(1)</script>", "%", "#", `"'`, "x", "   "]) {
+      await page.fill(FIELD, word);
+      await page.waitForFunction(() => /No message carries this|Every message of every assistant|data-assistant-hit/.test(document.querySelector("#assistant-search [data-assistant-search-hits]").innerHTML), null, { timeout: 8000 });
+      await sleep(400);
+      const state = await page.evaluate(() => {
+        const box = document.querySelector("#assistant-search [data-assistant-search-hits]");
+        return { scripts: box.querySelectorAll("script").length, alert: !!box.querySelector("[role=alert]") };
+      });
+      assert(!state.scripts && !state.alert, `${word} broke the list: ${JSON.stringify(state)}`);
+    }
+    await page.fill(FIELD, TAG);
+    await page.keyboard.press("Escape");
+    await sheetGone(page);
   });
 
   await run("a word nobody wrote answers no row, the clear button empties the field", async () => {

@@ -3,12 +3,14 @@ import { singleFlight } from "@dc/single-flight";
 
 const finePointer = window.matchMedia("(pointer: fine)");
 const PAUSE_MS = 200;
+const WORD_KEY = "dc-assistant-search";
 
 // The search across every assistant's thread in its sheet. The server answers
 // the rows for the word in the field; a row is a link that opens the thread
 // on its message, the sheet closes as it goes. The arrows walk from the field
 // through the rows, Enter in the field opens the first, Escape closes the
-// sheet like any other.
+// sheet like any other. The word outlives a navigation for the tab's life,
+// so the sheet reopens on it after a hit was opened.
 class AssistantSearch extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -23,9 +25,12 @@ class AssistantSearch extends HTMLElement {
     this.shown = null;
     this.pull = singleFlight(() => this.fetchHits());
     this.sheet = this.closest(".offcanvas");
+    this.input.value = readWord();
+    this.clear?.classList.toggle("d-none", !this.input.value);
 
     this.input.addEventListener("input", () => {
       this.clear?.classList.toggle("d-none", !this.input.value);
+      keepWord(this.input.value);
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(() => void this.pull(), PAUSE_MS);
     }, { signal });
@@ -61,7 +66,7 @@ class AssistantSearch extends HTMLElement {
     try {
       html = await getText(url, { signal: this.ac?.signal });
     } catch (error) {
-      if (error.name === "AbortError" || !this.ac) return;
+      if (error.name === "AbortError" || !this.ac || this.input.value.trim() !== query) return;
       const line = document.createElement("div");
       line.className = "p-3 text-danger small";
       line.setAttribute("role", "alert");
@@ -107,6 +112,23 @@ class AssistantSearch extends HTMLElement {
 
   closeSheet() {
     if (this.sheet) window.bootstrap?.Offcanvas.getInstance(this.sheet)?.hide();
+  }
+}
+
+function readWord() {
+  try {
+    return window.sessionStorage.getItem(WORD_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function keepWord(word) {
+  try {
+    if (word) window.sessionStorage.setItem(WORD_KEY, word);
+    else window.sessionStorage.removeItem(WORD_KEY);
+  } catch {
+    void 0;
   }
 }
 

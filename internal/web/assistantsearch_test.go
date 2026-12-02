@@ -25,7 +25,7 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 	id := "11111111-1111-4111-8111-111111111111"
 	at := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
 	messages := []assistant.Message{{ID: "old", Role: assistant.RoleUser, Content: "the <b>needle</b> is old", CreatedAt: at, State: assistant.StateComplete}}
-	for i := range assistantWindowSize {
+	for i := range assistant.MaxSearchHits + 5 {
 		messages = append(messages, assistant.Message{ID: fmt.Sprintf("m%d", i), Role: assistant.RoleAssistant, Content: "hay", CreatedAt: at.Add(time.Duration(i+1) * time.Minute), State: assistant.StateComplete})
 	}
 	messages = append(messages, assistant.Message{ID: "new", Role: assistant.RoleAssistant, Content: "a Needle again", CreatedAt: at.Add(time.Hour), State: assistant.StateComplete})
@@ -59,6 +59,14 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 
 	if code, body := get("straw"); code != http.StatusOK || !strings.Contains(body, "No message carries this.") || strings.Contains(body, "data-assistant-hit") {
 		t.Fatalf("a word nobody wrote answers no row: %d\n%s", code, body)
+	}
+	for _, query := range []string{"%3Cscript%3E", "%25", "%23", "%22%27", "e", "%20%20"} {
+		if code, body := get(query); code != http.StatusOK || strings.Contains(body, "<script>") {
+			t.Fatalf("%s answers %d:\n%s", query, code, body)
+		}
+	}
+	if code, body := get("hay"); code != http.StatusOK || strings.Count(body, "data-assistant-hit") != assistant.MaxSearchHits || !strings.Contains(body, "5 older hits not shown") {
+		t.Fatalf("past the bound the rest is counted: %d\n%s", code, body)
 	}
 	if code, body := get(strings.Repeat("x", assistant.MaxSearchRunes+1)); code != http.StatusBadRequest || !strings.Contains(body, "at most") {
 		t.Fatalf("a word past the bound is refused with a sentence: %d %s", code, body)
