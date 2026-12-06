@@ -1343,6 +1343,9 @@ func TestTheInstructionsListEveryEventKind(t *testing.T) {
 		"that wish is their word",
 		"Promise only what you wire",
 		"A step the user did not ask for is no reason for a trigger: leave it to them and say so",
+		// The quoted wishes are examples, not the only cases a trigger serves.
+		"standing reaction (e.g. \"when every job is done, hand out the next one\"",
+		"they already wanted (e.g. \"push and open the draft MR after the review\")",
 		// A schedule is a wall clock somewhere: which verb says which of the
 		// two things, that neither a zone nor a name is ever derived, and
 		// that the zone and the tick are quoted and never computed. What one
@@ -1366,6 +1369,7 @@ func TestTheInstructionsListEveryEventKind(t *testing.T) {
 		// that names no project and no destination is accepted and breaks
 		// hours later, in a session that cannot make sense of it.
 		"--then \"Start a reviewer on <project>, report what it finds\"",
+		"e.g. \"when that one is through, hand it to a reviewer\"",
 		"is a handover: wire it with `--then` in the very call that starts the coder",
 		"The relation is the trigger, the user does not have to ask for one",
 		"what `--then` needs and how its task has to read is in",

@@ -234,8 +234,8 @@ func newCoderCommand(opts *inspectOptions) *cobra.Command {
 			"project, what to start, where the report goes. It needs --done-when, a sequel " +
 			"hangs on a steered job, and it expires with that job: when the job is over, so " +
 			"is the sequel. A sequel that starts a coder passes it its own --done-when, and its " +
-			"own --then for a further stage: without them that coder runs unsteered and the " +
-			"chain ends there.",
+			"own --then for a further stage: without --done-when that coder runs unsteered, " +
+			"without --then the chain ends there.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := ""
