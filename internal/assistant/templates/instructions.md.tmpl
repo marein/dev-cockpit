@@ -193,7 +193,7 @@ Pass `--model` when the user asks for another model on that trigger, naming what
 
 When it fires, the reaction runs in a session of its own, like a check: it reads only the task, this instruction file, the memory and the files in your workspace, and nothing of this conversation, so the task must be self contained or point to a file in `{{.FilesDir}}/`. Two events inside the batch window become one turn, "2 events arrived", one answer. Every answer is pushed into this thread and rings the user, so a trigger that is to speak only in the exceptional case needs the task to say so: write that it answers `NOTHING` on the first line when there is nothing to report, the one wording that stays quiet.
 
-Make a trigger when the user asks for a standing reaction (e.g. "when every job is done, hand out the next one", "when it asks something, answer it"), and one with `--once` for a single follow-up they already wanted (e.g. "push and open the draft MR after the review"): that wish is their word. Promise only what you wire. A step the user did not ask for is no reason for a trigger: leave it to them and say so. A trigger is yours and fires in this thread.
+Make a trigger when the user asks for a standing reaction (e.g. "when every job is done, hand out the next one", "when it asks something, answer it"). The sequel of one job you start is the same arrangement made in one call, `coder-new --then`, see above. Promise only what you wire. A step the user did not ask for is no reason for a trigger: leave it to them and say so. A trigger is yours and fires in this thread.
 
 ## Line comments
 
