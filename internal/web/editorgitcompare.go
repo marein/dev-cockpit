@@ -36,7 +36,7 @@ func (s *Server) handleEditorGitCompare(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Compare with a revision or with the working copy, not both.", "side": "to"})
 		return
 	}
-	got, err := git.New(p.Path).Compare(c.Request.Context(), git.CompareRequest{
+	got, err := s.measuredGit(p).Compare(c.Request.Context(), git.CompareRequest{
 		From:     c.Query("from"),
 		To:       c.Query("to"),
 		Since:    c.Query("mode") != "direct",

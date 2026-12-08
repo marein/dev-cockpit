@@ -111,6 +111,7 @@ type Repo struct {
 	// through the askpass bridge; nil is the default and every question
 	// fails fast. Only the user-triggered actions ever set it.
 	prompt *Prompt
+	merge  mergeTarget
 }
 
 // Prompt is one action's line to the person in front of the browser: the

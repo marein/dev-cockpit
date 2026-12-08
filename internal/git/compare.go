@@ -372,13 +372,15 @@ type ComparePreset struct {
 // DefaultCompare suggests the pair somebody most likely wants in two moves:
 // To is where the repository stands, the branch by name or HEAD when
 // detached, and From is the place that branch is measured against. On a
-// branch that is not the main one that is the main branch itself (the
-// remote's HEAD names it, else a local main or master), which asks what the
-// branch brings. On the main branch, detached, or wherever there is no other
-// branch to measure against, it is the newest tag before HEAD, which asks
-// what changed since the last release, and without a tag the commit before
-// HEAD. A repository with one commit compares HEAD with itself, which is
-// honest and empty.
+// branch the caller knows the target of (see MergingInto) that is the branch
+// it merges into, on any other branch that is not the main one the main
+// branch itself, the one the caller knows (see MainNamed), else the one
+// mainBranch names, each the fresher of its local and its remote tracking
+// copy, which asks what the branch brings. On the main branch, detached, or
+// wherever there is no other branch to measure against, it is the newest tag
+// before HEAD, which asks what changed since the last release, and without a
+// tag the commit before HEAD. A repository with one commit compares HEAD with
+// itself, which is honest and empty.
 func (r *Repo) DefaultCompare(ctx context.Context) ComparePreset {
 	to := "HEAD"
 	branch := ""
@@ -389,7 +391,10 @@ func (r *Repo) DefaultCompare(ctx context.Context) ComparePreset {
 		to = branch
 	}
 	if branch != "" {
-		if main := r.mainBranch(ctx); main != "" && main != branch && strings.TrimPrefix(main, "origin/") != branch {
+		if into := r.intoBranch(ctx, branch); into != "" {
+			return ComparePreset{From: into, To: to}
+		}
+		if main := r.mainOf(ctx, branch); main != "" {
 			return ComparePreset{From: main, To: to}
 		}
 	}
@@ -404,25 +409,154 @@ func (r *Repo) DefaultCompare(ctx context.Context) ComparePreset {
 	return ComparePreset{From: to, To: to}
 }
 
+// mainOf names the main branch branch is measured against, "" on the main
+// branch itself and without one: the one MainNamed set for branch where git
+// has it, read like the target of MergingInto, else the one mainBranch names.
+func (r *Repo) mainOf(ctx context.Context, branch string) string {
+	if r.merge.branch == branch && r.merge.main != "" {
+		if r.merge.main == branch {
+			return ""
+		}
+		if main := r.namedBranch(ctx, r.merge.main); main != "" {
+			return main
+		}
+	}
+	if main := r.mainBranch(ctx); main != branch && strings.TrimPrefix(main, "origin/") != branch {
+		return main
+	}
+	return ""
+}
+
 // mainBranch names the branch the repository measures itself against: the
-// local branch the remote's HEAD points at when that branch exists here, the
-// remote tracking branch itself when it does not, else a local main or
-// master. Empty when nothing of that exists.
+// branch the remote's HEAD points at, else main or master, the local branch
+// when it holds everything the remote tracking branch of its name holds, the
+// remote tracking branch when the local one is behind it or went its own way,
+// and either one alone where only one of them exists. A local main nobody
+// pulled since the clone would count the remote's commits as the branch's
+// own. Empty when nothing of that exists.
 func (r *Repo) mainBranch(ctx context.Context) string {
 	if out, err := r.run(ctx, []string{"symbolic-ref", "--short", "-q", "refs/remotes/origin/HEAD"}, nil); err == nil {
 		remote := strings.TrimSpace(string(out))
 		if remote != "" {
 			local := strings.TrimPrefix(remote, "origin/")
 			if _, err := r.run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + local}, nil); err == nil {
-				return local
+				return r.freshMain(ctx, local, remote)
 			}
 			return remote
 		}
 	}
 	for _, name := range []string{"main", "master"} {
 		if _, err := r.run(ctx, []string{"rev-parse", "--verify", "--quiet", "refs/heads/" + name}, nil); err == nil {
-			return name
+			return r.freshMain(ctx, name, "origin/"+name)
 		}
 	}
 	return ""
+}
+
+// freshMain answers the remote tracking branch where it is ahead of the
+// local branch, and the local branch otherwise.
+func (r *Repo) freshMain(ctx context.Context, local, remote string) string {
+	if r.remoteAhead(ctx, "refs/heads/"+local, "refs/remotes/"+remote) {
+		return remote
+	}
+	return local
+}
+
+// remoteAhead reports whether git says the remote tracking ref is no ancestor
+// of the local ref, both by their full names. A missing ref is no: exit code 1
+// is git's no, a missing ref is its 128.
+func (r *Repo) remoteAhead(ctx context.Context, local, remote string) bool {
+	argv := []string{"merge-base", "--is-ancestor", remote, local}
+	res, err := r.exec(ctx, argv[0], argv, 4096)
+	return err == nil && res.exitCode == 1
+}
+
+// mergeTarget is what MergingInto and MainNamed were told of one branch:
+// the branch it merges into and the branch the caller knows the main one to
+// be.
+type mergeTarget struct {
+	branch string
+	into   string
+	main   string
+}
+
+// MergingInto answers a copy of the reader whose suggested pair (see
+// DefaultCompare) measures branch against into, the branch the caller knows
+// it merges into, in place of the main branch. into comes from outside the
+// repository: it is taken only as a branch name git takes, and read only as
+// the branch of that name here or at origin, never as a revision. A HEAD on
+// another branch, into naming branch itself, and an into that is no such
+// branch leave the main branch the base.
+func (r *Repo) MergingInto(branch, into string) *Repo {
+	w := *r
+	w.merge = mergeTarget{branch: branch, into: into}
+	return &w
+}
+
+// MainNamed answers a copy of the reader whose suggested pair (see
+// DefaultCompare) takes main for the main branch while HEAD is on branch, the
+// default branch the caller knows the remote to have now, which origin/HEAD
+// keeps from the clone. main comes from outside the repository and is taken
+// and read like the into of MergingInto. On main itself the pair is the main
+// branch's, a HEAD on another branch and a main that is no such branch leave
+// the main branch mainBranch names.
+func (r *Repo) MainNamed(branch, main string) *Repo {
+	w := *r
+	w.merge = mergeTarget{branch: branch, main: main}
+	return &w
+}
+
+// intoBranch names the branch MergingInto set for branch, read by
+// namedBranch, "" for none.
+func (r *Repo) intoBranch(ctx context.Context, branch string) string {
+	if r.merge.branch != branch || r.merge.into == branch {
+		return ""
+	}
+	return r.namedBranch(ctx, r.merge.into)
+}
+
+// namedBranch names the branch name stands for the way mainBranch names the
+// main one: the local branch while it holds everything origin's holds,
+// origin's where the local one is behind or went its own way, and either one
+// alone, "" for none and for a name that is no branch name. One call reads
+// both by their full names, each with the shortest name git resolves back to
+// that ref, so a tag or a local branch named like origin's never stands in for
+// it.
+func (r *Repo) namedBranch(ctx context.Context, name string) string {
+	if !branchName(name) {
+		return ""
+	}
+	local, remote := "refs/heads/"+name, "refs/remotes/origin/"+name
+	out, err := r.run(ctx, []string{"for-each-ref", "--format=%(refname)%00%(refname:short)", local, remote}, nil)
+	if err != nil {
+		return ""
+	}
+	short := map[string]string{}
+	for _, line := range strings.Split(string(out), "\n") {
+		if ref, name, ok := strings.Cut(line, "\x00"); ok {
+			short[ref] = name
+		}
+	}
+	if short[local] == "" || short[remote] != "" && r.remoteAhead(ctx, local, remote) {
+		return short[remote]
+	}
+	return short[local]
+}
+
+// branchName reports whether git takes name for a branch, its rules of
+// check-ref-format for refs/heads/<name>, and Resolve takes it as a revision:
+// nothing that reads as an option, a revision operator or a pattern.
+func branchName(name string) bool {
+	if name == "@" || name == "HEAD" || !revPattern.MatchString(name) || strings.ContainsAny(name, "~^") {
+		return false
+	}
+	if strings.Contains(name, "..") || strings.Contains(name, "@{") || strings.Contains(name, "//") || strings.HasSuffix(name, "/") || strings.HasSuffix(name, ".") {
+		return false
+	}
+	for _, part := range strings.Split(name, "/") {
+		if strings.HasPrefix(part, ".") || strings.HasSuffix(part, ".lock") {
+			return false
+		}
+	}
+	return true
 }

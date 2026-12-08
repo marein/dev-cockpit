@@ -386,7 +386,7 @@ function handler(token, log, state, hooks) {
       if (!authed) return json(401, { message: "401 Unauthorized" });
       const web = "https://gitlab.example.com/team/sub/app";
       const mergeRequest = (iid, title, source, draft) => ({
-        id: 100 + iid, iid, project_id: 2, title, state: "opened", draft, work_in_progress: draft, source_branch: "feature", target_branch: "main",
+        id: 100 + iid, iid, project_id: 2, title, state: "opened", draft, work_in_progress: draft, source_branch: "feature", target_branch: state.target,
         source_project_id: source, target_project_id: 2, sha: state.head, web_url: `${web}/-/merge_requests/${iid}`,
       });
       if (project[1] === "merge_requests") {
@@ -582,7 +582,7 @@ async function startFakeForge({ port, tlsPort, token }) {
     "-subj", "/CN=forge-fake", "-addext", "subjectAltName=IP:127.0.0.1"], { stdio: "ignore" });
   const log = [];
   const hooks = [];
-  const state = { head: "", status: "failed", ghRun: "failure", ghTest: "failure", ghStatus: "pending", traceFill: 0, readOnly: false, reporter: false, refusal: "", retried: [], defaultBranch: "main", changes: [], pulls: [], diffFiles: [], published: [], replies: [], resolved: [], ghPending: false,
+  const state = { head: "", status: "failed", ghRun: "failure", ghTest: "failure", ghStatus: "pending", traceFill: 0, readOnly: false, reporter: false, refusal: "", retried: [], defaultBranch: "main", target: "main", changes: [], pulls: [], diffFiles: [], published: [], replies: [], resolved: [], ghPending: false,
     glOwn: [], glPublic: [], ghOwn: [], ghPublic: [], publicDelay: 0, glOwnFail: false, searchRemaining: null, searchReset: 60 };
   const plain = http.createServer(handler(token, log, state, hooks));
   const secure = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(cert) }, handler(token, log, state, hooks));

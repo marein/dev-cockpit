@@ -273,6 +273,285 @@ func TestDefaultCompareWithoutATagFallsBackToTheCommitBefore(t *testing.T) {
 	}
 }
 
+// staleMain builds the clone somebody made long ago: the remote's HEAD names
+// name, the local branch of it stands where the clone left it, one commit
+// after the tag v1, and the remote's one moved on by two commits another
+// working copy pushed, fetched here, so only origin/<name> knows them. The
+// branch feature starts on origin/<name> with a commit of its own. It answers
+// the clone and the other working copy.
+func staleMain(t *testing.T, name string) (string, string) {
+	t.Helper()
+	other := t.TempDir()
+	commitRepo(t, other)
+	runGit(t, other, "symbolic-ref", "HEAD", "refs/heads/"+name)
+	for _, file := range []string{"a.txt", "b.txt"} {
+		writeAt(t, other, file, file+"\n")
+		runGit(t, other, "add", "-A")
+		runGit(t, other, "commit", "-qm", file)
+		if file == "a.txt" {
+			runGit(t, other, "tag", "v1")
+		}
+	}
+	remote := t.TempDir()
+	runGit(t, remote, "init", "-q", "--bare")
+	runGit(t, remote, "symbolic-ref", "HEAD", "refs/heads/"+name)
+	runGit(t, other, "remote", "add", "origin", remote)
+	runGit(t, other, "push", "-q", "-u", "origin", name, "v1")
+	work := cloneOf(t, remote)
+	for _, file := range []string{"c.txt", "d.txt"} {
+		writeAt(t, other, file, file+"\n")
+		runGit(t, other, "add", "-A")
+		runGit(t, other, "commit", "-qm", file)
+	}
+	runGit(t, other, "push", "-q", "origin", name)
+	runGit(t, work, "fetch", "-q", "origin")
+	runGit(t, work, "switch", "-q", "-c", "feature", "origin/"+name)
+	writeAt(t, work, "f.txt", "f\n")
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-qm", "feature")
+	return work, other
+}
+
+// pushOne commits a file in dir and pushes it to the remote's branch name.
+func pushOne(t *testing.T, dir, name, file string) {
+	t.Helper()
+	writeAt(t, dir, file, file+"\n")
+	runGit(t, dir, "add", "-A")
+	runGit(t, dir, "commit", "-qm", file)
+	runGit(t, dir, "push", "-q", "origin", name)
+}
+
+func TestDefaultCompareMeasuresAgainstTheFresherCopyOfMain(t *testing.T) {
+	work, other := staleMain(t, "main")
+	repo := New(work)
+	from := func() string { return repo.DefaultCompare(context.Background()).From }
+
+	if got := from(); got != "origin/main" {
+		t.Fatalf("a local main behind the remote's is no base: %q", got)
+	}
+	runGit(t, work, "branch", "-f", "main", "origin/main")
+	if got := from(); got != "main" {
+		t.Fatalf("a local main equal to the remote's stays the base: %q", got)
+	}
+	runGit(t, work, "switch", "-q", "main")
+	writeAt(t, work, "local.txt", "local\n")
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-qm", "local")
+	runGit(t, work, "switch", "-q", "feature")
+	if got := from(); got != "main" {
+		t.Fatalf("a local main ahead with commits of its own stays the base: %q", got)
+	}
+	pushOne(t, other, "main", "e.txt")
+	runGit(t, work, "fetch", "-q", "origin")
+	if got := from(); got != "origin/main" {
+		t.Fatalf("a local main that went its own way is no base: %q", got)
+	}
+	runGit(t, work, "branch", "-D", "-q", "main")
+	if got := from(); got != "origin/main" {
+		t.Fatalf("without a local main the remote's is the base: %q", got)
+	}
+}
+
+func TestDefaultCompareWithoutTheRemotesHEADKeepsTheFreshnessRule(t *testing.T) {
+	for _, name := range []string{"main", "master"} {
+		work, _ := staleMain(t, name)
+		runGit(t, work, "remote", "set-head", "origin", "-d")
+		repo := New(work)
+		if got := repo.DefaultCompare(context.Background()); got.From != "origin/"+name || got.To != "feature" {
+			t.Fatalf("a stale local %s is no base without origin/HEAD: %+v", name, got)
+		}
+		runGit(t, work, "branch", "-f", name, "origin/"+name)
+		if got := repo.DefaultCompare(context.Background()); got.From != name {
+			t.Fatalf("a fresh local %s is the base without origin/HEAD: %+v", name, got)
+		}
+		runGit(t, work, "remote", "remove", "origin")
+		runGit(t, work, "branch", "-f", name, name+"~3")
+		if got := repo.DefaultCompare(context.Background()); got.From != name {
+			t.Fatalf("without a remote the local %s is the base: %+v", name, got)
+		}
+	}
+}
+
+func TestDefaultCompareOnAStaleMainOrDetachedMeasuresFromTheLastTag(t *testing.T) {
+	work, _ := staleMain(t, "main")
+	repo := New(work)
+	runGit(t, work, "switch", "-q", "main")
+	if got := repo.DefaultCompare(context.Background()); got.From != "v1" || got.To != "main" {
+		t.Fatalf("on main itself, stale or not, the tag before it: %+v", got)
+	}
+	runGit(t, work, "switch", "-q", "--detach", "feature")
+	if got := repo.DefaultCompare(context.Background()); got.From != "v1" || got.To != "HEAD" {
+		t.Fatalf("detached, the tag before it: %+v", got)
+	}
+	runGit(t, work, "switch", "-q", "-c", "trunk")
+	runGit(t, work, "branch", "-D", "-q", "main", "feature")
+	runGit(t, work, "remote", "remove", "origin")
+	runGit(t, work, "tag", "-d", "v1")
+	if got := repo.DefaultCompare(context.Background()); got.From != "trunk~1" || got.To != "trunk" {
+		t.Fatalf("without any main the commit before: %+v", got)
+	}
+}
+
+func TestDefaultCompareOfAWorktreeFollowsAFetchOfTheMainCopy(t *testing.T) {
+	work, other := staleMain(t, "main")
+	runGit(t, work, "branch", "-f", "main", "origin/main")
+	tree := filepath.Join(t.TempDir(), "tree")
+	runGit(t, work, "worktree", "add", "-q", "-b", "side", tree, "origin/main")
+	writeAt(t, tree, "s.txt", "s\n")
+	runGit(t, tree, "add", "-A")
+	runGit(t, tree, "commit", "-qm", "side")
+	repo := New(tree)
+	if got := repo.DefaultCompare(context.Background()); got.From != "main" || got.To != "side" {
+		t.Fatalf("the worktree measures against the fresh main: %+v", got)
+	}
+	pushOne(t, other, "main", "e.txt")
+	runGit(t, work, "fetch", "-q", "origin")
+	if got := repo.DefaultCompare(context.Background()); got.From != "origin/main" {
+		t.Fatalf("a fetch in the main copy leaves its main behind for the worktree too: %+v", got)
+	}
+}
+
+// staleDevelop is staleMain with an integration branch: develop leaves
+// origin's main with a commit of its own, the clone keeps a local develop from
+// before the other working copy pushed a second one, and feature starts anew
+// on origin's develop with a commit of its own. The local main stays stale. It
+// answers the clone and the other working copy.
+func staleDevelop(t *testing.T) (string, string) {
+	t.Helper()
+	work, other := staleMain(t, "main")
+	runGit(t, other, "switch", "-q", "-c", "develop")
+	pushOne(t, other, "develop", "g.txt")
+	runGit(t, work, "fetch", "-q", "origin")
+	runGit(t, work, "branch", "-q", "--no-track", "develop", "origin/develop")
+	pushOne(t, other, "develop", "h.txt")
+	runGit(t, work, "fetch", "-q", "origin")
+	runGit(t, work, "switch", "-q", "-C", "feature", "origin/develop")
+	writeAt(t, work, "f.txt", "f\n")
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-qm", "feature")
+	return work, other
+}
+
+func TestDefaultCompareMeasuresAgainstTheFresherCopyOfTheBranchItMergesInto(t *testing.T) {
+	work, other := staleDevelop(t)
+	repo := New(work)
+	into := repo.MergingInto("feature", "develop")
+	from := func(r *Repo) string { return r.DefaultCompare(context.Background()).From }
+
+	if got := into.DefaultCompare(context.Background()); got.From != "origin/develop" || got.To != "feature" {
+		t.Fatalf("a local develop behind origin's is no base: %+v", got)
+	}
+	runGit(t, work, "branch", "-f", "develop", "origin/develop")
+	if got := from(into); got != "develop" {
+		t.Fatalf("a local develop equal to origin's is the base: %q", got)
+	}
+	runGit(t, work, "switch", "-q", "develop")
+	writeAt(t, work, "local.txt", "local\n")
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-qm", "local")
+	runGit(t, work, "switch", "-q", "feature")
+	if got := from(into); got != "develop" {
+		t.Fatalf("a local develop ahead with commits of its own stays the base: %q", got)
+	}
+	pushOne(t, other, "develop", "i.txt")
+	runGit(t, work, "fetch", "-q", "origin")
+	if got := from(into); got != "origin/develop" {
+		t.Fatalf("a local develop that went its own way is no base: %q", got)
+	}
+	runGit(t, work, "branch", "-D", "-q", "develop")
+	if got := from(into); got != "origin/develop" {
+		t.Fatalf("without a local develop origin's is the base: %q", got)
+	}
+	for _, other := range []*Repo{repo, repo.MergingInto("side", "develop"), repo.MergingInto("feature", "gone"), repo.MergingInto("feature", "feature"), repo.MergingInto("", "develop")} {
+		if got := from(other); got != "origin/main" {
+			t.Fatalf("without a target of this branch here the main branch is the base: %q", got)
+		}
+	}
+	runGit(t, work, "branch", "-q", "develop", "origin/develop~1")
+	runGit(t, work, "remote", "remove", "origin")
+	if got := from(into); got != "develop" {
+		t.Fatalf("without a remote the local develop is the base: %q", got)
+	}
+}
+
+func TestDefaultCompareReadsTheTargetAsABranchAlone(t *testing.T) {
+	work, other := staleDevelop(t)
+	repo := New(work)
+	ctx := context.Background()
+	runGit(t, work, "branch", "-f", "develop", "origin/develop")
+	runGit(t, work, "tag", "develop", "main")
+	named := func(name string) []*Repo {
+		return []*Repo{repo.MergingInto("feature", name), repo.MainNamed("feature", name)}
+	}
+	for _, r := range named("develop") {
+		got := r.DefaultCompare(ctx)
+		if sha, err := repo.Resolve(ctx, got.From); got.From != "heads/develop" || err != nil || sha != gitOut(t, work, "rev-parse", "refs/heads/develop") {
+			t.Fatalf("a tag of the same name is no base: %+v %s %v", got, sha, err)
+		}
+	}
+	runGit(t, work, "branch", "-D", "-q", "develop")
+	runGit(t, work, "branch", "-q", "--no-track", "origin/develop", "main")
+	for _, r := range named("develop") {
+		got := r.DefaultCompare(ctx)
+		if sha, err := repo.Resolve(ctx, got.From); got.From != "remotes/origin/develop" || err != nil || sha != gitOut(t, work, "rev-parse", "refs/remotes/origin/develop") {
+			t.Fatalf("a local branch named like origin's is no base: %+v %s %v", got, sha, err)
+		}
+	}
+	runGit(t, other, "push", "-q", "origin", "develop:refs/heads/team/x")
+	runGit(t, work, "fetch", "-q", "origin")
+	hostile := []string{"team", "", "-develop", "--output=x", "develop..main", "develop...main", "develop@{1}", "@{-1}", "develop~1", "develop^", "develop^{tree}",
+		"@", "HEAD", "dev*", "devel?p", "[d]evelop", "refs/remotes/origin/develop", ":/f", "develop:x", "develop.lock", ".develop", "develop/",
+		"develop.", "team//x", " develop", "develop\n", "../develop", "team/../develop", "develop\x00x", "develop\\x"}
+	for _, name := range hostile {
+		for _, r := range named(name) {
+			if got := r.DefaultCompare(ctx); got.From != "origin/main" || got.To != "feature" {
+				t.Fatalf("the branch %q is none here, origin/HEAD's main branch is the base: %+v", name, got)
+			}
+		}
+	}
+}
+
+func TestDefaultCompareTakesTheMainBranchTheCallerNamesBeforeOriginsHEAD(t *testing.T) {
+	work, other := staleDevelop(t)
+	repo := New(work)
+	from := func(r *Repo) string { return r.DefaultCompare(context.Background()).From }
+	named := repo.MainNamed("feature", "develop")
+
+	if got := from(named); got != "origin/develop" {
+		t.Fatalf("a local develop behind origin's is no main branch: %q", got)
+	}
+	runGit(t, work, "branch", "-f", "develop", "origin/develop")
+	if got := from(named); got != "develop" {
+		t.Fatalf("a local develop equal to origin's is the main branch: %q", got)
+	}
+	pushOne(t, other, "develop", "i.txt")
+	runGit(t, work, "fetch", "-q", "origin")
+	if got := from(named); got != "origin/develop" {
+		t.Fatalf("a local develop behind origin's after a fetch is no main branch: %q", got)
+	}
+	if got := from(repo.MainNamed("feature", "main")); got != "origin/main" || got != from(repo) {
+		t.Fatalf("the main branch origin/HEAD names measures as before: %q", got)
+	}
+	for _, r := range []*Repo{repo.MainNamed("side", "develop"), repo.MainNamed("feature", "gone"), repo.MainNamed("feature", ""), repo.MainNamed("", "develop")} {
+		if got := from(r); got != "origin/main" {
+			t.Fatalf("without a main branch of this branch here origin/HEAD's is the base: %q", got)
+		}
+	}
+	runGit(t, work, "switch", "-q", "-C", "develop", "origin/develop")
+	onDevelop := repo.MainNamed("develop", "develop")
+	if got := onDevelop.DefaultCompare(context.Background()); got.From != "v1" || got.To != "develop" || from(repo) != "origin/main" {
+		t.Fatalf("the main branch itself is measured from its newest tag, not origin/HEAD's: %+v", got)
+	}
+	runGit(t, work, "update-ref", "refs/heads/origin/develop", "HEAD")
+	if got := from(onDevelop); got != "v1" {
+		t.Fatalf("the main branch itself is never measured against itself: %q", got)
+	}
+	runGit(t, work, "tag", "-d", "v1")
+	if got := from(onDevelop); got != "develop~1" {
+		t.Fatalf("the main branch itself without a tag is measured from the commit before: %q", got)
+	}
+}
+
 // worktreeOnFeature stands on the branch of compareRepo with work on top that
 // no commit holds: a modification, a staged addition, a file gone from the
 // disk, and untracked files of every kind the listing has to cope with, an

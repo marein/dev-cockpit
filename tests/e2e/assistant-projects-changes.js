@@ -46,7 +46,14 @@ const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./for
 // made there without a commit of its own names main as its base. On a
 // phone's sheet the rows of both lists and a diff stand inside the width. A
 // guest of a link reads Changes and its diffs with no control, Open in the
-// editor leading into the share only on a project the link grants.
+// editor leading into the share only on a project the link grants. An open
+// merge request into develop measures the card, Changes and an open compare
+// on the suggested pair against origin's develop, which a stale local develop
+// leaves the base, live; a retarget to main moves them back, a target that is
+// no branch here leaves them on main without an error. A pushed branch
+// without a merge request measures them against the forge's default branch
+// develop before main, which origin/HEAD names, live; a new default main
+// moves them back, a default that is no branch here leaves them on main.
 //
 // Instance like assistant-projects-reviews.js's: tests/e2e/fakes first on
 // PATH, a scratch HOME, its --projects-dir mounted into the runner at the
@@ -247,6 +254,24 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
   let guest = null;
   const editorURL = (file) => `/projects/${REPO}/editor?file=${encodeURIComponent(file)}&view=compare`;
   const commitURL = (file) => `/projects/${REPO}/editor?file=${encodeURIComponent(file)}&view=commit`;
+  const counted = (base) => {
+    const listed = (out) => out.split("\n").filter(Boolean).length;
+    return { commits: Number(git(repoDir, "rev-list", "--count", `${base}..HEAD`).trim()), files: listed(git(repoDir, "diff", "--numstat", base)) + listed(git(repoDir, "ls-files", "--others", "--exclude-standard")) };
+  };
+  const readForge = async () => {
+    assert(await page.evaluate(async (p) => (await fetch(`/projects/${p}/forge/status?fresh=1`, { headers: { Accept: "application/json" } })).status, REPO) === 200, "the fresh read failed");
+  };
+  const suggested = () => page.evaluate(() => ({ from: document.querySelector('[data-editor-revdiff-name="from"]')?.textContent.trim(), summary: document.querySelector("[data-editor-revdiff-summary]")?.textContent.trim() }));
+  const untilSuggested = async (from, files) => {
+    await page.waitForFunction(({ from, want }) => document.querySelector('[data-editor-revdiff-name="from"]')?.textContent.trim() === from && document.querySelector("[data-editor-revdiff-summary]")?.textContent.startsWith(want), { from, want: `${files} changes` }, { timeout: 15000 }).catch(() => {});
+    const got = await suggested();
+    assert(got.from === from && got.summary.startsWith(`${files} changes`) && await page.evaluate(() => window.__noReload === 1), `the open compare reads ${JSON.stringify(got)}`);
+  };
+  const changesTitle = () => page.getAttribute(`${PANE} [data-assistant-project="${REPO}"] [data-assistant-project-changes]`, "title");
+  const untilCard = async (title, counts) => {
+    await page.waitForFunction(({ pane, name, title }) => document.querySelector(`${pane} [data-assistant-project="${name}"] [data-assistant-project-changes]`)?.title.startsWith(title), { pane: PANE, name: REPO, title }, { timeout: 15000 }).catch(() => {});
+    assert((await changesTitle()).startsWith(title) && (await line(page, REPO)).startsWith(`${counts.commits} commits · ${counts.files} files · `), `the card reads ${await changesTitle()}: ${await line(page, REPO)}`);
+  };
   try {
     await run("setup: a branch split from main with a dozen commits, uncommitted work on top, a project without a forge beside", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
@@ -685,6 +710,73 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       assert(JSON.stringify(theirs.added) === JSON.stringify(["b"]) && !theirs.href, `the guest's diff off the link reads ${JSON.stringify(theirs)}`);
       await gp.click(`${PANE} [data-assistant-project-back]`);
       await until(gp, (w) => !w.open && w.cards, "the guest's Back did not return to the cards");
+    });
+
+    await run("a merge request into develop measures the card, Changes and an open compare against origin's develop, a retarget moves them live", async () => {
+      git(repoDir, "update-ref", "refs/remotes/origin/develop", "HEAD~4");
+      git(repoDir, "branch", "-f", "develop", "HEAD~8");
+      const into = counted("origin/develop");
+      const main = counted(git(repoDir, "merge-base", "main", "HEAD").trim());
+      assert(into.commits === 4 && main.commits > into.commits && main.files > into.files, `git counts ${JSON.stringify({ into, main })}`);
+      const retarget = async (target) => {
+        state.target = target;
+        await readForge();
+      };
+      await page.goto(`${BASE}/projects/${REPO}/editor?view=compare&pair=suggested`, { waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(page);
+      await page.waitForFunction(() => document.querySelector('[data-editor-revdiff-name="from"]')?.textContent.trim() === "main", null, { timeout: 15000 });
+      await page.evaluate(() => { window.__noReload = 1; });
+      await retarget("develop");
+      await untilSuggested("origin/develop", into.files);
+      await openPage(page, `${BASE}/assistants/${owner}`);
+      await page.evaluate(() => { window.__noReload = 1; });
+      await untilCard("Working copy since origin/develop", into);
+      assert(await changesTitle() === "Working copy since origin/develop", `the card's title reads ${await changesTitle()}`);
+      const v = await openChanges(page, REPO);
+      assert(v.base === "from origin/develop to Working copy" && v.counts.startsWith(`${into.commits} commits, ${into.files} files, `), `Changes reads ${v.base}: ${v.counts}`);
+      await retarget("main");
+      const back = await until(page, (w) => w.base.startsWith("from main to Working copy since the split at "), "Changes did not follow the retarget");
+      assert(back.counts.startsWith(`${main.commits} commits, ${main.files} files, `), `Changes after the retarget reads ${back.counts}`);
+      await retarget(`gone${TAG}`);
+      await sleep(1500);
+      const gone = await view(page);
+      assert(gone.base === back.base && gone.counts === back.counts && !(await page.$(`${PANE} [data-assistant-changes-error]`)) && await page.evaluate(() => window.__noReload === 1), `a target that is no branch here reads ${gone.base}: ${gone.counts}`);
+      await page.click(`${PANE} [data-assistant-project-back]`);
+      await retarget("main");
+    });
+
+    await run("a pushed branch without a merge request measures against the forge's default develop before origin/HEAD's main, a new default moves them live", async () => {
+      const side = `side${TAG}`;
+      git(repoDir, "switch", "-q", "-c", side);
+      git(repoDir, "update-ref", `refs/remotes/origin/${side}`, "HEAD");
+      git(repoDir, "update-ref", "refs/remotes/origin/main", "main");
+      git(repoDir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      const into = counted("origin/develop");
+      const main = counted(git(repoDir, "merge-base", "main", "HEAD").trim());
+      state.defaultBranch = "develop";
+      await openPage(page, `${BASE}/assistants/${owner}`);
+      await page.evaluate(() => { window.__noReload = 1; });
+      await untilCard("Working copy since origin/develop", into);
+      const v = await openChanges(page, REPO);
+      assert(v.base === "from origin/develop to Working copy" && v.counts.startsWith(`${into.commits} commits, ${into.files} files, `), `Changes reads ${v.base}: ${v.counts}`);
+      await page.click(`${PANE} [data-assistant-project-back]`);
+      await page.goto(`${BASE}/projects/${REPO}/editor?view=compare&pair=suggested`, { waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(page);
+      await page.evaluate(() => { window.__noReload = 1; });
+      await untilSuggested("origin/develop", into.files);
+      state.defaultBranch = "main";
+      await readForge();
+      await untilSuggested("main", main.files);
+      await openPage(page, `${BASE}/assistants/${owner}`);
+      await page.evaluate(() => { window.__noReload = 1; });
+      await untilCard("Working copy since the split from main at ", main);
+      state.defaultBranch = `gone${TAG}`;
+      await readForge();
+      await sleep(1500);
+      await untilCard("Working copy since the split from main at ", main);
+      assert(!(await page.$(`${PANE} [data-assistant-changes-error]`)) && await page.evaluate(() => window.__noReload === 1), "a default that is no branch here showed an error or reloaded");
+      state.defaultBranch = "main";
+      git(repoDir, "switch", "-q", "feature");
     });
   } finally {
     if (guest) await guest.ctx.close().catch(() => {});

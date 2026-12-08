@@ -2,6 +2,9 @@ package git
 
 import (
 	"context"
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -35,6 +38,59 @@ func TestSinceComparesTheSplitWithTheWorkingCopy(t *testing.T) {
 	commits, err := repo.Between(context.Background(), got.Base, got.To.SHA, 1)
 	if err != nil || len(commits) != 1 || commits[0].Summary != "outside keep" || commits[0].Author != "t" {
 		t.Fatalf("the newest commit alone: %v %+v", err, commits)
+	}
+}
+
+func TestSinceOfAStaleLocalMainCountsWhatGitCountsFromTheRemotes(t *testing.T) {
+	work, _ := staleMain(t, "main")
+	writeAt(t, work, "f.txt", "f\ng\n")
+	writeAt(t, work, "loose.txt", "u\nv\nw\n")
+
+	got, err := New(work).Since(context.Background())
+	if err != nil {
+		t.Fatalf("since: %v", err)
+	}
+	base := gitOut(t, work, "merge-base", "origin/main", "HEAD")
+	commits, _ := strconv.Atoi(gitOut(t, work, "rev-list", "--count", base+"..HEAD"))
+	if got.From.Name != "origin/main" || got.Base != base || got.Base != got.From.SHA || got.Commits != commits || commits != 1 {
+		t.Fatalf("the base is the remote's main, the counts git's: %d commits, %+v", commits, got)
+	}
+	changed, added, removed := 0, 0, 0
+	for _, line := range strings.Split(gitOut(t, work, "diff", "--numstat", base), "\n") {
+		var a, r int
+		var path string
+		if _, err := fmt.Sscanf(line, "%d\t%d\t%s", &a, &r, &path); err != nil {
+			t.Fatalf("numstat %q: %v", line, err)
+		}
+		changed, added, removed = changed+1, added+a, removed+r
+	}
+	if untracked := gitOut(t, work, "ls-files", "--others", "--exclude-standard"); untracked != "loose.txt" {
+		t.Fatalf("one untracked file: %q", untracked)
+	}
+	changed, added = changed+1, added+3
+	if got.Changed != changed || got.Added != added || got.Removed != removed || changed != 2 {
+		t.Fatalf("git counts %d files +%d -%d: %+v", changed, added, removed, got)
+	}
+}
+
+func TestSinceOfABranchMeasuredAgainstDevelopCountsWhatGitCountsFromOrigins(t *testing.T) {
+	work, _ := staleDevelop(t)
+	writeAt(t, work, "f.txt", "f\ng\n")
+	repo := New(work)
+	for _, r := range []*Repo{repo.MergingInto("feature", "develop"), repo.MainNamed("feature", "develop")} {
+		got, err := r.Since(context.Background())
+		if err != nil {
+			t.Fatalf("since: %v", err)
+		}
+		base := gitOut(t, work, "merge-base", "origin/develop", "HEAD")
+		commits, _ := strconv.Atoi(gitOut(t, work, "rev-list", "--count", base+"..HEAD"))
+		shortstat := gitOut(t, work, "diff", "--shortstat", base)
+		if got.From.Name != "origin/develop" || got.Base != base || got.Commits != commits || commits != 1 {
+			t.Fatalf("the base is origin's develop, the count git's: %d commits, %+v", commits, got)
+		}
+		if want := fmt.Sprintf("%d file changed, %d insertions(+)", got.Changed, got.Added); shortstat != want || got.Removed != 0 {
+			t.Fatalf("git counts %q: %+v", shortstat, got)
+		}
 	}
 }
 

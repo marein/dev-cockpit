@@ -9570,6 +9570,7 @@ async function init(root) {
   onServerEvent("forge", (event) => {
     if (event.detail && event.detail.project && event.detail.project !== name) return;
     void loadForge();
+    if (revdiffOn && !revdiffPair.from) void loadRevdiff();
   }, { signal });
   // What the disk did to what this page has on the screen. The paths say where
   // to look and carry no content: an open tab reads the file itself and decides
