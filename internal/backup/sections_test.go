@@ -9,24 +9,27 @@ import (
 	"testing"
 )
 
-// The project tags and their colors are keyed by project name and tag, so
-// they travel with the projects they name, under a source of their own.
-func TestTheProjectTagsTravelWithTheProjects(t *testing.T) {
+// The project tags with their colors and the bases picked for the
+// projects' branches are keyed by project name, so they travel with the
+// projects they name, each under a source of its own.
+func TestTheProjectTagsAndPickedBasesTravelWithTheProjects(t *testing.T) {
 	src, dirs := testService(t)
 	seedSource(t, dirs)
-	const tags = `{"projects":{"demo":["backend"]},"colors":{"backend":"teal"}}`
-	if err := os.WriteFile(filepath.Join(dirs.state, "project-tags.json"), []byte(tags), 0o644); err != nil {
-		t.Fatal(err)
+	files := map[string]string{
+		"project-tags.json":  `{"projects":{"demo":["backend"]},"colors":{"backend":"teal"}}`,
+		"compare-bases.json": `{"projects":{"demo":{"feature":{"base":"develop","at":"2026-12-08T08:00:00Z"}}}}`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dirs.state, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	var buf bytes.Buffer
 	if err := src.Export(&buf, []string{"projects"}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if names := archiveNames(t, buf.Bytes()); !slices.Contains(names, "data/projects/project-tags.json") {
-		t.Fatalf("the tags did not travel: %v", names)
-	}
-
+	names := archiveNames(t, buf.Bytes())
 	dst, dstDirs := testService(t)
 	id, err := dst.SavePending(encrypted(t, buf.Bytes()), "test-pw")
 	if err != nil {
@@ -35,8 +38,13 @@ func TestTheProjectTagsTravelWithTheProjects(t *testing.T) {
 	if _, err := dst.Apply(id, []string{"projects"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if data, err := os.ReadFile(filepath.Join(dstDirs.state, "project-tags.json")); err != nil || string(data) != tags {
-		t.Fatalf("the tags were not restored: %q, %v", data, err)
+	for name, want := range files {
+		if !slices.Contains(names, "data/projects/"+name) {
+			t.Fatalf("%s did not travel: %v", name, names)
+		}
+		if data, err := os.ReadFile(filepath.Join(dstDirs.state, name)); err != nil || string(data) != want {
+			t.Fatalf("%s was not restored: %q, %v", name, data, err)
+		}
 	}
 }
 

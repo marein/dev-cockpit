@@ -213,7 +213,7 @@ func uncommittedFiles(ctx context.Context, repo *git.Repo) (git.Comparison, erro
 func sinceView(read git.Since, err error) render.AssistantProjectSince {
 	switch {
 	case errors.Is(err, git.ErrNoSplit):
-		return render.AssistantProjectSince{Error: fmt.Sprintf("%s shares no history with %s.", read.To.Name, read.From.Name)}
+		return render.AssistantProjectSince{Error: fmt.Sprintf("%s shares no history with %s.", read.To.Name, read.From.Name), From: read.From.Name, Gone: read.Gone}
 	case err != nil:
 		return render.AssistantProjectSince{Error: "git did not answer."}
 	case !read.Repo:
@@ -226,6 +226,8 @@ func sinceView(read git.Since, err error) render.AssistantProjectSince {
 		Changed: read.Changed,
 		Added:   read.Added,
 		Removed: read.Removed,
+		Picked:  read.Picked,
+		Gone:    read.Gone,
 	}
 	if read.Base != read.From.SHA {
 		v.Split = git.ShortSHA(read.Base)

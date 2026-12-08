@@ -29,7 +29,7 @@ func docsForgeTopic() DocsTopic {
 			},
 			{
 				Title: "Change request and pipeline",
-				Desc:  `For the branch HEAD is on the cockpit reads its open change request, else the one merged or closed at its pushed head, and the pipeline of the pushed head with its jobs, on GitHub the check runs and commit statuses combined. The pushed head is what origin's tracking branch names as last fetched or pushed, never the local HEAD. For a pushed branch without an open change request it reads the repository's default branch too. The branch an open change request merges into, else that default branch, is what the editor's compare and an assistant's <em>Changes</em> measure the branch against.`,
+				Desc:  `For the branch HEAD is on the cockpit reads its open change request, else the one merged or closed at its pushed head, and the pipeline of the pushed head with its jobs, on GitHub the check runs and commit statuses combined. The pushed head is what origin's tracking branch names as last fetched or pushed, never the local HEAD. For a pushed branch without an open change request it reads the repository's default branch too. The branch an open change request merges into, else that default branch, is what the editor's compare and an assistant's <em>Changes</em> measure the branch against, unless a base is picked for it.`,
 			},
 			{
 				Title: "Status on the project row",

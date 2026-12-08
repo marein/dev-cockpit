@@ -3667,8 +3667,8 @@ L.runFeature("EDITOR GIT", async ({ engine, ctx, page, run, bag, mobilePage }) =
       assert(await page.locator("[data-editor-commit]").isHidden() && await page.locator("[data-editor-tree]").isHidden(),
         "the panel did not take the tree's place");
 
-      await pickSide(page, "from", "revcmp-a");
       await pickSide(page, "to", "revcmp-b");
+      await pickSide(page, "from", "revcmp-a");
       const names = await revdiffNames(page);
       assert(names.from === "revcmp-a" && names.to === "revcmp-b", `the sides read ${JSON.stringify(names)}`);
       const summary = await revdiffSummary(page);
@@ -4172,8 +4172,8 @@ L.runFeature("EDITOR GIT", async ({ engine, ctx, page, run, bag, mobilePage }) =
       await mp.locator("[data-editor-sheet-body] .dropdown-item", { hasText: /^Compare/ }).first().click();
       await mp.waitForSelector(".editor-drawer-open [data-editor-revdiff]:not([hidden])", { timeout: 10000 });
       await revdiffSettled(mp);
-      await pickSide(mp, "from", "revcmp-a");
       await pickSide(mp, "to", "revcmp-b");
+      await pickSide(mp, "from", "revcmp-a");
       const phoneState = { summary: await revdiffSummary(mp), names: await revdiffNames(mp), stored: await mp.evaluate((key) => localStorage.getItem(key), revdiffKey) };
       assert(/^5 changes/.test(phoneState.summary), `the phone's panel reads ${JSON.stringify(phoneState)}`);
       assert(await mp.locator(".editor-drawer-open [data-editor-revdiff]:not([hidden])").count() === 1, "a pick closed the drawer");

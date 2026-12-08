@@ -8,15 +8,20 @@ const { assert, sleep } = L;
 // sheet's history, in a file's history and in the blame gutter's line menu:
 // "Compare with its parent" (dead on a root commit) and "Compare with the
 // working copy" close the sheet and open the panel on that pair, the side
-// buttons naming it, the device storing it, and a standing panel asking
-// git/compare again for it. resetChecks covers the way back: the reset
-// button beside the select stands only off the suggested pair, its click
+// buttons naming it, the device storing the parent pair and the working copy
+// one picking the base of the branch, and a standing panel asking git/compare
+// again for it. resetChecks covers the way back: the reset button beside the
+// select stands only off the suggested pair or on a picked base, its click
 // brings the suggestion back with the working copy and the split question,
 // and an unpicked left side asks for the suggestion on every load instead of
-// storing the name it resolved to, so a new tag moves it. remoteChecks picks a
-// remote only branch as the left side: the comparison asks for origin/<branch>,
-// never the local name a checkout would create, and the row says remote with
-// no checkout. remoteOnly is that fixture, an origin holding one branch the
+// storing the name it resolved to, so a new tag moves it. Its second check is
+// the base itself: the left side against the working copy since the split is
+// the branch's for every device, a phone following a pick live and an old
+// stored pick of a device giving way, the other pairs staying the device's,
+// each branch with its own pick, a pick gone giving way with a note.
+// remoteChecks picks a remote only branch as the left side: the pick names
+// origin/<branch>, never the local name a checkout would create, and the row
+// says remote with no checkout. remoteOnly is that fixture, an origin holding one branch the
 // working copy does not, which editor-git-switch.js borrows. Gotchas:
 //   - it runs after the blame checks and leaves their state as it found it:
 //     the blamed file the active tab with its gutter on and the panel closed,
@@ -26,6 +31,8 @@ const { assert, sleep } = L;
 //     summary alone could still be the old answer.
 //   - a new tag moves no git event, HEAD and the status stay, so the check
 //     waits for the server's suggestion to name it and reloads the page.
+//   - the base is the project's, kept by the server: a check that picks it
+//     takes it back with setBase before it ends.
 
 function compareHelpers({ page, editorBase, project, tag, openGitSheet, sheetAction }) {
   const cmpClone = `/tmp/zzgit-revcmp-${tag}`;
@@ -105,13 +112,18 @@ function compareHelpers({ page, editorBase, project, tag, openGitSheet, sheetAct
       saveRight: box(document.querySelector('[data-editor-compare-save="right"]')),
     };
   });
+  const setBase = (target, base) => target.evaluate(([b, v]) => fetch(`${b}/git/base`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content },
+    body: JSON.stringify({ base: v }),
+  }).then((r) => r.status), [editorBase, base]);
   const closeRevdiffTabs = async (target) => {
     while (await target.locator(".editor-tab[data-path^='//revdiff/']").count() > 0) {
       await target.locator(".editor-tab[data-path^='//revdiff/'] .editor-tab-state").first().click();
       await sleep(200);
     }
   };
-  return { cmpClone, revdiffKey, compareJSON, waitCompare, openRevdiff, revdiffSettled, revdiffSummary, revdiffNames, revdiffOption, revdiffRows, openSidePicker, pickSide, typeSide, mergeSides, compareBar, closeRevdiffTabs };
+  return { cmpClone, revdiffKey, compareJSON, waitCompare, openRevdiff, revdiffSettled, revdiffSummary, revdiffNames, revdiffOption, revdiffRows, openSidePicker, pickSide, typeSide, mergeSides, compareBar, setBase, closeRevdiffTabs };
 }
 
 async function commitChecks({ page, run, mobile, editorBase, blamed, openEditor, diffReady, openGitSheet, openLineMenu, h }) {
@@ -129,20 +141,24 @@ async function commitChecks({ page, run, mobile, editorBase, blamed, openEditor,
   };
   const comparedOn = async (target, label, from, to) => {
     const worktree = to === "";
-    const asked = target.waitForRequest((r) => {
-      const q = new URL(r.url()).searchParams;
-      return r.url().includes("/git/compare?") && q.get("from") === from && (worktree ? q.get("worktree") === "1" : q.get("to") === to);
-    }, { timeout: 10000 });
+    const want = { from: from.slice(0, 7), to: worktree ? "Working copy" : to.slice(0, 7) };
+    const asked = worktree
+      ? target.waitForResponse((r) => r.url().endsWith("/git/base") && r.request().method() === "POST" && JSON.parse(r.request().postData() || "{}").base === from, { timeout: 10000 })
+      : target.waitForRequest((r) => {
+        const q = new URL(r.url()).searchParams;
+        return r.url().includes("/git/compare?") && q.get("from") === from && q.get("to") === to;
+      }, { timeout: 10000 });
     await target.locator(".dc-context-menu .dropdown-item", { hasText: label }).first().click();
-    await asked;
+    const answer = await asked;
+    assert(!worktree || answer.status() === 200, `${label} picked the base with ${answer.status && answer.status()}`);
     await target.waitForSelector("[data-editor-revdiff]", { state: "visible", timeout: 10000 });
+    await target.waitForFunction((name) => document.querySelector('[data-editor-revdiff-name="from"]').textContent.trim() === name, want.from, { timeout: 15000 });
     await h.revdiffSettled(target);
     const names = await h.revdiffNames(target);
-    const want = { from: from.slice(0, 7), to: worktree ? "Working copy" : to.slice(0, 7) };
     assert(names.from === want.from && names.to === want.to, `${label} names ${JSON.stringify(names)}, not ${JSON.stringify(want)}`);
     assert(!(await target.locator("[data-editor-sheet]").isVisible()), `${label} left the sheet standing`);
     const stored = await target.evaluate((key) => JSON.parse(localStorage.getItem(key) || "null"), h.revdiffKey);
-    assert(stored && stored.from === from && stored.to === to && stored.worktree === worktree, `${label} stored ${JSON.stringify(stored)}`);
+    assert(stored && stored.from === (worktree ? "" : from) && stored.to === to && stored.worktree === worktree, `${label} stored ${JSON.stringify(stored)}`);
   };
   const closePanel = async (target) => {
     await target.click("[data-editor-revdiff-close]");
@@ -180,7 +196,8 @@ async function commitChecks({ page, run, mobile, editorBase, blamed, openEditor,
     await comparedOn(mp, "Compare with the working copy", head.sha, "");
     assert(await mp.locator(".editor-drawer-open [data-editor-revdiff]").isVisible(), "the phone's panel does not stand in the drawer");
     await closePanel(mp);
-    return "file history and git sheet history, root commit dead, a standing panel asking again, the phone's drawer";
+    assert(await h.setBase(page, "") === 200, "the base picked with the working copy stays");
+    return "file history and git sheet history, root commit dead, a standing panel asking again, the working copy picking the base, the phone's drawer";
   });
 
   await run("compare: a line's commit in the blame gutter compares with its parent or the working copy", async () => {
@@ -200,17 +217,18 @@ async function commitChecks({ page, run, mobile, editorBase, blamed, openEditor,
     await openLineMenu(1);
     await comparedOn(page, "Compare with the working copy", al.sha, "");
     await closePanel(page);
+    assert(await h.setBase(page, "") === 200, "the base picked with the working copy stays");
     return `${al.short}^ against ${al.short} listing ${rows.length} ${rows.length === 1 ? "file" : "files"}, then ${al.short} against the working copy`;
   });
 }
 
-async function resetChecks({ page, run, runInShell, openEditor, diffReady, h }) {
-  const resetShown = () => page.evaluate(() => {
+async function resetChecks({ page, run, mobile, runInShell, openEditor, diffReady, h }) {
+  const resetShown = (target = page) => target.evaluate(() => {
     const el = document.querySelector("[data-editor-revdiff-reset]");
     const rect = el.getBoundingClientRect();
     return getComputedStyle(el).display !== "none" && rect.width > 0 && rect.height > 0;
   });
-  const stored = () => page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "null"), h.revdiffKey);
+  const stored = (target = page) => target.evaluate((key) => JSON.parse(localStorage.getItem(key) || "null"), h.revdiffKey);
   const suggestion = async () => (await h.compareJSON("", "", "since")).data.from.name;
   const suggests = async (want) => {
     const deadline = Date.now() + 20000;
@@ -231,6 +249,7 @@ async function resetChecks({ page, run, runInShell, openEditor, diffReady, h }) 
   const auto = "revcmp-auto";
 
   await run("compare: the reset stands only off the suggested pair and brings it back, and an unpicked left side follows a new suggestion", async () => {
+    assert(await h.setBase(page, "") === 200, "the base of an earlier check stays");
     await page.evaluate((key) => localStorage.removeItem(key), h.revdiffKey);
     await openEditor(page);
     await diffReady(page);
@@ -251,7 +270,9 @@ async function resetChecks({ page, run, runInShell, openEditor, diffReady, h }) 
 
     await h.typeSide(page, "from", "HEAD~2");
     pair = await stored();
-    assert(await resetShown() && pair && pair.from === "HEAD~2", `a pick shows the reset ${await resetShown()} and stores ${JSON.stringify(pair)}`);
+    const picked = (await h.compareJSON("", "", "since")).data;
+    assert(await resetShown() && (!pair || pair.from === "") && picked.from.name === "HEAD~2" && picked.picked,
+      `a pick shows the reset ${await resetShown()}, stores ${JSON.stringify(pair)} on the device and leaves the base ${picked.from.name}`);
     const asked = page.waitForRequest((r) => {
       const q = new URL(r.url()).searchParams;
       return r.url().includes("/git/compare?") && !q.has("from") && !q.has("to") && q.get("worktree") === "1" && q.get("mode") === "since";
@@ -260,6 +281,7 @@ async function resetChecks({ page, run, runInShell, openEditor, diffReady, h }) 
     await asked;
     await h.revdiffSettled(page);
     await reads(suggested, "the reset");
+    assert(await suggestion() === suggested, "the reset left the base picked");
     assert(!(await resetShown()), "the reset stands after its click");
     assert(await stored() === null, `the reset left ${JSON.stringify(await stored())} stored`);
 
@@ -276,7 +298,98 @@ async function resetChecks({ page, run, runInShell, openEditor, diffReady, h }) 
     await suggests(suggested);
     await page.click("[data-editor-revdiff-close]");
     await page.waitForSelector("[data-editor-revdiff]", { state: "hidden", timeout: 8000 });
-    return `${suggested} to the working copy without a reset, the reset after the other question and after HEAD~2, its click back on ${suggested}, then ${auto} after a reload without a pick`;
+    return `${suggested} to the working copy without a reset, the reset after the other question and after HEAD~2 picked as the base, its click back on ${suggested}, then ${auto} after a reload without a pick`;
+  });
+
+  await run("compare: the left side against the working copy since the split is the branch's base on every device, each branch with its own, a pick gone giving way, other pairs the device's", async () => {
+    const base = "revcmp-base";
+    const elsewhere = "revcmp-elsewhere";
+    const from = (target) => target.evaluate(() => document.querySelector('[data-editor-revdiff-name="from"]').textContent.trim());
+    const shows = (target, name, why) => target.waitForFunction((want) => document.querySelector('[data-editor-revdiff-name="from"]').textContent.trim() === want, name, { timeout: 15000 })
+      .catch(async () => { throw new Error(`${why}: the left side reads ${await from(target)}, not ${name}`); });
+    const suggested = await suggestion();
+    assert(await runInShell(`git branch ${base} HEAD~2\r`) === 200, "the shell refused the branch");
+    await h.waitCompare(base, "HEAD~2", "direct", 0);
+    assert(await suggestion() === suggested && suggested !== base, `the suggestion moved to ${await suggestion()}`);
+    await page.evaluate((key) => localStorage.removeItem(key), h.revdiffKey);
+    await openEditor(page);
+    await diffReady(page);
+    await h.openRevdiff(page);
+    await h.revdiffSettled(page);
+
+    const mp = await mobile();
+    await mp.evaluate((key) => localStorage.setItem(key, JSON.stringify({ from: "HEAD~1", to: "", mode: "since", worktree: true })), h.revdiffKey);
+    await openEditor(mp);
+    await diffReady(mp);
+    await mp.keyboard.press("Escape");
+    await mp.waitForSelector("[data-editor-backdrop]", { state: "hidden", timeout: 5000 });
+    await h.openRevdiff(mp);
+    await h.revdiffSettled(mp);
+    await shows(mp, suggested, "an old pick a phone stored against the working copy");
+    assert(!(await resetShown(mp)), "the phone offers a reset on the suggestion");
+
+    const posted = page.waitForResponse((r) => r.url().endsWith("/git/base") && r.request().method() === "POST", { timeout: 10000 });
+    await h.typeSide(page, "from", base);
+    assert((await posted).status() === 200, "the pick did not land");
+    await shows(page, base, "the pick on the desktop");
+    assert(await resetShown(), "a picked base offers no reset");
+    const title = await page.getAttribute('[data-editor-revdiff-pick="from"]', "title");
+    assert(title.endsWith(", the picked base"), `the left side's title reads ${JSON.stringify(title)}`);
+    await shows(mp, base, "the phone open beside it, without a reload");
+    await mp.waitForFunction(() => !document.querySelector("[data-editor-revdiff-reset]").hidden, null, { timeout: 10000 });
+    assert(await suggestion() === base, "the server does not measure against the pick");
+
+    await page.selectOption("[data-editor-revdiff-mode]", "direct");
+    await h.revdiffSettled(page);
+    await shows(page, base, "the direct question");
+    await h.typeSide(page, "from", "HEAD~1");
+    assert((await stored()).from === "HEAD~1" && await suggestion() === base, `the direct question's pick stored ${JSON.stringify(await stored())} and moved the base to ${await suggestion()}`);
+    await page.selectOption("[data-editor-revdiff-mode]", "since");
+    await h.revdiffSettled(page);
+    await shows(page, base, "back on the split question");
+    assert((await stored()).from === "", `back on the split question the device keeps ${JSON.stringify(await stored())}`);
+    await h.typeSide(page, "to", "revcmp-b");
+    assert((await h.revdiffNames(page)).to === "revcmp-b" && await suggestion() === base, "a revision on the right moved the base");
+    await h.openSidePicker(page, "to");
+    await page.waitForSelector("[data-picker-loading]", { state: "hidden", timeout: 20000 });
+    await page.click('[data-editor-sheet] .editor-sheet-row:has(.editor-sheet-name:text-is("Working copy")) .editor-sheet-open');
+    await page.waitForSelector("[data-editor-sheet]", { state: "hidden", timeout: 6000 });
+    await shows(page, base, "the working copy picked again");
+
+    assert(await runInShell(`git switch -q -c ${elsewhere}\r`) === 200, "the shell refused the branch");
+    const deadline = Date.now() + 20000;
+    let away = (await h.compareJSON("", "", "since")).data;
+    while ((away.picked || away.to.name !== elsewhere) && Date.now() < deadline) {
+      await sleep(300);
+      away = (await h.compareJSON("", "", "since")).data;
+    }
+    assert(!away.picked && away.from.name !== base, `${elsewhere} is measured against ${away.from.name}`);
+    await shows(page, away.from.name, "another branch");
+    await page.waitForFunction(() => document.querySelector("[data-editor-revdiff-reset]").hidden, null, { timeout: 10000 });
+    assert(await runInShell("git switch -q -\r") === 200, "the shell refused the way back");
+    await shows(page, base, "the branch picked for again");
+
+    assert(await runInShell(`git branch -q -D ${base}\r`) === 200, "the shell refused the cleanup");
+    await suggests(suggested);
+    await openEditor(page);
+    await diffReady(page);
+    await h.openRevdiff(page);
+    await h.revdiffSettled(page);
+    await shows(page, suggested, "a pick git no longer resolves");
+    const note = await h.revdiffSummary(page);
+    assert(note.endsWith(`· the picked base ${base} is gone, the suggested base stands`) && await resetShown(), `the summary reads "${note}", the reset ${await resetShown()}`);
+    const cleared = page.waitForResponse((r) => r.url().endsWith("/git/base") && r.request().method() === "POST", { timeout: 10000 });
+    await page.click("[data-editor-revdiff-reset]");
+    assert((await cleared).status() === 200, "the reset did not land");
+    await h.revdiffSettled(page);
+    await page.waitForFunction(() => document.querySelector("[data-editor-revdiff-reset]").hidden, null, { timeout: 10000 });
+    assert(!(await h.revdiffSummary(page)).includes("is gone"), "the note outlived the reset");
+    assert(await runInShell(`git branch -q -D ${elsewhere}\r`) === 200, "the shell refused the branch's cleanup");
+    for (const target of [page, mp]) {
+      await target.click("[data-editor-revdiff-close]");
+      await target.waitForSelector("[data-editor-revdiff]", { state: "hidden", timeout: 8000 });
+    }
+    return `${base} picked on the desktop, the phone following live over its old stored pick, direct and a revision on the right per device, ${elsewhere} on the suggestion, ${base} back, gone with a note, the reset`;
   });
 }
 
@@ -311,9 +424,9 @@ async function remoteChecks({ page, run, runInShell, openEditor, diffReady, h })
     const row = page.locator(`[data-editor-sheet] .editor-sheet-row:has(.editor-sheet-name:text-is("${name}"))`);
     const sub = (await row.locator(".editor-sheet-dir").textContent()).trim();
     assert(sub === "remote", `the row reads "${sub}", a comparison checks nothing out`);
-    const asked = page.waitForRequest((r) => r.url().includes("/git/compare?") && new URL(r.url()).searchParams.get("from") === name, { timeout: 10000 });
+    const asked = page.waitForResponse((r) => r.url().endsWith("/git/base") && JSON.parse(r.request().postData() || "{}").base === name, { timeout: 10000 });
     await row.locator(".editor-sheet-open").click();
-    await asked;
+    assert((await asked).status() === 200, `${name} was not picked as the base`);
     await page.waitForSelector("[data-editor-sheet]", { state: "hidden", timeout: 6000 });
     await h.revdiffSettled(page);
     const error = await page.evaluate(() => {
@@ -322,12 +435,13 @@ async function remoteChecks({ page, run, runInShell, openEditor, diffReady, h })
     });
     assert(error === "", `the comparison refused ${name}: ${error}`);
     const names = await h.revdiffNames(page);
-    const stored = await page.evaluate((key) => JSON.parse(localStorage.getItem(key) || "null"), h.revdiffKey);
-    assert(names.from === name && stored && stored.from === name, `the side reads ${JSON.stringify(names)} and the device keeps ${JSON.stringify(stored)}`);
+    const answer = (await h.compareJSON("", "", "since")).data;
+    assert(names.from === name && answer.from.name === name && answer.picked, `the side reads ${JSON.stringify(names)} and the server measures against ${answer.from.name}`);
     const summary = await h.revdiffSummary(page);
 
     await page.click("[data-editor-revdiff-reset]");
     await h.revdiffSettled(page);
+    await page.waitForFunction(() => document.querySelector("[data-editor-revdiff-reset]").hidden, null, { timeout: 10000 });
     await page.click("[data-editor-revdiff-close]");
     await page.waitForSelector("[data-editor-revdiff]", { state: "hidden", timeout: 8000 });
     await drop();

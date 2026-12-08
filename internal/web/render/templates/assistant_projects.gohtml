@@ -258,9 +258,9 @@
      uncommitted against HEAD while it holds any, then the pair the editor's
      compare opens on in the editor's names, the base and the working copy
      since they split, its counts, its files with the largest change first
-     and the commits since the split. The rows past the first ones of a list
-     stand behind a fold, which holds them once the view was pulled with that
-     list unfolded. */}}
+     and the commits since the split. The owner picks the base there. The
+     rows past the first ones of a list stand behind a fold, which holds them
+     once the view was pulled with that list unfolded. */}}
 {{define "assistant_project_changes.gohtml"}}
 {{- $s := .Since}}
 {{- if or .Uncommitted .UncommittedUnread}}
@@ -274,13 +274,7 @@
 </div>
 {{- end}}
 {{- if $s.Read}}
-<div class="d-flex flex-wrap align-items-center column-gap-2 row-gap-1 small mb-2" title="{{$s.Base}}" data-assistant-changes-base>
-  <span class="d-inline-flex align-items-center gap-1 min-w-0"><span class="text-secondary">from</span> <i class="ti ti-git-branch text-secondary flex-shrink-0" aria-hidden="true"></i> <span class="text-truncate fw-medium" data-assistant-changes-from>{{$s.From}}</span></span>
-  <span class="d-inline-flex align-items-center gap-1"><span class="text-secondary">to</span> <i class="ti ti-file-pencil text-secondary flex-shrink-0" aria-hidden="true"></i> <span class="fw-medium" data-assistant-changes-to>{{$s.To}}</span></span>
-  {{- with $s.Split}}
-  <span class="text-secondary" data-assistant-changes-split>since the split at <span class="font-monospace">{{.}}</span></span>
-  {{- end}}
-</div>
+{{template "assistant_changes_base.gohtml" .}}
 <div class="d-flex flex-wrap gap-4 mb-2" data-assistant-changes-counts>
   <div><div class="h3 mb-0" data-assistant-changes-commits>{{$s.Commits}}</div><div class="small text-secondary">{{if eq $s.Commits 1}}commit{{else}}commits{{end}}</div></div>
   <div><div class="h3 mb-0" data-assistant-changes-files>{{$s.Changed}}</div><div class="small text-secondary">{{if eq $s.Changed 1}}file{{else}}files{{end}}</div></div>
@@ -316,9 +310,45 @@
 {{- if .Commits.Truncated}}{{template "assistant_changes_cut.gohtml" .CompareURL}}{{end}}
 {{- end}}
 {{- else if $s.Error}}
+{{- if $s.From}}{{template "assistant_changes_base.gohtml" .}}{{end}}
 <div class="d-flex align-items-start gap-2 small text-warning mb-3" data-assistant-changes-error><i class="ti ti-alert-triangle flex-shrink-0 mt-1" aria-hidden="true"></i><span class="min-w-0 text-break">{{$s.Error}}</span></div>
 {{- else}}
 <div class="small text-secondary py-1" data-assistant-changes-no-commit>The repository has no commit yet.</div>
+{{- end}}
+{{end}}
+
+{{/* The pair of Changes in the editor's names: the base, which the owner
+     picks in the editor's picker, the aside's ref_sheet.gohtml, with the way
+     back to the suggestion while a pick stands, and the working copy since
+     they split. A pick git no longer measures against says so under it. */}}
+{{define "assistant_changes_base.gohtml"}}
+{{- $s := .Since}}
+<div class="d-flex flex-wrap align-items-center column-gap-2 row-gap-1 small mb-2" title="{{$s.Base}}" data-assistant-changes-base>
+  {{- if .BaseURL}}
+  <span class="d-inline-flex align-items-center gap-1 min-w-0">
+    <span class="text-secondary">from</span>
+    <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1 min-w-0 px-2" aria-haspopup="dialog" title="Pick the base" data-assistant-changes-pick="{{.BaseURL}}" data-refs-url="{{.RefsURL}}" data-branch="{{.Branch}}">
+      <i class="ti ti-git-branch flex-shrink-0" aria-hidden="true"></i>
+      <span class="text-truncate fw-medium" data-assistant-changes-from>{{$s.From}}</span>
+      <i class="ti ti-chevron-down flex-shrink-0" aria-hidden="true"></i>
+    </button>
+    {{- if or $s.Picked $s.Gone}}
+    <button type="button" class="btn btn-sm btn-ghost-secondary btn-icon flex-shrink-0" aria-label="Back to the suggested base" title="Back to the suggested base" data-assistant-changes-reset><i class="ti ti-restore" aria-hidden="true"></i></button>
+    {{- end}}
+  </span>
+  {{- else}}
+  <span class="d-inline-flex align-items-center gap-1 min-w-0"><span class="text-secondary">from</span> <i class="ti ti-git-branch text-secondary flex-shrink-0" aria-hidden="true"></i> <span class="text-truncate fw-medium" data-assistant-changes-from>{{$s.From}}</span></span>
+  {{- end}}
+  {{- if $s.Picked}}
+  <span class="badge bg-azure-lt" data-assistant-changes-picked>picked</span>
+  {{- end}}
+  <span class="d-inline-flex align-items-center gap-1"><span class="text-secondary">to</span> <i class="ti ti-file-pencil text-secondary flex-shrink-0" aria-hidden="true"></i> <span class="fw-medium" data-assistant-changes-to>{{$s.To}}</span></span>
+  {{- with $s.Split}}
+  <span class="text-secondary" data-assistant-changes-split>since the split at <span class="font-monospace">{{.}}</span></span>
+  {{- end}}
+</div>
+{{- with $s.Gone}}
+<div class="d-flex align-items-start gap-2 small text-warning mb-2" data-assistant-changes-gone><i class="ti ti-alert-triangle flex-shrink-0 mt-1" aria-hidden="true"></i><span class="min-w-0 text-break">The picked base <span class="font-monospace">{{.}}</span> is gone, the suggested base stands.</span></div>
 {{- end}}
 {{end}}
 

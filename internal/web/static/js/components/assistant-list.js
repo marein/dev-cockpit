@@ -8,6 +8,7 @@ import { retryPipeline } from "@dc/project-actions";
 import * as assistantActions from "@dc/assistant-actions";
 import { assistantPlace, keepPlaces, unfold } from "@dc/assistant-place";
 import { projectThreads } from "@dc/assistant-project-threads";
+import { wireBasePicker } from "@dc/compare-base";
 import { renameAssistant } from "@dc/rename";
 import { RowDrag } from "@dc/rowdrag";
 import { notifyError } from "@dc/toast";
@@ -115,6 +116,7 @@ class AssistantList extends HTMLElement {
       hold: () => { this.viewDirty = true; },
       resume: () => { if (this.viewDirty) void this.refreshView(); },
     });
+    wireBasePicker(this, { signal, landed: () => void this.refreshView() });
     const pull = (folded) => (event) => {
       const name = event.detail?.project;
       const named = name && CSS.escape(name);

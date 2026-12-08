@@ -510,6 +510,7 @@ async function worktreeChecks({ page, run, tag, author, editorBase, project, run
   });
 
   for (const path of ["mod.txt", "new.txt", "save.txt", "loose.txt"]) await closeTab(`${wc}/${path}`).catch(() => {});
+  assert(await h.setBase(page, "") === 200, "the base picked against the working copy stays");
   assert(await runInShell(`git reset -q -- ${wc} && git checkout -q -- ${wc} && git clean -fdq -- ${wc} && git branch -qD ${side}; rm -rf ${sideClone}\r`) === 200, "the shell refused the cleanup");
 
   await run("compare: its icon beside the commit icon toggles the panel, and neither stands without a repository", async () => {

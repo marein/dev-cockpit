@@ -94,6 +94,7 @@ type Repository struct {
 	Root   string
 	recent *recent.Store
 	tags   *Tags
+	bases  *Bases
 }
 
 // NewRepository creates a Repository for the given root directory. The store
@@ -107,6 +108,31 @@ func NewRepository(root string, store *recent.Store) *Repository {
 func (r *Repository) UseTags(tags *Tags) *Repository {
 	r.tags = tags
 	return r
+}
+
+// UseBases hands the repository the store of the bases picked for the
+// projects' branches. Without one no branch has a pick and none can be set.
+func (r *Repository) UseBases(bases *Bases) *Repository {
+	r.bases = bases
+	return r
+}
+
+// PickedBases answers the bases picked for the branches of every project, by
+// project name and branch, read once for all of them.
+func (r *Repository) PickedBases() map[string]map[string]string {
+	if r.bases == nil {
+		return nil
+	}
+	return r.bases.all()
+}
+
+// PickBase keeps base for branch of p, "" for a detached HEAD, an empty base
+// takes the pick away. The caller checked that git resolves it.
+func (r *Repository) PickBase(p Project, branch, base string) error {
+	if r.bases == nil {
+		return errBasesUnsaved
+	}
+	return r.bases.set(p.Name, branch, base)
 }
 
 // Touch records that the named project was just opened.
@@ -380,7 +406,8 @@ func (r *Repository) Create(rawName string) (string, error) {
 // registration in the main repository with it, what a later `git worktree
 // prune` would do; without that the main keeps the worktree's branch checked
 // out and refuses it. The project's entry in the tags goes with the
-// directory, its tags stay, and a worktree carries none.
+// directory, its tags stay, and a worktree carries none. So do the bases
+// picked for its branches.
 func (r *Repository) Remove(p Project) error {
 	if !filesystem.IsUnder(p.Path, p.Root) {
 		return fmt.Errorf("Refusing to delete a project outside %s.", p.Root)
@@ -391,6 +418,9 @@ func (r *Repository) Remove(p Project) error {
 	}
 	if r.tags != nil {
 		r.tags.forget(p.Name)
+	}
+	if r.bases != nil {
+		r.bases.forget(p.Name)
 	}
 	return nil
 }

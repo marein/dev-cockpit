@@ -110,7 +110,9 @@ type AssistantProjectGit struct {
 // card's changes line and the Changes section count: the commits HEAD has on
 // top of the split, and the files and lines of the comparison. Read false is
 // a comparison that did not answer, Error says why. Split is the short hash
-// of the merge base where it is not From's own commit.
+// of the merge base where it is not From's own commit. Picked says From is the
+// base picked for the branch, Gone names one picked that git does not resolve
+// or that shares no history with HEAD any more, the suggestion standing in.
 type AssistantProjectSince struct {
 	Read    bool
 	Error   string
@@ -120,6 +122,8 @@ type AssistantProjectSince struct {
 	Changed int
 	Added   int
 	Removed int
+	Picked  bool
+	Gone    string
 }
 
 // To is the editor's name of the right side of the pair.
@@ -129,10 +133,14 @@ func (s AssistantProjectSince) To() string {
 
 // Base names the pair the counts are of.
 func (s AssistantProjectSince) Base() string {
+	base := s.To() + " since " + s.From
 	if s.Split != "" {
-		return s.To() + " since the split from " + s.From + " at " + s.Split
+		base = s.To() + " since the split from " + s.From + " at " + s.Split
 	}
-	return s.To() + " since " + s.From
+	if s.Picked {
+		return base + ", the picked base"
+	}
+	return base
 }
 
 // CommitsLine counts the commits since the base, FilesLine the files.
@@ -346,10 +354,15 @@ func (v AssistantProjectView) Segmented() bool {
 // compares and its counts, the files of that comparison with the largest
 // change first and the commits since the split newest first, each list cut to
 // its first rows. CompareURL opens the editor's compare on the pair, empty for
-// a guest whose link does not grant the project.
+// a guest whose link does not grant the project. BaseURL is where a pick of
+// the base posts for Branch, "" on a detached HEAD, and RefsURL lists the
+// branches to pick from, both empty for a guest, who sees the base alone.
 type AssistantProjectChanges struct {
 	Owner             string
 	Project           string
+	Branch            string
+	BaseURL           string
+	RefsURL           string
 	Since             AssistantProjectSince
 	Uncommitted       *AssistantFileList
 	UncommittedUnread bool

@@ -63,13 +63,15 @@ func (s *Server) forgePolled(projects []project.Project, bound map[string]forge.
 	return out
 }
 
-// measuredGit reads the repository of p measuring the branch an open change
-// request stands for, a draft included, against the branch it merges into
-// (see git.Repo.MergingInto), and a pushed branch without one against the
-// forge's default branch (see git.Repo.MainNamed), as polled holds them of
-// p's branch. Without either the repository's own suggestion stands.
-func measuredGit(p project.Project, polled map[string]forge.Polled) *git.Repo {
-	repo := git.New(p.Path)
+// measuredGit reads the repository of p measuring the branch HEAD is on
+// against the base picked for it, picked holding p's picks by branch (see
+// git.Repo.Picked). Without one it measures the branch an open change request
+// stands for, a draft included, against the branch it merges into (see
+// git.Repo.MergingInto), and a pushed branch without one against the forge's
+// default branch (see git.Repo.MainNamed), as polled holds them of p's
+// branch. Without either the repository's own suggestion stands.
+func measuredGit(p project.Project, polled map[string]forge.Polled, picked map[string]string) *git.Repo {
+	repo := git.New(p.Path).Picked(picked)
 	read, ok := polled[p.Name]
 	switch {
 	case !ok:
@@ -81,11 +83,11 @@ func measuredGit(p project.Project, polled map[string]forge.Polled) *git.Repo {
 	}
 }
 
-// measuredGit is the one of p by what the forge poller holds of its branch,
-// the poller's cache alone.
+// measuredGit is the one of p by the bases picked for its branches and what
+// the forge poller holds of its branch, the poller's cache alone.
 func (s *Server) measuredGit(p project.Project) *git.Repo {
 	projects := []project.Project{p}
-	return measuredGit(p, s.forgePolled(projects, s.forgeByProject(projects)))
+	return measuredGit(p, s.forgePolled(projects, s.forgeByProject(projects)), s.projects.PickedBases()[p.Name])
 }
 
 // ForgeWatches answers the branches the forge poller keeps: of every

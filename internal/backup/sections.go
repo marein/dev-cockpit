@@ -136,13 +136,14 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 			Sources:     []Source{{Name: "config.json", Path: hm(".ollama/config.json")}}},
 
 		{ID: "projects", Group: "Host", Label: "Projects",
-			Description: "The complete projects directory, every working copy as it sits on disk. Imports into the current projects dir. Can be large. The recent projects order, the projects the editor was last opened on, the editor's line and project comments and the project tags with their colors travel along.",
+			Description: "The complete projects directory, every working copy as it sits on disk. Imports into the current projects dir. Can be large. The recent projects order, the projects the editor was last opened on, the editor's line and project comments, the project tags with their colors and the bases picked for branches travel along.",
 			Sources: []Source{
 				{Name: "projects", Path: projectsDir},
 				{Name: "recent-projects.json", Path: st("recent-projects.json")},
 				{Name: "recent-editor-projects.json", Path: st("recent-editor-projects.json")},
 				{Name: "line-comments", Path: st("line-comments")},
-				{Name: "project-tags.json", Path: st("project-tags.json")}}},
+				{Name: "project-tags.json", Path: st("project-tags.json")},
+				{Name: "compare-bases.json", Path: st("compare-bases.json")}}},
 		{ID: "ssh", Group: "Host", Label: "SSH keys",
 			Description: "The complete ~/.ssh, keys, config, known_hosts, authorized_keys. File modes are preserved.",
 			Sources:     []Source{{Name: "ssh", Path: hm(".ssh")}}},

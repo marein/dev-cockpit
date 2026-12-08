@@ -5,6 +5,7 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 const { guestPage } = require("./project-share-guest");
 const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./forge-fake");
+const { baseChecks } = require("./assistant-projects-base");
 
 // The Changes of a project opened in an assistant's aside (GET
 // /assistants/projects/view?section=changes), chromium, against the fake
@@ -54,6 +55,7 @@ const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./for
 // without a merge request measures them against the forge's default branch
 // develop before main, which origin/HEAD names, live; a new default main
 // moves them back, a default that is no branch here leaves them on main.
+// The base picked in Changes is assistant-projects-base.js's.
 //
 // Instance like assistant-projects-reviews.js's: tests/e2e/fakes first on
 // PATH, a scratch HOME, its --projects-dir mounted into the runner at the
@@ -252,6 +254,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
   let hostEdit = "";
   let linkId = "";
   let guest = null;
+  let guestBase = "";
   const editorURL = (file) => `/projects/${REPO}/editor?file=${encodeURIComponent(file)}&view=compare`;
   const commitURL = (file) => `/projects/${REPO}/editor?file=${encodeURIComponent(file)}&view=commit`;
   const counted = (base) => {
@@ -687,7 +690,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
         return [...doc.querySelectorAll("[data-share-row]")].find((r) => r.querySelector("[data-share-name]")?.textContent.trim() === name)?.dataset.shareRow || "";
       }, `apcg-${TAG}`);
       assert(linkId, "the link is not listed");
-      const base = new URL(link).pathname;
+      const base = guestBase = new URL(link).pathname;
       guest = await guestPage(browser, bag, { requests: [] }, ORIGIN);
       const gp = guest.page;
       await openPage(gp, `${BASE}${base}/assistants/${owner}`);
@@ -778,6 +781,8 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       state.defaultBranch = "main";
       git(repoDir, "switch", "-q", "feature");
     });
+
+    await baseChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, TAG, repoDir, git, owner, openPage, openChanges, until, view, counted, unfold, untilDiff });
   } finally {
     if (guest) await guest.ctx.close().catch(() => {});
     if (linkId) await post(page, `/settings/sharing/${linkId}`, { form: "revoke" }).catch(() => {});

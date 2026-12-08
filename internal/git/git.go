@@ -112,6 +112,7 @@ type Repo struct {
 	// fails fast. Only the user-triggered actions ever set it.
 	prompt *Prompt
 	merge  mergeTarget
+	picked map[string]string
 }
 
 // Prompt is one action's line to the person in front of the browser: the

@@ -138,6 +138,13 @@ func (s *Server) assistantProjectView(c *gin.Context, owner string, g *guest) (r
 		Changes: s.projectChanges(ctx, p, cards[0], reads[0], more),
 		Section: c.Query("section"),
 	}
+	if g == nil && view.Changes != nil {
+		editor := "/projects/" + url.PathEscape(p.Name) + "/editor/git/"
+		view.Changes.BaseURL, view.Changes.RefsURL = editor+"base", editor+"refs"
+		if !cards[0].Git.Detached {
+			view.Changes.Branch = cards[0].Git.Branch
+		}
+	}
 	if g != nil {
 		lead := s.guestLead(g)
 		guestCard(&view.Card, lead)
@@ -420,10 +427,12 @@ func (s *Server) countProjectReviews(cards []render.AssistantProjectCard) {
 
 // readProjectGit fills each card's git state from one status read of its
 // working copy and one read of the pair the editor's compare opens on, a few
-// at a time. It answers the reads of the pairs.
+// at a time, the bases picked for the branches read once for all of them. It
+// answers the reads of the pairs.
 func (s *Server) readProjectGit(ctx context.Context, cards []render.AssistantProjectCard, projects []project.Project) []git.Since {
 	reads := make([]git.Since, len(cards))
 	polled := s.forgePolled(projects, s.forgeByProject(projects))
+	picked := s.projects.PickedBases()
 	slots := make(chan struct{}, projectGitReads)
 	var wg sync.WaitGroup
 	for i := range cards {
@@ -435,7 +444,7 @@ func (s *Server) readProjectGit(ctx context.Context, cards []render.AssistantPro
 			defer wg.Done()
 			slots <- struct{}{}
 			defer func() { <-slots }()
-			repo := measuredGit(p, polled)
+			repo := measuredGit(p, polled, picked[p.Name])
 			summary, ok := repo.Summary(ctx)
 			if !ok {
 				return

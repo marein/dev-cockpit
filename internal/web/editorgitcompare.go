@@ -21,7 +21,9 @@ import (
 // copy; naming both is refused like a wrong name. A name git cannot resolve
 // is the caller's mistake and answers a 400 naming the side; two revisions
 // without shared history refuse the split question with a 409 in the
-// package's words. It only reads.
+// package's words. With the working copy on the right since the split the
+// answer names the branch HEAD is on as head, the branch a pick of the left
+// side is kept for (see handleEditorGitBase). It only reads.
 func (s *Server) handleEditorGitCompare(c *gin.Context) {
 	p, ok := s.editorProject(c)
 	if !ok {
@@ -36,10 +38,12 @@ func (s *Server) handleEditorGitCompare(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Compare with a revision or with the working copy, not both.", "side": "to"})
 		return
 	}
-	got, err := s.measuredGit(p).Compare(c.Request.Context(), git.CompareRequest{
+	repo := s.measuredGit(p)
+	since := c.Query("mode") != "direct"
+	got, err := repo.Compare(c.Request.Context(), git.CompareRequest{
 		From:     c.Query("from"),
 		To:       c.Query("to"),
-		Since:    c.Query("mode") != "direct",
+		Since:    since,
 		Worktree: worktree == "1",
 	})
 	var refused *git.RevisionError
@@ -55,5 +59,18 @@ func (s *Server) handleEditorGitCompare(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "The revisions could not be compared."})
 		return
 	}
-	c.JSON(http.StatusOK, got)
+	answer := editorComparison{Comparison: got}
+	if worktree == "1" && since {
+		if head, err := repo.HeadBranch(c.Request.Context()); err == nil {
+			answer.Head = &head
+		}
+	}
+	c.JSON(http.StatusOK, answer)
+}
+
+// editorComparison is the comparison the editor's compare lists with the
+// branch a pick of its left side is for, "" on a detached HEAD.
+type editorComparison struct {
+	git.Comparison
+	Head *string `json:"head,omitempty"`
 }

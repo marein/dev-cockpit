@@ -317,8 +317,8 @@ async function dividerChecks({ page, run, engine, mobile, project, runInShell, o
     await diffReady(page);
     await h.openRevdiff(page);
     await h.revdiffSettled(page);
-    await h.typeSide(page, "from", "dvd-a");
     await h.typeSide(page, "to", "dvd-b");
+    await h.typeSide(page, "from", "dvd-a");
     await page.fill("[data-editor-revdiff-filter]", wrap);
     await page.waitForFunction(() => /^1 of /.test(document.querySelector("[data-editor-revdiff-filter-count]").textContent.trim()), null, { timeout: 10000 });
     await page.keyboard.press("Enter");

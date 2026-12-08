@@ -42,6 +42,8 @@ import { collapseOption, unifiedDiff } from "@dc/inline-diff";
 import * as projectSort from "@dc/project-sort";
 import { paletteGroups } from "@dc/project-palette";
 import { singleFlight } from "@dc/single-flight";
+import { pickBase, readPair, sharedPair } from "@dc/compare-base";
+import { refPicker } from "@dc/ref-picker";
 import * as store from "@dc/store";
 import { openFormModal } from "dc-form-modal";
 
@@ -3706,27 +3708,17 @@ async function init(root) {
   // The working copy is a pick of its own and never a name: whatever is
   // typed into the picker is a revision, so no typing can turn into it.
   const WORKTREE_PICK = Symbol("working copy");
+  // A device that never picked a pair starts on the working copy. An empty
+  // side asks for the suggestion on every load and is never stored as what it
+  // resolved to. For the owner the left side of the working copy since the
+  // split is the project's base, kept by the server, see @dc/compare-base.
+  const readRevdiffPair = () => readPair(store.getJSON(revdiffKey, null), !guest);
   const revdiffPair = readRevdiffPair();
-
-  // A device that never picked a pair starts on the working copy, a stored
-  // pair stays what it was. An empty side is never written back with the
-  // name it resolved to: it asks for the repository's suggestion on every
-  // load, so a new tag or another branch moves it.
-  function readRevdiffPair() {
-    const saved = store.getJSON(revdiffKey, null);
-    return {
-      from: saved && typeof saved.from === "string" ? saved.from : "",
-      to: saved && typeof saved.to === "string" ? saved.to : "",
-      mode: saved && saved.mode === "direct" ? "direct" : "since",
-      worktree: !saved || saved.worktree === true,
-    };
-  }
-
-  function storeRevdiffPair() {
-    store.setJSON(revdiffKey, revdiffPair);
-  }
-
-  const revdiffSuggested = () => !revdiffPair.from && !revdiffPair.to && revdiffPair.worktree && revdiffPair.mode === "since";
+  const storeRevdiffPair = () => store.setJSON(revdiffKey, revdiffPair);
+  const revdiffSuggested = () => !revdiffPair.from && sharedPair(revdiffPair);
+  const revdiffShared = () => !guest && sharedPair(revdiffPair);
+  const revdiffPicked = () => revdiffShared() && !!revdiffAnswer && (!!revdiffAnswer.picked || !!revdiffAnswer.gone);
+  const pickRevdiffBase = (rev) => pickBase(`${base}/git/base`, revdiffAnswer ? revdiffAnswer.head : undefined, rev, () => void loadRevdiff());
 
   const revdiffList = changeList({
     listEl: revdiffListEl,
@@ -3795,11 +3787,11 @@ async function init(root) {
       revdiffNameEls[side].textContent = shortRev(label);
       revdiffIconEls[side].className = `ti ${onDisk ? "ti-file-pencil" : hex.test(label) ? "ti-git-commit" : "ti-git-branch"} flex-shrink-0`;
       const rev = revdiffAnswer && revdiffAnswer[side];
-      revdiffPickBtns[side].title = onDisk
+      revdiffPickBtns[side].title = (onDisk
         ? "Compare to the working copy"
         : rev && rev.sha && rev.name === label
           ? `${side === "from" ? "Compare from" : "Compare to"} ${label} (${rev.sha.slice(0, 7)})`
-          : `${side === "from" ? "Compare from" : "Compare to"} ${label}`;
+          : `${side === "from" ? "Compare from" : "Compare to"} ${label}`) + (side === "from" && revdiffAnswer && revdiffAnswer.picked ? ", the picked base" : "");
     }
     const a = shortRev(revdiffLabel("from"));
     const b = worktree ? "working copy" : shortRev(revdiffLabel("to"));
@@ -3807,7 +3799,7 @@ async function init(root) {
     revdiffModeEl.options[1].textContent = `${a}..${b}`;
     revdiffModeEl.value = revdiffPair.mode;
     revdiffModeEl.title = revdiffModeEl.options[revdiffModeEl.selectedIndex].textContent;
-    revdiffResetBtn.hidden = revdiffSuggested();
+    revdiffResetBtn.hidden = revdiffSuggested() && !revdiffPicked();
   }
 
   function syncRevdiffControls() {
@@ -3828,6 +3820,7 @@ async function init(root) {
         }
       }
       if (revdiffAnswer.truncated) text += " · the list is cut off";
+      if (revdiffAnswer.gone) text += ` · the picked base ${revdiffAnswer.gone} is gone, the suggested base stands`;
     }
     revdiffSummaryEl.textContent = text;
   }
@@ -3940,12 +3933,13 @@ async function init(root) {
   }
 
   // openRevdiffAt opens the comparison on a pair somebody named, the way a
-  // picked side does: stored per device like every pick, and a standing panel
-  // compares again instead of keeping the pair it had.
+  // picked side does: stored per device or as the project's base, and a
+  // standing panel compares again instead of keeping the pair it had.
   function openRevdiffAt(from, to) {
-    revdiffPair.from = from || "";
     revdiffPair.worktree = to === WORKTREE_PICK;
     revdiffPair.to = to === WORKTREE_PICK ? "" : to || "";
+    revdiffPair.from = revdiffShared() ? "" : from || "";
+    if (revdiffShared() && from) void pickRevdiffBase(from);
     storeRevdiffPair();
     if (revdiffOn) {
       paintRevdiffHead();
@@ -3976,6 +3970,7 @@ async function init(root) {
     if (!revdiffPair.from && revdiffAnswer) revdiffPair.from = revdiffAnswer.from.name;
     if (side === "to") revdiffPair.worktree = rev === WORKTREE_PICK;
     revdiffPair[side] = rev === WORKTREE_PICK ? "" : rev;
+    if (revdiffShared()) revdiffPair.from = "";
     storeRevdiffPair();
     paintRevdiffHead();
     void loadRevdiff();
@@ -3988,9 +3983,10 @@ async function init(root) {
       raw: true,
       placeholder: "Branch, tag or commit…",
       pinned: side === "to" ? [{ value: WORKTREE_PICK, name: "Working copy", sub: "the files on disk, uncommitted changes included", icon: "ti-file-pencil", disabled: false }] : [],
-      onPick: (rev) => {
+      onPick: async (rev) => {
+        if (side === "from" && revdiffShared() && !(await pickRevdiffBase(rev))) return false;
         closeSheet();
-        setRevdiffSide(side, rev);
+        if (side === "to" || !revdiffShared()) setRevdiffSide(side, rev);
         if (pointerMedia.matches) revdiffFilterEl.focus();
       },
     });
@@ -4169,6 +4165,7 @@ async function init(root) {
   }
   revdiffModeEl.addEventListener("change", () => {
     revdiffPair.mode = revdiffModeEl.value === "direct" ? "direct" : "since";
+    if (revdiffShared()) revdiffPair.from = "";
     storeRevdiffPair();
     paintRevdiffHead();
     void loadRevdiff();
@@ -4177,6 +4174,7 @@ async function init(root) {
   // names nothing of it until the suggestion answers.
   revdiffResetBtn.addEventListener("click", () => {
     store.remove(revdiffKey);
+    if (revdiffSuggested() && revdiffPicked()) return void pickRevdiffBase("");
     Object.assign(revdiffPair, readRevdiffPair());
     revdiffAnswer = null;
     paintRevdiffHead();
@@ -4891,29 +4889,7 @@ async function init(root) {
     activateTab(path);
   }
 
-  // openRefPicker is the one autocomplete over what the repository can be
-  // asked about. The branch switch lists branches with the remotes fetched
-  // fresh; the revision diff lists the names plus the commits and lets a raw
-  // name or hash through as typed.
-  //
-  // The search is the server's (`git/refs?q=&kinds=`) and never a filter over
-  // a list this page happens to hold. It used to be one, and that made the
-  // list the whole world: a name outside the first page of each kind could not
-  // be found by typing it, and a commit was not in the list at all, so the one
-  // revision somebody usually wants to diff against was the one thing the
-  // revision picker could not offer.
-  //
-  // Three things hang together for that to read as an autocomplete and not as
-  // a request per keystroke: the typing is debounced, a round in flight says
-  // so on the sheet, and every answer carries the number of the round it
-  // belongs to, so a slow one that comes back after a newer one is dropped
-  // instead of painting an older query's list — the same guard loadGitStatus
-  // uses for the status. Typing voids the rounds in flight at once and not
-  // only when the next one goes out: an answer to what stood there two letters
-  // ago is not this list's answer any more.
-  // pinned rows stand on top of the list the sheet opens with and leave as
-  // soon as something is typed, so Enter on a typed name never picks one.
-  async function openRefPicker({ title, kinds, fetchFirst, raw, placeholder, hint, pinned = [], onPick, onBack }) {
+  function openRefPicker({ title, kinds, fetchFirst, raw, placeholder, hint, pinned, onPick, onBack }) {
     openSheet("picker", title);
     // A picker that was drilled into from the git sheet carries the way back,
     // like the docker menus do: one Back row on top, above the filter.
@@ -4921,224 +4897,19 @@ async function init(root) {
       sheetBack = onBack;
       sheetBodyEl.appendChild(sheetBackRow(onBack));
     }
-    const wrap = document.createElement("div");
-    wrap.className = "p-2 border-bottom";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "form-control form-control-sm";
-    input.placeholder = placeholder;
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.setAttribute("aria-label", title);
-    wrap.appendChild(input);
-    if (hint) {
-      const hintEl = document.createElement("div");
-      hintEl.className = "small text-secondary mt-1";
-      hintEl.dataset.pickerHint = "";
-      hintEl.textContent = hint;
-      wrap.appendChild(hintEl);
-    }
-    const listEl = document.createElement("div");
-    // The round in flight is visible, and it is one element for both cases:
-    // the list this sheet opens with is a round like any other.
-    const loading = document.createElement("div");
-    loading.className = "text-secondary small px-3 py-2 d-flex align-items-center gap-2";
-    loading.setAttribute("data-picker-loading", "");
-    loading.innerHTML = `<span class="spinner-border spinner-border-sm" aria-hidden="true"></span><span data-picker-loading-text>Loading…</span>`;
-    const note = document.createElement("div");
-    note.className = "text-secondary small px-3 py-2";
-    note.hidden = true;
-    sheetBodyEl.append(wrap, loading, listEl, note);
-    if (pointerMedia.matches) input.focus();
-
-    const kindIcon = { branch: "ti-git-branch", remote: "ti-cloud", tag: "ti-tag" };
-    // One row model for both halves of the answer, so the list renders one
-    // thing. A name is a place the repository keeps: picking a remote branch
-    // means checking out its local name, which git creates as the tracking
-    // branch when it is not there yet. A revision is the remote's own name,
-    // the local one may be missing or stand somewhere else.
-    const checksOut = (ref) => !raw && ref.kind === "remote" && !!ref.branch;
-    const refEntry = (ref) => ({
-      value: checksOut(ref) ? ref.branch : ref.name,
-      name: ref.name,
-      sub: ref.head ? "current branch" : checksOut(ref) ? `remote, checks out ${ref.branch}` : ref.kind,
-      icon: kindIcon[ref.kind] || "ti-git-branch",
-      // Switching to where you already stand does nothing, so the row says so
-      // instead of doing it; for a diff the current branch is as good a
-      // revision as any.
-      disabled: !!ref.head && !raw,
+    return refPicker(sheetBodyEl, {
+      title,
+      refsUrl: `${base}/git/refs`,
+      fetchUrl: fetchFirst ? `${base}/git/fetch` : "",
+      kinds,
+      raw,
+      placeholder,
+      hint,
+      pinned,
+      onPick,
+      close: closeSheet,
+      signal,
     });
-    // A commit is a point in the history, and a row of them has to be told
-    // apart from the next one: the short hash and the subject on the first
-    // line, the author and the date under it. The value is the full hash, so
-    // the diff is against exactly this commit and not against whatever a
-    // prefix might grow into.
-    const commitEntry = (commit) => ({
-      value: commit.sha,
-      name: `${commit.short} ${commit.summary}`,
-      sub: [commit.author, commitDate(commit.time)].filter(Boolean).join(" · "),
-      icon: "ti-git-commit",
-      disabled: false,
-    });
-
-    let entries = [];
-    let active = 0;
-    let searchSeq = 0;
-    let searching = false;
-    let searchTimer = 0;
-    let fetchError = "";
-
-    const setSearching = (on, text) => {
-      searching = on;
-      loading.hidden = !on;
-      if (on) loading.querySelector("[data-picker-loading-text]").textContent = text || "Searching…";
-    };
-    // Picking awaits the action with the picked row carrying the spinner;
-    // only a success closes the sheet, a refusal leaves the list standing for
-    // the next try. Quick picks close themselves inside onPick, and the
-    // second close is a no-op.
-    let picking = false;
-    let busyValue = null;
-    const pick = async (value) => {
-      if (picking || !value) return;
-      picking = true;
-      busyValue = value;
-      input.disabled = true;
-      renderList();
-      const ok = await onPick(value);
-      if (signal.aborted || !listEl.isConnected) return;
-      if (ok === false) {
-        picking = false;
-        busyValue = null;
-        input.disabled = false;
-        renderList();
-        return;
-      }
-      closeSheet();
-    };
-    const renderList = () => {
-      if (active >= entries.length) active = Math.max(0, entries.length - 1);
-      listEl.replaceChildren(...entries.map((entry, i) => {
-        const row = document.createElement("div");
-        row.className = "editor-sheet-row";
-        if (i === active) row.classList.add("active");
-        const open = document.createElement("button");
-        open.type = "button";
-        open.className = "editor-sheet-open";
-        let icon;
-        if (busyValue === entry.value) {
-          icon = document.createElement("span");
-          icon.className = "spinner-border spinner-border-sm flex-shrink-0";
-          icon.style.width = "1em";
-          icon.style.height = "1em";
-        } else {
-          icon = document.createElement("i");
-          icon.className = `ti ${entry.icon} flex-shrink-0`;
-        }
-        icon.setAttribute("aria-hidden", "true");
-        const col = document.createElement("span");
-        col.className = "d-flex flex-column min-w-0";
-        const nameEl = document.createElement("span");
-        nameEl.className = "editor-sheet-name text-truncate";
-        nameEl.textContent = entry.name;
-        const subEl = document.createElement("span");
-        subEl.className = "editor-sheet-dir text-truncate";
-        subEl.textContent = entry.sub;
-        col.append(nameEl, subEl);
-        open.append(icon, col);
-        if (entry.disabled) {
-          open.disabled = true;
-          open.style.opacity = "0.55";
-        } else if (picking) {
-          open.disabled = true;
-        } else {
-          open.addEventListener("click", () => void pick(entry.value), { signal });
-        }
-        row.appendChild(open);
-        return row;
-      }));
-      if (!entries.length && !searching) {
-        const empty = document.createElement("div");
-        empty.className = "text-secondary small px-3 py-2";
-        empty.textContent = raw ? "Nothing matches; Enter uses what you typed." : "No matching branch.";
-        listEl.appendChild(empty);
-      }
-    };
-    // runSearch is one round. An empty text is the list the sheet opens with,
-    // the recently moved names and no commits, which is what the server
-    // answers for it.
-    const runSearch = async (text) => {
-      if (signal.aborted || !listEl.isConnected) return;
-      const seq = ++searchSeq;
-      setSearching(true, text ? "Searching…" : "Loading…");
-      const params = new URLSearchParams({ kinds: kinds.join(",") });
-      if (text) params.set("q", text);
-      let data;
-      try {
-        data = await getJSON(`${base}/git/refs?${params.toString()}`, { signal });
-      } catch (err) {
-        if (seq !== searchSeq || signal.aborted || !listEl.isConnected) return;
-        setSearching(false);
-        entries = text ? [] : [...pinned];
-        note.textContent = err.message || "The refs could not be read.";
-        note.hidden = false;
-        renderList();
-        return;
-      }
-      if (seq !== searchSeq || !listEl.isConnected) return;
-      setSearching(false);
-      entries = [...(text ? [] : pinned), ...(data.refs || []).map(refEntry), ...(data.commits || []).map(commitEntry)];
-      active = 0;
-      note.textContent = fetchError ? `The remotes could not be fetched: ${fetchError}` : "";
-      note.hidden = !fetchError;
-      renderList();
-    };
-    // The listeners go on before the first answer arrives: typing a raw name
-    // and pressing Enter must work however slow the round is, and with raw off
-    // an early Enter simply has nothing to pick yet.
-    input.addEventListener("input", () => {
-      searchSeq += 1;
-      setSearching(true, input.value.trim() ? "Searching…" : "Loading…");
-      clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => void runSearch(input.value.trim()), 200);
-    }, { signal });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        e.preventDefault();
-        if (!entries.length) return;
-        active = (active + (e.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length;
-        renderList();
-        const marked = listEl.querySelector(".editor-sheet-row.active");
-        if (marked) revealRow(sheetBodyEl, marked);
-      } else if (e.key === "Enter") {
-        e.preventDefault();
-        const typed = input.value.trim();
-        // While a round is out the list belongs to an older text, so a row of
-        // it is not what Enter means any more. A typed name still is, and that
-        // is the path that must keep working however slow the search is.
-        if (searching) {
-          if (raw && typed) void pick(typed);
-          return;
-        }
-        const chosen = entries[active];
-        if (chosen && !chosen.disabled) void pick(chosen.value);
-        else if (raw && typed) void pick(typed);
-      }
-    }, { signal });
-
-    setSearching(true, "Loading…");
-    if (fetchFirst) {
-      try {
-        await ensureOk(await postJSON(`${base}/git/fetch`, { auto: true }), "The remotes could not be fetched.");
-      } catch (err) {
-        fetchError = err.message || "The remotes could not be fetched.";
-      }
-      if (signal.aborted || !listEl.isConnected) return;
-    }
-    // The fetch can take long enough for somebody to type, and the round after
-    // it answers what stands in the field by then, not the list it opened with.
-    clearTimeout(searchTimer);
-    await runSearch(input.value.trim());
   }
 
   function openBranchPicker() {

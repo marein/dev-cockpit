@@ -78,6 +78,8 @@ type CompareRequest struct {
 // Repo false and nothing else. Truncated says git's output cap cut the list,
 // so the files are the head of a longer one. Worktree says the right side is
 // the working copy, which has no name and no commit, so To stays empty.
+// Picked and Gone are the suggestion's (see ComparePreset) where the left side
+// was not named.
 type Comparison struct {
 	Repo      bool             `json:"repo"`
 	From      Revision         `json:"from"`
@@ -87,6 +89,8 @@ type Comparison struct {
 	Since     bool             `json:"since"`
 	Files     []RevisionChange `json:"files"`
 	Truncated bool             `json:"truncated,omitempty"`
+	Picked    bool             `json:"picked,omitempty"`
+	Gone      string           `json:"gone,omitempty"`
 }
 
 // Resolve answers the commit a name stands for, or ErrRevision. The name is
@@ -136,6 +140,7 @@ func (r *Repo) Compare(ctx context.Context, req CompareRequest) (Comparison, err
 		suggested := r.DefaultCompare(ctx)
 		if from == "" {
 			from = suggested.From
+			out.Picked, out.Gone = suggested.Picked, suggested.Gone
 		}
 		if to == "" {
 			to = suggested.To
@@ -363,15 +368,21 @@ func parseNameStatus(out []byte) ([]RevisionChange, bool) {
 	return files, cut
 }
 
-// ComparePreset is the pair a comparison opens with when nobody picked one.
+// ComparePreset is the pair a comparison opens with when nobody named one.
+// Picked says From is the base picked for the branch HEAD is on (see Picked),
+// Gone names a base picked there that git does not resolve, whose place the
+// suggestion took.
 type ComparePreset struct {
-	From string `json:"from"`
-	To   string `json:"to"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Picked bool   `json:"picked,omitempty"`
+	Gone   string `json:"gone,omitempty"`
 }
 
 // DefaultCompare suggests the pair somebody most likely wants in two moves:
 // To is where the repository stands, the branch by name or HEAD when
-// detached, and From is the place that branch is measured against. On a
+// detached, and From is the place that branch is measured against. A base
+// picked for the branch (see Picked) comes first where git resolves it. On a
 // branch the caller knows the target of (see MergingInto) that is the branch
 // it merges into, on any other branch that is not the main one the main
 // branch itself, the one the caller knows (see MainNamed), else the one
@@ -390,6 +401,17 @@ func (r *Repo) DefaultCompare(ctx context.Context) ComparePreset {
 	if branch != "" {
 		to = branch
 	}
+	picked, gone := r.pickedBase(ctx)
+	if picked != "" {
+		return ComparePreset{From: picked, To: to, Picked: true}
+	}
+	preset := r.suggest(ctx, branch, to)
+	preset.Gone = gone
+	return preset
+}
+
+// suggest is DefaultCompare's pair without a picked base.
+func (r *Repo) suggest(ctx context.Context, branch, to string) ComparePreset {
 	if branch != "" {
 		if into := r.intoBranch(ctx, branch); into != "" {
 			return ComparePreset{From: into, To: to}
