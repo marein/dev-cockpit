@@ -3384,13 +3384,14 @@ async function init(root) {
     if (pointerMedia.matches) commitFilterEl.focus();
   }
 
-  async function openPageView(view, reveal, file = "", suggested = false) {
+  async function openPageView(view, reveal, { file = "", suggested = false, from = "", to = "" } = {}) {
     await gitFirstAnswer;
     if (signal.aborted) return;
     if (view === "commit") {
       openCommit({ reveal: reveal && !file });
       if (file) void openCommitFile(file);
-    } else if (view === "compare" && (file || suggested)) void openRevdiffSuggested(file, reveal);
+    } else if (view === "compare" && from && to) openRevdiffAt(from, to);
+    else if (view === "compare" && (file || suggested)) void openRevdiffSuggested(file, reveal);
     else if (view === "compare") openRevdiff({ reveal });
     else if (view === "pipeline" && gitRepo && !guest) {
       await forgeFirstAnswer;
@@ -11184,16 +11185,14 @@ async function init(root) {
   await Promise.all([loadTree(), restoreTabs(), loadGitStatus()]);
   tabsRestored = true;
   restoreTreeScroll();
-  const openFileAt = (file, line, col) => {
-    void openPath(file, { jump: line > 0 ? { line, character: Math.max(0, col - 1) } : null });
-  };
+  const openFileAt = (file, line, col) => void openPath(file, { jump: line > 0 ? { line, character: Math.max(0, col - 1) } : null });
   const linkedView = root.dataset.editorView || "";
   // With the compare or the commit view a linked file opens as that view
   // shows it, see openRevdiffSuggested and openCommitFile, and not on its own
   // first.
-  const linkedFile = root.dataset.editorFile || "";
-  if (linkedFile && linkedView !== "compare" && linkedView !== "commit") openFileAt(linkedFile, Number(root.dataset.editorLine), Number(root.dataset.editorCol));
-  else if (!linkedFile && tabs.length === 0 && mobileMedia.matches) openDrawer();
+  const linked = { file: root.dataset.editorFile || "", suggested: root.dataset.editorPair === "suggested", from: root.dataset.editorFrom, to: root.dataset.editorTo };
+  if (linked.file && linkedView !== "compare" && linkedView !== "commit") openFileAt(linked.file, Number(root.dataset.editorLine), Number(root.dataset.editorCol));
+  else if (!linked.file && tabs.length === 0 && mobileMedia.matches) openDrawer();
   // The address carries the terminal only to the tab, a reload after closing
   // it must not bring it back.
   if (pageTerminal) void openTermTab(pageTerminal, { quiet: true }).then(() => {
@@ -11208,17 +11207,18 @@ async function init(root) {
   // panel of it, so the panel the editor stood on last opens beneath them.
   const sheetView = linkedView === "pipeline" || linkedView === "comments";
   const panelView = linkedView && !sheetView ? linkedView : store.get(viewKey, "");
-  if (panelView) void openPageView(panelView, panelView === linkedView, panelView === linkedView ? linkedFile : "", panelView === linkedView && root.dataset.editorPair === "suggested");
+  if (panelView) void openPageView(panelView, panelView === linkedView, panelView === linkedView ? linked : {});
   if (sheetView) void openPageView(linkedView, true);
-  // A file link from this editor's own terminal tab opens in place, a page
-  // load would restart its terminals.
+  // A file link from this editor's own tabs opens in place, one naming a pair
+  // in the compare, a page load would restart its terminals.
   document.addEventListener("dc:open-file", (event) => {
     if (!opensHere(event.detail.href)) return;
     event.preventDefault();
     if (sheetKind === "watching") closeSheet();
     if (viewTab(activeTab())) focusGroup(screenGroups().find((g) => g !== group) || group);
     const params = new URL(event.detail.href, location.href).searchParams;
-    openFileAt(params.get("file") || "", Number(params.get("line")), Number(params.get("col")));
+    if (params.get("view") === "compare" && params.get("from") && params.get("to")) openRevdiffAt(params.get("from"), params.get("to"));
+    else openFileAt(params.get("file") || "", Number(params.get("line")), Number(params.get("col")));
   }, { signal });
 
   return () => {

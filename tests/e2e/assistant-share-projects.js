@@ -4,9 +4,9 @@ const { assert, BASE, sleep } = L;
 // Not a runner of its own: assistant-share.js runs this check over its link,
 // chromium. The Projects tab opens first for a guest that never looked at the
 // aside: every card of the assistant, read only, a project leading into the
-// share only where the link grants it, a stopped coder's row resuming
-// nothing, the rows following a job live, the count hidden while nothing
-// needs the user, the coder's icon the owner's without the owner's news,
+// share by its name and its editor line only where the link grants it, a stopped
+// coder's row resuming nothing, the rows following a job live, the count
+// hidden while nothing needs the user, the coder's icon the owner's without the owner's news,
 // another assistant's tab and a watch without the link's token refused.
 
 module.exports.projectsCheck = async function projectsCheck({ run, page, guest, fx, PROJECT, OFF, TAG, newCoder, steer, postJSON, postAs, hook, notFound, fetchRaw }) {
@@ -25,7 +25,9 @@ module.exports.projectsCheck = async function projectsCheck({ run, page, guest, 
       assert(names.join(",") === `${PROJECT},${OFF}`, `the guest's cards read ${names}`);
       assert(await gp.getAttribute(`${pane} [data-assistant-project="${PROJECT}"] [data-assistant-project-link]`, "href") === `${fx.base}/projects/${PROJECT}/editor`,
         "the project on the link does not lead into the share");
-      assert(!(await gp.$(`${pane} [data-assistant-project="${OFF}"] [data-assistant-project-link]`)), "the project off the link leads somewhere");
+      assert(await gp.getAttribute(`${pane} [data-assistant-project="${PROJECT}"] [data-assistant-project-editor]`, "href") === `${fx.base}/projects/${PROJECT}/editor`,
+        "the editor line of the project on the link does not lead into the share");
+      assert(!(await gp.$(`${pane} [data-assistant-project="${OFF}"] [data-assistant-project-link], ${pane} [data-assistant-project="${OFF}"] [data-assistant-project-editor]`)), "the project off the link leads somewhere");
       const hrefs = await gp.$$eval(`${pane} a[href]`, (els) => els.map((el) => el.getAttribute("href")));
       assert(hrefs.every((h) => h.startsWith(`${fx.base}/`)), `the guest's cards link ${hrefs}`);
       assert(!(await gp.$(`${pane} form, ${pane} input, ${pane} button:not([data-assistant-project-older]):not([data-assistant-older]):not([data-assistant-project-open])`)), "the guest's Projects tab offers a change");

@@ -3,7 +3,6 @@ package web
 import (
 	"encoding/json"
 	"errors"
-	"html/template"
 	"net/http"
 	"net/url"
 	"slices"
@@ -240,12 +239,6 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 	// Every assistant has a stream of its own, however many of them are open at
 	// once.
 	streamURL := base + "/stream"
-	// An empty stt URL is how the page knows the talk button has no engine
-	// behind it; the route itself refuses a stale page as the backstop.
-	sttURL := ""
-	if !s.voiceSTTOff() {
-		sttURL = base + "/stt"
-	}
 	return render.AssistantData{
 		ID:              current.ID,
 		Path:            base,
@@ -269,7 +262,8 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		PostURL:         base,
 		MessageURL:      base + "/messages/",
 		UploadURL:       base + "/user-upload",
-		SttURL:          sttURL,
+		SttURL:          s.assistantSTTURL(base),
+		AutoSubmit:      s.voiceAutoSubmit(),
 		TTS:             !s.voiceTTSOff(),
 		MaxPromptBytes:  assistant.MaxPromptBytes,
 		MaxUploadBytes:  s.maxUploadBytes(),
@@ -791,12 +785,6 @@ func (s *Server) handleAssistantMemorySave(c *gin.Context) {
 	}
 }
 
-// plainTextHTML renders a user message: the text is escaped and only its line
-// breaks become markup, so a prompt is always shown literally.
-func plainTextHTML(text string) template.HTML {
-	return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(text), "\n", "<br>"))
-}
-
 // machineTime formats a timestamp for the dc-time element, which renders it in
 // the browser locale.
 func machineTime(t time.Time) string {
@@ -806,7 +794,8 @@ func machineTime(t time.Time) string {
 	return t.Format(time.RFC3339)
 }
 
-// PublishConversations announces a coarse change of the conversation list.
+// PublishConversations announces a coarse change of the conversation list or
+// of what every conversation renders, so each open one pulls its state.
 // Individual answer deltas never travel this bus, they belong to the
 // conversation's own stream.
 func (s *Server) PublishConversations() {

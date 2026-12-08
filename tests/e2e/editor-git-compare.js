@@ -10,7 +10,9 @@ const { assert, sleep } = L;
 // working copy" close the sheet and open the panel on that pair, the side
 // buttons naming it, the device storing the parent pair and the working copy
 // one picking the base of the branch, and a standing panel asking git/compare
-// again for it. resetChecks covers the way back: the reset button beside the
+// again for it; a link naming a commit and its parent opens the panel on that
+// pair the same way, a half pair or a side shaped like an option opening it as
+// without the link. resetChecks covers the way back: the reset button beside the
 // select stands only off the suggested pair or on a picked base, its click
 // brings the suggestion back with the working copy and the split question,
 // and an unpicked left side asks for the suggestion on every load instead of
@@ -219,6 +221,41 @@ async function commitChecks({ page, run, mobile, editorBase, blamed, openEditor,
     await closePanel(page);
     assert(await h.setBase(page, "") === 200, "the base picked with the working copy stays");
     return `${al.short}^ against ${al.short} listing ${rows.length} ${rows.length === 1 ? "file" : "files"}, then ${al.short} against the working copy`;
+  });
+
+  await run("compare: a link naming a commit and its parent opens the panel on them as Compare with its parent does, the base staying, a half or option shaped pair ignored", async () => {
+    const head = (await logOf("")).commits[0];
+    const key = h.revdiffKey;
+    const kept = await page.evaluate((k) => localStorage.getItem(k), key);
+    const base = () => page.evaluate((b) => fetch(`${b}/git/compare?worktree=1`, { headers: { Accept: "application/json" } })
+      .then((r) => r.json()).then((d) => ({ from: d.from && d.from.name, picked: !!d.picked })), editorBase);
+    const before = await base();
+    const tab = await page.context().newPage();
+    const open = async (query) => {
+      await page.evaluate((k) => localStorage.removeItem(k), key);
+      await tab.goto(`${L.BASE}${editorBase}?view=compare&${query}`, { waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(tab);
+      await tab.waitForSelector("[data-editor-revdiff]", { state: "visible", timeout: 15000 });
+      await h.revdiffSettled(tab);
+      return { ...(await h.revdiffNames(tab)), stored: await tab.evaluate((k) => JSON.parse(localStorage.getItem(k) || "null"), key) };
+    };
+    let changed = [];
+    try {
+      const pair = await open(`from=${head.parent}&to=${head.sha}`);
+      changed = (await h.compareJSON(head.parent, head.sha, "direct")).data.files.map((f) => f.path).sort();
+      const rows = (await h.revdiffRows(tab)).map((r) => r.path).sort();
+      assert(pair.from === head.parent.slice(0, 7) && pair.to === head.sha.slice(0, 7) && JSON.stringify(rows) === JSON.stringify(changed), `the link opened ${JSON.stringify(pair)} listing ${JSON.stringify(rows)}, the commit changed ${JSON.stringify(changed)}`);
+      assert(pair.stored && pair.stored.from === head.parent && pair.stored.to === head.sha && pair.stored.worktree === false, `the link stored ${JSON.stringify(pair.stored)}`);
+      assert(JSON.stringify(await base()) === JSON.stringify(before), `the link moved the base from ${JSON.stringify(before)}`);
+      for (const query of [`from=${head.parent}`, `from=${encodeURIComponent("--output=x")}&to=${head.sha}`]) {
+        const plain = await open(query);
+        assert(plain.to === "Working copy" && !plain.stored, `${query} opened ${JSON.stringify(plain)}`);
+      }
+    } finally {
+      await tab.close();
+      await page.evaluate(([k, v]) => (v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v)), [key, kept]);
+    }
+    return `${head.short}^ against ${head.short} listing ${changed.length} ${changed.length === 1 ? "file" : "files"}`;
   });
 }
 

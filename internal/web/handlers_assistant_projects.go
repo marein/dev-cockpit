@@ -155,6 +155,11 @@ func (s *Server) assistantProjectView(c *gin.Context, owner string, g *guest) (r
 		}
 		if view.Changes != nil {
 			view.Changes.CompareURL = lead(view.Changes.CompareURL)
+			for _, list := range [][]render.AssistantCommit{view.Changes.Commits.Shown, view.Changes.Commits.Rest} {
+				for i := range list {
+					list[i].URL = lead(list[i].URL)
+				}
+			}
 			for _, files := range []*render.AssistantFileList{view.Changes.Uncommitted, &view.Changes.Files} {
 				if files == nil {
 					continue
@@ -360,13 +365,14 @@ func (s *Server) assistantProjectCards(owner string, all bool) (render.Assistant
 			}
 		}
 		card := render.AssistantProjectCard{
-			Owner: owner,
-			Name:  g.p.Name,
-			URL:   projectLanding(g.p.Name),
-			Open:  g.open,
-			Needs: g.needs,
-			Git:   render.AssistantProjectGit{Repo: g.p.GitRepo},
-			Forge: g.forge,
+			Owner:     owner,
+			Name:      g.p.Name,
+			URL:       projectLanding(g.p.Name),
+			EditorURL: "/projects/" + url.PathEscape(g.p.Name) + "/editor",
+			Open:      g.open,
+			Needs:     g.needs,
+			Git:       render.AssistantProjectGit{Repo: g.p.GitRepo},
+			Forge:     g.forge,
 		}
 		closedJobs := 0
 		for _, job := range g.jobs {
@@ -501,7 +507,8 @@ func (s *Server) guestProjectsData(ctx context.Context, g *guest, id string, all
 // into the share where the link grants it, a coder where the link shows it,
 // no retry and none of the owner's news.
 func guestCard(card *render.AssistantProjectCard, lead func(string) string) {
-	card.URL = lead("/projects/" + url.PathEscape(card.Name) + "/editor")
+	card.EditorURL = lead(card.EditorURL)
+	card.URL = card.EditorURL
 	if card.Forge != nil {
 		card.Forge.Retry, card.Forge.RetryURL = nil, ""
 	}

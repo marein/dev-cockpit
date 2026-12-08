@@ -10,6 +10,8 @@ import { ChatStream, appendLive, keepUnfolded, showTool as showToolLine, writeLi
 import { ChatFollow, carrySizes } from "@dc/chat-follow";
 import { ChatEarlier, placeEarlier, pullPath } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
+import { startWave } from "@dc/talk-wave";
+import { watchQuote, writeUserText } from "@dc/chat-quote";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
@@ -30,10 +32,8 @@ const VOICE_VOLUME_KEY = "dc-assistant-voice-volume";
 const VOICE_VOLUME_DEFAULT = 100;
 
 const MIN_CLIP_MS = 1000;
+const SEND_HOLD_MS = 400;
 const TALK_SLICE_MS = 1000;
-const WAVE_SAMPLE_MS = 50;
-const WAVE_STEP_PX = 4;
-const WAVE_BAR_PX = 2;
 
 // One silent sample. Played muted inside the microphone press or the voice
 // mode toggle, the two user gestures, it unlocks the audio element for the
@@ -200,6 +200,7 @@ class Assistant extends HTMLElement {
       }
     }, { signal });
     this.setupVoice(signal);
+    watchQuote(this, { log: this.log, scroller: this.scroller, input: this.input, button: this.querySelector("[data-assistant-quote]"), signal });
     document.addEventListener("visibilitychange", () => {
       this.stream?.check();
       void this.catchUp();
@@ -415,6 +416,8 @@ class Assistant extends HTMLElement {
       const title = this.querySelector("[data-assistant-title]");
       const name = fresh.querySelector("[data-assistant-title]")?.textContent;
       if (title && name && title.textContent !== name) title.textContent = name;
+      this.toggleAttribute("auto-submit", fresh.hasAttribute("auto-submit"));
+      this.syncSendFace();
       const moved = lastMessage(fresh) !== lastMessage(this) || lacksMessage(this, fresh) || fresh.hasAttribute("blocked") !== this.hasAttribute("blocked");
       // The messages that came over the stream are the fresh render's, so the
       // next pull starts at its window.
@@ -537,11 +540,13 @@ class Assistant extends HTMLElement {
     window.clearTimeout(this.draftTimer);
     window.clearTimeout(this.hintTimer);
     window.clearTimeout(this.lockTimer);
+    window.clearTimeout(this.holdTimer);
     window.clearInterval(this.clockTimer);
     this.hintLinger = false;
     this.lockTimer = null;
     this.press = null;
-    this.stopWave();
+    this.wave?.stop();
+    this.wave = null;
     this.swipeNav?.destroy();
     this.swipeNav = null;
     this.removeAttribute("ready");
@@ -647,9 +652,10 @@ class Assistant extends HTMLElement {
     this.autoGrow();
   }
 
-  // A hand off from the aside puts its draft under what the box holds and
-  // saves it at once through the draft's own path, so a reload right after
-  // finds it. Nothing is sent.
+  // A hand off from the aside or a quote from the thread puts its text under
+  // what the box holds and saves it at once through the draft's own path, so a
+  // reload right after finds it. Nothing is sent. A quote takes the focus on a
+  // phone too, the reply to it is typed next.
   takeHandoff(event) {
     if (!this.input || this.input.disabled || this.hasAttribute("blocked")) return;
     event.preventDefault();
@@ -657,9 +663,9 @@ class Assistant extends HTMLElement {
     const text = String(event.detail?.text || "");
     this.input.value = held ? `${held}\n\n${text}` : text;
     this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+    if (event.detail?.focus || matchMedia("(pointer: fine)").matches) this.input.focus();
     this.onInput();
     void this.saveDraft();
-    if (matchMedia("(pointer: fine)").matches) this.input.focus();
   }
 
   attachmentNames(files) {
@@ -1211,12 +1217,7 @@ class Assistant extends HTMLElement {
       <div class="text-break" data-assistant-text></div>
       <div class="d-flex flex-column gap-2 mt-2 d-none" data-assistant-files></div>`;
     const body = node.querySelector("[data-assistant-text]");
-    if (body) {
-      text.split("\n").forEach((line, i) => {
-        if (i) body.append(document.createElement("br"));
-        body.append(line);
-      });
-    }
+    if (body) writeUserText(body, text);
     const files = node.querySelector("[data-assistant-files]");
     if (files && attachments.length) {
       files.classList.remove("d-none");
@@ -1289,11 +1290,11 @@ class Assistant extends HTMLElement {
   // The microphone and the spoken answers. The one button beside the message
   // box is the microphone while the box is empty and the send once anything
   // stands in it. Holding the microphone records, releasing sends the
-  // transcript right away, sliding left while holding throws the clip away,
-  // sliding up keeps the recording going without a finger on it, and a click
-  // or the Alt Alt double tap keeps it going the same way. A finished answer
-  // then reads itself aloud while voice mode is on, and the speaker on every
-  // answer replays it.
+  // transcript right away or, with auto submit off, puts it into the box,
+  // sliding left while holding throws the clip away, sliding up keeps the
+  // recording going without a finger on it, and a click or the Alt Alt double
+  // tap keeps it going the same way. A finished answer then reads itself aloud
+  // while voice mode is on, and the speaker on every answer replays it.
   setupVoice(signal) {
     this.sttUrl = this.getAttribute("stt-url");
     this.voiceButton = this.querySelector("[data-assistant-voice]");
@@ -1353,18 +1354,39 @@ class Assistant extends HTMLElement {
   }
 
   talkFace() {
-    return Boolean(this.talkReady) && !this.talkActive() && !this.transcribing && !this.composerFilled();
+    return this.canTalk() && !this.composerFilled();
+  }
+
+  // canTalk says no recording runs or waits for its words, so a new one may
+  // start; over words or a file in the box only while auto submit is off.
+  canTalk() {
+    return Boolean(this.talkReady) && !this.talkActive() && !this.transcribing;
   }
 
   composerFilled() {
     return Boolean(this.input?.value.trim()) || (this.attached || []).some((file) => file.progress >= 1);
   }
 
+  // A finger held on the send face records too while auto submit is off, so
+  // a tap still sends and only a hold past SEND_HOLD_MS starts the recording.
   beginPress(event) {
     if (!this.talkReady || this.press) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (this.talkActive() || !this.talkFace()) return;
-    event.preventDefault();
+    if (!this.canTalk()) return;
+    if (this.talkFace()) {
+      event.preventDefault();
+      this.holdTalk(event);
+      return;
+    }
+    if (event.pointerType !== "touch" || this.hasAttribute("auto-submit")) return;
+    window.clearTimeout(this.holdTimer);
+    this.holdTimer = window.setTimeout(() => {
+      this.holdTimer = null;
+      if (!this.press && this.canTalk() && !this.hasAttribute("auto-submit")) this.holdTalk(event);
+    }, SEND_HOLD_MS);
+  }
+
+  holdTalk(event) {
     try {
       this.sendButton.setPointerCapture(event.pointerId);
     } catch {
@@ -1406,6 +1428,8 @@ class Assistant extends HTMLElement {
   }
 
   endPress(event, lost = false) {
+    window.clearTimeout(this.holdTimer);
+    this.holdTimer = null;
     const press = this.press;
     if (!press || (event && event.pointerId !== press.id)) return;
     this.press = null;
@@ -1489,7 +1513,7 @@ class Assistant extends HTMLElement {
     const icon = slide?.querySelector("i");
     if (icon) icon.className = mode === "hold" ? "ti ti-chevron-left" : mode === "discarded" ? "ti ti-trash" : "ti ti-hand-finger";
     const text = hint.querySelector("[data-assistant-talk-hint-text]");
-    if (text) text.textContent = mode === "hold" ? "Slide to cancel" : mode === "discarded" ? "Recording discarded" : "Hold to record, release to send";
+    if (text) text.textContent = mode === "hold" ? "Slide to cancel" : mode === "discarded" ? "Recording discarded" : `Hold to record, release to ${this.hasAttribute("auto-submit") ? "send" : "insert"}`;
     hint.classList.remove("d-none");
     hint.classList.add("d-flex");
     if (recording) return;
@@ -1556,73 +1580,6 @@ class Assistant extends HTMLElement {
     this.talkClock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
 
-  startWave(stream) {
-    const canvas = this.talkWave;
-    if (!canvas || !window.AudioContext) return;
-    try {
-      const audio = new AudioContext();
-      const analyser = audio.createAnalyser();
-      analyser.fftSize = 512;
-      audio.createMediaStreamSource(stream).connect(analyser);
-      this.wave = { audio, analyser, data: new Uint8Array(analyser.fftSize), levels: [], frame: 0, sampledAt: 0 };
-    } catch {
-      return;
-    }
-    const draw = () => {
-      const wave = this.wave;
-      if (!wave) return;
-      const now = performance.now();
-      if (now - wave.sampledAt >= WAVE_SAMPLE_MS) {
-        wave.sampledAt = now;
-        wave.analyser.getByteTimeDomainData(wave.data);
-        let sum = 0;
-        for (const value of wave.data) {
-          const offset = (value - 128) / 128;
-          sum += offset * offset;
-        }
-        wave.levels.push(Math.min(1, Math.sqrt(sum / wave.data.length) * 3));
-        this.drawWave();
-      }
-      wave.frame = window.requestAnimationFrame(draw);
-    };
-    this.wave.frame = window.requestAnimationFrame(draw);
-  }
-
-  drawWave() {
-    const canvas = this.talkWave;
-    const wave = this.wave;
-    if (!canvas || !wave) return;
-    const box = canvas.getBoundingClientRect();
-    if (!box.width || !box.height) return;
-    const scale = window.devicePixelRatio || 1;
-    const width = Math.round(box.width * scale);
-    const height = Math.round(box.height * scale);
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    const step = WAVE_STEP_PX * scale;
-    const bar = WAVE_BAR_PX * scale;
-    const count = Math.floor(width / step);
-    if (wave.levels.length > count) wave.levels.splice(0, wave.levels.length - count);
-    const context = canvas.getContext("2d");
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = getComputedStyle(canvas).color;
-    wave.levels.forEach((level, index) => {
-      const tall = Math.max(bar, level * height);
-      const x = width - (wave.levels.length - index) * step;
-      context.fillRect(x, (height - tall) / 2, bar, tall);
-    });
-  }
-
-  stopWave() {
-    const wave = this.wave;
-    if (!wave) return;
-    this.wave = null;
-    window.cancelAnimationFrame(wave.frame);
-    wave.audio.close().catch(() => {});
-  }
-
   // talkActive reports a recording or a pending microphone grab; the press
   // and the Alt Alt gesture ask before they decide between start and stop.
   talkActive() {
@@ -1631,11 +1588,10 @@ class Assistant extends HTMLElement {
 
   // toggleTalk records without a finger on the button, for a click, the
   // keyboard on the button and the Alt Alt gesture alike: the first call
-  // starts recording, the second stops and sends. A recording starts only
-  // where the button wears the microphone, so with words or a file in the
-  // composer none of them records; a call while the microphone permission
-  // prompt still stands takes the grab back instead of recording into an
-  // assistant nobody watches.
+  // starts recording, the second stops it for its words. With words or a file
+  // in the composer only Alt Alt reaches here, and it records only while auto
+  // submit is off; a call while the microphone permission prompt still stands
+  // takes the grab back instead of recording into an assistant nobody watches.
   toggleTalk() {
     if (!this.talkReady) return;
     if (this.talkActive()) {
@@ -1643,7 +1599,7 @@ class Assistant extends HTMLElement {
       else this.stopTalk(false);
       return;
     }
-    if (!this.talkFace()) return;
+    if (!this.canTalk() || (this.composerFilled() && this.hasAttribute("auto-submit"))) return;
     this.talkMode = "locked";
     this.unlockSpeech();
     void this.startTalk();
@@ -1700,7 +1656,8 @@ class Assistant extends HTMLElement {
     });
     recorder.addEventListener("stop", () => {
       stream.getTracks().forEach((track) => track.stop());
-      this.stopWave();
+      this.wave?.stop();
+      this.wave = null;
       const type = recorder.mimeType || "audio/webm";
       const send = this.talkSend;
       this.recorder = null;
@@ -1715,7 +1672,7 @@ class Assistant extends HTMLElement {
     this.talkSend = false;
     recorder.start(TALK_SLICE_MS);
     this.talkStartedAt = Date.now();
-    this.startWave(stream);
+    this.wave = startWave(this.talkWave, stream);
     this.setTalkState("recording");
   }
 
@@ -1770,22 +1727,26 @@ class Assistant extends HTMLElement {
     const locked = this.talkMode === "locked";
     const busy = this.talkState === "busy";
     const mic = holding || (!locked && !busy && this.talkFace());
+    const sends = this.hasAttribute("auto-submit");
     button.classList.toggle("btn-danger", holding);
     button.classList.toggle("btn-primary", !holding);
     button.style.transform = holding && this.press ? "scale(1.5)" : "";
     const icon = button.querySelector("i");
-    if (icon) icon.className = mic ? "ti ti-microphone" : busy ? "ti ti-send dc-icon-spinner" : "ti ti-send";
+    if (icon) icon.className = mic ? "ti ti-microphone" : busy ? "ti ti-send dc-icon-spinner" : locked && !sends ? "ti ti-check" : "ti ti-send";
     if (holding) button.setAttribute("aria-pressed", "true");
     else if (mic) button.setAttribute("aria-pressed", "false");
     else button.removeAttribute("aria-pressed");
-    button.setAttribute("aria-label", holding ? "Recording, release to send" : locked ? "Send the recording" : mic ? "Hold to record" : "Send message");
-    if (mic && !holding) button.title = "Hold to record and release to send. Slide left to cancel, slide up to keep recording without holding. A click keeps recording too, and Alt Alt does from anywhere";
+    const release = sends ? "send" : "insert";
+    button.setAttribute("aria-label", holding ? `Recording, release to ${release}` : locked ? `${sends ? "Send" : "Insert"} the recording` : mic ? "Hold to record" : "Send message");
+    if (mic && !holding) button.title = `Hold to record and release to ${release}. Slide left to cancel, slide up to keep recording without holding. A click keeps recording too, and Alt Alt does from anywhere`;
     else button.removeAttribute("title");
   }
 
-  // The released clip becomes the message: transcribed, prepended with what
-  // already stood in the box, and sent right away, so what was understood
-  // stands in the transcript instead of waiting in the composer.
+  // The released clip is transcribed and, with auto submit on, sent right away
+  // behind what already stood in the box, so what was understood stands in the
+  // transcript. Off, the words are added after the box's own for the hand that
+  // sends them. The switch is read when the words arrive, so a change in the
+  // settings counts at once.
   async transcribe(clip) {
     this.transcribing = true;
     this.setTalkState("busy");
@@ -1800,11 +1761,13 @@ class Assistant extends HTMLElement {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "The recording could not be transcribed.");
       const text = (payload.text || "").trim();
-      if (!text) return;
-      if (this.input) {
-        const current = this.input.value.trim();
-        this.input.value = current ? `${current} ${text}` : text;
+      if (!text || !this.input) return;
+      if (!this.hasAttribute("auto-submit")) {
+        this.insertTranscript(text);
+        return;
       }
+      const current = this.input.value.trim();
+      this.input.value = current ? `${current} ${text}` : text;
       await this.send();
     } catch (error) {
       notifyError(error.message || "The recording could not be transcribed.");
@@ -1812,6 +1775,13 @@ class Assistant extends HTMLElement {
       this.transcribing = false;
       this.setTalkState("");
     }
+  }
+
+  insertTranscript(text) {
+    const held = this.input.value.trim() ? this.input.value : "";
+    this.input.value = !held || /\s$/.test(held) ? held + text : `${held} ${text}`;
+    this.input.focus();
+    this.input.setSelectionRange(this.input.value.length, this.input.value.length);
   }
 
   voiceModeOn() {

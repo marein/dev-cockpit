@@ -48,9 +48,11 @@ type AssistantProjectCard struct {
 	// Owner is the assistant whose aside shows the card.
 	Owner string
 	Name  string
-	// URL leads to the project, empty for a guest whose link does not grant it.
-	URL  string
-	Open bool
+	// URL leads to the project, EditorURL into its editor, both empty for a
+	// guest whose link does not grant it.
+	URL       string
+	EditorURL string
+	Open      bool
 	// Needs are the reasons the project needs the user, none when it does not.
 	Needs []string
 	Git   AssistantProjectGit
@@ -567,12 +569,15 @@ func (f AssistantChangedFile) DiffNote() string {
 }
 
 // AssistantCommit is one commit since the base: its short hash, subject,
-// author and when it was made.
+// author and when it was made. URL opens the editor's compare of the commit
+// with its parent, empty for a root commit and where the reader may not go
+// there.
 type AssistantCommit struct {
 	Short   string
 	Subject string
 	Author  string
 	At      time.Time
+	URL     string
 }
 
 // When is the commit's time for the time element, empty where none is known.

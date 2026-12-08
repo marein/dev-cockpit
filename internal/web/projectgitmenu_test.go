@@ -98,6 +98,24 @@ func TestEditorViewKeepsOnlyTheKnownViews(t *testing.T) {
 	}
 }
 
+// A link names the compare's pair with both sides or with none: one side
+// alone, an empty one and a side that reads as an option open the compare as
+// it would open without the link.
+func TestEditorPairTakesTwoRevisionsOrNone(t *testing.T) {
+	for _, c := range []struct{ from, to, wantFrom, wantTo string }{
+		{" abc1234 ", "def5678", "abc1234", "def5678"},
+		{"main", "HEAD~2", "main", "HEAD~2"},
+		{"abc1234", "", "", ""},
+		{"", "def5678", "", ""},
+		{"--output=x", "def5678", "", ""},
+		{"abc1234", "a b", "", ""},
+	} {
+		if from, to := editorPair(c.from, c.to); from != c.wantFrom || to != c.wantTo {
+			t.Errorf("editorPair(%q, %q) = %q, %q, want %q, %q", c.from, c.to, from, to, c.wantFrom, c.wantTo)
+		}
+	}
+}
+
 // The fetch route answers the flag the resync acts on and the sentence the
 // projects page toasts, one wording out of one call, for a repository that
 // fetched and for one with nothing to fetch from.

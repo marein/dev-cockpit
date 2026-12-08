@@ -6,6 +6,7 @@ const { execFileSync } = require("child_process");
 const { guestPage } = require("./project-share-guest");
 const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./forge-fake");
 const { baseChecks } = require("./assistant-projects-base");
+const { linkChecks } = require("./assistant-projects-links");
 
 // The Changes of a project opened in an assistant's aside (GET
 // /assistants/projects/view?section=changes), chromium, against the fake
@@ -55,7 +56,8 @@ const { baseChecks } = require("./assistant-projects-base");
 // without a merge request measures them against the forge's default branch
 // develop before main, which origin/HEAD names, live; a new default main
 // moves them back, a default that is no branch here leaves them on main.
-// The base picked in Changes is assistant-projects-base.js's.
+// The base picked in Changes is assistant-projects-base.js's, a commit
+// opening the editor assistant-projects-links.js's.
 //
 // Instance like assistant-projects-reviews.js's: tests/e2e/fakes first on
 // PATH, a scratch HOME, its --projects-dir mounted into the runner at the
@@ -783,6 +785,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
     });
 
     await baseChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, TAG, repoDir, git, owner, openPage, openChanges, until, view, counted, unfold, untilDiff });
+    await linkChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, PLAIN, TAG, repoDir, git, owner, openPage, openChanges });
   } finally {
     if (guest) await guest.ctx.close().catch(() => {});
     if (linkId) await post(page, `/settings/sharing/${linkId}`, { form: "revoke" }).catch(() => {});

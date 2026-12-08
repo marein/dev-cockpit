@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/filesystem"
+	"github.com/marein/dev-cockpit/internal/git"
 	"github.com/marein/dev-cockpit/internal/notify"
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/share"
@@ -113,6 +114,7 @@ func (s *Server) renderProjectEditor(c *gin.Context, p project.Project) {
 		Col:          positiveQuery(c, "col"),
 		Suggested:    c.Query("pair") == "suggested",
 	}
+	data.From, data.To = editorPair(c.Query("from"), c.Query("to"))
 	if g, ok := guestOf(c); ok {
 		data.Projects = s.guestSwitcher(g, p.Name)
 	} else {
@@ -142,6 +144,18 @@ func editorView(raw string) string {
 		return view
 	}
 	return ""
+}
+
+// editorPair reads the two revisions a deep link asks the compare to open on,
+// as a commit's Compare with its parent names them. A pair is both sides or
+// none, and a side git would not take as a revision makes it none, so the
+// compare opens as it would without the link.
+func editorPair(from, to string) (string, string) {
+	from, to = strings.TrimSpace(from), strings.TrimSpace(to)
+	if !git.IsRevision(from) || !git.IsRevision(to) {
+		return "", ""
+	}
+	return from, to
 }
 
 // positiveQuery reads a line or column of a deep link, where anything that is

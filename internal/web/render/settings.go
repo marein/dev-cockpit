@@ -179,7 +179,8 @@ type SettingsVoiceData struct {
 	Engines []VoiceEngine
 	// DockerOK is whether the local daemon answers right now, named in the
 	// description under each select.
-	DockerOK bool
+	DockerOK   bool
+	AutoSubmit bool
 }
 
 // SettingsAssistantApprovalsData is the Approvals tab: one switch per kind

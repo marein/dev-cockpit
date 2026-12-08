@@ -9,10 +9,10 @@ const { execFileSync } = require("child_process");
 // and the one that opens, on the desktop aside and in the phone's sheet, the
 // three in equal thirds on one line down to a 360px phone. One sentence while
 // the assistant has no job. A card per project a job of the assistant names,
-// the ones with an open job first: the name leading to the project, the
-// checked out branch, ahead and behind its upstream, the uncommitted files or
-// "no git repository", and under it the assistant's jobs there, each row
-// opening its coder, a stopped one resumed first through the Coders tab's
+// the ones with an open job first: the name leading to the project, a line
+// into its editor, tapped on the phone, the checked out branch, ahead and
+// behind its upstream, the uncommitted files or "no git repository", and
+// under it the assistant's jobs there, each row opening its coder, a stopped one resumed first through the Coders tab's
 // resume. A row's icon is the coder's terminal tab icon, the same on the card
 // and in the Coders tab, in both schemes at rest and hovered, on the desktop
 // and a phone, live: purple while the job is open, a check's stroke kept over
@@ -82,6 +82,7 @@ const cards = (p) => p.evaluate(() => [...document.querySelectorAll("#assistant-
     name: card.dataset.assistantProject,
     shown: card.getClientRects().length > 0,
     href: card.querySelector("[data-assistant-project-link]")?.getAttribute("href") || "",
+    editor: card.querySelector("[data-assistant-project-editor]")?.getAttribute("href") || "",
     branch: card.querySelector("[data-assistant-project-branch]")?.textContent.trim() || "",
     ahead: data("[data-assistant-project-ahead]", "assistantProjectAhead"),
     behind: data("[data-assistant-project-behind]", "assistantProjectBehind"),
@@ -259,7 +260,7 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       const repo = await until(page, REPO, (c) => c.branch === "work", "the repository card never read its branch");
       const all = await cards(page);
       assert(all.map((c) => c.name).join(" ") === `${REPO} ${PLAIN}`, `the cards stand as ${all.map((c) => c.name)}`);
-      assert(repo.href === `/projects#project-${REPO}`, `the card leads to ${repo.href}`);
+      assert(repo.href === `/projects#project-${REPO}` && repo.editor === `/projects/${REPO}/editor` && all[1].editor === `/projects/${PLAIN}/editor`, `the cards lead to ${JSON.stringify(all.map((c) => [c.href, c.editor]))}`);
       assert(repo.ahead === "1" && repo.behind === "0" && repo.changed === "0", `the git state reads ${JSON.stringify(repo)}`);
       assert(repo.jobs.length === 1 && repo.jobs[0].state === "steering" && repo.jobs[0].label === "Steering" && repo.jobs[0].href === `/coders/${worker}`,
         `the open job's row reads ${JSON.stringify(repo.jobs)}`);
@@ -530,7 +531,7 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       return "no underline hovered, a ring on keyboard focus";
     });
 
-    await run("three tabs share a desktop aside and a phone's sheet, Projects open", async () => {
+    await run("three tabs share a desktop aside and a phone's sheet, Projects open, a card's editor line tapped", async () => {
       await openPage(page, owner);
       fits("desktop 1360", await strip(page));
       if (SHOTS_DIR) await page.screenshot({ path: path.join(SHOTS_DIR, "assistant-projects-desktop.png") });
@@ -558,7 +559,16 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
         return r.left >= 0 && r.right <= window.innerWidth;
       }, REPO);
       assert(inside, "a card sticks out of the phone's sheet");
-      return "thirds on one line at 1360, 390 and 360";
+      const editor = await mp.evaluate((name) => {
+        const card = document.querySelector(`#assistant-aside.show [data-assistant-project="${name}"]`).getBoundingClientRect();
+        const r = document.querySelector(`#assistant-aside.show [data-assistant-project="${name}"] [data-assistant-project-editor]`).getBoundingClientRect();
+        return { inside: r.left >= card.left && r.right <= card.right, w: r.width, h: r.height };
+      }, REPO);
+      assert(editor.inside && editor.w >= 44 && editor.h >= 28, `the phone's editor line reads ${JSON.stringify(editor)}`);
+      await mp.tap(`#assistant-aside.show [data-assistant-project="${REPO}"] [data-assistant-project-editor]`);
+      await mp.waitForURL((u) => u.pathname === `/projects/${REPO}/editor` && !u.search, { timeout: 15000 });
+      await mp.waitForSelector("dc-editor", { state: "attached", timeout: 15000 });
+      return "thirds on one line at 1360, 390 and 360, the editor line tapped into the editor";
     });
 
     await run("the aside drags at its left edge like the list column, live and kept, the phone's sheet stays", async () => {

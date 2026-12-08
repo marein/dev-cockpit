@@ -73,16 +73,18 @@ Each area of the cockpit is described below.
   ### Assistants
 
   * **Conversations**: Any number of assistants, each with its own thread, running on a supported and installed coder CLI.
-    They share one memory of what they were told.
+    They share one memory of what they were told. Text selected in a message is quoted into the next one.
   * **Awareness**: They see running coders, shells, projects and notifications.
   * **Jobs**: They start coders for a task and steer them as jobs, with a criterion that says when the task is
     done. Checks look at the coder when it stops, and only done or blocked is reported.
   * **Triggers**: An assistant reacts to a job ending, a coder signal or a cron schedule, and pushes the answer
     into its thread.
+  * **Projects**: A card per project an assistant's jobs work in, with git, the forge and reviews, and
+    links into the editor, the change request and what a commit changed.
   * **Actions**: They run compose commands and delete projects, coders or assistants, with an approval step
     where configured.
-  * **Media**: Attach pictures and files, speak by holding the microphone, and have answers read aloud.
-    Speech runs locally in Docker.
+  * **Media**: Attach pictures and files, speak by holding the microphone to send or insert the transcript,
+    and have answers read aloud. Speech runs locally in Docker.
   * **Models**: The model is set per assistant for chat, checks and triggers.
 </details>
 

@@ -284,7 +284,7 @@ func (s *Server) projectChanges(ctx context.Context, p project.Project, card ren
 	changes.LogRead = true
 	entries := make([]render.AssistantCommit, 0, len(log))
 	for _, c := range log {
-		entries = append(entries, render.AssistantCommit{Short: c.Short, Subject: c.Summary, Author: c.Author, At: time.Unix(c.Time, 0)})
+		entries = append(entries, render.AssistantCommit{Short: c.Short, Subject: c.Summary, Author: c.Author, At: time.Unix(c.Time, 0), URL: commitCompareURL(p.Name, c)})
 	}
 	changes.Commits = render.NewAssistantRows(entries, read.Commits, changedCommitsShown, commits, commits && len(log) < read.Commits)
 	return changes
@@ -333,6 +333,18 @@ func changedFileURL(project, list, path string) string {
 	if path != "" {
 		query.Set("file", path)
 	}
+	return "/projects/" + url.PathEscape(project) + "/editor?" + query.Encode()
+}
+
+// commitCompareURL opens the editor's compare on what commit changed, its
+// first parent against it, the pair the commit's Compare with its parent
+// opens in the editor. A root commit has no parent and the editor no pair
+// for it, so it opens nothing.
+func commitCompareURL(project string, commit git.Commit) string {
+	if commit.Parent == "" {
+		return ""
+	}
+	query := url.Values{"view": {"compare"}, "from": {commit.Parent}, "to": {commit.SHA}}
 	return "/projects/" + url.PathEscape(project) + "/editor?" + query.Encode()
 }
 

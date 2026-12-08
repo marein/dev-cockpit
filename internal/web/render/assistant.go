@@ -179,7 +179,8 @@ type AssistantData struct {
 	UploadURL  string
 	// SttURL takes a recorded clip and answers its transcript. Empty while
 	// speech to text is off, which is what takes the talk button away.
-	SttURL string
+	SttURL     string
+	AutoSubmit bool
 	// TTS says the spoken answers are on: the messages carry their audio
 	// routes and the composer offers the voice mode toggle.
 	TTS            bool

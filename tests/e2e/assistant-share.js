@@ -41,7 +41,8 @@ const { projectsCheck } = require("./assistant-share-projects");
 // naming the cockpit's host stays a link. Of the workspace
 // the guest reads the file a message links and nothing else. The questions of
 // an answer stand read only, with nothing of what the owner picked and wrote
-// in them so far, live or on a load. The terminals page's keys open, ask and
+// in them so far, live or on a load. A sent quote reads as a quote, and a
+// selection offers the guest no Quote. The terminals page's keys open, ask and
 // delete nothing for the guest. No write reaches the assistant from the guest,
 // no request of a guest page leaves the link,
 // and the local API socket can make and grow no link. Deleting the assistant
@@ -508,6 +509,18 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       await gp.click(`[data-share-log] a[href="${fx.base}/coders/${fx.steering}"]`);
       await gp.waitForURL((u) => u.pathname === `${fx.base}/coders/${fx.steering}`, { timeout: 10000 });
       await gp.waitForSelector("#terminal .xterm-screen", { timeout: 15000 });
+    });
+
+    await run("the guest reads a sent quote as a quote and gets no Quote over a selection", async () => {
+      const gp = guest.page;
+      await gp.goto(`${BASE}${fx.base}/assistants/${fx.a}`, { waitUntil: "domcontentloaded" });
+      await gp.waitForSelector("dc-share-chat [data-share-log]", { state: "attached", timeout: 10000 });
+      await postJSON(page, `/assistants/${fx.a}`, { form: "message", message: `> quoted ${TAG}\n\nmy reply` });
+      await gp.waitForFunction((t) => [...document.querySelectorAll('[data-share-log] [data-role="user"] blockquote')].some((q) => q.textContent === `quoted ${t}`), TAG, { timeout: 15000 });
+      await gp.waitForFunction(() => [...document.querySelectorAll('[data-share-log] [data-role="assistant"]')].pop()?.dataset.state === "complete", null, { timeout: 30000 });
+      assert(await gp.evaluate(() => { getSelection().selectAllChildren([...document.querySelectorAll('[data-share-log] [data-assistant-text]')].pop()); return getSelection().toString().length > 0; }), "the guest could not select an answer");
+      await sleep(300);
+      assert(!(await gp.$("[data-assistant-quote]")), "the guest's page carries a Quote");
     });
 
     await run("the questions of an answer stand read only for the guest without the owner's draft, answered live with one slim answered row of the user", async () => {

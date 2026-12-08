@@ -36,6 +36,10 @@ const (
 	voiceSettingsPath     = "/settings/assistant/voice"
 	voiceSTTKey           = "voice-stt"
 	voiceTTSKey           = "voice-tts"
+	// voiceAutoSubmitKey says whether a recording is sent the moment it is
+	// transcribed or lands in the message box. Only an explicit "off" holds
+	// it back, so an install that never chose keeps sending.
+	voiceAutoSubmitKey = "voice-auto-submit"
 )
 
 func (s *Server) handleSettingsAssistant(c *gin.Context) {
@@ -77,6 +81,20 @@ func (s *Server) voiceTTSOff() bool {
 	return resolveLSPMode(s.settings.Get(voiceTTSKey), voice.Piper().Server, s.voiceDockerOK())
 }
 
+func (s *Server) voiceAutoSubmit() bool {
+	return s.settings == nil || s.settings.Get(voiceAutoSubmitKey) != "off"
+}
+
+// assistantSTTURL is empty while speech to text is off, which is how the page
+// knows the talk button has no engine behind it; the route itself refuses a
+// stale page as the backstop.
+func (s *Server) assistantSTTURL(base string) string {
+	if s.voiceSTTOff() {
+		return ""
+	}
+	return base + "/stt"
+}
+
 // voiceOptions maps a profile's fixed choices onto the page's select. The
 // list is the profile's own, so the page can only ever offer what the engine
 // container knows how to run.
@@ -110,6 +128,7 @@ func (s *Server) handleSettingsVoice(c *gin.Context) {
 		SettingsNav: s.settingsNav("assistant"),
 		Section:     "voice",
 		DockerOK:    s.docker.State().Available,
+		AutoSubmit:  s.voiceAutoSubmit(),
 		Engines: []render.VoiceEngine{
 			{
 				Key:            "stt",
@@ -142,7 +161,10 @@ func (s *Server) handleSettingsVoice(c *gin.Context) {
 // handleSettingsVoiceSave stores each engine's picks, the on off choice and
 // the engine's own option. A value the select never offered keeps the current
 // setting instead of writing something no option stands for, which is also
-// what keeps an engine's option an id out of its fixed list.
+// what keeps an engine's option an id out of its fixed list. The auto submit
+// switch is written explicitly either way, so a later change of its default
+// never moves a choice, and the assistant signal makes every open
+// conversation pull it before its next recording.
 func (s *Server) handleSettingsVoiceSave(c *gin.Context) {
 	stores := []struct {
 		key       string
@@ -162,6 +184,12 @@ func (s *Server) handleSettingsVoiceSave(c *gin.Context) {
 			s.settings.Set(entry.optionKey, value)
 		}
 	}
+	autoSubmit := "off"
+	if c.PostForm("auto-submit") == "on" {
+		autoSubmit = "on"
+	}
+	s.settings.Set(voiceAutoSubmitKey, autoSubmit)
+	s.PublishConversations()
 	s.redirectWithFlash(c, voiceSettingsPath, "Settings saved.", "")
 }
 
