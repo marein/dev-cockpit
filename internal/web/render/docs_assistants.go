@@ -180,7 +180,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Tool approvals",
 				Tag:      "Approval",
 				TagClass: "bg-blue-lt",
-				Desc:     `A Claude or Codex assistant's call of a tool that needs approval, like a Slack connector, waits for you in the same dialog, which shows the tool and its input as it will run. For Codex that is every MCP and connector tool. <em>Approve</em> runs it; <em>Deny</em>, 5 minutes without an answer or a restart deny it, and the turn goes on. <em>Always allow this tool</em> lets that tool run without asking for every assistant, its <em>Remove</em> under Settings &rsaquo; Assistants &rsaquo; Approvals makes it ask again.`,
+				Desc:     `A Claude or Codex assistant's call of a tool that needs approval, like a Slack connector, waits for you in the same dialog, which shows the tool and its input as it will run. For Codex that is every MCP and connector tool. <em>Approve</em> runs it; <em>Deny</em>, 5 minutes without an answer or a restart deny it, and the turn goes on. <em>Always allow this tool</em> lets that tool run without asking for every assistant, its <em>Remove</em> under Settings &rsaquo; Assistants &rsaquo; Approvals makes it ask again. A connector tool that wants your answer on every call asks every time and offers no <em>Always allow this tool</em>.`,
 			},
 			{
 				Title:    "Steer and release where the coder is",

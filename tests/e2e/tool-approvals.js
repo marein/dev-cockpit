@@ -3,12 +3,12 @@ const L = require("./lib");
 const { assert, BASE, sleep, dismissUpdate } = L;
 
 // Tool approvals of an assistant's turn: a claude turn (`claude -p`) cannot
-// show a permission dialog, so it hands every call that would ask, a connector
-// tool the organization wants approved first among them, to the cockpit's tool
-// approval server (`tool-approval-serve` behind the turn's wrapper, configured
-// inline with --mcp-config and named with --permission-prompt-tool). The fake
-// claude does what the real one does for a prompt with PERMIT:<tool>: it starts
-// that server, calls its tool and answers what came back. The question is the
+// show a permission dialog, so it asks about every call that would, a connector
+// tool the organization wants approved first among them, over its standard
+// streams (--permission-prompt-tool stdio), which the cockpit's relay
+// (`tool-approval-relay` behind the turn's wrapper) answers. The fake claude
+// does what the real one does for a prompt with PERMIT:<tool>: it sends a
+// can_use_tool request and answers what came back. The question is the
 // app-wide approval dialog (@dc/gitprompt's second kind in the look of
 // @dc/prompt-view): the head "Use <name>" with the tool icon, who
 // asks and "waits up to 5 min", the tool as a mono row and each key of its
@@ -26,7 +26,15 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // input: a shell command with && and redirections shows as it will run, a multi line Write with its
 // line breaks, a Write of 98 KB of minified JSON and one of 1 MB with their
 // first 64 KiB and the cut note, markup as text that stays out of the news. RESTART_WAIT restarts the cockpit while the question
-// waits, which denies the call with one sentence.
+// waits, which denies the call with one sentence. INTERACTIVE marks the call as
+// one only the user can answer (requires_user_interaction, a connector tool): it
+// asks without the box even for a tool allowed for good, and its footer runs
+// the dialog's full width with the buttons on the right. BACKGROUND_SHELL lists
+// a background shell at a first answer and asks once the shell ended,
+// BACKGROUND_SHELL_ENDED reports the shell ended before that answer and asks in
+// the turn for its notice, BACKGROUND_AGENT asks after the answer from a
+// background agent: each holds the turn open until the question was answered
+// and claude answered again.
 //
 // Instance: the assistant shape of the README (tests/e2e/fakes ahead of the
 // real CLIs on PATH, a scratch HOME) and its local API socket mounted, e.g.
@@ -282,6 +290,29 @@ L.runFeature("TOOL APPROVALS", async ({ page, run, mobilePage }) => {
     assert(gone.status() === 200, `the other assistant's delete answered ${gone.status()}`);
   });
 
+  await run("a call only the user can answer asks without the box, even for a tool allowed for good", async () => {
+    await ask(page, assistantID, `PERMIT:${TOOL} INTERACTIVE`);
+    await waitQuestion(page);
+    const what = (await page.textContent(`${DIALOG} [data-approval-what]`)).trim();
+    assert(what === "Use slack_search_channels", `the dialog's head reads "${what}"`);
+    assert(!(await shown(page, `${DIALOG} .swal2-checkbox`)) && !(await shown(page, `${DIALOG} .swal2-checkbox input`)), "the dialog offers Always allow this tool");
+    const foot = await page.evaluate((sel) => {
+      const box = (el) => el.getBoundingClientRect();
+      const popup = box(document.querySelector(sel));
+      const actions = box(document.querySelector(`${sel} .swal2-actions`));
+      const confirm = box(document.querySelector(`${sel} .swal2-confirm`));
+      return { left: actions.left - popup.left, right: popup.right - actions.right, buttons: actions.right - confirm.right, width: actions.width / 2 };
+    }, DIALOG);
+    assert(Math.abs(foot.left) < 1.5 && Math.abs(foot.right) < 1.5 && foot.buttons < foot.width, `the footer stands off the dialog's edges or holds its buttons left: ${JSON.stringify(foot)}`);
+    await page.click(`${DIALOG} .swal2-confirm`);
+    await page.waitForSelector(DIALOG, { state: "detached", timeout: 8000 });
+    const answer = await lastAnswer(page);
+    assert(answer.text === `Tool ${TOOL}: allowed`, `the approved call answered "${answer.text}"`);
+    await ask(page, assistantID, `PERMIT:${TOOL} INTERACTIVE`);
+    await waitQuestion(page);
+    await deny(page, TOOL);
+  });
+
   await run("the Approvals tab lists the tool under its heading by its name, its server and its full name", async () => {
     await openApprovals(page);
     const row = `[data-allowed-tool="${TOOL}"]`;
@@ -414,6 +445,39 @@ L.runFeature("TOOL APPROVALS", async ({ page, run, mobilePage }) => {
     const injected = await page.evaluate(() => ({ nodes: document.querySelectorAll("[data-approval-details] script, [data-approval-details] img, .toast script, .toast img").length, ran: window.__dcInjected }));
     assert(injected.nodes === 0 && injected.ran === undefined, `the markup came alive: ${JSON.stringify(injected)}`);
     await deny(page, "Bash");
+  });
+
+  await run("a question after a background shell ended reaches the dialog and the turn ends after the last answer", async () => {
+    await ask(page, inputs, "BACKGROUND_SHELL PERMIT:Bash");
+    await waitQuestion(page);
+    const what = (await page.textContent(`${DIALOG} [data-approval-what]`)).trim();
+    assert(what === "Use Bash", `the dialog's head reads "${what}"`);
+    await page.click(`${DIALOG} .swal2-confirm`);
+    await page.waitForSelector(DIALOG, { state: "detached", timeout: 8000 });
+    const answer = await lastAnswer(page);
+    assert(answer.text.endsWith("Tool Bash: allowed") && answer.state === "complete", `the turn answered "${answer.text}" (${answer.state})`);
+  });
+
+  await run("a question in the turn for the notice of a shell that ended during the answer reaches the dialog", async () => {
+    await ask(page, inputs, "BACKGROUND_SHELL_ENDED PERMIT:Bash");
+    await waitQuestion(page);
+    const what = (await page.textContent(`${DIALOG} [data-approval-what]`)).trim();
+    assert(what === "Use Bash", `the dialog's head reads "${what}"`);
+    await page.click(`${DIALOG} .swal2-confirm`);
+    await page.waitForSelector(DIALOG, { state: "detached", timeout: 8000 });
+    const answer = await lastAnswer(page);
+    assert(answer.text.endsWith("Tool Bash: allowed") && answer.state === "complete", `the turn answered "${answer.text}" (${answer.state})`);
+  });
+
+  await run("a background agent asks after the turn's answer and the turn ends once it reported", async () => {
+    await ask(page, inputs, "BACKGROUND_AGENT PERMIT:Bash");
+    await waitQuestion(page);
+    const what = (await page.textContent(`${DIALOG} [data-approval-what]`)).trim();
+    assert(what === "Use Bash", `the dialog's head reads "${what}"`);
+    await page.click(`${DIALOG} .swal2-confirm`);
+    await page.waitForSelector(DIALOG, { state: "detached", timeout: 8000 });
+    const answer = await lastAnswer(page);
+    assert(answer.text.endsWith("Tool Bash: allowed") && answer.state === "complete", `the turn answered "${answer.text}" (${answer.state})`);
   });
 
   // The page reads the end over its stream, which WebKit may only open again

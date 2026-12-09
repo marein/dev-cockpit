@@ -94,6 +94,29 @@ func TestAToolCallWaitsForTheUserAndCanBeAllowedForGood(t *testing.T) {
 	}
 }
 
+// A call the coder marks as the user's to answer each time stands without the
+// box, even for a tool allowed for good, and a ticked box sent anyway stores
+// nothing.
+func TestAnInteractiveToolCallIsAlwaysTheUsersToAnswer(t *testing.T) {
+	f := newComposeFixture(t)
+	allowTool(f.s.settings, slackTool)
+	call := slackCall("toolu_1")
+	call["interactive"] = true
+	done := f.askTool(context.Background(), t, call)
+	q := f.waitQuestion(t)
+	if !q.Once || q.Remember != "" || q.Action != "Use slack_search_channels" {
+		t.Fatalf("the question reads %+v", q)
+	}
+	forgetTool(f.s.settings, slackTool)
+	f.decide(t, q, true, true)
+	if got := toolAnswer(t, done); got["allow"] != true {
+		t.Fatalf("the approved call answered %v", got)
+	}
+	if tools := AllowedTools(f.s.settings); len(tools) != 0 {
+		t.Fatalf("an interactive call stored %q", tools)
+	}
+}
+
 // A denial lets nothing run and tells the turn so, and remembers nothing even
 // with the box ticked. A value the server had to cut says so.
 func TestADeniedToolCallTellsTheTurn(t *testing.T) {

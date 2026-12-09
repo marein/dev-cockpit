@@ -21,6 +21,9 @@ type TurnRequest struct {
 	// Workdir is the instance's workspace, the directory the process runs in.
 	Workdir string
 	Prompt  string
+	// Relay is the argv a coder that asks about its tool calls on its standard
+	// streams runs behind, see ToolApprovalRelay, empty where the turn has none.
+	Relay []string
 	// Model is the model the turn runs on, the name the coder's CLI takes
 	// behind its own flag. Empty leaves the choice to the CLI, which is what
 	// every turn ran on before a model could be picked; which model a turn

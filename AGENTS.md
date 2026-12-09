@@ -467,9 +467,19 @@ templates plus ES modules.
   CLI in the assistant's workspace and acts only through the cockpit's
   own commands over the local API (the `./cockpit` wrapper). A tool call
   its coder would ask about is an approval the turn waits for
-  (`tool-approval-serve`, for a coder that asks through a hook
-  `tool-approval-ask`, `approval.Service.Await`), with no note in the
-  thread. Jobs, triggers and approvals belong to one assistant.
+  (`approval.Service.Await`), with no note in the thread: claude runs
+  behind `tool-approval-relay`, which answers its permission prompts on
+  its standard streams, a coder that asks through a hook runs
+  `tool-approval-ask`. The relay runs the program it is handed, so it is
+  started by the binary's own path and stands outside the `assistant`
+  group the wrapper reaches, which a turn may run without asking. It
+  closes claude's input only once claude reports itself idle while it lists
+  no background task: claude stops no task at the end of its input, and a
+  task that ended, even while claude wrote its answer, gets a turn of its
+  own that asks over that input. A call the coder marks as needing the
+  user's answer each time is asked each time, without the box under it and
+  never answered by a tool allowed for good. Jobs, triggers and approvals
+  belong to one assistant.
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the

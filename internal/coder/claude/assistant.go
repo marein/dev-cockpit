@@ -23,10 +23,10 @@ import (
 var assistantFlags = []string{"--print", "--output-format", "--include-partial-messages", "--verbose", "--session-id", "--resume", "--permission-mode"}
 
 // toolApprovalFlags are what a turn asks the user its tool approvals with. A
-// claude without them runs its turns as before, where such a call is denied.
-// The prompt tool flag stands in --help only inside another flag's text, which
-// is all a substring check needs.
-var toolApprovalFlags = []string{"--mcp-config", "--permission-prompt-tool", "--disallowedTools"}
+// claude without them runs its turns as before, the prompt in argv, where such
+// a call is denied. The prompt tool flag stands in --help only inside another
+// flag's text, which is all a substring check needs.
+var toolApprovalFlags = []string{"--input-format", "--permission-prompt-tool"}
 
 type runner struct {
 	sessions coder.SessionRepository
@@ -130,14 +130,15 @@ func (r *runner) TrustWorkdir(dir string) error {
 // takes exactly its own value, and repeating the flag adds to the list.
 //
 // A call that would still stop on a permission dialog, a connector tool the
-// organization wants approved first among them, is not denied silently: the
-// turn hands it to the cockpit's tool approval server, which asks the user,
-// see toolApproval.
-//
-// Every flag comes first and the prompt goes last, behind endOfOptions: it is
-// claude's positional argument, so that separator is the one thing that keeps a
-// prompt somebody typed from being read as an option. A model the turn names
-// rides behind --model, and nothing else about the command moves for it.
+// organization wants approved first among them, is not denied silently: claude
+// asks over its standard streams (--permission-prompt-tool stdio), and the
+// turn runs behind the cockpit's relay, which answers there and hands claude
+// the prompt as its first message, see assistant.ToolApprovalRelay. A claude
+// without those flags takes the prompt as its last argument, behind
+// endOfOptions: it is claude's positional argument, so that separator is the
+// one thing that keeps a prompt somebody typed from being read as an option. A
+// model the turn names rides behind --model, and nothing else about the
+// command moves for it.
 func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	args := []string{"-p"}
 	if req.Resume {
@@ -152,8 +153,8 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 		"--permission-mode", "auto",
 	)
 	args = append(args, allowedTools(req.Workdir)...)
-	if r.asksTools {
-		args = append(args, toolApproval(req.Workdir)...)
+	if r.relays(req) {
+		args = append(args, "--input-format", "stream-json", "--permission-prompt-tool", "stdio")
 	}
 	args = append(args,
 		"--output-format", "stream-json",
@@ -164,10 +165,12 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	if req.Model != "" && !viaOllama {
 		args = append(args, "--model", req.Model)
 	}
-	args = append(args, endOfOptions, req.Prompt)
+	if !r.relays(req) {
+		args = append(args, endOfOptions, req.Prompt)
+	}
 	if !viaOllama {
 		r.launched.forget(req.SessionID)
-		return assistant.Command{Name: "claude", Args: args}, nil
+		return r.relayed(req, assistant.Command{Name: "claude", Args: args}), nil
 	}
 	if !ollama.Available() {
 		return assistant.Command{}, ollama.ErrMissing
@@ -180,7 +183,22 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	if window := r.launcher.ServedWindow(ollamaName); window > 0 && os.Getenv(maxContextEnv) == "" {
 		env = append(env, maxContextEnv+"="+strconv.Itoa(window))
 	}
-	return assistant.Command{Name: ollama.Executable, Args: append(ollamaLaunch(ollamaName), args...), Env: env}, nil
+	return r.relayed(req, assistant.Command{Name: ollama.Executable, Args: append(ollamaLaunch(ollamaName), args...), Env: env}), nil
+}
+
+// relays says the turn asks over stdio behind its relay: the CLI can, and the
+// cockpit handed the turn a relay.
+func (r *runner) relays(req assistant.TurnRequest) bool {
+	return r.asksTools && len(req.Relay) > 0
+}
+
+// relayed runs cmd behind the turn's relay where claude asks over stdio.
+func (r *runner) relayed(req assistant.TurnRequest, cmd assistant.Command) assistant.Command {
+	if !r.relays(req) {
+		return cmd
+	}
+	argv := assistant.ToolApprovalRelay(req, append([]string{cmd.Name}, cmd.Args...))
+	return assistant.Command{Name: argv[0], Args: argv[1:], Env: cmd.Env}
 }
 
 // compactCommand is what claude compacts a session on. It is read as the
@@ -220,20 +238,6 @@ func allowedTools(workdir string) []string {
 		args = append(args, "--allowedTools=Bash("+spelling+":*)")
 	}
 	return args
-}
-
-// toolApproval points the turn's permission prompts at the cockpit's tool
-// approval server, configured inline beside whatever servers claude loads
-// anyway. The model never sees that tool: it is the CLI's to call, and a turn
-// calling it itself would only put questions before the user. Every flag
-// takes its value in the equals form, --mcp-config is variadic.
-func toolApproval(workdir string) []string {
-	argv := assistant.ToolApprovalServer(workdir)
-	config, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		assistant.ToolApprovalServerName: map[string]any{"type": "stdio", "command": argv[0], "args": argv[1:]},
-	}})
-	tool := "mcp__" + assistant.ToolApprovalServerName + "__" + assistant.ToolApprovalToolName
-	return []string{"--mcp-config=" + string(config), "--permission-prompt-tool=" + tool, "--disallowedTools=" + tool}
 }
 
 // Parse reads claude's stream-json output. It is called again when a turn is

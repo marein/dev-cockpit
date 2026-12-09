@@ -120,3 +120,20 @@ func TestTheServerTakesWhatAToolInputShows(t *testing.T) {
 		}
 	}
 }
+
+// A turn runs its coder behind the relay by the cockpit's binary and the
+// state directory, never behind the wrapper a turn may run without asking,
+// and the prompt stands behind the separator, where no word of it is an
+// option.
+func TestATurnRunsBehindTheRelayOfTheBinary(t *testing.T) {
+	w := &Workspace{cockpit: Cockpit{Executable: "/opt/dc/dev-cockpit", StateDir: "/srv/state"}}
+	req := TurnRequest{Prompt: "--help", Relay: w.relay("a1")}
+	got := ToolApprovalRelay(req, []string{"claude", "-p"})
+	want := []string{"/opt/dc/dev-cockpit", ToolApprovalRelayCommand, "--state-dir", "/srv/state", "--as", "a1", "--", "--help", "claude", "-p"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("want %q, got %q", want, got)
+	}
+	if !slices.Equal(req.Relay, want[:6]) {
+		t.Fatalf("the request's relay changed to %q", req.Relay)
+	}
+}

@@ -207,15 +207,17 @@ export function approvalView(question) {
     html: head(question.icon, question.title || question.action, meta)
       + `<div class="dc-ask-body" data-approval-details>${details(question.details || [])}${command(question)}</div>`,
     width: "42rem",
-    input: "checkbox",
-    inputValue: 0,
-    inputPlaceholder: escapeHtml(question.remember || "Don't ask again for this kind"),
+    ...(question.once ? {} : {
+      input: "checkbox",
+      inputValue: 0,
+      inputPlaceholder: escapeHtml(question.remember || "Don't ask again for this kind"),
+    }),
     showDenyButton: true,
     confirmButtonText: "Approve",
     denyButtonText: "Deny",
     buttonsStyling: false,
     customClass: {
-      popup: popup(question.tone),
+      popup: popup(question.tone, question.once ? " dc-ask-plain" : ""),
       confirmButton: button(question.tone),
       denyButton: "btn",
     },

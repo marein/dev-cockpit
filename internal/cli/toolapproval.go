@@ -17,10 +17,13 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newToolApprovalServeCommand is the MCP server a turn's coder asks its
-// permission prompts through, started by the coder over stdio behind the
-// turn's wrapper, see assistant.ToolApprovalServer. It is nobody's command to
-// type, so it stays out of the help the assistant reads.
+// newToolApprovalServeCommand is the MCP server a claude turn asked its
+// permission prompts through before the relay, started by claude over stdio
+// behind the turn's wrapper. A turn a server of the previous version started
+// still starts it from this binary. It is nobody's command to type, so it
+// stays out of the help the assistant reads.
+//
+// TODO(v2.0.0): remove, no server starts it any more.
 func newToolApprovalServeCommand(opts *inspectOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:    assistant.ToolApprovalCommand,
@@ -84,10 +87,12 @@ func answerToolHook(in io.Reader, out io.Writer, ask func(toolCall) toolVerdict)
 }
 
 // toolCall is one permission prompt as the coder hands it to the tool.
+// Interactive marks a call only the user can answer, each time anew.
 type toolCall struct {
-	Name  string          `json:"tool_name"`
-	Input json.RawMessage `json:"input"`
-	ID    string          `json:"tool_use_id"`
+	Name        string          `json:"tool_name"`
+	Input       json.RawMessage `json:"input"`
+	ID          string          `json:"tool_use_id"`
+	Interactive bool            `json:"-"`
 }
 
 // toolVerdict is what the tool answers the coder: allow with the input as it
@@ -129,11 +134,15 @@ func askToolApproval(opts inspectOptions, call toolCall) toolVerdict {
 	if err != nil {
 		return deny(toolNoCockpit)
 	}
-	answer, err := client.PostJSON("/assistants/tool-approvals", map[string]any{
+	question := map[string]any{
 		"tool":  call.Name,
 		"call":  call.ID,
 		"input": assistant.ToolFields(input),
-	}, assistant.ToolApprovalWait+toolApprovalSlack)
+	}
+	if call.Interactive {
+		question["interactive"] = true
+	}
+	answer, err := client.PostJSON("/assistants/tool-approvals", question, assistant.ToolApprovalWait+toolApprovalSlack)
 	var lost *url.Error
 	switch {
 	case errors.As(err, &lost):

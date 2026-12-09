@@ -239,6 +239,7 @@ func (r preparingCompactor) CompactCommand(req TurnRequest) (Command, error) {
 	if err := r.prepare(req); err != nil {
 		return Command{}, err
 	}
+	req.Relay = r.workspace.relay(req.Instance)
 	return r.compactor.CompactCommand(req)
 }
 
@@ -246,6 +247,7 @@ func (r preparingRunner) Command(req TurnRequest) (Command, error) {
 	if err := r.prepare(req); err != nil {
 		return Command{}, err
 	}
+	req.Relay = r.workspace.relay(req.Instance)
 	return r.Runner.Command(req)
 }
 

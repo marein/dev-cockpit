@@ -20,15 +20,16 @@ import (
 
 // A turn runs without anybody at its terminal, so a tool call its coder would
 // stop on with a permission dialog, a connector tool the organization wants
-// approved first among them, comes here instead: the coder's permission
-// prompt goes to the tool approval server behind the turn's wrapper, which
-// posts it to toolApprovalsPath and waits for the answer. The question is an
-// approval like any other, on every page and on the phone, except that the
-// request waits for it: the answer goes back into the running turn and no note
-// lands in the thread. The turn ending kills the server, the request breaks off
-// and the question goes with it.
+// approved first among them, comes here instead: claude's permission prompt
+// reaches tool-approval-relay over its standard streams, a coder that asks
+// through a hook runs tool-approval-ask, and either posts it to
+// toolApprovalsPath and waits for the answer. The question is an approval like
+// any other, on every page and on the phone, except that the request waits for
+// it: the answer goes back into the running turn and no note lands in the
+// thread. The turn ending ends the relay or the hook, the request breaks off and
+// the question goes with it.
 
-// toolApprovalsPath is where the tool approval server asks.
+// toolApprovalsPath is where a turn's tool approval asks.
 const toolApprovalsPath = "/assistants/tool-approvals"
 
 // toolApprovalKind is the approval kind of a tool call. It is no entry of
@@ -64,10 +65,13 @@ const (
 	toolNotAsked      = "The cockpit could not ask the user about this tool call, so it was denied: %s"
 )
 
+// Interactive marks a call the coder says only the user can answer, each time
+// anew: neither a tool allowed for good nor a box on its question answers it.
 type toolApprovalRequest struct {
-	Tool  string                `json:"tool"`
-	Call  string                `json:"call"`
-	Input []assistant.ToolField `json:"input"`
+	Tool        string                `json:"tool"`
+	Call        string                `json:"call"`
+	Input       []assistant.ToolField `json:"input"`
+	Interactive bool                  `json:"interactive"`
 }
 
 // handleToolApproval answers whether a turn's tool call may run: at once for a
@@ -97,7 +101,7 @@ func (s *Server) handleToolApproval(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if slices.Contains(AllowedTools(s.settings), req.Tool) {
+	if !req.Interactive && slices.Contains(AllowedTools(s.settings), req.Tool) {
 		c.JSON(http.StatusOK, gin.H{"allow": true})
 		return
 	}
@@ -111,7 +115,7 @@ func (s *Server) handleToolApproval(c *gin.Context) {
 	}
 	tool := req.Tool
 	_, name := toolParts(tool)
-	verdict, err := s.approvals.Await(c.Request.Context(), approval.Request{
+	ask := approval.Request{
 		Owner:         owner,
 		Kind:          toolApprovalKind,
 		Key:           owner + "/" + req.Call,
@@ -120,7 +124,11 @@ func (s *Server) handleToolApproval(c *gin.Context) {
 		Details:       details,
 		RememberLabel: toolRememberLabel,
 		Remember:      func() { allowTool(s.settings, tool) },
-	}, assistant.ToolApprovalWait)
+	}
+	if req.Interactive {
+		ask.Once, ask.RememberLabel, ask.Remember = true, "", nil
+	}
+	verdict, err := s.approvals.Await(c.Request.Context(), ask, assistant.ToolApprovalWait)
 	switch {
 	case err != nil:
 		c.JSON(http.StatusOK, gin.H{"allow": false, "message": fmt.Sprintf(toolNotAsked, err.Error())})

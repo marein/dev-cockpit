@@ -128,6 +128,9 @@ func TestATurnFindsItsInstructionsAndATrustedWorkspace(t *testing.T) {
 	if turns[0].Prompt != "hello" {
 		t.Fatalf("want the prompt alone, nothing said in front of it, got %q", turns[0].Prompt)
 	}
+	if relay := turns[0].Relay; len(relay) != 4 || relay[0] != "/opt/dev-cockpit/dev-cockpit" || relay[1] != ToolApprovalRelayCommand || relay[2] != "--as" || relay[3] != created.ID {
+		t.Fatalf("want the relay by the binary's own path, never the wrapper, got %q", relay)
+	}
 	for _, name := range instructionFiles {
 		text := mustRead(t, filepath.Join(workspace.Dir(created.ID), name))
 		for _, want := range []string{"You are `" + created.ID + "`", "\n./cockpit status", workspace.Wrapper(created.ID)} {
