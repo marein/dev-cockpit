@@ -1,0 +1,4 @@
+.dc-code-view { display: block; border-top: 1px solid var(--tblr-border-color); max-height: 70vh; overflow: auto; }
+.dc-code-view .cm-editor { max-height: 70vh; }
+.dc-code-view .cm-editor.cm-focused { outline: none; }
+.dc-code-view-plain { margin: 0; padding: .75rem 1rem; border-radius: 0; background: transparent; white-space: pre; }

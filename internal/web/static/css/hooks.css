@@ -1,0 +1,7 @@
+.dc-hook-command-block { margin: 0; padding: .5rem .75rem; white-space: pre-wrap; word-break: break-all; }
+.dc-hook-facts dd:last-child { margin-bottom: 0; }
+.dc-hook-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.dc-hook-fold > summary { list-style: none; cursor: pointer; }
+.dc-hook-fold > summary::-webkit-details-marker { display: none; }
+.dc-hook-fold[open] > summary .dc-hook-fold-chevron { transform: rotate(180deg); }
+.dc-hook-fold > summary, .dc-hook-fold-body { padding: var(--tblr-list-group-item-padding-y) var(--tblr-list-group-item-padding-x); }

@@ -1,0 +1,61 @@
+{{define "hooks_form.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "settings_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<a class="btn btn-icon btn-ghost-secondary" href="{{.Base}}/hooks" aria-label="Back" title="Back"><i class="ti ti-arrow-left" aria-hidden="true"></i></a>
+<h1 class="dc-work-title">{{.Heading}}</h1>
+{{template "work_body.gohtml" .}}
+<div class="dc-narrow">
+<div class="card">
+  <form method="post" action="{{.FormAction}}">
+    <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+    <div class="card-body">
+      <div class="row g-3 mb-3">
+        <div class="col-sm-6">
+          <label class="form-label required" for="hook_event">Event</label>
+          <select class="form-select{{if index .Errors "event"}} is-invalid{{end}}" id="hook_event" name="event" required{{if index .Errors "event"}} aria-invalid="true" aria-describedby="hook_event-error"{{end}}>
+            {{range .Events}}<option value="{{.}}"{{if eq . $.Input.Event}} selected{{end}}>{{.}}</option>{{end}}
+          </select>
+          {{with index .Errors "event"}}<div class="invalid-feedback" id="hook_event-error">{{.}}</div>{{end}}
+        </div>
+        <div class="col-sm-6">
+          <label class="form-label" for="hook_matcher">Matcher</label>
+          <input class="form-control font-monospace{{if index .Errors "matcher"}} is-invalid{{end}}" id="hook_matcher" name="matcher" value="{{.Input.Matcher}}" maxlength="200" placeholder="Bash|Edit" autocomplete="off" autocapitalize="off" spellcheck="false"{{if index .Errors "matcher"}} aria-invalid="true" aria-describedby="hook_matcher-error"{{end}}>
+          {{with index .Errors "matcher"}}<div class="invalid-feedback" id="hook_matcher-error">{{.}}</div>{{end}}
+          <div class="form-hint">Tool names for the tool events, empty matches all.</div>
+        </div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label required" for="hook_command">Command</label>
+        <textarea class="form-control font-monospace{{if index .Errors "command"}} is-invalid{{end}}" id="hook_command" name="command" rows="3" required maxlength="4000" autocapitalize="off" spellcheck="false"{{if index .Errors "command"}} aria-invalid="true" aria-describedby="hook_command-error"{{end}}>{{.Input.Command}}</textarea>
+        {{with index .Errors "command"}}<div class="invalid-feedback" id="hook_command-error">{{.}}</div>{{end}}
+        <div class="form-hint">Runs in a shell with the event as JSON on stdin.</div>
+      </div>
+      <div class="row g-3">
+        <div class="col-sm-4">
+          <label class="form-label" for="hook_timeout">Timeout</label>
+          <div class="input-group{{if index .Errors "timeout"}} has-validation{{end}}">
+            <input class="form-control{{if index .Errors "timeout"}} is-invalid{{end}}" id="hook_timeout" name="timeout" value="{{.Input.Timeout}}" type="number" min="1" max="86400" step="1" inputmode="numeric"{{if index .Errors "timeout"}} aria-invalid="true" aria-describedby="hook_timeout-error"{{end}}>
+            <span class="input-group-text">s</span>
+            {{with index .Errors "timeout"}}<div class="invalid-feedback" id="hook_timeout-error">{{.}}</div>{{end}}
+          </div>
+        </div>
+        <div class="col-sm-8">
+          <label class="form-label" for="hook_status_message">Status message</label>
+          <input class="form-control{{if index .Errors "status_message"}} is-invalid{{end}}" id="hook_status_message" name="status_message" value="{{.Input.StatusMessage}}" maxlength="200" autocomplete="off"{{if index .Errors "status_message"}} aria-invalid="true" aria-describedby="hook_status_message-error"{{end}}>
+          {{with index .Errors "status_message"}}<div class="invalid-feedback" id="hook_status_message-error">{{.}}</div>{{end}}
+        </div>
+      </div>
+    </div>
+    <div class="card-footer">
+      <div class="d-grid gap-2 d-sm-flex justify-content-sm-end">
+        <a class="btn btn-ghost-secondary" href="{{.Base}}/hooks">Cancel</a>
+        <button type="submit" class="btn btn-primary">{{.SubmitLabel}}</button>
+      </div>
+    </div>
+  </form>
+</div>
+{{template "hook_scripts.gohtml" .Scripts}}
+</div>
+{{template "app_end.gohtml" .}}
+{{end}}

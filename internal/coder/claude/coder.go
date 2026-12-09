@@ -32,6 +32,7 @@ type Coder struct {
 	// transcript is also what says whether its turn is over, see activity.go.
 	sessions     *sessionRepository
 	skills       coder.SkillRepository
+	hooks        *hookRepository
 	instructions coder.GlobalInstructions
 	runtime      coder.SessionRuntime
 	controls     terminal.ControlMapper
@@ -65,6 +66,11 @@ func New(stateDir, notifyInbox string, store *settings.Store, launcher *ollama.C
 		controls:     controlMapper{base: terminal.DefaultControlMapper()},
 		launcher:     launcher,
 		launched:     launched,
+	}
+	c.hooks = &hookRepository{
+		settings: filepath.Join(home, ".claude", "settings.json"),
+		plugins:  filepath.Join(home, ".claude", "plugins"),
+		inbox:    notifyInbox,
 	}
 	run := runtime{
 		notifyInbox:  notifyInbox,
@@ -182,6 +188,7 @@ func (p *Coder) AgentRepository() coder.AgentRepository       { return p.agents 
 func (p *Coder) SessionRepository() coder.SessionRepository   { return p.sessions }
 func (p *Coder) SkillRepository() coder.SkillRepository       { return p.skills }
 func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instructions }
+func (p *Coder) HookRepository() coder.HookRepository         { return p.hooks }
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 

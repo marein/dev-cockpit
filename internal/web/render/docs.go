@@ -674,6 +674,12 @@ func DocsTopics() []DocsTopic {
 					Desc:     `Settings &rarr; Coder edits a coder's own files: its global instructions, its agents, and its skills, and holds its Models section. With more than one coder installed, the sidebar picks whose you edit.`,
 				},
 				{
+					Title:    "The claude hooks",
+					Tag:      "Coder",
+					TagClass: "bg-secondary-lt",
+					Desc:     `Settings &rarr; Coder &rarr; Hooks lists every hook a claude session runs, by source: yours, the command hooks of <code>~/.claude/settings.json</code>; the hooks of each plugin it enables, folded under the plugin and read only; and the cockpit's own, which it adds to every claude it starts, as one locked row that unfolds to its events. A hook's row opens its page, where a hook of the settings file is edited and deleted. Add hook creates one: event, matcher, command, timeout in seconds and status message. A save writes the hooks key alone and keeps every other key, and every field of a hook the page does not know. A hook of another type than command is listed read only. A hook's page shows each text file its command names below <code>~/.claude</code>, for a plugin's hook below the plugin's folder, read only in the editor's view and never run. A file elsewhere, a key in <code>~/.ssh</code> for example, is not shown. Only the browser writes hooks, an assistant is refused.`,
+				},
+				{
 					Title:    "Default models",
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
@@ -695,7 +701,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "The claude status line",
 					Tag:      "Coder",
 					TagClass: "bg-secondary-lt",
-					Desc:     `Settings &rarr; Coder &rarr; Status line builds the line under claude's prompt from a list of values, separators and line breaks. A preset fills the list, Save keeps it. A number is colored by bounds, the highest one reached wins. A value without an answer leaves the line with the separator before it. A command runs in the coder's folder without a shell, gets claude's status JSON on stdin and is dropped after five seconds. Only <em>Weekly, one model</em> calls the usage API. The mode is read when a coder starts or resumes, the list at its next redraw, at most ten seconds later. <em>If ~/.claude/settings.json sets none</em>, the default, checks only that file. Claude's own settings files are never written.`,
+					Desc:     `Settings &rarr; Coder &rarr; Status line builds the line under claude's prompt from a list of values, separators and line breaks. A preset fills the list, Save keeps it. A number is colored by bounds, the highest one reached wins. A value without an answer leaves the line with the separator before it. A command runs in the coder's folder without a shell, gets claude's status JSON on stdin and is dropped after five seconds. Only <em>Weekly, one model</em> calls the usage API. The mode is read when a coder starts or resumes, the list at its next redraw, at most ten seconds later. <em>If ~/.claude/settings.json sets none</em>, the default, checks only that file. The status line never writes claude's own settings files.`,
 				},
 				{
 					Title:    "SSH agent",

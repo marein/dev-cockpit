@@ -101,6 +101,15 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 		base.GET("/skills/:id/edit", s.handleSkillEdit(co))
 		base.POST("/skills/:id", s.handleSkillUpdate(co))
 		base.POST("/skills/:id/delete", s.handleSkillDelete(co))
+		if coderHasHooks(co) {
+			base.GET("/hooks", s.handleHooksList(co))
+			base.GET("/hooks/new", s.handleHookNew(co))
+			base.POST("/hooks", s.handleHookCreate(co))
+			base.GET("/hooks/:id", s.handleHook(co))
+			base.GET("/hooks/:id/edit", s.handleHookEdit(co))
+			base.POST("/hooks/:id", s.handleHookUpdate(co))
+			base.POST("/hooks/:id/delete", s.handleHookDelete(co))
+		}
 		base.GET("/models", s.handleCoderModels(co))
 		base.POST("/models", s.handleCoderModelsSave(co))
 		base.POST("/models/add", s.handleCoderModelAdd(co))

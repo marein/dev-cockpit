@@ -1,0 +1,52 @@
+{{define "hook_view.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "settings_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<a class="btn btn-icon btn-ghost-secondary" href="{{.Base}}/hooks" aria-label="Back" title="Back"><i class="ti ti-arrow-left" aria-hidden="true"></i></a>
+<h1 class="dc-work-title">{{.Heading}}</h1>
+{{template "work_body.gohtml" .}}
+<div class="dc-narrow">
+<div class="card">
+  <div class="card-body">
+    {{with .Note}}<div class="text-secondary small mb-3" data-hook-note>{{.}}</div>{{end}}
+    <dl class="row mb-0 dc-hook-facts">
+      <dt class="col-sm-3">Event</dt><dd class="col-sm-9">{{.Hook.Event}}</dd>
+      <dt class="col-sm-3">Matcher</dt><dd class="col-sm-9">{{if .Hook.Matcher}}<code>{{.Hook.Matcher}}</code>{{else}}<span class="text-secondary">Every match</span>{{end}}</dd>
+      <dt class="col-sm-3">Source</dt><dd class="col-sm-9">{{if .Hook.Managed}}<span class="badge bg-secondary-lt">Managed</span>{{else if .Hook.Plugin}}Plugin <code>{{.Hook.Plugin}}</code>{{else}}<code>~/.claude/settings.json</code>{{end}}</dd>
+      <dt class="col-sm-3">Type</dt><dd class="col-sm-9">{{.Hook.Type}}</dd>
+      {{if .Hook.Command}}<dt class="col-sm-3">Command</dt><dd class="col-sm-9"><pre class="dc-hook-command-block mb-0">{{.Hook.Command}}</pre></dd>{{end}}
+      <dt class="col-sm-3">Timeout</dt><dd class="col-sm-9">{{if .Hook.Timeout}}{{.Hook.Timeout}}s{{else}}<span class="text-secondary">claude's default</span>{{end}}</dd>
+      {{if .Hook.StatusMessage}}<dt class="col-sm-3">Status message</dt><dd class="col-sm-9">{{.Hook.StatusMessage}}</dd>{{end}}
+    </dl>
+  </div>
+  {{if .Hook.Editable}}
+  <div class="card-footer">
+    <div class="d-grid gap-2 d-sm-flex justify-content-sm-end">
+      <form method="post" action="{{.Base}}/hooks/{{.Hook.ID}}/delete" class="d-grid" data-confirm="Delete this {{.Hook.Event}} hook?" data-confirm-kind="delete" data-confirm-button="Delete">
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <button type="submit" class="btn btn-outline-danger"><i class="ti ti-trash me-1"></i> Delete hook</button>
+      </form>
+      <a class="btn btn-primary" href="{{.Base}}/hooks/{{.Hook.ID}}/edit"><i class="ti ti-pencil me-1"></i> Edit hook</a>
+    </div>
+  </div>
+  {{end}}
+</div>
+{{template "hook_scripts.gohtml" .Scripts}}
+</div>
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{define "hook_scripts.gohtml"}}
+{{range .}}
+<div class="card mt-3" data-hook-script>
+  <div class="card-header py-2">
+    <span class="font-monospace small text-secondary text-break">{{.Path}}</span>
+  </div>
+  {{if .Text}}
+  <dc-code-view class="dc-code-view" filename="{{.Path}}"><pre class="dc-code-view-plain">{{.Text}}</pre></dc-code-view>
+  {{else}}
+  <div class="card-body text-secondary small">{{.Note}}</div>
+  {{end}}
+</div>
+{{end}}
+{{end}}

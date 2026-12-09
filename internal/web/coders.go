@@ -69,7 +69,7 @@ func (s *Server) settingsNav(active string) render.SettingsNav {
 
 // coderSettingsNav builds the settings sidebar for a coder page: the page's
 // own coder is marked, and every coder entry keeps the section, so switching
-// the coder stays on instructions, agents, skills or models.
+// the coder stays on instructions, agents, skills, hooks or models.
 func (s *Server) coderSettingsNav(active string, co *coder.Manager, section string) render.SettingsNav {
 	nav := render.SettingsNav{
 		Active:  active,
@@ -80,6 +80,7 @@ func (s *Server) coderSettingsNav(active string, co *coder.Manager, section stri
 	if co != nil {
 		nav.Selected = co.ID()
 		nav.StatusLine = coderHasStatusLine(co)
+		nav.Hooks = coderHasHooks(co)
 	}
 	target := section
 	if target == "" {
@@ -90,7 +91,7 @@ func (s *Server) coderSettingsNav(active string, co *coder.Manager, section stri
 		// so such a row leads to the instructions instead of a page that coder
 		// does not have.
 		row := target
-		if row == statusLineSection && !coderHasStatusLine(s.coders[i]) {
+		if row == statusLineSection && !coderHasStatusLine(s.coders[i]) || row == hooksSection && !coderHasHooks(s.coders[i]) {
 			row = "instructions"
 		}
 		nav.Coders = append(nav.Coders, render.SettingsCoder{

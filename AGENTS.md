@@ -96,7 +96,7 @@ cannot show stays at that function, within the comment rule below.
   no tokens. `--as <id>` names the calling assistant, it identifies but
   does not authorize. Routes that change security or host settings
   (approvals, compose actions, backup restore, sharing, browser extension
-  tokens) refuse the local socket.
+  tokens, claude's hooks and status line) refuse the local socket.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
   browser group, mirror the owner's routes from one table that refuses
@@ -387,7 +387,7 @@ templates plus ES modules.
   templates), one follow of a conversation's end with its jump to end button
   (`@dc/chat-follow` over `chat_end.gohtml`), one paging back of a long
   conversation through its batches of earlier messages (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one terminal
+  over `assistant_earlier.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one read only view of a file the way the editor shows it (`dc-code-view`, its language from `languageFor` of `@dc/editor-filetypes`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question

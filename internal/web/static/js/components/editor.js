@@ -24,7 +24,7 @@ import { lspView as editorLSPView } from "@dc/editor-lsp-view";
 import { typeRow, typesStatusNote, typesWaitText } from "@dc/editor-types";
 import { filterStructure, structureRow, structureRows } from "@dc/editor-structure";
 import { GroupLayout, cornerLeaf, dropZone, encodeLayout, leaf, leafIds, mapLeaves, readGroups, removeAt, screenOrder, splitAt } from "@dc/editor-groups";
-import { COLOR_FUNCTIONS, LANGS, STREAM_LANGS, STREAM_NAMES, fileIcon, hasPreview, isArchive, isAudio, isImage, isMarkdown, isSvg, isVideo, langUrl, modeUrl } from "@dc/editor-filetypes";
+import { COLOR_FUNCTIONS, fileIcon, hasPreview, isArchive, isAudio, isImage, isMarkdown, isSvg, isVideo, languageFor } from "@dc/editor-filetypes";
 import { baseName, byteLength, commitDate, countLines, externalHint, formatSize, isoDate, parentDir, shortName } from "@dc/editor-format";
 import { showPreview, wirePreview } from "@dc/editor-preview";
 import { LAYOUT_SAVE_MS, savedEntries, savedLines, savedScroll, savedShare, savedView } from "@dc/editor-saved";
@@ -11788,39 +11788,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     }
   }
 
-  // A file without a known extension still says what it is on its first line.
-  // Only the shells are read that way, their shebang is unambiguous.
-  function shebangMode(firstLine) {
-    const m = /^#!\s*(\S+)(?:\s+(\S+))?/.exec(firstLine || "");
-    if (!m) return null;
-    const interpreter = (m[1].endsWith("/env") ? m[2] || "" : m[1]).split("/").pop();
-    return /^(sh|bash|zsh|ksh|dash|ash|fish)$/.test(interpreter || "") ? "shell" : null;
-  }
-
-  async function langFor(filename, firstLine) {
-    const name = (filename || "").toLowerCase();
-    const ext = name.includes(".") ? name.split(".").pop() : STREAM_NAMES[name] || "";
-    // Dockerfile.dev and friends keep the type in front of the dot.
-    const byName = STREAM_NAMES[name] || (name.startsWith("dockerfile.") ? "dockerfile" : "");
-    const known = STREAM_LANGS[byName || ext];
-    const shebang = !known && !LANGS[ext] ? shebangMode(firstLine) : null;
-    const stream = known || (shebang ? [shebang, shebang] : null);
-    try {
-      if (stream) {
-        const [mode, fn] = stream;
-        const mod = await import(modeUrl(mode));
-        return language.StreamLanguage.define(mod[fn]);
-      }
-      const spec = LANGS[ext];
-      if (!spec) return [];
-      const [pkg, fn, arg] = spec;
-      const mod = await import(langUrl(pkg));
-      return arg ? mod[fn](arg) : mod[fn]();
-    } catch (err) {
-      console.warn("language load failed", err);
-      return [];
-    }
-  }
+  const langFor = (filename, firstLine) => languageFor(language, filename, firstLine);
 
   function refreshLanguage(filename) {
     const seq = ++langSeq;
