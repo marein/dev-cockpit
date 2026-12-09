@@ -13,25 +13,23 @@ import (
 )
 
 // A tool call a coder would stop on with a permission dialog cannot ask in a
-// turn: nobody sits at it. A coder whose CLI hands such a question to the
-// process that started it runs behind ToolApprovalRelay, the cockpit's own
-// command, which puts the question before the user as an approval and answers
-// the decision. A coder whose CLI runs a hook in front of a tool call instead
-// starts ToolApprovalHook there, the same question asked once per call. Both
-// carry the cockpit's state directory and the assistant's id, so the question
-// is asked as the assistant whose turn it is.
+// turn: nobody sits at it. A coder whose CLI lets a tool of an MCP server
+// answer such a question in a turn starts ToolApprovalServer for it, the
+// cockpit's own command behind the turn's wrapper, which puts the question
+// before the user as an approval and answers the decision. The wrapper carries
+// the cockpit's directories and the assistant's id, so the question is asked
+// as the assistant whose turn it is. A coder whose CLI runs a hook in front of
+// a tool call instead starts ToolApprovalHook there, the same question asked
+// once per call.
 const (
 	// ToolApprovalServerName and ToolApprovalToolName are the MCP server and
-	// its one tool, as a coder's configuration named them.
+	// its one tool, as a coder's configuration names them.
 	ToolApprovalServerName = "dev-cockpit"
 	ToolApprovalToolName   = "approve"
 	// ToolApprovalCommand is the command of the wrapper that serves it.
 	ToolApprovalCommand = "tool-approval-serve"
 	// ToolApprovalHookCommand is the command of the wrapper a hook asks with.
 	ToolApprovalHookCommand = "tool-approval-ask"
-	// ToolApprovalRelayCommand is the cockpit's command a turn's coder runs
-	// behind.
-	ToolApprovalRelayCommand = "tool-approval-relay"
 )
 
 // ToolApprovalWait is how long a turn's tool call waits for the user before it
@@ -51,26 +49,10 @@ func ToolApprovalHook(workdir string) []string {
 	return []string{wrapperIn(workdir), ToolApprovalHookCommand}
 }
 
-// ToolApprovalRelay is the argv the turn of req runs the coder's argv with,
-// behind the relay req carries. The prompt travels behind the separator, where
-// no word of it is read as an option.
-func ToolApprovalRelay(req TurnRequest, argv []string) []string {
-	return append(append(slices.Clone(req.Relay), "--", req.Prompt), argv...)
-}
-
-// relay is the relay a turn of the instance runs behind: the cockpit's binary
-// by its own path, never the wrapper. The relay runs whatever program it is
-// handed, and a turn may run its wrapper without asking anybody.
-func (s *Workspace) relay(instanceID string) []string {
-	exe := strings.TrimSpace(s.cockpit.Executable)
-	if exe == "" {
-		exe = "dev-cockpit"
-	}
-	argv := []string{exe, ToolApprovalRelayCommand}
-	if dir := strings.TrimSpace(s.cockpit.StateDir); dir != "" {
-		argv = append(argv, "--state-dir", dir)
-	}
-	return append(argv, "--as", instanceID)
+// ToolApprovalServer is the argv of the MCP server a turn in workdir asks its
+// tool approvals through.
+func ToolApprovalServer(workdir string) []string {
+	return []string{wrapperIn(workdir), ToolApprovalCommand}
 }
 
 // ToolField is one value of a tool call's input the way its question shows

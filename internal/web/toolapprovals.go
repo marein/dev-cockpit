@@ -20,16 +20,15 @@ import (
 
 // A turn runs without anybody at its terminal, so a tool call its coder would
 // stop on with a permission dialog, a connector tool the organization wants
-// approved first among them, comes here instead: claude's permission prompt
-// reaches tool-approval-relay over its standard streams, a coder that asks
-// through a hook runs tool-approval-ask, and either posts it to
-// toolApprovalsPath and waits for the answer. The question is an approval like
-// any other, on every page and on the phone, except that the request waits for
-// it: the answer goes back into the running turn and no note lands in the
-// thread. The turn ending ends the relay or the hook, the request breaks off and
-// the question goes with it.
+// approved first among them, comes here instead: the coder's permission
+// prompt goes to the tool approval server behind the turn's wrapper, which
+// posts it to toolApprovalsPath and waits for the answer. The question is an
+// approval like any other, on every page and on the phone, except that the
+// request waits for it: the answer goes back into the running turn and no note
+// lands in the thread. The turn ending kills the server, the request breaks off
+// and the question goes with it.
 
-// toolApprovalsPath is where a turn's tool approval asks.
+// toolApprovalsPath is where the tool approval server asks.
 const toolApprovalsPath = "/assistants/tool-approvals"
 
 // toolApprovalKind is the approval kind of a tool call. It is no entry of

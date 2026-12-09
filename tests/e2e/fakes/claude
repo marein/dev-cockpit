@@ -13,7 +13,7 @@ tools=""
 stream=0
 partial=0
 model=""
-input_format=""
+mcp_config=""
 prompt_tool=""
 
 while [ $# -gt 0 ]; do
@@ -34,7 +34,6 @@ Options:
   --settings <file-or-json>
   --mcp-config <configs...>
   --disallowedTools <tools...>
-  --input-format <format>
   --permission-prompts <target>  "host" (the SDK host or --permission-prompt-tool) or "none"
 HELP
       exit 0
@@ -54,8 +53,8 @@ HELP
     --permission-mode) shift 2 ;;
     --settings) shift 2 ;;
     --model) model="$2"; shift 2 ;;
-    --input-format) input_format="$2"; shift 2 ;;
-    --permission-prompt-tool) prompt_tool="$2"; shift 2 ;;
+    --mcp-config=*) mcp_config="${1#--mcp-config=}"; shift ;;
+    --permission-prompt-tool=*) prompt_tool="${1#--permission-prompt-tool=}"; shift ;;
     --)
       # The cockpit puts the prompt behind the end of options separator, because
       # claude reads a positional starting with a dash as an option. Everything
@@ -72,22 +71,6 @@ HELP
       ;;
   esac
 done
-
-# With --input-format stream-json the prompt comes on standard input, the way
-# the cockpit's relay hands it over: a control request to initialize, answered
-# like claude 2.1.340 answers it, then the user message. Standard input and
-# output stay at hand as fds 4 and 3 for permit, which runs in the background
-# with RESTART_WAIT, where bash hands a job /dev/null as its input.
-if [ "$input_format" = "stream-json" ]; then
-  exec 3>&1 4<&0
-  while IFS= read -r line; do
-    head=$(printf '%s' "$line" | python3 -c 'import json,sys; m=json.load(sys.stdin); print(m.get("type",""), m.get("request_id",""))')
-    case "$head" in
-      "control_request "*) printf '{"type":"control_response","response":{"subtype":"success","request_id":"%s","response":{}}}\n' "${head#control_request }" ;;
-      "user "*) prompt=$(printf '%s' "$line" | python3 -c 'import json,sys; print(json.load(sys.stdin)["message"]["content"], end="")'); break ;;
-    esac
-  done
-fi
 
 store="$HOME/.claude/projects/$(printf '%s' "$PWD" | tr '/.' '--')"
 mkdir -p "$store"
@@ -196,29 +179,16 @@ fi
 
 emit() { printf '%s\n' "$1"; }
 
-# state reports the session state the way claude 2.1.340 does when the
-# environment asks for it: running from the start, idle once it runs no turn
-# and has none queued, which is when the relay ends the turn.
-state() {
-  [ "${CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS:-}" = 1 ] && emit "{\"type\":\"system\",\"subtype\":\"session_state_changed\",\"state\":\"$1\"}"
-  return 0
-}
-state running
-
-# permit asks about one call of the tool it names the way claude 2.1.340 does
-# with --permission-prompt-tool stdio, for a call that would show a dialog: a
-# can_use_tool control request on standard output, the answer read off
-# standard input. The input is the one its second argument names, written the
-# way claude writes JSON, which escapes no markup; a third argument of true
-# marks the call the way claude marks a connector tool that wants the user's
-# answer, with requires_user_interaction and suppress_always_allow_rule both
-# true, which claude leaves out of an ordinary call.
-# It prints the verdict, "allowed" or "denied: <message>", or why it could not
-# ask.
+# permit asks the turn's permission prompt tool about one call of the tool it
+# names, the way claude does for a call that would show a dialog: it starts the
+# MCP server the cockpit configured inline, speaks the handshake and calls the
+# tool, which waits for the user. The input is the one its second argument
+# names, written the way claude writes JSON, which escapes no markup. It prints
+# the verdict, "allowed" or "denied: <message>", or why it could not ask.
 permit() {
-  PROMPT_TOOL="$prompt_tool" python3 - "$1" "${2:-}" "${3:-false}" <<'PY'
-import json, os, sys
-tool, kind, interactive = sys.argv[1], sys.argv[2], sys.argv[3] == "true"
+  MCP_CONFIG="$mcp_config" PROMPT_TOOL="$prompt_tool" python3 - "$1" "${2:-}" <<'PY'
+import json, os, subprocess, sys
+tool, kind = sys.argv[1], sys.argv[2]
 dense = "["
 i = 0
 while len(dense) < 98000:
@@ -234,25 +204,34 @@ inputs = {
     "huge": {"file_path": "/tmp/big.txt", "content": huge},
     "markup": {"command": "<script>window.__dcInjected = 1</script>", "description": "<img src=x onerror=\"window.__dcInjected = 2\">"},
 }
-if os.environ.get("PROMPT_TOOL") != "stdio":
+config, prompt_tool = os.environ.get("MCP_CONFIG", ""), os.environ.get("PROMPT_TOOL", "")
+if not config or not prompt_tool.startswith("mcp__"):
     print("no permission prompt tool")
     sys.exit(0)
-request_id = "perm-" + os.urandom(6).hex()
-request = {"subtype": "can_use_tool", "tool_name": tool, "input": inputs[kind], "tool_use_id": "toolu_" + os.urandom(6).hex()}
-if interactive:
-    request["requires_user_interaction"] = True
-    request["suppress_always_allow_rule"] = True
-os.write(3, (json.dumps({"type": "control_request", "request_id": request_id, "request": request}) + "\n").encode())
-answer = None
-for line in os.fdopen(4, closefd=False):
-    msg = json.loads(line)
-    if msg.get("type") == "control_response" and msg.get("response", {}).get("request_id") == request_id:
-        answer = msg["response"]
-        break
-if not answer or answer.get("subtype") != "success":
+server, name = prompt_tool[len("mcp__"):].rsplit("__", 1)
+spec = json.loads(config)["mcpServers"][server]
+proc = subprocess.Popen([spec["command"]] + spec.get("args", []), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+def send(msg):
+    proc.stdin.write(json.dumps(msg) + "\n")
+    proc.stdin.flush()
+def reply(want):
+    for line in proc.stdout:
+        msg = json.loads(line)
+        if msg.get("id") == want:
+            return msg
+    return {}
+send({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": "2025-11-25", "capabilities": {}}})
+reply(0)
+send({"jsonrpc": "2.0", "method": "notifications/initialized"})
+send({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {"tool_name": tool, "input": inputs[kind], "tool_use_id": "toolu_" + os.urandom(6).hex()}}})
+answer = reply(1)
+proc.stdin.close()
+proc.wait()
+try:
+    verdict = json.loads(answer["result"]["content"][0]["text"])
+except Exception:
     print("no verdict: " + json.dumps(answer))
     sys.exit(0)
-verdict = answer.get("response", {})
 print("allowed" if verdict.get("behavior") == "allow" else "denied: " + verdict.get("message", ""))
 PY
 }
@@ -462,66 +441,20 @@ git log --oneline --graph --decorate --all --since=2020-01-01 --author="a name n
     sleep 3
     answer="and after it"
     ;;
-  # BACKGROUND_SHELL_ENDED is the order of a shell that ends while claude
-  # 2.1.340 writes its answer: the empty list comes before that answer's
-  # result, no idle after it, and the turn claude starts for the shell's notice
-  # asks about the tool PERMIT names over the same input and answers again.
-  *BACKGROUND_SHELL_ENDED*)
-    tool=$(printf '%s' "$prompt" | sed -n 's/.*PERMIT:\([^[:space:]]*\).*/\1/p' | head -1)
-    emit '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"sleep 1"}]}'
-    emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"shell started. "}}}'
-    sleep 1
-    emit '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
-    emit "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"$session\",\"result\":\"shell started.\",\"modelUsage\":{}}"
-    verdict=$(permit "$tool" "" false)
-    answer="Tool $tool: $verdict"
-    ;;
-  # BACKGROUND_SHELL answers with a background shell listed, the way claude
-  # 2.1.340 does, and reports idle while the shell runs. Once the shell ended
-  # it reports the empty list, runs again, asks about the tool PERMIT names
-  # over the same input and answers again. claude stops no shell at the end of
-  # its input, it waits for it all the same, so the turn has to keep its input
-  # open for the question and ends after the last answer.
-  *BACKGROUND_SHELL*)
-    tool=$(printf '%s' "$prompt" | sed -n 's/.*PERMIT:\([^[:space:]]*\).*/\1/p' | head -1)
-    emit '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"b1","task_type":"local_bash","description":"sleep 2"}]}'
-    emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"shell started. "}}}'
-    emit "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"$session\",\"result\":\"shell started.\",\"modelUsage\":{}}"
-    state idle
-    sleep 2
-    emit '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
-    state running
-    verdict=$(permit "$tool" "" false)
-    answer="Tool $tool: $verdict"
-    ;;
-  # BACKGROUND_AGENT starts a background agent and answers, and only after
-  # that answer the agent asks about the tool PERMIT names, over the same
-  # input: claude reports no idle while the agent runs, and the turn ends once
-  # the agent reported and claude answered again.
-  *BACKGROUND_AGENT*)
-    tool=$(printf '%s' "$prompt" | sed -n 's/.*PERMIT:\([^[:space:]]*\).*/\1/p' | head -1)
-    emit '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent","description":"ask in the background"}]}'
-    emit '{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"agent started. "}}}'
-    emit "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"$session\",\"result\":\"agent started.\",\"modelUsage\":{}}"
-    verdict=$(permit "$tool" "" false)
-    emit '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
-    answer="Tool $tool: $verdict"
-    ;;
-  # PERMIT:<tool> calls a tool that would ask, over the permission prompts of
-  # standard input and output, and answers what came of it. INPUT:<kind>
-  # picks the input, see permit, INTERACTIVE marks it the way claude marks a
-  # call only the user can answer. With RESTART_WAIT the cockpit is restarted
+  # The model the turn was started with, which is how a pick at the ring is
+  # proven to reach the argv; a turn without the flag says so.
+  # PERMIT:<tool> calls a tool that would ask, through the permission prompt
+  # tool the cockpit handed the turn, and answers what came of it. INPUT:<kind>
+  # picks the input, see permit. With RESTART_WAIT the cockpit is restarted
   # while the question waits.
   *PERMIT:*)
     tool=$(printf '%s' "$prompt" | sed -n 's/.*PERMIT:\([^[:space:]]*\).*/\1/p' | head -1)
     kind=$(printf '%s' "$prompt" | sed -n 's/.*INPUT:\([^[:space:]]*\).*/\1/p' | head -1)
-    interactive=false
-    case "$prompt" in *INTERACTIVE*) interactive=true ;; esac
     emit '{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"tool_use","name":"'"$tool"'"}}}'
     case "$prompt" in
       *RESTART_WAIT*)
         verdict=$(mktemp)
-        permit "$tool" "$kind" "$interactive" > "$verdict" &
+        permit "$tool" "$kind" > "$verdict" &
         asking=$!
         sleep 6
         restart_server
@@ -529,11 +462,9 @@ git log --oneline --graph --decorate --all --since=2020-01-01 --author="a name n
         answer="Tool $tool: $(cat "$verdict")"
         rm -f "$verdict"
         ;;
-      *) answer="Tool $tool: $(permit "$tool" "$kind" "$interactive")" ;;
+      *) answer="Tool $tool: $(permit "$tool" "$kind")" ;;
     esac
     ;;
-  # The model the turn was started with, which is how a pick at the ring is
-  # proven to reach the argv; a turn without the flag says so.
   *MODEL*) answer="model: ${model:-default}" ;;
   *MAGIC*) answer="AIRPORT" ;;
   # A turn an event bought answers under the note's contract: NOTHING on the
@@ -675,9 +606,3 @@ esac
 emit "{\"type\":\"assistant\",\"message\":{\"model\":\"fake\",\"usage\":{\"input_tokens\":$context_tokens,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":0},\"content\":[]}}"
 
 emit "{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"$session\",\"total_cost_usd\":0,\"modelUsage\":{\"fake\":{\"contextWindow\":100000,\"canonicalModel\":\"fake\"}}}"
-
-# Like claude, a turn on standard input ends once that input ended, which the
-# relay closes once claude reported idle with no task listed.
-state idle
-[ "$input_format" = "stream-json" ] && cat > /dev/null
-exit 0

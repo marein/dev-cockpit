@@ -17,13 +17,10 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// newToolApprovalServeCommand is the MCP server a claude turn asked its
-// permission prompts through before the relay, started by claude over stdio
-// behind the turn's wrapper. A turn a server of the previous version started
-// still starts it from this binary. It is nobody's command to type, so it
-// stays out of the help the assistant reads.
-//
-// TODO(v2.0.0): remove, no server starts it any more.
+// newToolApprovalServeCommand is the MCP server a turn's coder asks its
+// permission prompts through, started by the coder over stdio behind the
+// turn's wrapper, see assistant.ToolApprovalServer. It is nobody's command to
+// type, so it stays out of the help the assistant reads.
 func newToolApprovalServeCommand(opts *inspectOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:    assistant.ToolApprovalCommand,
