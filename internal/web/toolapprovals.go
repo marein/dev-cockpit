@@ -65,13 +65,10 @@ const (
 	toolNotAsked      = "The cockpit could not ask the user about this tool call, so it was denied: %s"
 )
 
-// Interactive marks a call the coder says only the user can answer, each time
-// anew: neither a tool allowed for good nor a box on its question answers it.
 type toolApprovalRequest struct {
-	Tool        string                `json:"tool"`
-	Call        string                `json:"call"`
-	Input       []assistant.ToolField `json:"input"`
-	Interactive bool                  `json:"interactive"`
+	Tool  string                `json:"tool"`
+	Call  string                `json:"call"`
+	Input []assistant.ToolField `json:"input"`
 }
 
 // handleToolApproval answers whether a turn's tool call may run: at once for a
@@ -101,7 +98,7 @@ func (s *Server) handleToolApproval(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if !req.Interactive && slices.Contains(AllowedTools(s.settings), req.Tool) {
+	if slices.Contains(AllowedTools(s.settings), req.Tool) {
 		c.JSON(http.StatusOK, gin.H{"allow": true})
 		return
 	}
@@ -115,7 +112,7 @@ func (s *Server) handleToolApproval(c *gin.Context) {
 	}
 	tool := req.Tool
 	_, name := toolParts(tool)
-	ask := approval.Request{
+	verdict, err := s.approvals.Await(c.Request.Context(), approval.Request{
 		Owner:         owner,
 		Kind:          toolApprovalKind,
 		Key:           owner + "/" + req.Call,
@@ -124,11 +121,7 @@ func (s *Server) handleToolApproval(c *gin.Context) {
 		Details:       details,
 		RememberLabel: toolRememberLabel,
 		Remember:      func() { allowTool(s.settings, tool) },
-	}
-	if req.Interactive {
-		ask.Once, ask.RememberLabel, ask.Remember = true, "", nil
-	}
-	verdict, err := s.approvals.Await(c.Request.Context(), ask, assistant.ToolApprovalWait)
+	}, assistant.ToolApprovalWait)
 	switch {
 	case err != nil:
 		c.JSON(http.StatusOK, gin.H{"allow": false, "message": fmt.Sprintf(toolNotAsked, err.Error())})

@@ -87,12 +87,10 @@ func answerToolHook(in io.Reader, out io.Writer, ask func(toolCall) toolVerdict)
 }
 
 // toolCall is one permission prompt as the coder hands it to the tool.
-// Interactive marks a call only the user can answer, each time anew.
 type toolCall struct {
-	Name        string          `json:"tool_name"`
-	Input       json.RawMessage `json:"input"`
-	ID          string          `json:"tool_use_id"`
-	Interactive bool            `json:"-"`
+	Name  string          `json:"tool_name"`
+	Input json.RawMessage `json:"input"`
+	ID    string          `json:"tool_use_id"`
 }
 
 // toolVerdict is what the tool answers the coder: allow with the input as it
@@ -134,15 +132,11 @@ func askToolApproval(opts inspectOptions, call toolCall) toolVerdict {
 	if err != nil {
 		return deny(toolNoCockpit)
 	}
-	question := map[string]any{
+	answer, err := client.PostJSON("/assistants/tool-approvals", map[string]any{
 		"tool":  call.Name,
 		"call":  call.ID,
 		"input": assistant.ToolFields(input),
-	}
-	if call.Interactive {
-		question["interactive"] = true
-	}
-	answer, err := client.PostJSON("/assistants/tool-approvals", question, assistant.ToolApprovalWait+toolApprovalSlack)
+	}, assistant.ToolApprovalWait+toolApprovalSlack)
 	var lost *url.Error
 	switch {
 	case errors.As(err, &lost):

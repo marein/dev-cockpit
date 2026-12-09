@@ -178,10 +178,10 @@ func shellQuote(value string) string {
 // head with, the icon and tone its dialog wears, what the dialog shows (Details, written by the asker, so the dialog
 // knows no kind of action), for an action that runs a program its Command
 // and Dir, with Name, who it runs for where that could be read, the words of
-// the box under it where they are not the dialog's own (Remember), or no box
-// at all (Once), and how many minutes it waits (WaitMinutes). A question of
-// the ssh agent names its kind of caller in Action and that caller's icon in
-// Icon, a git question in By and Icon, only where it is known, see Action.SetBy.
+// the box under it where they are not the dialog's own (Remember) and how many
+// minutes it waits (WaitMinutes). A question of the ssh agent names its kind of
+// caller in Action and that caller's icon in Icon, a git question in By and
+// Icon, only where it is known, see Action.SetBy.
 type Question struct {
 	ID          string   `json:"id"`
 	Key         string   `json:"key"`
@@ -201,7 +201,6 @@ type Question struct {
 	Tone        string   `json:"tone,omitempty"`
 	Details     []Detail `json:"details,omitempty"`
 	Remember    string   `json:"remember,omitempty"`
-	Once        bool     `json:"once,omitempty"`
 	WaitMinutes int      `json:"waitMinutes,omitempty"`
 	// Unlock and Retry are the ssh agent's: the answer is a key's passphrase,
 	// and the one before did not open it. Without Unlock the question only

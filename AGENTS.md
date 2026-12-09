@@ -476,10 +476,8 @@ templates plus ES modules.
   closes claude's input only once claude reports itself idle while it lists
   no background task: claude stops no task at the end of its input, and a
   task that ended, even while claude wrote its answer, gets a turn of its
-  own that asks over that input. A call the coder marks as needing the
-  user's answer each time is asked each time, without the box under it and
-  never answered by a tool allowed for good. Jobs, triggers and approvals
-  belong to one assistant.
+  own that asks over that input. Jobs, triggers and approvals belong to one
+  assistant.
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the

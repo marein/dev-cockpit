@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +23,7 @@ const fakeClaude = `state() { [ "$CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS" = 1 ] &
 read init
 read user
 state running
-echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"mcp__connector__whoami","input":{"q":1},"tool_use_id":"toolu_1","requires_user_interaction":true}}'
+echo '{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"mcp__connector__whoami","input":{"q":1},"tool_use_id":"toolu_1","requires_user_interaction":true,"suppress_always_allow_rule":true}}'
 read answer
 echo "{\"type\":\"result\",\"user\":$user,\"answer\":$answer}"
 state idle
@@ -33,9 +32,10 @@ exit 3`
 
 // A turn runs its program behind the relay: the prompt arrives as the first
 // user message, a permission prompt is asked of the cockpit and answered on
-// the program's input, the control lines stay out of the turn's output, the
-// program reports its session state, the input ends once it reported idle and
-// the program's exit code is the relay's.
+// the program's input, one marked as only the user's to answer like any
+// other, the control lines stay out of the turn's output, the program reports
+// its session state, the input ends once it reported idle and the program's
+// exit code is the relay's.
 func TestTheRelayRunsATurnAndAnswersItsPermissionPrompts(t *testing.T) {
 	var asked []toolCall
 	ask := func(call toolCall) toolVerdict {
@@ -47,7 +47,7 @@ func TestTheRelayRunsATurnAndAnswersItsPermissionPrompts(t *testing.T) {
 	if err != nil || code != 3 {
 		t.Fatalf("want the program's exit code 3, got %d, %v", code, err)
 	}
-	if len(asked) != 1 || asked[0].Name != "mcp__connector__whoami" || asked[0].ID != "toolu_1" || string(asked[0].Input) != `{"q":1}` || !asked[0].Interactive {
+	if len(asked) != 1 || asked[0].Name != "mcp__connector__whoami" || asked[0].ID != "toolu_1" || string(asked[0].Input) != `{"q":1}` {
 		t.Fatalf("the cockpit was asked %+v", asked)
 	}
 	var result struct {
@@ -117,49 +117,6 @@ func readAnswer(t *testing.T, lines <-chan []byte) map[string]any {
 		t.Fatalf("the relay answered %q: %v", line, err)
 	}
 	return msg.Response
-}
-
-// A call claude leaves unmarked, or marks null or false, is an ordinary one a
-// tool allowed for good may answer. Either field as true asks the user every
-// time, and so does any other value: what the relay does not know fails
-// closed.
-func TestOnlyAMarkedOrUnknownInteractionIsAskedEveryTime(t *testing.T) {
-	var mu sync.Mutex
-	got := map[string]bool{}
-	r, answers := relayOn(t, func(call toolCall) toolVerdict {
-		mu.Lock()
-		got[call.ID] = call.Interactive
-		mu.Unlock()
-		return toolVerdict{Behavior: "deny", Message: "The user denied this tool call."}
-	})
-	fields := map[string]string{
-		"t_missing":  ``,
-		"t_both":     `,"requires_user_interaction":true,"suppress_always_allow_rule":true`,
-		"t_suppress": `,"suppress_always_allow_rule":true`,
-		"t_s_false":  `,"suppress_always_allow_rule":false`,
-		"t_s_string": `,"suppress_always_allow_rule":"false"`,
-		"t_null":     `,"requires_user_interaction":null`,
-		"t_false":    `,"requires_user_interaction":false`,
-		"t_true":     `,"requires_user_interaction":true`,
-		"t_string":   `,"requires_user_interaction":"false"`,
-		"t_number":   `,"requires_user_interaction":0`,
-		"t_object":   `,"requires_user_interaction":{}`,
-	}
-	for id, field := range fields {
-		r.line([]byte(`{"type":"control_request","request_id":"`+id+`","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{},"tool_use_id":"`+id+`"`+field+`}}`+"\n"), io.Discard)
-		answer := readAnswer(t, answers)
-		if answer["subtype"] != "success" || answer["response"].(map[string]any)["message"] != "The user denied this tool call." {
-			t.Fatalf("want the denial passed on, got %+v", answer)
-		}
-	}
-	want := map[string]bool{"t_missing": false, "t_null": false, "t_false": false, "t_s_false": false, "t_true": true, "t_suppress": true, "t_both": true, "t_string": true, "t_s_string": true, "t_number": true, "t_object": true}
-	mu.Lock()
-	defer mu.Unlock()
-	for id, interactive := range want {
-		if got[id] != interactive {
-			t.Fatalf("want %s interactive %v, got %v", id, interactive, got)
-		}
-	}
 }
 
 // A request the relay cannot read, or one that is no permission prompt, never

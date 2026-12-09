@@ -27,10 +27,11 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // line breaks, a Write of 98 KB of minified JSON and one of 1 MB with their
 // first 64 KiB and the cut note, markup as text that stays out of the news. RESTART_WAIT restarts the cockpit while the question
 // waits, which denies the call with one sentence. INTERACTIVE marks the call as
-// one only the user can answer (requires_user_interaction, a connector tool): it
-// asks without the box even for a tool allowed for good, and its footer runs
-// the dialog's full width with the buttons on the right. BACKGROUND_SHELL lists
-// a background shell at a first answer and asks once the shell ended,
+// one only the user can answer (requires_user_interaction, a connector tool):
+// a tool allowed for good answers it without a question, another tool asks with
+// the box, which lets its next call run without asking until its Remove makes
+// it ask again. BACKGROUND_SHELL lists a background shell at a first answer
+// and asks once the shell ended,
 // BACKGROUND_SHELL_ENDED reports the shell ended before that answer and asks in
 // the turn for its notice, BACKGROUND_AGENT asks after the answer from a
 // background agent: each holds the turn open until the question was answered
@@ -44,6 +45,7 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 const APISOCK = process.env.APISOCK || "/apisock/s";
 const DIALOG = ".swal2-popup:not(.swal2-toast)";
 const TOOL = "mcp__claude_ai_Slack__slack_search_channels";
+const ASKS = "mcp__connector__whoami";
 const APPROVALS = "/settings/assistant/approvals";
 const DENIED = "denied: The user denied this tool call in the cockpit.";
 const CUT = "Only the first 64 KiB are shown, the run takes the whole value.";
@@ -290,27 +292,41 @@ L.runFeature("TOOL APPROVALS", async ({ page, run, mobilePage }) => {
     assert(gone.status() === 200, `the other assistant's delete answered ${gone.status()}`);
   });
 
-  await run("a call only the user can answer asks without the box, even for a tool allowed for good", async () => {
+  await run("a call only the user can answer runs without asking once its tool is allowed for good", async () => {
     await ask(page, assistantID, `PERMIT:${TOOL} INTERACTIVE`);
+    const answer = await lastAnswer(page);
+    assert(answer.text === `Tool ${TOOL}: allowed`, `the call answered "${answer.text}"`);
+    assert(await page.locator(DIALOG).count() === 0, "an allowed tool still asked");
+  });
+
+  await run("a call only the user can answer asks with the box, and allowed for good its next call runs without asking", async () => {
+    await ask(page, assistantID, `PERMIT:${ASKS} INTERACTIVE`);
     await waitQuestion(page);
     const what = (await page.textContent(`${DIALOG} [data-approval-what]`)).trim();
-    assert(what === "Use slack_search_channels", `the dialog's head reads "${what}"`);
-    assert(!(await shown(page, `${DIALOG} .swal2-checkbox`)) && !(await shown(page, `${DIALOG} .swal2-checkbox input`)), "the dialog offers Always allow this tool");
-    const foot = await page.evaluate((sel) => {
-      const box = (el) => el.getBoundingClientRect();
-      const popup = box(document.querySelector(sel));
-      const actions = box(document.querySelector(`${sel} .swal2-actions`));
-      const confirm = box(document.querySelector(`${sel} .swal2-confirm`));
-      return { left: actions.left - popup.left, right: popup.right - actions.right, buttons: actions.right - confirm.right, width: actions.width / 2 };
-    }, DIALOG);
-    assert(Math.abs(foot.left) < 1.5 && Math.abs(foot.right) < 1.5 && foot.buttons < foot.width, `the footer stands off the dialog's edges or holds its buttons left: ${JSON.stringify(foot)}`);
+    assert(what === "Use whoami", `the dialog's head reads "${what}"`);
+    assert(await shown(page, `${DIALOG} .swal2-checkbox input`), "the dialog offers no box");
+    const remember = (await page.locator(`${DIALOG} .swal2-checkbox`).textContent()).trim();
+    assert(remember === "Always allow this tool", `the box reads "${remember}"`);
+    assert(!(await page.locator(`${DIALOG} .swal2-checkbox input`).isChecked()), "the box starts ticked");
+    await page.check(`${DIALOG} .swal2-checkbox input`);
     await page.click(`${DIALOG} .swal2-confirm`);
     await page.waitForSelector(DIALOG, { state: "detached", timeout: 8000 });
-    const answer = await lastAnswer(page);
-    assert(answer.text === `Tool ${TOOL}: allowed`, `the approved call answered "${answer.text}"`);
-    await ask(page, assistantID, `PERMIT:${TOOL} INTERACTIVE`);
+    let answer = await lastAnswer(page);
+    assert(answer.text === `Tool ${ASKS}: allowed`, `the approved call answered "${answer.text}"`);
+    await ask(page, assistantID, `PERMIT:${ASKS} INTERACTIVE`);
+    answer = await lastAnswer(page);
+    assert(answer.text === `Tool ${ASKS}: allowed`, `the next call answered "${answer.text}"`);
+    assert(await page.locator(DIALOG).count() === 0, "the tool allowed for good still asked");
+  });
+
+  await run("Remove makes a call only the user can answer ask again", async () => {
+    await openApprovals(page);
+    await page.click(`[data-allowed-tool="${ASKS}"] button[type="submit"]`);
+    await page.waitForSelector(`[data-allowed-tool="${ASKS}"]`, { state: "detached", timeout: 8000 });
+    await ask(page, assistantID, `PERMIT:${ASKS} INTERACTIVE`);
     await waitQuestion(page);
-    await deny(page, TOOL);
+    assert(await shown(page, `${DIALOG} .swal2-checkbox input`), "the dialog offers no box");
+    await deny(page, ASKS);
   });
 
   await run("the Approvals tab lists the tool under its heading by its name, its server and its full name", async () => {

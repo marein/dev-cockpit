@@ -79,8 +79,7 @@ type Run func() (string, error)
 // call's are; Projects, where the action touches any, name the projects
 // whose deletion ends the approval; Run is what happens once the user
 // approves. Remember is what the box under the question does, under the
-// words of RememberLabel; without it the box turns the kind's switch off.
-// Once asks without the box, and nothing remembers its answer. ID
+// words of RememberLabel; without it the box turns the kind's switch off. ID
 // is the id the approval stands under, a fresh one where empty: a kind whose
 // run starts something that keeps a record of its own names that by it, so
 // the next process finds it from the approval, see Config.Started.
@@ -100,7 +99,6 @@ type Request struct {
 	Run           Run
 	RememberLabel string
 	Remember      func()
-	Once          bool
 }
 
 // Approval is one action waiting for the user, as it stands on disk: the
@@ -226,7 +224,7 @@ func (s *Service) Await(ctx context.Context, req Request, wait time.Duration) (s
 	expiry.Stop()
 	stop()
 	bridge.End()
-	if decided && decision.Approved && decision.Remember && !req.Once {
+	if decided && decision.Approved && decision.Remember {
 		s.remember(req)
 	}
 	if _, ok := s.take(a.ID); !ok {
@@ -336,7 +334,6 @@ func (s *Service) park(a Approval, req Request, wait time.Duration) (*askpass.Ac
 		Command:     a.Command,
 		Dir:         a.Dir,
 		Remember:    req.RememberLabel,
-		Once:        req.Once,
 		WaitMinutes: int(wait.Round(time.Minute) / time.Minute),
 	})
 	if bridge == nil {

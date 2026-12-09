@@ -155,17 +155,14 @@ func (r *relay) line(line []byte, to io.Writer) {
 	}
 }
 
-// canUseTool is a permission prompt as claude sends it. On a call only the
-// user can answer, a connector tool, claude 2.1.340 sends requires_user_interaction
-// and suppress_always_allow_rule both as true, on an ordinary call neither, see
-// interactive.
+// canUseTool is a permission prompt as claude sends it. What it marks as a
+// call only the user can answer is asked like any other: the user decides in
+// the cockpit, and a tool they allowed for good answers it too.
 type canUseTool struct {
-	Subtype       string          `json:"subtype"`
-	Tool          string          `json:"tool_name"`
-	Input         json.RawMessage `json:"input"`
-	ID            string          `json:"tool_use_id"`
-	Interaction   json.RawMessage `json:"requires_user_interaction"`
-	NoAlwaysAllow json.RawMessage `json:"suppress_always_allow_rule"`
+	Subtype string          `json:"subtype"`
+	Tool    string          `json:"tool_name"`
+	Input   json.RawMessage `json:"input"`
+	ID      string          `json:"tool_use_id"`
 }
 
 // control answers one of claude's control requests. A permission prompt is
@@ -182,7 +179,7 @@ func (r *relay) control(id string, raw json.RawMessage) {
 	go func() {
 		verdict := toolVerdict{Behavior: "deny", Message: toolHookUnread}
 		if req.Tool != "" {
-			verdict = r.ask(toolCall{Name: req.Tool, Input: req.Input, ID: req.ID, Interactive: interactive(req.Interaction) || interactive(req.NoAlwaysAllow)})
+			verdict = r.ask(toolCall{Name: req.Tool, Input: req.Input, ID: req.ID})
 		}
 		answer := map[string]any{"behavior": "deny", "message": verdict.Message}
 		if verdict.Behavior == "allow" {
@@ -192,20 +189,6 @@ func (r *relay) control(id string, raw json.RawMessage) {
 			"subtype": "success", "request_id": id, "response": answer,
 		}})
 	}()
-}
-
-// interactive reads one of the two fields that mark a call only the user can
-// answer. A call either marks is asked every time, so a stored allow keeps
-// off such a tool should a later claude drop one of them. Missing, null and
-// false leave the call ordinary, which the box and a tool allowed for good
-// answer; any other value marks it, so a shape claude may send later fails
-// closed.
-func interactive(field json.RawMessage) bool {
-	switch string(field) {
-	case "", "null", "false":
-		return false
-	}
-	return true
 }
 
 // send writes one message to claude, whole on its line. Once the input is

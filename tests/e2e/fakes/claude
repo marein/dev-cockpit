@@ -210,9 +210,9 @@ state running
 # can_use_tool control request on standard output, the answer read off
 # standard input. The input is the one its second argument names, written the
 # way claude writes JSON, which escapes no markup; a third argument of true
-# marks the call as one only the user can answer, each time, with
-# requires_user_interaction and suppress_always_allow_rule both true, which
-# claude leaves out of an ordinary call.
+# marks the call the way claude marks a connector tool that wants the user's
+# answer, with requires_user_interaction and suppress_always_allow_rule both
+# true, which claude leaves out of an ordinary call.
 # It prints the verdict, "allowed" or "denied: <message>", or why it could not
 # ask.
 permit() {
@@ -509,9 +509,9 @@ git log --oneline --graph --decorate --all --since=2020-01-01 --author="a name n
     ;;
   # PERMIT:<tool> calls a tool that would ask, over the permission prompts of
   # standard input and output, and answers what came of it. INPUT:<kind>
-  # picks the input, see permit, INTERACTIVE marks it as a call only the user
-  # can answer. With RESTART_WAIT the cockpit is restarted while the question
-  # waits.
+  # picks the input, see permit, INTERACTIVE marks it the way claude marks a
+  # call only the user can answer. With RESTART_WAIT the cockpit is restarted
+  # while the question waits.
   *PERMIT:*)
     tool=$(printf '%s' "$prompt" | sed -n 's/.*PERMIT:\([^[:space:]]*\).*/\1/p' | head -1)
     kind=$(printf '%s' "$prompt" | sed -n 's/.*INPUT:\([^[:space:]]*\).*/\1/p' | head -1)
