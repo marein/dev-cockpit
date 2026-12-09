@@ -7,6 +7,7 @@ const { guestPage } = require("./project-share-guest");
 const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./forge-fake");
 const { baseChecks } = require("./assistant-projects-base");
 const { linkChecks } = require("./assistant-projects-links");
+const { listChecks } = require("./assistant-projects-changes-list");
 
 // The Changes of a project opened in an assistant's aside (GET
 // /assistants/projects/view?section=changes), chromium, against the fake
@@ -17,13 +18,14 @@ const { linkChecks } = require("./assistant-projects-links");
 // counts the commits since the split and the files and lines of that list
 // with the uncommitted files, and opens the project on Changes, where a
 // project on a forge has a switch to Reviews. Changes names both sides with
-// the split, counts commits, files and lines, lists the files with the
-// largest change first cut to ten and the commits newest first cut to ten,
-// each with a `Show N more files` or `Show N older commits` that unfolds the
-// rest in place (GET .../view?more=files&more=commits) and, then reading
-// `Show fewer files` or `Show fewer commits`, folds it again, kept over a
-// pull, and unfolding while a reply stays open in Reviews. The working
-// copy and a commit on disk move it live, the picked section staying. A file unfolds its diff against the base (GET
+// the split, counts commits, files and lines, lists every file with the
+// largest change first in the flat list this runner picks on every page (the
+// tree, the filter and the long list are assistant-projects-changes-list.js's)
+// and the commits newest first cut to ten with a `Show N older commits` that
+// unfolds the rest in place (GET .../view?more=commits) and, then reading
+// `Show fewer commits`, folds it again, kept over a pull, Changes listing
+// while a reply stays open in Reviews. The working copy and a commit on disk
+// move it live, the picked section staying. A file unfolds its diff against the base (GET
 // /assistants/projects/diff, drawn by @dc/inline-diff): the editor's inline
 // diff with three unchanged lines around a change and the rest folded, its
 // marks in the editor's tints, the dark scheme taken live, read again on the
@@ -37,9 +39,8 @@ const { linkChecks } = require("./assistant-projects-links");
 // a deleted one as the base had it, and `?view=compare&pair=suggested` opens
 // the compare alone on that pair. Uncommitted stands above the pair while the
 // working copy differs from HEAD, an uncommitted file in both lists: it counts
-// its files, lists them with the largest change first and their lines against
-// HEAD, unfolds its rest past ten in place (more=uncommitted) apart from the
-// pair's, unfolds a file's diff against HEAD (list=uncommitted), opens the
+// its files, lists them all with the largest change first and their lines
+// against HEAD, unfolds a file's diff against HEAD (list=uncommitted), opens the
 // editor's commit view on the file's diff against HEAD (?view=commit&file=),
 // a deleted one read only as HEAD has it, a staged rename against its old
 // path, and is gone once everything is committed. A project without a forge shows Changes
@@ -57,7 +58,8 @@ const { linkChecks } = require("./assistant-projects-links");
 // develop before main, which origin/HEAD names, live; a new default main
 // moves them back, a default that is no branch here leaves them on main.
 // The base picked in Changes is assistant-projects-base.js's, a commit
-// opening the editor assistant-projects-links.js's.
+// opening the editor assistant-projects-links.js's, the tree, the filter and a
+// list of three thousand files assistant-projects-changes-list.js's.
 //
 // Instance like assistant-projects-reviews.js's: tests/e2e/fakes first on
 // PATH, a scratch HOME, its --projects-dir mounted into the runner at the
@@ -108,8 +110,12 @@ async function newCoder(page, dir, name) {
   return made.id;
 }
 
+// openPage leaves the page before it drops the places, so a save of an aside
+// still standing there cannot land after the drop and open a project.
 async function openPage(p, url) {
+  await p.goto(`${new URL(url).origin}/health`, { waitUntil: "domcontentloaded" });
   await L.forgetPlaces(p);
+  await p.evaluate(() => ["", "dc-guest:"].forEach((head) => localStorage.setItem(`${head}dc-assistant-changes-grouped`, "0"))).catch(() => {});
   await p.goto(url, { waitUntil: "domcontentloaded" });
   await L.dismissUpdate(p);
   await p.waitForSelector(`${PANE} [data-assistant-body]`, { state: "attached", timeout: 15000 });
@@ -154,18 +160,14 @@ const view = (p) => p.evaluate((pane) => {
     base: text(changes?.querySelector("[data-assistant-changes-base]")),
     heads: [...(changes?.querySelectorAll("h3, h4") || [])].filter(shown).map((h) => [...h.childNodes].map((n) => n.textContent.trim()).filter(Boolean).join(" ")),
     files: rows("files"),
-    more: label(changes?.querySelector('[data-assistant-changed-more="files"]')),
-    moreOpen: changes?.querySelector('[data-assistant-changed-more="files"]')?.getAttribute("aria-expanded") || "",
     uncommittedShown: shown(top),
     above: shown(top) && shown(base) && top.getBoundingClientRect().bottom <= base.getBoundingClientRect().top,
     uncommitted: rows("uncommitted"),
-    moreUncommitted: label(changes?.querySelector('[data-assistant-changed-more="uncommitted"]')),
-    moreUncommittedOpen: changes?.querySelector('[data-assistant-changed-more="uncommitted"]')?.getAttribute("aria-expanded") || "",
     commits: [...(changes?.querySelectorAll("[data-assistant-changes-commit]") || [])].filter(shown).map((row) => text(row)),
     older: label(changes?.querySelector("[data-assistant-changes-older]")),
     olderOpen: changes?.querySelector("[data-assistant-changes-older]")?.getAttribute("aria-expanded") || "",
     none: text(changes?.querySelector("[data-assistant-changed-none]")),
-    controls: root ? [...root.querySelectorAll("button, form, textarea, input")].filter((el) => !el.matches("[data-assistant-project-back], [data-assistant-project-switch], [data-assistant-project-resolved-toggle], [data-assistant-changed-toggle], [data-assistant-changed-more], [data-assistant-changes-older]")).length : 0,
+    controls: root ? [...root.querySelectorAll("button, form, textarea, input")].filter((el) => !el.matches("[data-assistant-project-back], [data-assistant-project-switch], [data-assistant-project-resolved-toggle], [data-assistant-changed-toggle], [data-assistant-changes-older], [data-assistant-changes-filter], [data-assistant-changes-filter-clear], [data-assistant-changes-group], [data-editor-commit-fold], [data-editor-commit-show-more]")).length : 0,
     width: window.innerWidth,
   };
 }, PANE);
@@ -231,14 +233,6 @@ async function unfold(p, file, list = "files") {
   await p.click(`${rowOf(file, list)} [data-assistant-changed-toggle]`);
 }
 
-// moreFiles unfolds or folds the files of a list past the first ten and
-// waits until the rows stand as asked.
-async function moreFiles(p, open, count, list = "files") {
-  await p.click(`${PANE} [data-assistant-changed-more="${list}"]`);
-  const rest = list === "files" ? (w) => [w.moreOpen, w.files.length] : (w) => [w.moreUncommittedOpen, w.uncommitted.length];
-  return until(p, (w) => rest(w)[0] === String(open) && rest(w)[1] === count, `the rest of ${list} did not ${open ? "unfold" : "fold"} to ${count} rows`);
-}
-
 async function openChanges(p, name) {
   await p.click(`${PANE} [data-assistant-project="${name}"] [data-assistant-project-changes]`);
   return until(p, (v) => v.open && !v.cards && v.name === name && v.changes, `${name} did not open on its changes`);
@@ -257,6 +251,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
   let linkId = "";
   let guest = null;
   let guestBase = "";
+  let dropList = null;
   const editorURL = (file) => `/projects/${REPO}/editor?file=${encodeURIComponent(file)}&view=compare`;
   const commitURL = (file) => `/projects/${REPO}/editor?file=${encodeURIComponent(file)}&view=commit`;
   const counted = (base) => {
@@ -346,18 +341,14 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       assert(v.base === `from main to Working copy since the split at ${split.slice(0, 7)}`, `the pair reads ${v.base}`);
       assert(v.counts === "12 commits, 14 files, +88 added, −30 removed", `the counts read ${v.counts}`);
       assert(JSON.stringify(v.heads) === JSON.stringify(["Uncommitted 2 against HEAD", "Commits 12"]), `the headings read ${JSON.stringify(v.heads)}`);
-      const order = ["src/big.txt", "src/drop.txt", "src/f9.txt", "src/f8.txt", "src/f7.txt", "src/f6.txt", "src/f5.txt", "src/f4.txt", "src/f3.txt", "src/f2.txt"];
+      const order = ["src/big.txt", "src/drop.txt", "src/f9.txt", "src/f8.txt", "src/f7.txt", "src/f6.txt", "src/f5.txt", "src/f4.txt", "src/f3.txt", "src/f2.txt", "src/new.txt", "src/f1.txt", "src/keep.txt", "src/moved.txt"];
       assert(JSON.stringify(v.files.map((f) => f.path)) === JSON.stringify(order), `the files read ${JSON.stringify(v.files.map((f) => f.path))}`);
       assert(v.files[0].mark === "A" && v.files[0].lines === "+40 −0" && v.files[1].mark === "D" && v.files[1].lines === "+0 −30", `the largest rows read ${JSON.stringify(v.files.slice(0, 2))}`);
-      assert(v.files.every((f) => f.dir === "src" && f.href === editorURL(f.path)), `the rows ${JSON.stringify(v.files)}`);
-      assert(v.more === "Show 4 more files" && v.moreOpen === "false", `the rest of the files reads ${v.more} ${v.moreOpen}`);
+      assert(v.files.slice(0, 13).every((f) => f.dir === "src"), `the rows ${JSON.stringify(v.files)}`);
       if (SHOTS_DIR) await page.screenshot({ path: path.join(SHOTS_DIR, "assistant-projects-changes-desktop.png") });
-      const all = await moreFiles(page, true, 14);
-      assert(JSON.stringify(all.files.slice(10).map((f) => `${f.mark} ${f.path} ${f.lines}`)) === JSON.stringify(["U src/new.txt +2 −0", "A src/f1.txt +1 −0", "M src/keep.txt +1 −0", "R src/moved.txt +0 −0"]) && all.more === "Show fewer files",
-        `the unfolded rest reads ${JSON.stringify(all.files.slice(10))}`);
-      assert(all.files.find((f) => f.path === "src/moved.txt").dir === "src/old.txt → src/moved.txt", `the rename reads ${JSON.stringify(all.files.slice(-1))}`);
-      const folded = await moreFiles(page, false, 10);
-      assert(folded.more === "Show 4 more files", `the folded rest of the files reads ${folded.more}`);
+      assert(JSON.stringify(v.files.slice(10).map((f) => `${f.mark} ${f.path} ${f.lines}`)) === JSON.stringify(["U src/new.txt +2 −0", "A src/f1.txt +1 −0", "M src/keep.txt +1 −0", "R src/moved.txt +0 −0"]),
+        `the last rows read ${JSON.stringify(v.files.slice(10))}`);
+      assert(v.files.find((f) => f.path === "src/moved.txt").dir === "src/old.txt → src/moved.txt", `the rename reads ${JSON.stringify(v.files.slice(-1))}`);
       assert(v.commits.length === 10 && /^\w{7} Move the old file e2e · (just now|\d+m ago)$/.test(v.commits[0]) && v.commits[9].includes("Add f2") && v.older === "Show 2 older commits" && v.olderOpen === "false", `the commits read ${JSON.stringify(v.commits)} ${v.older}`);
       await page.click(`${PANE} [data-assistant-changes-older]`);
       const older = await until(page, (w) => w.commits.length === 12, "the older commits did not unfold");
@@ -381,10 +372,9 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
     await run("the working copy and a commit on disk move Changes live, the unfolded rest and the picked section stay", async () => {
       await page.evaluate(() => { window.__noReload = 1; });
       await openChanges(page, REPO);
-      await moreFiles(page, true, 14);
       fs.writeFileSync(path.join(repoDir, "src/live.txt"), "live\n");
       let v = await until(page, (w) => w.changes && w.counts === "12 commits, 15 files, +89 added, −30 removed", "the new file did not reach Changes", 45000);
-      assert(v.moreOpen === "true" && v.files.length === 15 && v.files.some((f) => f.path === "src/live.txt" && f.mark === "U"), `the unfolded rest after a pull reads ${JSON.stringify(v.files.map((f) => f.path))}`);
+      assert(v.files.length === 15 && v.files.some((f) => f.path === "src/live.txt" && f.mark === "U"), `the list after a pull reads ${JSON.stringify(v.files.map((f) => f.path))}`);
       git(repoDir, "add", "--", "src/live.txt");
       git(repoDir, "commit", "-q", "-m", "Commit the live file");
       v = await until(page, (w) => w.changes && w.counts === "13 commits, 15 files, +89 added, −30 removed", "the commit did not reach Changes", 45000);
@@ -408,7 +398,6 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       await openPage(page, `${BASE}/assistants/${owner}`);
       await page.evaluate(() => { window.__noReload = 1; });
       await openChanges(page, REPO);
-      await moreFiles(page, true, 15);
       const long = path.join(repoDir, "src/long.txt");
       const before = fs.readFileSync(long, "utf8");
       const extra = ["src/blob.bin", "src/many.txt", "src/large.txt", "src/live3.txt"].map((f) => path.join(repoDir, f));
@@ -448,12 +437,6 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
         await unfold(page, "src/keep.txt");
         d = await untilDiff(page, "src/keep.txt", (x) => x.drawn, "the uncommitted file's diff in the rest was not drawn");
         assert(JSON.stringify(d.added) === JSON.stringify(["keep 4"]), `the uncommitted file reads ${JSON.stringify(d)}`);
-        await moreFiles(page, false, 10);
-        d = await diff(page, "src/keep.txt");
-        assert(!d.row && !d.drawn, `the folded rest still shows its diff: ${JSON.stringify(d)}`);
-        await moreFiles(page, true, 17);
-        d = await untilDiff(page, "src/keep.txt", (x) => x.row, "the rest did not unfold again");
-        assert(!d.open && !d.drawn && d.expanded === "false", `a diff in the rest stayed open over its fold: ${JSON.stringify(d)}`);
         const limits = await post(page, "/settings/editor/git", { diff_max_lines: "300", diff_max_kib: "200" });
         assert(limits.ok, `the diff limits answered ${limits.status}`);
         fs.writeFileSync(extra[0], Buffer.from([0x62, 0, 0x6c, 0x6f, 0x62, 10]));
@@ -495,7 +478,6 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       await page.waitForSelector(`.editor-tab.active[data-path="${deleted}"]`, { timeout: 15000 });
       await openPage(page, `${BASE}/assistants/${owner}`);
       await openChanges(page, REPO);
-      await moreFiles(page, true, 15);
       await unfold(page, "src/new.txt");
       await page.click(`${rowOf("src/new.txt")} [data-assistant-changed-open]`);
       await page.waitForSelector('.editor-tab.active[data-path="src/new.txt"]', { timeout: 15000 });
@@ -515,7 +497,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       await page.evaluate(() => { window.__noReload = 1; });
       let v = await openChanges(page, REPO);
       assert(v.uncommittedShown && v.above, `Uncommitted does not stand above the pair: ${JSON.stringify(v)}`);
-      assert(JSON.stringify(v.uncommitted.map((f) => `${f.mark} ${f.path} ${f.lines} ${f.href}`)) === JSON.stringify([`U src/new.txt +2 −0 ${commitURL("src/new.txt")}`, `M src/keep.txt +1 −0 ${commitURL("src/keep.txt")}`]), `Uncommitted reads ${JSON.stringify(v.uncommitted)}`);
+      assert(JSON.stringify(v.uncommitted.map((f) => `${f.mark} ${f.path} ${f.lines}`)) === JSON.stringify(["U src/new.txt +2 −0", "M src/keep.txt +1 −0"]), `Uncommitted reads ${JSON.stringify(v.uncommitted)}`);
       const f9 = path.join(repoDir, "src/f9.txt");
       const f9Before = fs.readFileSync(f9, "utf8");
       const extra = Array.from({ length: 10 }, (_, i) => path.join(repoDir, `src/u${String(i + 1).padStart(2, "0")}.txt`));
@@ -556,11 +538,8 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
         await page.evaluate(() => { window.__noReload = 1; });
         await openChanges(page, REPO);
         for (const [i, file] of extra.entries()) fs.writeFileSync(file, lines(i + 3, "u"));
-        v = await until(page, (w) => w.uncommitted.length === 10 && w.moreUncommitted === "Show 4 more files", "Uncommitted did not fold its rest", 45000);
-        assert(v.moreUncommittedOpen === "false" && v.moreOpen === "false", `the folds read ${v.moreUncommittedOpen} ${v.moreOpen}`);
-        v = await moreFiles(page, true, 14, "uncommitted");
-        assert(v.moreOpen === "false" && v.files.length === 10 && v.uncommitted.some((f) => f.path === "src/keep.txt"), `unfolding Uncommitted unfolded the pair: ${JSON.stringify(v)}`);
-        await moreFiles(page, false, 10, "uncommitted");
+        v = await until(page, (w) => w.uncommitted.length === 14, "Uncommitted did not list its fourteen files", 45000);
+        assert(v.uncommitted.some((f) => f.path === "src/keep.txt") && v.uncommitted.every((f) => f.dir === "src"), `Uncommitted reads ${JSON.stringify(v.uncommitted)}`);
         assert(await page.evaluate(() => window.__noReload === 1), "the page reloaded");
       } finally {
         fs.writeFileSync(f9, f9Before);
@@ -584,7 +563,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       assert(await page.evaluate(() => window.__noReload === 1), "the page reloaded");
     });
 
-    await run("a reply open in Reviews leaves a rest unfolding, a link draws no diff, a staged rename opens the editor on its old path", async () => {
+    await run("a reply open in Reviews leaves Changes listing, a link draws no diff, a staged rename opens the editor on its old path", async () => {
       await page.setViewportSize({ width: 1360, height: 900 });
       await openPage(page, `${BASE}/assistants/${owner}`);
       await page.evaluate(() => { window.__noReload = 1; });
@@ -595,13 +574,11 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       await page.click(`${thread} [data-line-thread-reply-open]`);
       await page.fill(`${thread} [data-line-thread-reply-text]`, "Held words");
       await page.click(`${PANE} [data-assistant-project-switch="changes"]`);
-      await until(page, (w) => !w.reviews && w.changes, "the switch did not show Changes");
-      await moreFiles(page, true, 15);
+      await until(page, (w) => !w.reviews && w.changes && w.files.length === 15, "the switch did not show Changes with its files");
       await page.click(`${PANE} [data-assistant-project-switch="reviews"]`);
       assert(await page.inputValue(`${thread} [data-line-thread-reply-text]`) === "Held words", "the reply lost its words");
       await page.click(`${thread} [data-line-thread-reply-cancel]`);
       await page.click(`${PANE} [data-assistant-project-switch="changes"]`);
-      await moreFiles(page, false, 10);
       const link = path.join(repoDir, "src/link");
       const f7 = path.join(repoDir, "src/f7.txt");
       try {
@@ -610,7 +587,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
         await unfold(page, "src/link", "uncommitted");
         let d = await untilDiff(page, "src/link", (x) => x.open && x.note, "the link shows no line", 30000, "uncommitted");
         assert(d.note === "Not a regular file, no diff." && !d.drawn, `the link reads ${JSON.stringify(d)}`);
-        await moreFiles(page, true, 16);
+        await until(page, (w) => w.files.some((f) => f.path === "src/link"), "the link did not reach the pair's list");
         await unfold(page, "src/link");
         d = await untilDiff(page, "src/link", (x) => x.open && x.note, "the link in the pair shows no line");
         assert(d.note === "Not a regular file, no diff." && !d.drawn, `the link in the pair reads ${JSON.stringify(d)}`);
@@ -641,7 +618,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       const v = await openChanges(page, PLAIN);
       assert(v.switch === "reviews,changes*" && !v.reviews, `the plain project offers ${v.switch}, Reviews shown ${v.reviews}`);
       assert(v.base === "from main~1 to Working copy" && v.counts === "1 commit, 1 file, +1 added, −0 removed", `the plain project reads ${v.base} ${v.counts}`);
-      assert(v.files.length === 1 && v.files[0].path === "a.txt" && v.files[0].dir === "" && !v.more && v.commits.length === 1 && !v.older, `the plain lists read ${JSON.stringify(v)}`);
+      assert(v.files.length === 1 && v.files[0].path === "a.txt" && v.files[0].dir === "" && v.commits.length === 1 && !v.older, `the plain lists read ${JSON.stringify(v)}`);
       await page.click(`${PANE} [data-assistant-project-switch="reviews"]`);
       const r = await until(page, (w) => w.reviews && !w.changes && w.switch === "reviews*,changes", "the switch did not show the plain project's Reviews");
       assert(r.reviewsNone === "No comment." && r.field, `the plain project's Reviews read ${r.reviewsNone}, field shown ${r.field}`);
@@ -666,9 +643,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       await mp.tap("[data-assistant-watching-button]");
       await mp.waitForSelector(`#assistant-aside.show [data-assistant-project="${REPO}"] [data-assistant-project-changes]`, { state: "visible", timeout: 10000 });
       await mp.tap(`${PANE} [data-assistant-project="${REPO}"] [data-assistant-project-changes]`);
-      await until(mp, (w) => w.open && w.changes && w.files.length === 10, "the phone's sheet did not open Changes");
-      await mp.tap(`${PANE} [data-assistant-changed-more="files"]`);
-      const v = await until(mp, (w) => w.moreOpen === "true" && w.files.length === 15, "the phone's sheet did not unfold the rest");
+      const v = await until(mp, (w) => w.open && w.changes && w.files.length === 15, "the phone's sheet did not open Changes");
       assert(v.uncommittedShown && v.above && v.uncommitted.length === 2, `the phone's Uncommitted reads ${JSON.stringify(v)}`);
       assert([...v.files, ...v.uncommitted].every((f) => f.right <= v.width), `a row sticks out of the phone: ${JSON.stringify([...v.files, ...v.uncommitted].map((f) => f.right))} at ${v.width}`);
       if (SHOTS_DIR) await mp.screenshot({ path: path.join(SHOTS_DIR, "assistant-projects-changes-phone.png") });
@@ -697,19 +672,17 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       const gp = guest.page;
       await openPage(gp, `${BASE}${base}/assistants/${owner}`);
       const granted = await openChanges(gp, REPO);
-      assert(granted.controls === 0 && granted.files.length === 10, `the guest's view offers ${JSON.stringify(granted)}`);
-      assert(granted.uncommitted.length === 2 && granted.uncommitted.every((f) => f.href === `${base}${commitURL(f.path)}`), `the guest's uncommitted rows lead to ${JSON.stringify(granted.uncommitted)}`);
+      assert(granted.controls === 0 && granted.files.length === 15, `the guest's view offers ${JSON.stringify(granted)}`);
+      assert(granted.uncommitted.length === 2, `the guest's uncommitted rows read ${JSON.stringify(granted.uncommitted)}`);
       await unfold(gp, "src/keep.txt", "uncommitted");
       const head = await untilDiff(gp, "src/keep.txt", (x) => x.drawn, "the guest's uncommitted diff was not drawn", 30000, "uncommitted");
       assert(JSON.stringify(head.added) === JSON.stringify(["keep 4"]) && head.href === `${base}${commitURL("src/keep.txt")}`, `the guest's uncommitted diff reads ${JSON.stringify(head)}`);
-      const unfolded = await moreFiles(gp, true, 15);
-      assert(unfolded.files.every((f) => f.href === `${base}${editorURL(f.path)}`), `the guest's rows lead to ${JSON.stringify(unfolded.files.map((f) => f.href))}`);
       await unfold(gp, "src/keep.txt");
       const mine = await untilDiff(gp, "src/keep.txt", (x) => x.drawn, "the guest's diff was not drawn");
       assert(JSON.stringify(mine.added) === JSON.stringify(["keep 4"]) && mine.href === `${base}${editorURL("src/keep.txt")}`, `the guest's diff reads ${JSON.stringify(mine)}`);
       await gp.click(`${PANE} [data-assistant-project-back]`);
       const off = await openChanges(gp, PLAIN);
-      assert(off.controls === 0 && off.files.length === 1 && off.files.every((f) => !f.href) && !off.uncommittedShown, `the guest's view off the link reads ${JSON.stringify(off)}`);
+      assert(off.controls === 0 && off.files.length === 1 && !off.uncommittedShown, `the guest's view off the link reads ${JSON.stringify(off)}`);
       await unfold(gp, "a.txt");
       const theirs = await untilDiff(gp, "a.txt", (x) => x.drawn, "the guest's diff off the link was not drawn");
       assert(JSON.stringify(theirs.added) === JSON.stringify(["b"]) && !theirs.href, `the guest's diff off the link reads ${JSON.stringify(theirs)}`);
@@ -786,7 +759,9 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
 
     await baseChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, TAG, repoDir, git, owner, openPage, openChanges, until, view, counted, unfold, untilDiff });
     await linkChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, PLAIN, TAG, repoDir, git, owner, openPage, openChanges });
+    dropList = await listChecks({ run, page, mobilePage, guestOf: () => guest && { page: guest.page, base: guestBase }, PANE, TAG, git, owner, newCoder, postJSON, coders, openChanges });
   } finally {
+    if (dropList) await dropList();
     if (guest) await guest.ctx.close().catch(() => {});
     if (linkId) await post(page, `/settings/sharing/${linkId}`, { form: "revoke" }).catch(() => {});
     for (const id of coders) await post(page, `/coders/${id}/delete`, {}).catch(() => {});

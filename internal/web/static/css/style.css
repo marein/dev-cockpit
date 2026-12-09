@@ -1883,6 +1883,11 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
 .editor-commit-foot {
   flex: 0 1 auto;
 }
+/* A block of change rows (@dc/editor-changes) paints on its own, so a row
+   that comes or goes moves the blocks below it and not each of their rows. */
+[data-editor-commit-block] {
+  contain: paint;
+}
 .editor-commit-row {
   display: flex;
   align-items: flex-start;

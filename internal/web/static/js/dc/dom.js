@@ -233,3 +233,19 @@ export function swapKeepingFolds(node, html, doc) {
   });
   shownFolds.set(node, { doc, folds });
 }
+
+// takeAttributes gives node the attributes fresh carries, and only those.
+export function takeAttributes(node, fresh) {
+  for (const { name } of [...node.attributes]) if (!fresh.hasAttribute(name)) node.removeAttribute(name);
+  for (const { name, value } of fresh.attributes) if (node.getAttribute(name) !== value) node.setAttribute(name, value);
+}
+
+// takeOver makes node show what the parsed fresh shows and keeps its place.
+// Chromium styles everything under an element again once one of its
+// children is inserted or removed anywhere but at its end, Tabler's
+// universal sibling rules ask for it, so a node swapped among long siblings
+// costs all of them, one that takes over costs what it holds.
+export function takeOver(node, fresh) {
+  takeAttributes(node, fresh);
+  node.replaceChildren(...fresh.childNodes);
+}

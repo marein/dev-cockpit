@@ -9,27 +9,42 @@ import (
 
 // A list of Changes git's output cap cut ends saying so, with the editor's
 // compare on the pair where the reader may go there, files and commits alike.
+// A list of files carries them for the page to list, as they came, the row
+// and the fold it makes of each, the fold with the editor where the reader
+// may go there.
 func TestAChangesListGitCutEndsSayingSo(t *testing.T) {
-	files := []AssistantChangedFile{{Path: "a.txt", Status: "M", Added: 2}, {Path: "b.txt", Status: "A", Added: 1}}
 	commits := []AssistantCommit{{Short: "1111111", Subject: "one"}, {Short: "2222222", Subject: "two"}}
 	changes := AssistantProjectChanges{
+		Owner:      "a1",
 		Project:    "app",
 		Since:      AssistantProjectSince{Read: true, From: "main", Commits: 3, Changed: 2, Added: 3},
-		Files:      NewAssistantFileList("a1", "app", ChangesFiles, files, 1, true, true, "/projects/app/editor?pair=suggested&view=compare"),
+		Files:      AssistantFileList{Owner: "a1", Project: "app", List: ChangesFiles, Count: 2, Truncated: true, Version: "v1", Data: `[{"path":"a\u003c/script\u003e.txt","status":"M","added":2,"removed":0}]`, FileURL: "/projects/app/editor?view=compare", URL: "/projects/app/editor?pair=suggested&view=compare"},
 		Commits:    NewAssistantRows(commits, 3, 1, true, true),
 		LogRead:    true,
 		CompareURL: "/projects/app/editor?pair=suggested&view=compare",
 	}
 	html := renderPart(t, "assistant_project_changes.gohtml", changes)
-	if strings.Count(html, "data-assistant-changes-cut>") != 2 || strings.Count(html, `<a class="btn btn-sm" href="/projects/app/editor?pair=suggested&amp;view=compare" data-file-link data-assistant-changes-compare>`) != 2 {
+	if strings.Count(html, "data-assistant-changes-cut>") != 2 || strings.Count(html, `<a class="btn btn-sm" href="/projects/app/editor?pair=suggested&amp;view=compare" data-file-link data-assistant-changed-open>`) != 0 || strings.Count(html, `<a class="btn btn-sm" href="/projects/app/editor?pair=suggested&amp;view=compare" data-file-link data-assistant-changes-compare>`) != 2 {
 		t.Fatalf("the cut lists do not end saying so with the editor's compare:\n%s", html)
 	}
-	if !strings.Contains(html, `data-assistant-changed-more="files"><span data-fold-shut>Show 1 more file</span>`) || !strings.Contains(html, "data-assistant-changes-older><span data-fold-shut>Show 2 older commits</span>") {
-		t.Fatalf("the rows past the first do not count the whole list:\n%s", html)
+	for _, want := range []string{
+		`<div data-assistant-changes-list="files" data-version="v1" data-fold-prefix="` + changes.Files.FoldPrefix() + `" data-file-url="/projects/app/editor?view=compare">`,
+		`<script type="application/json" data-assistant-changes-data>[{"path":"a\u003c/script\u003e.txt","status":"M","added":2,"removed":0}]</script>`,
+		`<template data-assistant-changed-row>`,
+		`<a class="btn btn-sm" data-file-link data-assistant-changed-open>`,
+		"data-assistant-changes-older><span data-fold-shut>Show 2 older commits</span>",
+	} {
+		if !strings.Contains(html, want) {
+			t.Fatalf("Changes lacks %s:\n%s", want, html)
+		}
 	}
-	changes.CompareURL, changes.Files.URL = "", ""
-	if html := renderPart(t, "assistant_project_changes.gohtml", changes); strings.Count(html, "data-assistant-changes-cut>") != 2 || strings.Contains(html, "data-assistant-changes-compare") {
+	changes.CompareURL, changes.Files.URL, changes.Files.FileURL, changes.Files.Data = "", "", "", ""
+	html = renderPart(t, "assistant_project_changes.gohtml", changes)
+	if strings.Count(html, "data-assistant-changes-cut>") != 2 || strings.Contains(html, "data-assistant-changes-compare") || strings.Contains(html, "data-assistant-changed-open") || strings.Contains(html, "data-file-url") {
 		t.Fatalf("a guest off the link is led into the editor:\n%s", html)
+	}
+	if strings.Contains(html, "data-assistant-changes-data") || !strings.Contains(html, `data-version="v1"`) {
+		t.Fatalf("a list the page holds carries its files again:\n%s", html)
 	}
 }
 
@@ -110,14 +125,13 @@ func TestACardsJobRowsResumeForTheOwnerAlone(t *testing.T) {
 func TestAsideIDsCarryTheAssistant(t *testing.T) {
 	ids := func(owner string) []string {
 		card := AssistantProjectCard{Owner: owner, Name: "app"}
-		list := NewAssistantFileList(owner, "app", ChangesFiles, nil, 1, false, false, "")
 		return []string{
 			card.FoldID(),
 			AssistantProjectView{Card: card}.PaneID(),
 			AssistantProjectReviews{Owner: owner, Project: "app"}.ResolvedFold(),
 			AssistantProjectChanges{Owner: owner, Project: "app"}.CommitsFold(),
-			list.Fold(),
-			AssistantChangedFile{Owner: owner, List: ChangesFiles, Path: "a.txt"}.Fold(),
+			AssistantFileList{Owner: owner, Project: "app", List: ChangesFiles}.FoldPrefix(),
+			AssistantFileList{Owner: owner, Project: "app", List: ChangesUncommitted}.FoldPrefix(),
 		}
 	}
 	a, again, b := ids("a1"), ids("a1"), ids("a2")

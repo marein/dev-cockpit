@@ -95,7 +95,7 @@ const comment = async (page, line, text, lineText) => (await postJSON(page, `/pr
 const stored = (page) => page.evaluate(async (name) => (await (await fetch(`/projects/${name}/editor/comments`)).json()).comments || [], REPO);
 
 async function openPage(p, url) {
-  await L.forgetPlaces(p);
+  await p.goto(`${new URL(url).origin}/health`, { waitUntil: "domcontentloaded" }).then(() => L.forgetPlaces(p));
   await p.goto(url, { waitUntil: "domcontentloaded" });
   await L.dismissUpdate(p);
   await p.waitForSelector(`${PANE} [data-assistant-body]`, { state: "attached", timeout: 15000 });
@@ -597,7 +597,7 @@ L.runFeature("assistant-projects-diff-comments", async ({ browser, page, run, mo
       await sleep(400);
       const after = await diff(gp, FILE);
       assert(!block(after, 19), `the guest got a field: ${JSON.stringify(after.blocks)}`);
-      const controls = await gp.evaluate((pane) => [...document.querySelectorAll(`${pane} [data-assistant-diff] button, ${pane} [data-assistant-diff] textarea, ${pane} [data-assistant-diff] form, ${pane} template`)].length, PANE);
+      const controls = await gp.evaluate((pane) => [...document.querySelectorAll(`${pane} [data-assistant-diff] button, ${pane} [data-assistant-diff] textarea, ${pane} [data-assistant-diff] form, ${pane} template[data-assistant-diff-comment]`)].length, PANE);
       assert(controls === 0, `the guest's diff carries ${controls} controls`);
     });
 

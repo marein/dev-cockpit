@@ -1,4 +1,4 @@
-import { syncAnimations } from "@dc/dom";
+import { syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { getText, postForm, postJSON, ensureOk } from "@dc/http";
 import { confirmForm } from "@dc/dialog";
@@ -8,6 +8,7 @@ import { retryPipeline } from "@dc/project-actions";
 import * as assistantActions from "@dc/assistant-actions";
 import { assistantPlace, keepPlaces, unfold } from "@dc/assistant-place";
 import { projectThreads } from "@dc/assistant-project-threads";
+import { changeLists } from "@dc/assistant-changes";
 import { wireBasePicker } from "@dc/compare-base";
 import { renameAssistant } from "@dc/rename";
 import { RowDrag } from "@dc/rowdrag";
@@ -16,10 +17,10 @@ import { notifyError } from "@dc/toast";
 const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not([hidden])";
 
 // A self-refreshing assistant list: the projects and the steered jobs of an
-// assistant, the assistants in the list column, and the memory. The list swaps
-// its [data-assistant-body] on the assistant event, so a check that finished
-// or an assistant that answered elsewhere changes what is on screen without
-// anybody pulling on a timer, and an action acts in place. With the history
+// assistant, the assistants in the list column, and the memory. The list
+// renews its [data-assistant-body] in place on the assistant event, so a
+// check that finished or an assistant that answered elsewhere changes what is
+// on screen without anybody pulling on a timer, and an action acts in place. With the history
 // attribute the rows carry a context menu (right click, long press, and the
 // kebab button) for what a row does not need a page for; with the memory
 // attribute a row edits in place.
@@ -86,6 +87,7 @@ class AssistantList extends HTMLElement {
       this.place = assistantPlace(this, {
         older: () => this.foldOlder(true),
         project: (back) => this.openProject(back.name, back.section, back),
+        lists: this.changes && (() => this.changes.state()),
       });
     }
   }
@@ -93,7 +95,9 @@ class AssistantList extends HTMLElement {
   // The cards show git state, and git publishes what moves in a working copy
   // only while somebody watches the project. The list watches its projects
   // while it is on screen and catches up once it is back, the window may have
-  // lapsed meanwhile. Opening the sheet pulls already, see connectedCallback.
+  // lapsed meanwhile, and so may the aside's sheet below xl, which pulls the
+  // cards and the open project once it shows. Opening the list column's sheet
+  // pulls already, see connectedCallback.
   // What the forge poller read and the line comments move a card by their
   // own signals, Retry is the project row's run of the failed jobs again. A
   // failed pipeline brings a folded card up, so a folded project's forge
@@ -116,6 +120,8 @@ class AssistantList extends HTMLElement {
       hold: () => { this.viewDirty = true; },
       resume: () => { if (this.viewDirty) void this.refreshView(); },
     });
+    this.changes = changeLists({ signal, drawn: () => void this.threads.draw(), moved: () => this.place?.save(), scroller: () => this.scroller() });
+    if (this.openProjectName()) this.changes.mount(this.viewBox());
     wireBasePicker(this, { signal, landed: () => void this.refreshView() });
     const pull = (folded) => (event) => {
       const name = event.detail?.project;
@@ -166,12 +172,16 @@ class AssistantList extends HTMLElement {
     }, { signal });
     const back = (pull) => {
       if (!this.watchLapsed || !this.onScreen()) return;
-      if (pull) void this.refresh();
+      if (pull) {
+        void this.refresh();
+        void this.refreshView();
+      }
       void this.renewWatch();
     };
     document.addEventListener("visibilitychange", () => back(true), { signal });
     document.addEventListener("shown.bs.tab", () => back(true), { signal });
     this.sheet?.addEventListener("shown.bs.offcanvas", () => back(false), { signal });
+    this.closest(".offcanvas-xl")?.addEventListener("shown.bs.offcanvas", () => back(true), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
     if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
       void this.refresh();
@@ -203,11 +213,12 @@ class AssistantList extends HTMLElement {
     return document.scrollingElement;
   }
 
-  async pullView(name, section, more = "") {
+  async pullView(name, section, more = "", have = []) {
     const url = new URL(this.getAttribute("view-url"), window.location.href);
     url.searchParams.set("project", name);
     if (section) url.searchParams.set("section", section);
     for (const list of more.split(" ").filter(Boolean)) url.searchParams.append("more", list);
+    for (const list of have) url.searchParams.append("have", list);
     const holder = document.createElement("div");
     holder.innerHTML = await getText(url.pathname + url.search);
     const fresh = holder.querySelector("[data-assistant-project-view-body]");
@@ -222,8 +233,10 @@ class AssistantList extends HTMLElement {
   // place put back (back) opens the view as the reader left it, the lists
   // and rows unfolded and the diffs drawn, with the scroll the cards had,
   // and a project gone since stays quietly shut. It answers whether the
-  // view stands. The tabs share the aside's scroller, a list that is not the
-  // open tab leaves it to the one that is.
+  // view stands, once the batches put back grew as far as the aside's
+  // scroll (back.scroll) reaches, the rest grows on below. The tabs share
+  // the aside's scroller, a list that is not the open tab leaves it to the
+  // one that is.
   async openProject(name, section, back = null) {
     const view = this.viewBox();
     if (!view || !name || this.opening) return false;
@@ -246,12 +259,17 @@ class AssistantList extends HTMLElement {
     view.dataset.more = back ? [...fresh.querySelectorAll("[data-assistant-rest].show")].map((fold) => fold.dataset.assistantRest).sort().join(" ") : "";
     if (back) unfold(fresh, back.folds);
     this.threads.reset();
+    this.changes.reset();
     view.replaceChildren(fresh);
     list.hidden = true;
     view.hidden = false;
+    this.changes.mount(fresh, back ? back.folds : [], back?.lists);
     if (this.classList.contains("active")) scroller.scrollTop = 0;
     this.place?.save();
-    if (back) await this.threads.draw();
+    if (back) {
+      await this.changes.ready(() => !this.classList.contains("active") || scroller.scrollHeight - scroller.clientHeight >= (back.scroll || 0));
+      await this.threads.draw();
+    }
     return true;
   }
 
@@ -261,6 +279,7 @@ class AssistantList extends HTMLElement {
     if (!view || view.hidden) return;
     view.hidden = true;
     this.threads.reset();
+    this.changes.reset();
     view.replaceChildren();
     delete view.dataset.project;
     delete view.dataset.section;
@@ -273,11 +292,12 @@ class AssistantList extends HTMLElement {
 
   // A reply or a note being edited in Reviews holds the view still: a swap
   // would take the words from under the hand. The pull it held back runs once the form
-  // closes, a rest unfolded meanwhile takes its rows alone. An open diff and
-  // the field of a new project comment go over into the swapped view with
-  // what is typed in them, the field keeping the focus the move takes. A
-  // section picked or a list unfolded or folded while a pull ran makes that
-  // pull stale, it runs again.
+  // closes, a rest unfolded meanwhile takes its rows alone. The lists of
+  // Changes stand still with their open diffs and the swapped view grows
+  // around them, the field of a new project comment goes over into it with
+  // what is typed in it, keeping the focus the move takes. A section picked
+  // or a list unfolded or folded while a pull ran makes that pull stale, it
+  // runs again.
   replying() {
     return Array.from(this.viewBox()?.querySelectorAll("[data-line-thread]") || []).some((card) => !card.closest("[data-assistant-diff]") && typingIn(card));
   }
@@ -300,7 +320,7 @@ class AssistantList extends HTMLElement {
     try {
       const section = this.viewBox()?.dataset.section || "";
       const more = this.viewBox()?.dataset.more || "";
-      const fresh = await this.pullView(name, section, more);
+      const fresh = await this.pullView(name, section, more, this.changes.have());
       const view = this.viewBox();
       if (!view || this.openProjectName() !== name) return;
       if ((view.dataset.section || "") !== section || (view.dataset.more || "") !== more) {
@@ -318,18 +338,20 @@ class AssistantList extends HTMLElement {
       const current = view.querySelector("[data-assistant-project-view-body]");
       if (current) this.keepUnfolded(current, fresh);
       const field = current?.querySelector("[data-assistant-project-comment]");
-      const typing = this.threads.recordOf(document.activeElement) || field?.contains(document.activeElement) ? document.activeElement : null;
+      const typing = this.threads.recordOf(document.activeElement) || field?.contains(document.activeElement) || this.changes.holds(document.activeElement) ? document.activeElement : null;
       const caret = typing && typeof typing.setSelectionRange === "function" ? [typing.selectionStart, typing.selectionEnd] : null;
       if (field) fresh.querySelector("[data-assistant-project-comment]")?.replaceWith(field);
-      this.threads.carry(fresh);
       view.dataset.section = fresh.dataset.section || "";
-      view.replaceChildren(fresh);
+      const body = current ? this.changes.swap(current, fresh) : fresh;
+      if (!current) view.replaceChildren(fresh);
+      this.threads.carry(body);
       void this.threads.draw();
       this.threads.sync();
       if (typing?.isConnected && document.activeElement !== typing) {
         typing.focus({ preventScroll: true });
         if (caret) typing.setSelectionRange(...caret);
       }
+      this.changes.mount(body);
       this.threads.land();
     } catch (err) {
       if (err?.status === 404 && this.openProjectName() === name) this.closeProject();
@@ -339,12 +361,12 @@ class AssistantList extends HTMLElement {
     }
   }
 
-  // A list of Changes unfolds the rows past its first ones in place: the view
-  // holds which lists stand unfolded and asks for their rest with every pull,
-  // the server renders it then. A fold that waits for its rows pulls the view
-  // once. Folded again, the diffs open in it fold too, and the next pull
-  // leaves the rows out. Both count from the tap, so a pull already out
-  // turns stale and cannot unfold the rest again.
+  // The commits of Changes unfold the rows past their first ones in place:
+  // the view holds which lists stand unfolded and asks for their rest with
+  // every pull, the server renders it then. A fold that waits for its rows
+  // pulls the view once, folded again the next pull leaves the rows out. Both
+  // count from the tap, so a pull already out turns stale and cannot unfold
+  // the rest again.
   unfoldRest(fold, open) {
     const view = this.viewBox();
     if (!view) return;
@@ -352,15 +374,7 @@ class AssistantList extends HTMLElement {
     if (open) lists.add(fold.dataset.assistantRest);
     else lists.delete(fold.dataset.assistantRest);
     view.dataset.more = [...lists].sort().join(" ");
-    if (open) {
-      if (fold.querySelector("[data-assistant-rest-wait]")) void this.refreshView();
-      return;
-    }
-    for (const inner of fold.querySelectorAll("[data-assistant-fold].show")) {
-      inner.classList.remove("show");
-      fold.querySelector(`[aria-controls="${CSS.escape(inner.id)}"]`)?.setAttribute("aria-expanded", "false");
-      this.threads.drop(inner.id, true);
-    }
+    if (open && fold.querySelector("[data-assistant-rest-wait]")) void this.refreshView();
   }
 
   onScreen() {
@@ -694,8 +708,8 @@ class AssistantList extends HTMLElement {
       if (fresh && current) {
         this.keepUnfolded(current, fresh);
         fresh.hidden = current.hidden;
-        current.replaceWith(fresh);
-        syncAnimations(fresh);
+        takeOver(current, fresh);
+        syncAnimations(current);
         this.revealActive();
         this.dropGonePlaces();
         document.dispatchEvent(new CustomEvent("dc:assistant-counts"));

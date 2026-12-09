@@ -41,7 +41,7 @@ function escapeOf(char) {
 // line, as nodes that keep it there: a control character or a line or
 // paragraph separator shows as its escape in a code chip. WebKit breaks a line
 // at the separators even where nothing may wrap.
-function visibleLine(text) {
+export function visibleLine(text) {
   const value = String(text || "");
   const nodes = [];
   let at = 0;

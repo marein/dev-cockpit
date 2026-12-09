@@ -80,8 +80,9 @@ export function recountPicks(index, sorted, { selectable, picked }) {
 
 // rowSpecs is the list the panel would render in full: one entry per row,
 // folders first and files after them on every level in the grouped view, the
-// sorted changes in the flat one. Building it is cheap, building its rows is
-// not, which is what the panel's cap is about.
+// sorted changes in the flat one, or the shown ones in the list's own order
+// where the index holds them as flat. Building it is cheap, building its rows
+// is not, which is what the panel's cap is about.
 //
 // Grouped by folder, the way an IDE's directory tree reads: folders first and
 // files after them, on every level. A folder becomes a row of its own as soon
@@ -92,7 +93,7 @@ export function recountPicks(index, sorted, { selectable, picked }) {
 export function rowSpecs(index, grouped, folded) {
   const list = [];
   if (!grouped) {
-    for (const entry of index.shown) list.push({ entry, nested: false, depth: 0 });
+    for (const entry of index.flat || index.shown) list.push({ entry, nested: false, depth: 0 });
     return list;
   }
   const emit = (node, depth) => {

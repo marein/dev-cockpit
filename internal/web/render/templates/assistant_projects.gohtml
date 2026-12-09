@@ -271,10 +271,13 @@
 {{/* The Changes section: on top the files the working copy holds
      uncommitted against HEAD while it holds any, then the pair the editor's
      compare opens on in the editor's names, the base and the working copy
-     since they split, its counts, its files with the largest change first
-     and the commits since the split. The owner picks the base there. The
-     rows past the first ones of a list stand behind a fold, which holds them
-     once the view was pulled with that list unfolded. */}}
+     since they split, its counts, its files and the commits since the split.
+     The owner picks the base there. The commits past the first ones stand
+     behind a fold, which holds them once the view was pulled with them
+     unfolded. The commits stand in a box of their own: a pull keeps the
+     elements above the lists of files in place and renews what they hold,
+     a fold kept there would keep the state its last toggle left in
+     Bootstrap. */}}
 {{define "assistant_project_changes.gohtml"}}
 {{- $s := .Since}}
 {{- if or .Uncommitted .UncommittedUnread}}
@@ -295,11 +298,12 @@
   <div><div class="h3 mb-0 text-green" data-assistant-changes-added>+{{$s.Added}}</div><div class="small text-secondary">added</div></div>
   <div><div class="h3 mb-0 text-red" data-assistant-changes-removed>−{{$s.Removed}}</div><div class="small text-secondary">removed</div></div>
 </div>
-{{- if .Files.Shown}}
+{{- if .Files.Count}}
 {{template "assistant_changed_files.gohtml" .Files}}
 {{- else}}
 <div class="small text-secondary py-1" data-assistant-changed-none>No file differs.</div>
 {{- end}}
+<div data-assistant-commits>
 <h4 class="d-flex align-items-center gap-2 small text-uppercase text-secondary fw-medium mt-3 mb-1">Commits<span class="badge bg-secondary-lt">{{$s.Commits}}</span></h4>
 {{- if not .LogRead}}
 <div class="small text-secondary py-1" data-assistant-changes-commits-unread>git did not answer.</div>
@@ -323,6 +327,7 @@
 {{- end}}
 {{- if .Commits.Truncated}}{{template "assistant_changes_cut.gohtml" .CompareURL}}{{end}}
 {{- end}}
+</div>
 {{- else if $s.Error}}
 {{- if $s.From}}{{template "assistant_changes_base.gohtml" .}}{{end}}
 <div class="d-flex align-items-start gap-2 small text-warning mb-3" data-assistant-changes-error><i class="ti ti-alert-triangle flex-shrink-0 mt-1" aria-hidden="true"></i><span class="min-w-0 text-break">{{$s.Error}}</span></div>
@@ -366,24 +371,63 @@
 {{- end}}
 {{end}}
 
-{{/* A list of changed files of Changes: its first rows, the rest behind a
-     fold, and the end saying so where git's output cap cut it. */}}
+{{/* A list of changed files of Changes, which the page builds from the
+     files it carries with the editor's change list, see
+     @dc/assistant-changes: the filter with its count and clear button, the
+     switch between the tree and the flat list, the rows in batches, each a
+     copy of the row template, the editor's mark, the file's name, the lines
+     that came and went with a bar of their share, under it the folder or
+     where it came from. A row unfolds its diff as its list compares it in a
+     copy of the fold template, with the editor on the file where the reader
+     may go there. The end says so where git's output cap cut the list. */}}
 {{define "assistant_changed_files.gohtml"}}
-<div class="list-group list-group-flush" data-assistant-changed-files="{{.List}}">
-  {{- range .Shown}}{{template "assistant_changed_file.gohtml" .}}{{end}}
-</div>
-{{- if .More}}
-<div class="collapse{{if .Unfolded}} show{{end}}" id="{{.Fold}}" data-assistant-fold data-assistant-rest="{{.List}}">
-  {{- if .Unfolded}}
-  <div class="list-group list-group-flush" data-assistant-changed-files="{{.List}}">
-    {{- range .Rest}}{{template "assistant_changed_file.gohtml" .}}{{end}}
+<div data-assistant-changes-list="{{.List}}" data-version="{{.Version}}" data-fold-prefix="{{.FoldPrefix}}"{{with .FileURL}} data-file-url="{{.}}"{{end}}>
+  <div class="d-flex align-items-center border rounded mb-1">
+    <div class="editor-commit-filter flex-fill min-w-0 border-0 rounded">
+      <i class="ti ti-search" aria-hidden="true"></i>
+      <input type="text" class="editor-commit-filter-input" data-assistant-changes-filter placeholder="Filter files" aria-label="Filter the files" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">
+      <span class="editor-commit-filter-side">
+        <span class="editor-commit-filter-count" data-assistant-changes-filter-count></span>
+        <button type="button" class="editor-commit-filter-clear" data-assistant-changes-filter-clear aria-label="Clear the filter" title="Clear the filter"><i class="ti ti-x" aria-hidden="true"></i></button>
+      </span>
+    </div>
+    <button type="button" class="btn btn-sm btn-ghost-secondary bg-primary-lt p-1 flex-shrink-0 me-1" data-assistant-changes-group aria-pressed="true" aria-label="Group by folder" title="Group by folder"><i class="ti ti-folders" aria-hidden="true"></i></button>
   </div>
-  {{- else}}
-  <div class="small text-secondary py-1" data-assistant-rest-wait>Loading…</div>
+  <div class="list-group list-group-flush" data-assistant-changed-files="{{.List}}"></div>
+  <template data-assistant-changed-row>
+    <div class="dc-changes-file" data-assistant-changed-file>
+      <button type="button" class="list-group-item list-group-item-action border-0 rounded px-2 py-1" aria-expanded="false" data-assistant-changed-toggle>
+        <span class="d-flex align-items-center gap-2 small">
+          <span class="font-monospace fw-bold text-center flex-shrink-0 w-3" data-assistant-changed-mark></span>
+          <span class="text-truncate min-w-0 font-monospace" data-assistant-changed-name></span>
+          <span class="ms-auto text-secondary flex-shrink-0" data-assistant-changed-binary>binary</span>
+          <span class="font-monospace text-nowrap ms-auto flex-shrink-0" data-assistant-changed-lines><span class="text-green"></span> <span class="text-red"></span></span>
+          <span class="progress progress-sm flex-shrink-0" style="width: 3rem" aria-hidden="true" data-assistant-changed-bar><span class="progress-bar bg-green"></span><span class="progress-bar bg-red"></span></span>
+        </span>
+        <span class="d-block small text-secondary text-break font-monospace ps-4" data-assistant-changed-dir></span>
+      </button>
+    </div>
+  </template>
+  <template data-assistant-changed-fold>
+    <div class="collapse" data-assistant-fold>
+      <div class="border rounded overflow-hidden mt-1 mb-2">
+        <div class="small" data-assistant-diff>
+          <div class="text-secondary px-2 py-1" data-assistant-diff-wait>Loading…</div>
+          <div class="text-secondary px-2 py-1" hidden data-assistant-diff-note></div>
+          <div class="dc-inline-diff" hidden data-assistant-diff-view></div>
+        </div>
+        {{- if .FileURL}}
+        <div class="d-flex border-top px-2 py-1">
+          <a class="btn btn-sm" data-file-link data-assistant-changed-open><i class="ti ti-code me-1" aria-hidden="true"></i>Open in the editor</a>
+        </div>
+        {{- end}}
+      </div>
+    </div>
+  </template>
+  {{- with .Data}}
+  <script type="application/json" data-assistant-changes-data>{{.}}</script>
   {{- end}}
 </div>
-<button type="button" class="btn btn-link btn-sm text-secondary px-0" data-bs-toggle="collapse" data-bs-target="#{{.Fold}}" aria-expanded="{{.Unfolded}}" aria-controls="{{.Fold}}" data-assistant-changed-more="{{.List}}">{{template "assistant_fold_label.gohtml" .MoreLabel}}</button>
-{{- end}}
 {{- if .Truncated}}{{template "assistant_changes_cut.gohtml" .URL}}{{end}}
 {{end}}
 
@@ -413,49 +457,4 @@
     <div class="text-break" data-assistant-changes-subject>{{template "visible_line.gohtml" .Subject}}</div>
     <div class="text-secondary text-truncate"><span data-assistant-changes-author>{{template "visible_line.gohtml" .Author}}</span>{{with .When}} · <dc-time datetime="{{.}}" relative></dc-time>{{end}}</div>
   </div>
-{{end}}
-
-{{/* A changed file: the editor's mark, its name, the lines that came and
-     went with a bar of its share, under it the folder or where it came from.
-     It unfolds its diff as its list compares it, drawn when the fold opens,
-     or the line that stands in its place, and the button that opens the
-     editor on it where the reader may go there. */}}
-{{define "assistant_changed_file.gohtml"}}
-<div data-assistant-changed-file="{{.Path}}">
-  <button type="button" class="list-group-item list-group-item-action border-0 rounded px-2 py-1" data-bs-toggle="collapse" data-bs-target="#{{.Fold}}" aria-expanded="false" aria-controls="{{.Fold}}" data-assistant-changed-toggle>
-    <span class="d-flex align-items-center gap-2 small">
-      <span class="font-monospace fw-bold text-center flex-shrink-0 w-3 {{.MarkClass}}" title="{{.MarkLabel}}" data-assistant-changed-mark>{{.Mark}}</span>
-      <span class="text-truncate min-w-0 font-monospace" title="{{.Path}}" data-assistant-changed-name>{{template "visible_line.gohtml" .Name}}</span>
-      {{- if .Binary}}
-      <span class="ms-auto text-secondary flex-shrink-0">binary</span>
-      {{- else}}
-      <span class="font-monospace text-nowrap ms-auto flex-shrink-0" data-assistant-changed-lines><span class="text-green">+{{.Added}}</span> <span class="text-red">−{{.Removed}}</span></span>
-      <span class="progress progress-sm flex-shrink-0" style="width: 3rem" aria-hidden="true"><span class="progress-bar bg-green" style="width: {{.AddedBar}}%"></span><span class="progress-bar bg-red" style="width: {{.RemovedBar}}%"></span></span>
-      {{- end}}
-    </span>
-    {{- if .Renamed}}
-    <span class="d-block small text-secondary text-break font-monospace ps-4" data-assistant-changed-dir>{{template "visible_line.gohtml" .From}} → {{template "visible_line.gohtml" .Path}}</span>
-    {{- else if .Dir}}
-    <span class="d-block small text-secondary text-break font-monospace ps-4" data-assistant-changed-dir>{{template "visible_line.gohtml" .Dir}}</span>
-    {{- end}}
-  </button>
-  <div class="collapse" id="{{.Fold}}" data-assistant-fold>
-    <div class="border rounded overflow-hidden mt-1 mb-2">
-      {{- with .DiffNote}}
-      <div class="small text-secondary px-2 py-1" data-assistant-diff-note>{{.}}</div>
-      {{- else}}
-      <div class="small" data-assistant-diff data-list="{{.List}}" data-path="{{.Path}}">
-        <div class="text-secondary px-2 py-1" data-assistant-diff-wait>Loading…</div>
-        <div class="text-secondary px-2 py-1" hidden data-assistant-diff-note></div>
-        <div class="dc-inline-diff" hidden data-assistant-diff-view></div>
-      </div>
-      {{- end}}
-      {{- with .URL}}
-      <div class="d-flex border-top px-2 py-1">
-        <a class="btn btn-sm" href="{{.}}" data-file-link data-assistant-changed-open><i class="ti ti-code me-1" aria-hidden="true"></i>Open in the editor</a>
-      </div>
-      {{- end}}
-    </div>
-  </div>
-</div>
 {{end}}

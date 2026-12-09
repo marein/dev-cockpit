@@ -3,8 +3,12 @@ package web
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"html/template"
 	"net/http"
 	"net/url"
 	"os"
@@ -64,12 +68,12 @@ type projectDiff struct {
 
 var errDiffUnlisted = errors.New("The file is not in this list.")
 
-// projectFileDiff reads the file at path of the project name as its row of
-// the list of Changes shows it, the left side against the disk. Only a
-// project whose files the view lists answers, see projectChangeList. A file
-// the row shows a note for answers that note, and so does one that turns out
-// no regular file, binary or over a diff limit of the editor, see
-// overDiffLimits. The status goes with the error.
+// projectFileDiff reads the file at path of the project name as the list of
+// Changes compares it, the left side against the disk. Only a project whose
+// files the view lists answers, see projectChangeList. A file git calls binary
+// or deleted answers its note, and so does one that turns out no regular file,
+// binary or over a diff limit of the editor, see overDiffLimits. The status
+// goes with the error.
 func (s *Server) projectFileDiff(ctx context.Context, owner, name, list, path string) (projectDiff, int, error) {
 	if !s.assistantsWorkIn([]string{owner}, name) {
 		return projectDiff{}, http.StatusNotFound, errors.New("The assistant works in no such project.")
@@ -87,13 +91,12 @@ func (s *Server) projectFileDiff(ctx context.Context, owner, name, list, path st
 	if !listed {
 		return projectDiff{}, http.StatusNotFound, errDiffUnlisted
 	}
-	rows := changedFiles(owner, p.Name, list, read.Files)
-	at := slices.IndexFunc(rows, func(f render.AssistantChangedFile) bool { return f.Path == path })
+	at := slices.IndexFunc(read.Files, func(f git.RevisionChange) bool { return f.Path == path })
 	if at < 0 {
 		return projectDiff{}, http.StatusNotFound, errDiffUnlisted
 	}
-	f := rows[at]
-	if note := f.DiffNote(); note != "" {
+	f := read.Files[at]
+	if note := diffNote(f); note != "" {
 		return projectDiff{Note: note}, http.StatusOK, nil
 	}
 	if irregularFile(p.Path, f.Path) {
@@ -131,6 +134,18 @@ func (s *Server) projectFileDiff(ctx context.Context, owner, name, list, path st
 		}
 	}
 	return projectDiff{Original: string(before), Content: text}, http.StatusOK, nil
+}
+
+// diffNote is the line a file shows in place of a diff where git already
+// tells, empty where the file is read.
+func diffNote(f git.RevisionChange) string {
+	switch {
+	case f.Binary:
+		return render.DiffNoteBinary
+	case f.Status == "D":
+		return render.DiffNoteDeleted
+	}
+	return ""
 }
 
 // overDiffLimits is the line a side of size bytes and lines shows in place of
@@ -235,20 +250,17 @@ func sinceView(read git.Since, err error) render.AssistantProjectSince {
 	return v
 }
 
-// The first rows of the Changes section, of the files with the largest change
-// first and of the newest commits.
-const (
-	changedFilesShown   = 10
-	changedCommitsShown = 10
-)
+// The first commits of the Changes section, the newest.
+const changedCommitsShown = 10
 
 // projectChanges is the Changes section of p, whose card holds its git state
 // and read the pair with its files, nil where git did not answer the status.
 // It reads what the working copy holds uncommitted where the status counted
-// any, and the commits since the split. The rows past the first ones of a
-// list are rendered where more names the list, and the rest of the commits
-// read only then.
-func (s *Server) projectChanges(ctx context.Context, p project.Project, card render.AssistantProjectCard, read git.Since, more []string) *render.AssistantProjectChanges {
+// any, and the commits since the split, the rest of them where more names the
+// commits. The files of a list come along unless have names the version the
+// page holds of it already. more naming a list of files is what a released
+// page asked for its rest, which the page builds itself now.
+func (s *Server) projectChanges(ctx context.Context, p project.Project, card render.AssistantProjectCard, read git.Since, more, have []string) *render.AssistantProjectChanges {
 	if !card.Git.Read {
 		return nil
 	}
@@ -259,15 +271,15 @@ func (s *Server) projectChanges(ctx context.Context, p project.Project, card ren
 		case err != nil:
 			changes.UncommittedUnread = true
 		case len(uncommitted.Files) > 0:
-			list := changedFileList(card.Owner, p.Name, render.ChangesUncommitted, uncommitted.Files, more, uncommitted.Truncated)
+			list := changedFileList(card.Owner, p.Name, render.ChangesUncommitted, uncommitted.Files, uncommitted.Truncated, have)
 			changes.Uncommitted = &list
 		}
 	}
 	if !changes.Since.Read {
 		return changes
 	}
-	changes.CompareURL = editorCompareURL(p.Name, "")
-	changes.Files = changedFileList(card.Owner, p.Name, render.ChangesFiles, read.Files, more, read.Truncated)
+	changes.CompareURL = editorCompareURL(p.Name)
+	changes.Files = changedFileList(card.Owner, p.Name, render.ChangesFiles, read.Files, read.Truncated, have)
 	commits := slices.Contains(more, render.ChangesCommits)
 	if read.Commits == 0 {
 		changes.LogRead = true
@@ -291,49 +303,54 @@ func (s *Server) projectChanges(ctx context.Context, p project.Project, card ren
 }
 
 // changedFileList is the list of project named list of the files of its
-// comparison, the largest change first, its rest rendered where more names
-// the list.
-func changedFileList(owner, project, list string, files []git.RevisionChange, more []string, truncated bool) render.AssistantFileList {
-	rows := changedFiles(owner, project, list, files)
-	sort.SliceStable(rows, func(i, j int) bool {
-		return rows[i].Added+rows[i].Removed > rows[j].Added+rows[j].Removed
+// comparison, the largest change first, the way the editor's compare answers
+// them. Its version names those files, and they come along unless have names
+// that version for the list.
+func changedFileList(owner, project, list string, files []git.RevisionChange, truncated bool, have []string) render.AssistantFileList {
+	sorted := slices.Clone(files)
+	if sorted == nil {
+		sorted = []git.RevisionChange{}
+	}
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return sorted[i].Added+sorted[i].Removed > sorted[j].Added+sorted[j].Removed
 	})
-	return render.NewAssistantFileList(owner, project, list, rows, changedFilesShown, slices.Contains(more, list), truncated, changedFileURL(project, list, ""))
+	data, _ := json.Marshal(sorted)
+	sum := sha256.Sum256(data)
+	l := render.AssistantFileList{
+		Owner:     owner,
+		Project:   project,
+		List:      list,
+		Count:     len(sorted),
+		Truncated: truncated,
+		Version:   hex.EncodeToString(sum[:8]),
+		FileURL:   changedFileURL(project, list),
+		URL:       changedListURL(project, list),
+	}
+	if !slices.Contains(have, list+":"+l.Version) {
+		// json.Marshal escapes <, > and &, so the files stand in a script
+		// element as they are.
+		l.Data = template.JS(data)
+	}
+	return l
 }
 
-// changedFiles are the rows of the list named list of the files of its
-// comparison in git's order, each opening the editor on it as its list
-// compares it.
-func changedFiles(owner, project, list string, files []git.RevisionChange) []render.AssistantChangedFile {
-	rows := make([]render.AssistantChangedFile, 0, len(files))
-	for _, f := range files {
-		rows = append(rows, render.AssistantChangedFile{
-			Owner:   owner,
-			List:    list,
-			Path:    f.Path,
-			From:    f.From,
-			Status:  f.Status,
-			Added:   f.Added,
-			Removed: f.Removed,
-			Binary:  f.Binary,
-			URL:     changedFileURL(project, list, f.Path),
-		})
+// changedFileURL opens the editor on a file of the list named list as it
+// compares it, once the page set the file: an uncommitted file in the commit
+// view with its diff against HEAD, a file of the pair in the compare.
+// changedListURL opens it on the whole list.
+func changedFileURL(project, list string) string {
+	view := "compare"
+	if list == render.ChangesUncommitted {
+		view = "commit"
 	}
-	return rows
+	return "/projects/" + url.PathEscape(project) + "/editor?" + url.Values{"view": {view}}.Encode()
 }
 
-// changedFileURL opens the editor on path as the list named list compares it,
-// without a path on the whole list: an uncommitted file in the commit view
-// with its diff against HEAD, a file of the pair in the compare.
-func changedFileURL(project, list, path string) string {
-	if list != render.ChangesUncommitted {
-		return editorCompareURL(project, path)
+func changedListURL(project, list string) string {
+	if list == render.ChangesUncommitted {
+		return changedFileURL(project, list)
 	}
-	query := url.Values{"view": {"commit"}}
-	if path != "" {
-		query.Set("file", path)
-	}
-	return "/projects/" + url.PathEscape(project) + "/editor?" + query.Encode()
+	return editorCompareURL(project)
 }
 
 // commitCompareURL opens the editor's compare on what commit changed, its
@@ -348,15 +365,8 @@ func commitCompareURL(project string, commit git.Commit) string {
 	return "/projects/" + url.PathEscape(project) + "/editor?" + query.Encode()
 }
 
-// editorCompareURL opens the editor's compare on the pair the repository
-// suggests, with path opened in it, see the editor's compare view, and
-// without a path the compare alone.
-func editorCompareURL(project, path string) string {
-	query := url.Values{"view": {"compare"}}
-	if path == "" {
-		query.Set("pair", "suggested")
-	} else {
-		query.Set("file", path)
-	}
-	return "/projects/" + url.PathEscape(project) + "/editor?" + query.Encode()
+// editorCompareURL opens the editor's compare alone on the pair the
+// repository suggests, see the editor's compare view.
+func editorCompareURL(project string) string {
+	return "/projects/" + url.PathEscape(project) + "/editor?" + url.Values{"view": {"compare"}, "pair": {"suggested"}}.Encode()
 }

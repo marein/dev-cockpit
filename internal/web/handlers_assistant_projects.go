@@ -131,11 +131,10 @@ func (s *Server) assistantProjectView(c *gin.Context, owner string, g *guest) (r
 	ctx := c.Request.Context()
 	reads := s.readProjectGit(ctx, cards, []project.Project{p})
 	s.countProjectReviews(cards)
-	more := c.QueryArray("more")
 	view := render.AssistantProjectView{
 		Card:    cards[0],
 		Reviews: s.projectReviews(c, p, cards[0], g == nil),
-		Changes: s.projectChanges(ctx, p, cards[0], reads[0], more),
+		Changes: s.projectChanges(ctx, p, cards[0], reads[0], c.QueryArray("more"), c.QueryArray("have")),
 		Section: c.Query("section"),
 	}
 	if g == nil && view.Changes != nil {
@@ -164,12 +163,7 @@ func (s *Server) assistantProjectView(c *gin.Context, owner string, g *guest) (r
 				if files == nil {
 					continue
 				}
-				files.URL = lead(files.URL)
-				for _, list := range [][]render.AssistantChangedFile{files.Shown, files.Rest} {
-					for i := range list {
-						list[i].URL = lead(list[i].URL)
-					}
-				}
+				files.URL, files.FileURL = lead(files.URL), lead(files.FileURL)
 			}
 		}
 	}

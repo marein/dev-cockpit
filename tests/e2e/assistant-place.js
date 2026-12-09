@@ -8,8 +8,8 @@ const { randomUUID } = require("crypto");
 // The aside of an assistant's page coming back where the reader left it, per
 // assistant and per device (@dc/assistant-place, localStorage
 // dc-assistant-aside:<id>), chromium and webkit: the open tab, the project
-// opened in Projects on its section with an unfolded rest of a list and a
-// drawn diff, the scroll of the aside and of the cards behind the project,
+// opened in Projects on its section with a drawn diff of a file of Changes
+// (@dc/assistant-changes), the scroll of the aside and of the cards behind the project,
 // which Projects leads back to, the unfolded Details of a job and a trigger,
 // the older coders of a card and the older projects. A project open behind
 // Coders leaves the scroll of Coders alone over a reload. A reload paints no
@@ -263,7 +263,7 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       return `coders, ${fx.jobFold} unfolded, scroll ${top}, shown after ${landedAt}ms without a spinner`;
     });
 
-    await run("a project comes back open on its section, rest and diff, at its scroll, Back finds the cards where they were", async () => {
+    await run("a project comes back open on its section and diff, at its scroll, Back finds the cards where they were", async () => {
       await tab(page, "projects");
       fx.cardFold = await page.evaluate((plain) => document.querySelector(`[data-assistant-project="${plain}"] [data-assistant-project-older]`)?.getAttribute("aria-controls"), PLAIN);
       assert(fx.cardFold, "the plain project's card has no older coders");
@@ -273,20 +273,15 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       const listTop = await scrollTo(page, Math.min(cards.max, 60));
       await page.click(`[data-assistant-project="${REPO}"] [data-assistant-project-changes]`);
       await page.waitForSelector("#assistant-projects [data-assistant-project-changes-section]", { state: "visible", timeout: 10000 });
-      await page.click('#assistant-projects [data-assistant-changed-more="files"]');
-      await page.waitForFunction(() => {
-        const rest = document.querySelector('#assistant-projects [data-assistant-rest="files"]');
-        return rest?.classList.contains("show") && !rest.querySelector("[data-assistant-rest-wait]");
-      }, null, { timeout: 10000 });
       fx.fileFold = await page.evaluate(() => document.querySelector('#assistant-projects [data-assistant-changed-file="src/f13.txt"] [data-assistant-changed-toggle]')?.getAttribute("aria-controls"));
       assert(fx.fileFold, "src/f13.txt has no row in Changes");
       await unfoldBy(page, '#assistant-projects [data-assistant-changed-file="src/f13.txt"] [data-assistant-changed-toggle]', fx.fileFold);
       await page.waitForSelector(`#${fx.fileFold} [data-assistant-diff-view] .cm-editor`, { state: "visible", timeout: 15000 });
       const opened = await aside(page);
-      assert(opened.view === `${REPO}/changes` && opened.more === "files" && opened.max > 100, `the view does not stand to scroll: ${JSON.stringify(opened)}`);
+      assert(opened.view === `${REPO}/changes` && opened.more === "" && opened.max > 100, `the view does not stand to scroll: ${JSON.stringify(opened)}`);
       const viewTop = await scrollTo(page, Math.round(opened.max * 0.7));
       const kept = await stored(page, fx.a);
-      assert(kept.project && kept.project.name === REPO && kept.project.section === "changes" && kept.project.more === "files" && Math.abs(kept.project.list - listTop) <= 1,
+      assert(kept.project && kept.project.name === REPO && kept.project.section === "changes" && kept.project.more === "" && Math.abs(kept.project.list - listTop) <= 1,
         `the store does not hold the project: ${JSON.stringify(kept)}`);
       assert(kept.folds.includes(fx.fileFold) && kept.folds.includes(fx.cardFold) && kept.folds.includes(fx.jobFold), `the store lost a fold: ${kept.folds}`);
 
@@ -294,7 +289,7 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       await page.waitForSelector(`#${fx.fileFold} [data-assistant-diff-view] .cm-editor`, { state: "visible", timeout: 15000 });
       const back = await aside(page);
       assert(back.tab === "projects" && back.view === `${REPO}/changes` && !back.cards, `the reload did not open the project on Changes: ${JSON.stringify(back)}`);
-      assert(back.more === "files" && !back.waits, `the rest of the files did not come back: ${JSON.stringify(back)}`);
+      assert(!back.waits, `a rest waits: ${JSON.stringify(back)}`);
       assert(back.folds.includes(fx.fileFold) && back.diffs === 1, `the file's diff did not come back drawn: ${JSON.stringify(back)}`);
       assert(Math.abs(back.top - viewTop) <= 2, `the view came back at ${back.top}, left at ${viewTop}`);
       assert(!back.toasts.length, `a toast showed: ${back.toasts}`);
@@ -306,7 +301,7 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       assert(list.folds.includes(fx.cardFold), "the card's older coders folded on the way");
       await sleep(300);
       assert((await stored(page, fx.a)).project === null, "Back left the project in the store");
-      return `${REPO}/changes, more=files, diff drawn, view ${viewTop}, cards ${listTop}`;
+      return `${REPO}/changes, diff drawn, view ${viewTop}, cards ${listTop}`;
     });
 
     await run("a project open behind Coders keeps the scroll of Coders over a reload", async () => {
