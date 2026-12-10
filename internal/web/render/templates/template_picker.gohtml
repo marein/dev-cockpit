@@ -1,0 +1,54 @@
+{{/* The message templates over a message box: a popup in the @ list's place
+     and shell that offers the templates, the ones used last first, and
+     inserts the one picked at the cursor, filled by dc-template-picker. The
+     button inside the box or Ctrl+Alt+P opens it. Rows, notes and the empty
+     state are the templates below, so none of this markup is built a second
+     time in the browser. Its ids start with the surface's, several
+     assistants stand side by side as editor tabs. Owner only: a guest never
+     gets a composer. */}}
+{{define "template_picker.gohtml"}}
+<dc-template-picker input="[data-assistant-input]" bound=".dc-assistant-main" list-url="/assistants/templates" sheet="#assistant-templates">
+  <div class="card dc-mention dc-template-picker" data-template-panel hidden>
+    {{/* One head is all the room the list gives up: where there is a filter
+         it stands in the head in place of the title. */}}
+    <div class="d-flex align-items-center gap-1 ps-2 pe-1 border-bottom dc-mention-head dc-template-head">
+      <span class="d-flex align-items-center gap-2 ps-1 small fw-medium text-nowrap" data-template-title><i class="ti ti-template text-primary" aria-hidden="true"></i>Templates</span>
+      <div class="input-icon flex-fill min-w-0" data-template-filter-row hidden>
+        <span class="input-icon-addon"><i class="ti ti-search" aria-hidden="true"></i></span>
+        <input type="text" class="form-control" placeholder="Filter" aria-label="Filter the templates by title and text" aria-controls="{{.}}-template-list" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" data-template-filter>
+      </div>
+      <span class="small text-secondary text-nowrap ms-1 me-auto" data-template-count aria-live="polite"></span>
+      <button type="button" class="btn btn-sm btn-ghost-primary text-nowrap flex-shrink-0" data-template-save hidden><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Save as template</button>
+      <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="offcanvas" data-bs-target="#assistant-templates" aria-label="Manage templates" title="Manage templates" data-template-manage><i class="ti ti-settings" aria-hidden="true"></i></button>
+    </div>
+    <div class="dc-mention-list" role="listbox" id="{{.}}-template-list" aria-label="Message templates" data-template-list></div>
+    <div class="d-flex flex-wrap column-gap-2 px-3 py-1 border-top small text-secondary dc-mention-foot" aria-hidden="true">
+      <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> move</span>
+      <span><kbd>Enter</kbd> or <kbd>Tab</kbd> insert</span>
+      <span><kbd>Esc</kbd> close</span>
+      <span class="ms-auto"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> opens this</span>
+    </div>
+  </div>
+  <template data-template-row>
+    <div class="editor-palette-row" role="option" aria-selected="false">
+      <span class="editor-palette-line"><i class="ti ti-template" aria-hidden="true" data-template-row-icon></i><span class="text-truncate" data-template-row-title></span></span>
+      <span class="editor-palette-sub" data-template-row-text></span>
+    </div>
+  </template>
+  <template data-template-note>
+    <div class="editor-palette-empty small text-secondary" role="status"></div>
+  </template>
+  <template data-template-empty>
+    <div class="text-center px-3 py-3" role="status" data-template-none>
+      <p class="small text-secondary mb-2">No templates yet. Keep a message you send again and again once, for every assistant.</p>
+      <button type="button" class="btn btn-primary" data-template-add><i class="ti ti-plus me-1" aria-hidden="true"></i>Add a template</button>
+    </div>
+  </template>
+</dc-template-picker>
+{{end}}
+
+{{/* The button that opens the picker, inside the message box at its right
+     end: a fifth control in the composer's row would take twice the width
+     from the box. It keeps the focus where it is, so a tap leaves a phone's
+     keyboard as it was. */}}
+{{define "template_picker_button.gohtml"}}<button type="button" class="btn btn-icon btn-ghost-secondary position-absolute end-0 dc-composer-templates" aria-label="Templates" title="Templates (Ctrl+Alt+P)" aria-haspopup="listbox" aria-expanded="false" aria-controls="{{.}}-template-list" aria-keyshortcuts="Control+Alt+P Meta+Alt+P" data-template-open><i class="ti ti-template" aria-hidden="true"></i></button>{{end}}

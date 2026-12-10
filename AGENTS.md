@@ -382,7 +382,10 @@ templates plus ES modules.
 - **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
-  (`@dc/rowdrag`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
+  (`@dc/rowdrag`), one edit in place of a list's row that says a refusal at
+  its field (`@dc/row-edit`), one placement and hit marking of a popup over
+  a message box, the @ list's and the template picker's
+  (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
   (`@dc/chat-follow` over `chat_end.gohtml`), one paging back of a long
@@ -472,7 +475,9 @@ templates plus ES modules.
   its coder would ask about is an approval the turn waits for
   (`tool-approval-serve`, for a coder that asks through a hook
   `tool-approval-ask`, `approval.Service.Await`), with no note in the
-  thread. Jobs, triggers and approvals belong to one assistant.
+  thread. Jobs, triggers and approvals belong to one assistant. The
+  message templates (`assistant/templates/`) are shared like the memory
+  but the user's alone: nothing of them reaches an instruction file.
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the

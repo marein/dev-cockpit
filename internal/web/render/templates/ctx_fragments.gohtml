@@ -33,10 +33,29 @@
     <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#assistant-memory" aria-label="Close"></button>
   </div>
   <div class="offcanvas-body d-flex flex-column gap-3">
-    <dc-assistant-list list-url="/assistants/memory" quiet memory data-assistant-memory-list>
+    <dc-assistant-list list-url="/assistants/memory" quiet edits="memory" data-assistant-memory-list>
       <div data-assistant-body><div class="text-secondary small text-center py-3" data-assistant-memory-loading>Loading…</div></div>
     </dc-assistant-list>
     <div class="text-secondary small">The assistant reads the memory before every answer.</div>
+  </div>
+</div>
+{{end}}
+
+{{/* The message templates as a sheet of their own beside the memory's, the
+     same kind: the bolt next to the brain opens it, in an editor tab the
+     bolt in the assistant's head. It pulls its list on every open, so what
+     changed on another device shows the next time. */}}
+{{define "assistant_templates_sheet.gohtml"}}
+<div class="offcanvas offcanvas-end dc-assistant-templates d-print-none" tabindex="-1" id="assistant-templates" aria-label="Templates" data-assistant-templates-sheet>
+  <div class="dc-ctx-head">
+    <h2 class="dc-ctx-title">Templates</h2>
+    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#assistant-templates" aria-label="Close"></button>
+  </div>
+  <div class="offcanvas-body d-flex flex-column gap-3">
+    <dc-assistant-list list-url="/assistants/templates" quiet edits="template" data-assistant-templates-list>
+      <div data-assistant-body><div class="text-secondary small text-center py-3">Loading…</div></div>
+    </dc-assistant-list>
+    <div class="text-secondary small">Templates are yours alone, no assistant reads them.</div>
   </div>
 </div>
 {{end}}

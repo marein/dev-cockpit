@@ -15,30 +15,33 @@ function nativeMessage({ title, text } = {}) {
   return [title, text].filter(Boolean).join("\n\n");
 }
 
-// popupHost is where a popup has to open: inside the modal that stands, if one
-// does. Bootstrap holds the focus inside an open modal, so a popup that hangs
-// elsewhere in the document loses the focus again the moment it takes it, and
-// its field cannot be typed into (the git passphrase question above all).
-// Inside the modal the focus trap is satisfied: the popup keeps the focus while
-// it stands and the modal has it back when it closes. The topmost modal wins,
-// and a caller that names its own target keeps it.
+// popupHost is where a popup has to open: inside the modal or the sheet that
+// stands, if one does. Bootstrap holds the focus inside an open modal and an
+// open sheet, so a popup that hangs elsewhere in the document loses the focus
+// again the moment it takes it, its field cannot be typed into (the git
+// passphrase question above all) and its buttons take no key. Inside it the
+// focus trap is satisfied: the popup keeps the focus while it stands and the
+// modal or sheet has it back when it closes. The topmost one wins, and a
+// caller that names its own target keeps it.
 function popupHost() {
-  const modals = document.querySelectorAll(".modal.show");
-  return modals.length ? modals[modals.length - 1] : undefined;
+  const hosts = document.querySelectorAll(".modal.show, .offcanvas.show");
+  return hosts.length ? hosts[hosts.length - 1] : undefined;
 }
 
-// A popup leaves its modal before the modal hides. SweetAlert removes a closed
-// popup only when its close animation ends, and a hidden modal stops that
-// animation, so an answered popup would stay in the hidden modal, still counted
-// as open, and stand again the next time the modal shows. Out where it stands
-// without a modal, it closes to the end whatever hides the modal, and one still
-// unanswered goes with the modal it asked about.
-document.addEventListener("hide.bs.modal", (event) => {
-  const container = window.Swal?.getContainer();
-  if (event.defaultPrevented || !container || !event.target.contains(container)) return;
-  document.body.append(container);
-  window.Swal.close();
-});
+// A popup leaves its modal or sheet before that hides. SweetAlert removes a
+// closed popup only when its close animation ends, and a hidden modal stops
+// that animation, so an answered popup would stay in the hidden modal, still
+// counted as open, and stand again the next time the modal shows. Out where it
+// stands without a modal, it closes to the end whatever hides the modal, and
+// one still unanswered goes with the modal it asked about.
+for (const type of ["hide.bs.modal", "hide.bs.offcanvas"]) {
+  document.addEventListener(type, (event) => {
+    const container = window.Swal?.getContainer();
+    if (event.defaultPrevented || !container || !event.target.contains(container)) return;
+    document.body.append(container);
+    window.Swal.close();
+  });
+}
 
 export const CLOSED_EVENT = "dc:dialog-closed";
 

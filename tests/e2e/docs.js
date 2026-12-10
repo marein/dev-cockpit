@@ -80,6 +80,35 @@ L.runFeature("DOCS", async ({ page, run }) => {
     }
   });
 
+  await run("the assistants topic describes the templates sheet behind its bolt with the bounds the sheet names", async () => {
+    await page.goto(`${BASE}/docs#assistants`, { waitUntil: "domcontentloaded" });
+    const row = await page.evaluate(() => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.includes("Messages you send again and again"));
+      return item ? { text: item.textContent.replace(/\s+/g, " "), bolt: !!item.querySelector("i.ti-message-bolt") } : null;
+    });
+    assert(row && row.bolt, "the templates row or its bolt is missing");
+    for (const want of ["beside the brain", "assistant's editor tab", "read by none", "up to 60 characters", "up to 32 KB", "deletes it after a question", "another device"]) {
+      assert(row.text.includes(want), `the templates row misses ${JSON.stringify(want)}: ${row.text}`);
+    }
+  });
+
+  await run("the assistants topic describes the template picker with its icon, both shortcuts and Save as template", async () => {
+    await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
+    const row = await page.evaluate(() => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.includes("Insert a template"));
+      return item ? {
+        text: item.textContent.replace(/\s+/g, " "),
+        icon: !!item.querySelector("i.ti-template"),
+        keys: [...item.querySelectorAll("kbd")].map((k) => k.textContent.trim()).join(" "),
+      } : null;
+    });
+    assert(row && row.icon, "the picker's row or its icon is missing");
+    assert(row.keys.includes("Ctrl Alt P") && row.keys.includes("Cmd Option P"), `the picker's row names the keys ${row.keys}`);
+    for (const want of ["right end of the message box", "three you inserted last first", "same order on every device", "at the cursor", "sends nothing", "filters by title and text", "from eight templates on", "Save as template", "no template yet", "in front of the focused group"]) {
+      assert(row.text.includes(want), `the picker's row misses ${JSON.stringify(want)}: ${row.text}`);
+    }
+  });
+
   await run("the questions entry promises a red box only where a question carries one", async () => {
     await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
     const row = await page.evaluate(() => [...document.querySelectorAll(".list-group-item")].find((item) => item.textContent.includes("Questions before an action"))?.textContent || "");

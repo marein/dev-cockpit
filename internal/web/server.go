@@ -66,6 +66,7 @@ type Server struct {
 	// directory and the memory they share.
 	assistants *assistant.Service
 	workspace  *assistant.Workspace
+	templates  *assistant.MessageTemplates
 	// watcher owns the steered jobs: what an assistant keeps an eye on and
 	// what wakes it.
 	watcher  *assistant.Watcher

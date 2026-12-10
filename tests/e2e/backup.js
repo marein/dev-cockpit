@@ -13,7 +13,8 @@ const path = require("path");
 // <state-dir>/backups and raises a notification
 // (target "backup", link back to the page, page visit marks it read).
 // Import: upload -> manifest inspect -> section selection -> apply, plus the
-// overwrite review with merge, keep, restore.
+// overwrite review with merge, keep, restore. The assistant section carries
+// the message templates (<state-dir>/assistant/templates) there and back.
 // Gotchas: the runner MUST talk to a throwaway instance whose HOME is a
 // scratch directory, an import of host sections would otherwise overwrite
 // real files; the import checks select only the "settings" section and keep
@@ -281,6 +282,38 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     fs.writeFileSync(foreign, "definitely not a backup");
     await uploadArchive(foreign);
     assert((await page.textContent("#settings-backup-import")).includes("not a Dev Cockpit backup"), "foreign file accepted");
+  });
+
+  await run("the assistant section exports the message templates and the import brings them back byte for byte", async () => {
+    const templates = () => page.evaluate(async () => (await fetch("/assistants/templates", { headers: { Accept: "application/json" } })).json());
+    const postTemplate = (fields) => page.evaluate(async (values) => {
+      const body = new URLSearchParams(values);
+      body.set("csrf_token", document.querySelector('meta[name="csrf-token"]').content);
+      const res = await fetch("/assistants/templates", { method: "POST", headers: { Accept: "application/json" }, body });
+      return res.json();
+    }, fields);
+    const text = `Own worktree, until releasable.\n\n\`\`\`sh\ngo test ./...\n\`\`\`\nGrüße 🚀 ${project}\n`;
+    await page.goto(`${BASE}/settings/backup`, { waitUntil: "domcontentloaded" });
+    const { slug } = await postTemplate({ form: "save", title: `zzbk template ${project}`, text });
+    assert(slug, "the template was not saved");
+    const file = await exportOnly("assistant");
+    await postTemplate({ form: "delete", slug });
+    assert(!(await templates()).some((t) => t.slug === slug), "the template was not deleted before the import");
+    await uploadArchive(file);
+    await page.waitForSelector("#backup-apply", { timeout: 8000 });
+    await page.evaluate(() => {
+      document.querySelectorAll('#backup-apply input[name="sections"]').forEach((cb) => { cb.checked = cb.value === "assistant"; });
+    });
+    const label = await page.textContent('#backup-apply label:has(input[value="assistant"])');
+    assert(label.includes("Assistants") && label.includes("your message templates"), `the import offers ${label}`);
+    await page.uncheck('#backup-apply input[name="restart"]');
+    await page.click("#backup-apply button.btn-primary");
+    await confirmSwal(page);
+    await page.waitForURL(/settings\/backup(?!\?import)/, { timeout: 10000 });
+    const back = (await templates()).find((t) => t.slug === slug);
+    assert(back && back.text === text && back.title === `zzbk template ${project}`, `the import brought back ${JSON.stringify(back)}`);
+    await postTemplate({ form: "delete", slug });
+    return "exported, deleted, imported, the same bytes";
   });
 
   await L.deleteShell(page, shellUrl).catch(() => {});

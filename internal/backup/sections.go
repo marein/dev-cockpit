@@ -61,10 +61,11 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				{Name: "recent-terminals.json", Path: st("recent-terminals.json")}},
 			Requires: []string{"projects", "claude-sessions", "copilot-sessions"}},
 		{ID: "assistant", Group: "Cockpit", Label: "Assistants",
-			Description: "The shared memory and every assistant's thread with the jobs it steers, its workspace and the files a message carried. The generated instruction files stay out, the next turn writes them from the memory again.",
+			Description: "The shared memory, your message templates and every assistant's thread with the jobs it steers, its workspace and the files a message carried. The generated instruction files stay out, the next turn writes them from the memory again.",
 			Sources: []Source{
 				{Name: "assistant.json", Path: st("assistant/assistant.json")},
 				{Name: "memory", Path: st("assistant/memory")},
+				{Name: "templates", Path: st("assistant/templates")},
 				// One directory per assistant, holding its transcript, its
 				// jobs and its workspace, so what belongs together travels
 				// together. CLAUDE.md, AGENTS.md and the cockpit wrapper at

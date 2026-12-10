@@ -1,4 +1,4 @@
-import { syncAnimations, takeOver } from "@dc/dom";
+import { flash, syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { getText, postForm, postJSON, ensureOk } from "@dc/http";
 import { confirmForm } from "@dc/dialog";
@@ -13,17 +13,20 @@ import { wireBasePicker } from "@dc/compare-base";
 import { renameAssistant } from "@dc/rename";
 import { RowDrag } from "@dc/rowdrag";
 import { notifyError } from "@dc/toast";
+import { refuseField, wireRowEdits } from "@dc/row-edit";
 
-const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not([hidden])";
+const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not([hidden]), [data-template-panel]:not([hidden])";
 
 // A self-refreshing assistant list: the projects and the steered jobs of an
-// assistant, the assistants in the list column, and the memory. The list
-// renews its [data-assistant-body] in place on the assistant event, so a
-// check that finished or an assistant that answered elsewhere changes what is
-// on screen without anybody pulling on a timer, and an action acts in place. With the history
-// attribute the rows carry a context menu (right click, long press, and the
-// kebab button) for what a row does not need a page for; with the memory
-// attribute a row edits in place.
+// assistant, the assistants in the list column, the memory and the message
+// templates. The list renews its [data-assistant-body] in place on the
+// assistant event, so a check that finished or an assistant that answered
+// elsewhere changes what is on screen without anybody pulling on a timer, and
+// an action acts in place. With the history attribute the rows carry a
+// context menu (right click, long press, and the kebab button) for what a row
+// does not need a page for; with the edits attribute a row edits in place
+// (@dc/row-edit), the attribute naming the kind of its rows. A dc-list-fill
+// event opens one of its forms filled in (fill).
 class AssistantList extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -32,8 +35,9 @@ class AssistantList extends HTMLElement {
     if (!this.url) return;
     this.pulling = false;
     this.dirty = false;
-    // A quiet list refreshes only after its own actions: the memory list holds
-    // open forms the user types into, a background swap would throw them away.
+    // A quiet list refreshes only after its own actions: the memory and the
+    // templates hold open forms the user types into, a background swap would
+    // throw them away.
     if (!this.hasAttribute("quiet")) {
       onServerEvent("assistant", () => void this.refresh(), { signal: this.ac.signal });
     }
@@ -69,7 +73,8 @@ class AssistantList extends HTMLElement {
       document.addEventListener("keydown", (event) => this.onPageKeydown(event), { signal: this.ac.signal, capture: true });
     }
 
-    if (this.hasAttribute("memory")) this.wireMemory(this.ac.signal);
+    this.edits = this.getAttribute("edits") || "";
+    if (this.edits) wireRowEdits(this, this.edits, this.ac.signal);
 
     // Opening is the moment where being current matters most; closing drops the
     // work nobody is looking at. A list inside a sheet renders empty and pulls
@@ -79,6 +84,7 @@ class AssistantList extends HTMLElement {
     this.modal?.addEventListener("hidden.bs.modal", () => { this.dirty = false; }, { signal: this.ac.signal });
     this.sheet = this.closest(".offcanvas");
     this.sheet?.addEventListener("show.bs.offcanvas", () => void this.refresh(), { signal: this.ac.signal });
+    this.addEventListener("dc-list-fill", (event) => void this.fill(event.detail || {}), { signal: this.ac.signal });
     if (this.hasAttribute("watch-url")) this.wireProjects(this.ac.signal);
 
     this.revealActive(true);
@@ -435,55 +441,6 @@ class AssistantList extends HTMLElement {
     row.scrollIntoView({ block: center ? "center" : "nearest" });
   }
 
-  // A memory row edits where it stands: the pencil hides the reading half and
-  // shows the row's own form in its place, so nothing repeats itself and
-  // nothing jumps. Only one row is open at a time. Cancel resets the form back
-  // to the rendered values, so a reopened row starts from what is stored, and
-  // Escape cancels the edit instead of closing the whole overlay.
-  wireMemory(signal) {
-    this.addEventListener("click", (event) => {
-      const open = event.target.closest("[data-memory-edit-open]");
-      if (open) {
-        event.preventDefault();
-        this.openMemoryEdit(open.closest("[data-memory-entry]"));
-        return;
-      }
-      const cancel = event.target.closest("[data-memory-edit-cancel]");
-      if (cancel) {
-        event.preventDefault();
-        this.closeMemoryEdit(cancel.closest("[data-memory-entry]"));
-      }
-    }, { signal });
-    this.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      const entry = event.target.closest("[data-memory-entry]");
-      if (!entry || entry.querySelector("[data-memory-edit]")?.hidden !== false) return;
-      event.stopPropagation();
-      this.closeMemoryEdit(entry);
-    }, { signal });
-  }
-
-  openMemoryEdit(entry) {
-    if (!entry) return;
-    for (const other of this.querySelectorAll("[data-memory-entry]")) {
-      if (other !== entry) this.closeMemoryEdit(other);
-    }
-    entry.querySelector("[data-memory-view]").hidden = true;
-    const form = entry.querySelector("[data-memory-edit]");
-    form.hidden = false;
-    const title = form.querySelector('input[name="title"]');
-    title?.focus();
-    title?.setSelectionRange(title.value.length, title.value.length);
-  }
-
-  closeMemoryEdit(entry) {
-    const form = entry?.querySelector("[data-memory-edit]");
-    if (!form || form.hidden) return;
-    form.reset();
-    form.hidden = true;
-    entry.querySelector("[data-memory-view]").hidden = false;
-  }
-
   // An assistant's row menu: open it, give it a name of its own, share it, or
   // delete it. Renaming is here and not on the page because with several of
   // them the name is what the list is read by, and this is the list. Share
@@ -631,28 +588,72 @@ class AssistantList extends HTMLElement {
     if (!(form instanceof HTMLFormElement) || form.dataset.ajaxRefresh === undefined) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    const focused = this.contains(document.activeElement);
     if (form.dataset.confirm && !(await confirmForm(form, {
       target: this.modal?.classList.contains("show") ? this.modal : undefined,
       heightAuto: false,
     }))) return;
     const buttons = Array.from(form.querySelectorAll("button[type=submit]"));
     buttons.forEach((button) => { button.disabled = true; });
+    let kept = false;
+    let landed = "";
     try {
       const response = await fetch(form.action, {
         method: "POST",
         headers: { Accept: "application/json" },
         body: new URLSearchParams(new FormData(form)),
       });
+      const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload.error || "The cockpit refused that.");
+        // A refusal about one field is said there, and the form keeps what
+        // was typed: a refresh would put the stored values back.
+        kept = refuseField(form, payload.field, payload.error);
+        if (!kept) throw new Error(payload.error || "The cockpit refused that.");
       }
+      landed = payload.slug || "";
     } catch (err) {
       notifyError(err?.message || "Could not reach the cockpit.");
     } finally {
       buttons.forEach((button) => { button.disabled = false; });
-      await this.refresh();
+      if (!kept) await this.refresh();
     }
+    if (!this.edits || kept) return;
+    const row = landed && this.querySelector(`[data-${this.edits}-entry="${CSS.escape(landed)}"]`);
+    // A saved row stands where its order puts it, which may be out of view,
+    // so the list brings it into view and marks it briefly. The swap took the
+    // control a keyboard pressed, so the focus stays in the list, on that row
+    // or on the list's first control.
+    if (row) {
+      row.scrollIntoView({ block: "nearest" });
+      flash(row, this.ac.signal);
+    }
+    if (focused && !this.contains(document.activeElement)) {
+      (row || this.querySelector("[data-assistant-body]"))?.querySelector("button")?.focus({ preventScroll: true });
+    }
+  }
+
+  // A fill opens the list's sheet on one of its forms with fields filled in
+  // and one focused, once the sheet stands and the pull its opening started
+  // has landed: the pull swaps the form, the sheet's focus trap takes the
+  // focus when it stands.
+  async fill({ form: id = "", values = {}, focus = "" }) {
+    const opening = this.sheet && !this.sheet.classList.contains("show");
+    const shown = opening ? new Promise((resolve) => this.sheet.addEventListener("shown.bs.offcanvas", resolve, { once: true })) : null;
+    if (opening) window.bootstrap?.Offcanvas.getOrCreateInstance(this.sheet).show();
+    await Promise.all([this.pulling || this.refresh(), shown]);
+    const fold = id && this.querySelector(`#${CSS.escape(id)}`);
+    const form = fold && (fold.matches("form") ? fold : fold.querySelector("form"));
+    if (!this.ac || !form) return;
+    if (fold.classList.contains("collapse")) window.bootstrap?.Collapse.getOrCreateInstance(fold, { toggle: false }).show();
+    for (const [name, value] of Object.entries(values)) {
+      const field = form.elements.namedItem(name);
+      if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) continue;
+      field.value = value;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    const target = focus && form.elements.namedItem(focus);
+    if (target instanceof HTMLElement) target.focus({ preventScroll: true });
+    fold.scrollIntoView({ block: "nearest" });
   }
 
   // A row the reader unfolded stays unfolded over a swap: the ids that stand

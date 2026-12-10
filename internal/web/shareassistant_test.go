@@ -160,6 +160,7 @@ func TestAGuestReadsTheAssistantOfItsLinkBesideItsProjects(t *testing.T) {
 		"another assistant's media":   base + "/assistants/" + sa.other + "/media/assistant-files/proof.txt",
 		"an assistant that is no id":  base + "/assistants/nope",
 		"the assistant's memory":      base + "/assistants/memory",
+		"the message templates":       base + "/assistants/templates",
 		"the assistant's jobs":        base + "/assistants/jobs",
 		"the assistant's draft":       base + "/assistants/" + sa.id + "/draft",
 		"one message":                 base + "/assistants/" + sa.id + "/messages/m2",
@@ -388,7 +389,7 @@ func TestAGuestMirrorsOnlyTheReadsOfAnAssistant(t *testing.T) {
 		}
 	}
 	for _, path := range []string{
-		"/assistants/memory", "/assistants/order", "/assistants/new",
+		"/assistants/memory", "/assistants/templates", "/assistants/order", "/assistants/new",
 		"/assistants/instances", "/assistants/instances/:id", "/assistants/models", "/assistants/:id/draft",
 		"/assistants/:id/user-upload", "/assistants/:id/stt", "/assistants/:id/messages/:messageId",
 		"/assistants/:id/messages/:messageId/audio", "/assistant/:id",

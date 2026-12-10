@@ -518,6 +518,7 @@ func runServe(opts serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize web server: %w", err)
 	}
+	srv.SetMessageTemplates(assistant.NewMessageTemplates(cfg.StateDir))
 	// A plugin that loads while the cockpit runs gets its settings and memory
 	// at load, as the start applied them above.
 	pluginHooks := srv.PluginHooks()

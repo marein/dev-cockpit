@@ -18,19 +18,21 @@ func renderAssistantWork(t *testing.T, data AssistantData) string {
 // As an editor tab the surface pulls its own fragment, its ids carry the
 // assistant so a second tab keeps its own, and its aside waits hidden for the
 // editor's sheet instead of standing beside the thread; on its page it keeps
-// the page's ids and the aside the eye opens below xl.
+// the page's ids and the aside the eye opens below xl. Only a tab's head
+// carries the bolt of the templates sheet, the page has it in its list
+// column.
 func TestAnAssistantTabCarriesItsOwnIdsAndAHiddenAside(t *testing.T) {
 	tab := renderAssistantWork(t, AssistantData{ID: "a1", PostURL: "/assistants/a1", TabURL: "/assistants/a1/tab"})
 	for _, want := range []string{
 		` tab page-url="/assistants/a1/tab"`, `id="assistant-a1-aside"`, `data-assistant-aside-home`,
 		`data-bs-target="#assistant-a1-projects"`, `id="assistant-a1-triggers"`, `scope="assistant-a1-aside"`,
-		`id="assistant-a1-new-model"`, `<h2 class="dc-work-title`,
+		`id="assistant-a1-new-model"`, `<h2 class="dc-work-title`, `data-bs-target="#assistant-templates"`,
 	} {
 		if !strings.Contains(tab, want) {
 			t.Errorf("the tab misses %s", want)
 		}
 	}
-	for _, never := range []string{`offcanvas-xl`, `data-bs-toggle="offcanvas"`, `id="assistant-aside"`, `id="assistant-projects"`, `data-ctx-resize`, `<h1`} {
+	for _, never := range []string{`offcanvas-xl`, `data-bs-target="#assistant-a1-aside"`, `id="assistant-aside"`, `id="assistant-projects"`, `data-ctx-resize`, `<h1`} {
 		if strings.Contains(tab, never) {
 			t.Errorf("the tab carries %s", never)
 		}
@@ -41,7 +43,7 @@ func TestAnAssistantTabCarriesItsOwnIdsAndAHiddenAside(t *testing.T) {
 			t.Errorf("the page misses %s", want)
 		}
 	}
-	if strings.Contains(page, "page-url=") || strings.Contains(page, "data-assistant-aside-home") {
+	if strings.Contains(page, "page-url=") || strings.Contains(page, "data-assistant-aside-home") || strings.Contains(page, "data-assistant-templates-button") {
 		t.Error("the page renders as a tab")
 	}
 }

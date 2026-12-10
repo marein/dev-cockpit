@@ -3984,6 +3984,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
   await require("./assistant-keys").keyChecks({ page, run, helpers: { openAssistant, afterSwap, postForm, closePanel } });
   await require("./assistant-talk").talkChecks({ page, run, mobilePage, helpers: { openAssistant, openConversation } });
   await require("./assistant-quote").quoteChecks({ page, run, mobilePage, helpers: { openAssistant, useClaude, newConversation, idle, postForm } });
+  await require("./assistant-templates").templateChecks({ page, run, mobilePage, helpers: { openAssistant } });
   // The error state replaces the whole panel body, so it must carry its own
   // close control, on a phone there is no Escape key to fall back to.
 });

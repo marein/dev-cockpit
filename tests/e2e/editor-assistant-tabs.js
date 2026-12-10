@@ -955,8 +955,8 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
           await sleep(400);
         };
         // Every id inside either assistant, its box and its aside wherever that
-        // stands, is the only one in the document, and every reference of a
-        // fold, a switch or a list stays inside the assistant that holds it.
+        // stands, is unique, and every reference of a fold, a switch or a list
+        // stays inside its assistant; the bolt opens the page's templates sheet.
         const ownIDs = () => page.evaluate((who) => who.map(({ host, aside }) => {
           const roots = [document.querySelector(host), document.querySelector(aside)].filter(Boolean);
           const inside = (el) => !!el && roots.some((r) => r.contains(el));
@@ -964,7 +964,7 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
           const twice = ids.filter((id) => document.querySelectorAll(`[id="${CSS.escape(id)}"]`).length !== 1);
           const refs = roots.flatMap((r) => [...r.querySelectorAll("[data-bs-target^='#'], [aria-controls], [aria-labelledby], [aria-activedescendant]")])
             .flatMap((el) => [el.getAttribute("data-bs-target")?.slice(1), el.getAttribute("aria-controls"), el.getAttribute("aria-labelledby"), el.getAttribute("aria-activedescendant")].filter(Boolean))
-            .filter((id) => !inside(document.getElementById(id)));
+            .filter((id) => id !== "assistant-templates" && !inside(document.getElementById(id)));
           return { ids: ids.length, twice, astray: refs };
         }), [gamma, delta].map((id) => ({ host: hostSel(id), aside: asideOf(id) })));
         await openView(gamma);

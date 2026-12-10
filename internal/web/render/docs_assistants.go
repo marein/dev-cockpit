@@ -9,7 +9,7 @@ func docsAssistantsTopic() DocsTopic {
 		Items: []DocsItem{
 			{
 				Title: "One place, always open",
-				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A long thread opens at its last 20 messages, <em>Show earlier messages</em> above them brings the 50 before in place, each press the next 50. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
+				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head, your message templates behind the bolt beside it. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A long thread opens at its last 20 messages, <em>Show earlier messages</em> above them brings the 50 before in place, each press the next 50. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
 			},
 			{
 				Title:    "It sees the cockpit",
@@ -22,6 +22,17 @@ func docsAssistantsTopic() DocsTopic {
 				Tag:      "Memory",
 				TagClass: "bg-blue-lt",
 				Desc:     `Say remember that and it writes it down. The brain <i class="ti ti-brain align-text-bottom" aria-hidden="true"></i> in the list's head opens what it knows, to read and to correct. The memory is shared, so what you tell one they all know.`,
+			},
+			{
+				Title:    "Messages you send again and again",
+				Tag:      "Templates",
+				TagClass: "bg-blue-lt",
+				Desc:     `The bolt <i class="ti ti-message-bolt align-text-bottom" aria-hidden="true"></i> beside the brain, and in the head of an assistant's editor tab, opens your templates, kept once for every assistant and read by none. A template is a title of up to 60 characters and a text of up to 32 KB, the most one message holds, kept as typed. They are sorted by title, the pencil edits one in place and the bin deletes it after a question. The sheet loads them each time it opens, so a change from another device shows there.`,
+			},
+			{
+				Title: "Insert a template",
+				Keys:  []DocsKeys{{Caps: []string{"Ctrl", "Alt", "P"}}, {Caps: []string{"Cmd", "Option", "P"}}},
+				Desc:  `The template icon <i class="ti ti-template align-text-bottom" aria-hidden="true"></i> at the right end of the message box, or the shortcut, opens your templates over the box: the three you inserted last first, marked <i class="ti ti-history align-text-bottom" aria-hidden="true"></i>, the others by title, in the same order on every device. A tap or a click on one, or <kbd>Enter</kbd> or <kbd>Tab</kbd>, inserts its text at the cursor, with a space before it where it would stick to a word, and sends nothing: you edit and send it yourself. Typing filters by title and text, on a phone a filter shows from eight templates on; the arrows move and <kbd>Esc</kbd> closes and leaves the message as it was. While the box holds text, <em>Save as template</em> opens the templates sheet's add form holding that text, the gear <i class="ti ti-settings align-text-bottom" aria-hidden="true"></i> opens the sheet, and with no template yet the picker offers to add one. It loads the templates each time it opens. In an assistant's editor tab the shortcut works while that tab is in front of the focused group.`,
 			},
 			{
 				Title:    "Pictures, recordings and clips",

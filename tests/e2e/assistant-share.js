@@ -44,6 +44,8 @@ const { projectsCheck } = require("./assistant-share-projects");
 // in them so far, live or on a load. A sent quote reads as a quote, and a
 // selection offers the guest no Quote. The terminals page's keys open, ask and
 // delete nothing for the guest. No write reaches the assistant from the guest,
+// the message templates show no button, no picker and no key of it and
+// answer the plain 404 to a guest,
 // no request of a guest page leaves the link,
 // and the local API socket can make and grow no link. Deleting the assistant
 // ends a link of it alone, takes it off the link it shares with the project
@@ -314,7 +316,9 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       await gp.waitForURL((u) => u.pathname === `${fx.base}/assistants/${fx.a}`, { timeout: 10000 });
       await gp.waitForSelector("dc-share-chat [data-share-log]", { state: "attached", timeout: 10000 });
       assert((await gp.textContent("[data-share-title]")).trim() === `helper ${TAG}`, "the conversation's head names another assistant");
-      assert(!(await gp.$("[data-assistant-input], [data-assistant-send], [data-assistant-speak], [data-assistant-voice], [data-assistant-menu], [data-assistant-memory-button], [data-assistant-trigger-new], dc-model-pick")), "an owner control stands on the guest's conversation");
+      assert(!(await gp.$("[data-assistant-input], [data-assistant-send], [data-assistant-speak], [data-assistant-voice], [data-assistant-menu], [data-assistant-memory-button], [data-assistant-templates-button], #assistant-templates, [data-template-open], dc-template-picker, [data-assistant-trigger-new], dc-model-pick")), "an owner control stands on the guest's conversation");
+      await gp.keyboard.press("Control+Alt+KeyP");
+      assert(!(await gp.$("[data-template-panel]")), "Ctrl+Alt+P brought the template picker to the guest");
       const column = await gp.$$eval("[data-assistant-rows] [data-assistant-instance]", (els) => els.map((el) => el.getAttribute("href")));
       assert(column.join(",") === `${fx.base}/assistants/${fx.a}`, `the list column holds ${column}`);
       await gp.click(`.dc-rail a[href="${fx.base}/terminals"]`);
@@ -622,12 +626,15 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
         ["/assistants/triggers", `form=new&assistant=${fx.a}&event=cron&spec=0+5+*+*+*&task=MAGIC`],
         ["/assistants/new", "form=new&coder=claude"],
         ["/assistants/memory", "form=save"],
+        ["/assistants/templates", "form=save&title=guest&text=guest"],
+        ["/assistants/templates", "form=delete&slug=x"],
+        ["/assistants/templates", "form=use&slug=x"],
         [`/coders/${fx.steering}/input`, "{}"],
       ]) {
         const res = await fetchRaw(`${fx.link}${path}`, { method: "POST", body: form, headers });
         assert(res.status === 404 || res.status === 405, `POST ${path} answered ${res.status}`);
       }
-      for (const path of [`/assistants/${fx.a}/draft`, "/assistants/memory", "/assistants/triggers", "/assistants/models", `/assistants/instances/${fx.a}`, "/ctx/assistant"]) {
+      for (const path of [`/assistants/${fx.a}/draft`, "/assistants/memory", "/assistants/templates", "/assistants/triggers", "/assistants/models", `/assistants/instances/${fx.a}`, "/ctx/assistant"]) {
         await notFound(`${fx.link}${path}`, `GET ${path}`);
       }
       await sleep(1500);

@@ -75,6 +75,7 @@ Each area of the cockpit is described below.
 
   * **Conversations**: Any number of assistants, each with its own thread, running on a supported and installed coder CLI.
     They share one memory of what they were told. Text selected in a message is quoted into the next one.
+  * **Templates**: Messages you send again and again, kept once in a sheet beside the memory and inserted from the message box with a tap or Ctrl+Alt+P.
   * **Awareness**: They see running coders, shells, projects and notifications.
   * **Jobs**: They start coders for a task and steer them as jobs, with a criterion that says when the task is
     done. Checks look at the coder when it stops, and only done or blocked is reported.

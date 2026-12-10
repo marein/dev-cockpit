@@ -1,0 +1,101 @@
+{{/* The message templates, the list the templates sheet pulls on every
+     open. An empty list says what templates are for, with the add form open
+     under it. A textarea drops one newline right after its tag, so the text
+     starts on the line after it and a first empty line of its own stays. */}}
+{{define "assistant_templates_content.gohtml"}}
+<div data-assistant-body>
+  {{if not .Templates}}
+  <div class="text-center mb-3" data-templates-empty>
+    <div class="text-secondary mb-2"><i class="ti ti-message-bolt icon-lg" aria-hidden="true"></i></div>
+    <p class="mb-0">Keep the messages you send again and again here, written once for every assistant.</p>
+  </div>
+  {{else if .Full}}
+  <p class="text-secondary small mb-3" data-templates-full>{{.MaxCount}} templates are the most there can be. Delete one to add another.</p>
+  {{else}}
+  <div class="d-flex justify-content-end mb-3">
+    <button type="button" class="btn btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#templates-new" aria-expanded="false" aria-controls="templates-new" data-template-add>
+      <i class="ti ti-plus me-1" aria-hidden="true"></i>Add a template
+    </button>
+  </div>
+  {{end}}
+  {{if not .Full}}
+  <div class="collapse{{if not .Templates}} show{{end}} mb-3" id="templates-new">
+    <div class="card">
+      <form method="post" action="/assistants/templates" class="card-body" data-ajax-refresh>
+        <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+        <input type="hidden" name="form" value="save">
+        <div class="mb-3">
+          <label class="form-label" for="templates-title">Title</label>
+          <input type="text" class="form-control" id="templates-title" name="title" maxlength="{{.MaxTitle}}" required autocomplete="off" enterkeyhint="next" placeholder="Own worktree until releasable" aria-describedby="templates-title-hint">
+          <small class="form-hint" id="templates-title-hint">Up to {{.MaxTitle}} characters.</small>
+          <div class="invalid-feedback">A template needs a title.</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" for="templates-text">Text</label>
+          <textarea class="form-control font-monospace" id="templates-text" name="text" rows="4" required data-template-text placeholder="The message, as you would type it." aria-describedby="templates-text-hint"></textarea>
+          <small class="form-hint" id="templates-text-hint">Up to {{.MaxTextKB}} KB, the most one message holds. Line breaks and Markdown stay as typed.</small>
+          <div class="invalid-feedback">A template needs a text.</div>
+        </div>
+        <div class="d-flex gap-2">
+          <button type="submit" class="btn btn-primary">Add</button>
+          {{if .Templates}}<button type="button" class="btn" data-bs-toggle="collapse" data-bs-target="#templates-new">Cancel</button>{{end}}
+        </div>
+      </form>
+    </div>
+  </div>
+  {{end}}
+  {{if .Templates}}
+  <div class="card">
+    <div class="list-group list-group-flush">
+      {{range .Templates}}
+      {{/* A row edits where it stands like a memory's, but its buttons go
+           under the fields and its pencil and bin are full size: a
+           template's text is long, on a phone it gets the whole width, and
+           a thumb hits what it means. */}}
+      <div class="list-group-item" data-template-entry="{{.Slug}}">
+        <div data-template-view>
+          <div class="d-flex align-items-start gap-2">
+            <div class="flex-fill min-w-0">
+              <div class="fw-medium text-break" data-template-title>{{.Title}}</div>
+              <div class="text-secondary small text-break" style="white-space: pre-wrap" data-template-start>{{.Start}}</div>
+            </div>
+            <div class="flex-shrink-0 d-flex gap-1">
+              <button type="button" class="btn btn-icon btn-ghost-secondary" data-template-edit-open aria-label="Edit {{.Title}}" title="Edit"><i class="ti ti-pencil" aria-hidden="true"></i></button>
+              <form method="post" action="/assistants/templates" data-ajax-refresh data-confirm="Delete this template?" data-confirm-text="{{.Title}}" data-confirm-kind="delete" data-confirm-button="Delete">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="form" value="delete">
+                <input type="hidden" name="slug" value="{{.Slug}}">
+                <button type="submit" class="btn btn-icon btn-ghost-secondary text-danger" aria-label="Delete {{.Title}}" title="Delete"><i class="ti ti-trash" aria-hidden="true"></i></button>
+              </form>
+            </div>
+          </div>
+        </div>
+        <form method="post" action="/assistants/templates" data-template-edit="{{.Slug}}" data-ajax-refresh hidden>
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="form" value="save">
+          <input type="hidden" name="slug" value="{{.Slug}}">
+          <div class="mb-2">
+            <input type="text" class="form-control fw-medium" name="title" maxlength="{{$.MaxTitle}}" required autocomplete="off" enterkeyhint="next" aria-label="Title" value="{{.Title}}">
+            <div class="invalid-feedback">A template needs a title.</div>
+          </div>
+          <div class="mb-2">
+            <textarea class="form-control font-monospace" name="text" rows="3" required data-template-text aria-label="Text">
+{{.Text}}</textarea>
+            <div class="invalid-feedback">A template needs a text.</div>
+          </div>
+          <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn" data-template-edit-cancel>Cancel</button>
+            <button type="submit" class="btn btn-primary">Save</button>
+          </div>
+        </form>
+      </div>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{/* The bolt that opens the templates sheet, next to the brain in the list
+     column's head and in the head of an assistant's editor tab. */}}
+{{define "assistant_templates_button.gohtml"}}<button type="button" class="btn btn-icon btn-ghost-secondary" data-bs-toggle="offcanvas" data-bs-target="#assistant-templates" aria-label="Templates" title="Messages you send again and again" data-assistant-templates-button><i class="ti ti-message-bolt" aria-hidden="true"></i></button>{{end}}

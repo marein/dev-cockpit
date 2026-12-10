@@ -24,6 +24,7 @@
   <link rel="stylesheet" href="{{asset "/css/tags.css"}}">
   <link rel="stylesheet" href="{{asset "/css/song-player.css"}}">
   <link rel="stylesheet" href="{{asset "/css/file-mention.css"}}">
+  <link rel="stylesheet" href="{{asset "/css/template-picker.css"}}">
   <link rel="stylesheet" href="{{asset "/css/picker.css"}}">
   <link rel="stylesheet" href="{{asset "/css/prompt.css"}}">
   <link rel="stylesheet" href="{{asset "/css/plugins.css"}}">
@@ -99,7 +100,9 @@
       "@dc/talk-wave": "{{asset "/js/dc/talk-wave.js"}}",
       "@dc/filedrop": "{{asset "/js/dc/filedrop.js"}}",
       "@dc/filter": "{{asset "/js/dc/filter.js"}}",
+      "@dc/composer-popup": "{{asset "/js/dc/composer-popup.js"}}",
       "@dc/rowdrag": "{{asset "/js/dc/rowdrag.js"}}",
+      "@dc/row-edit": "{{asset "/js/dc/row-edit.js"}}",
       "@dc/ctx": "{{asset "/js/dc/ctx.js"}}",
       "@dc/volume-slider": "{{asset "/js/dc/volume-slider.js"}}",
       "@dc/swipe": "{{asset "/js/dc/swipe.js"}}",
@@ -145,6 +148,7 @@
       "dc-assistant-trigger": "{{asset "/js/components/assistant-trigger.js"}}",
       "dc-assistant-choices": "{{asset "/js/components/assistant-choices.js"}}",
       "dc-file-mention": "{{asset "/js/components/file-mention.js"}}",
+      "dc-template-picker": "{{asset "/js/components/template-picker.js"}}",
       "dc-model-pick": "{{asset "/js/components/model-pick.js"}}",
       "dc-coder-select": "{{asset "/js/components/coder-select.js"}}",
       "dc-inline-rename": "{{asset "/js/components/inline-rename.js"}}",
@@ -326,7 +330,7 @@
   {{template "guest_tabbar.gohtml" .}}
   {{end}}
   </div>
-  {{if .User}}{{template "ctx_sheet.gohtml" .}}{{template "assistant_memory_sheet.gohtml" .}}{{else if .Access.Guest}}{{template "ctx_sheet.gohtml" .}}{{end}}
+  {{if .User}}{{template "ctx_sheet.gohtml" .}}{{template "assistant_memory_sheet.gohtml" .}}{{template "assistant_templates_sheet.gohtml" .}}{{else if .Access.Guest}}{{template "ctx_sheet.gohtml" .}}{{end}}
   {{if and .User (not .HasTabStrip)}}{{template "terminal_tabs_switcher.gohtml" .}}{{end}}
   </div>
   <div class="toast-container position-fixed top-0 end-0 p-3" data-dc-toasts></div>

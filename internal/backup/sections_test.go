@@ -190,3 +190,45 @@ func TestTheForgeTokensTravelInASectionOfTheirOwn(t *testing.T) {
 		t.Fatalf("the restored tokens are %v, %v", info, err)
 	}
 }
+
+// The message templates are the user's own texts, so they travel with the
+// assistant section, byte for byte, and so does when each was last picked,
+// which orders a picker.
+func TestTheMessageTemplatesTravelWithTheAssistants(t *testing.T) {
+	src, dirs := testService(t)
+	seedAssistant(t, dirs)
+	const template = "---\ntitle: Release ritual\n---\nOwn worktree, until releasable.\n\n```sh\ngo test ./...\n```\n"
+	const used = `{"0123456789abcdef": "2026-12-10T19:00:00Z"}`
+	file := filepath.Join("assistant", "templates", "0123456789abcdef.md")
+	marks := filepath.Join("assistant", "templates", "used.json")
+	if err := os.MkdirAll(filepath.Join(dirs.state, filepath.Dir(file)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs.state, file), []byte(template), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs.state, marks), []byte(used), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := src.Export(&buf, []string{"assistant"}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if names := archiveNames(t, buf.Bytes()); !slices.Contains(names, "data/assistant/templates/0123456789abcdef.md") {
+		t.Fatalf("the templates did not travel: %v", names)
+	}
+	dst, dstDirs := testService(t)
+	id, err := dst.SavePending(encrypted(t, buf.Bytes()), "test-pw")
+	if err != nil {
+		t.Fatalf("save pending: %v", err)
+	}
+	if _, err := dst.Apply(id, []string{"assistant"}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dstDirs.state, file)); err != nil || string(data) != template {
+		t.Fatalf("the template was not restored: %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dstDirs.state, marks)); err != nil || string(data) != used {
+		t.Fatalf("the picks were not restored: %q, %v", data, err)
+	}
+}
