@@ -16,7 +16,8 @@ const { assert, sleep } = L;
 // select stands only off the suggested pair or on a picked base, its click
 // brings the suggestion back with the working copy and the split question,
 // and an unpicked left side asks for the suggestion on every load instead of
-// storing the name it resolved to, so a new tag moves it. Its second check is
+// storing the name it resolved to, so a new tag moves it, on the main branch
+// an upstream too, until the upstream's branch is gone. Its second check is
 // the base itself: the left side against the working copy since the split is
 // the branch's for every device, a phone following a pick live and an old
 // stored pick of a device giving way, the other pairs staying the device's,
@@ -333,9 +334,27 @@ async function resetChecks({ page, run, mobile, runInShell, openEditor, diffRead
 
     assert(await runInShell(`git tag -d ${auto} > /dev/null\r`) === 200, "the shell refused the cleanup");
     await suggests(suggested);
+
+    const branch = (await h.compareJSON("", "", "since")).data.to.name;
+    const upstream = `${h.cmpClone}-up.git`;
+    const tracking = `revcmp-up/${branch}`;
+    assert(branch && branch !== "HEAD", `the scratch repository stands on ${branch}, not on a branch`);
+    try {
+      assert(await runInShell(`git init -q --bare --initial-branch=revcmp-none ${upstream} && git remote add revcmp-up ${upstream} && git push -q revcmp-up HEAD~1:refs/heads/${branch} && git fetch -q revcmp-up && git branch -q --set-upstream-to=${tracking}\r`) === 200, "the shell refused the upstream");
+      await suggests(tracking);
+      await openEditor(page);
+      await diffReady(page);
+      await h.openRevdiff(page);
+      await h.revdiffSettled(page);
+      await reads(tracking, "after an upstream of the main branch the unpicked pair");
+      assert(await runInShell(`git push -q revcmp-up --delete ${branch} && git fetch -q --prune revcmp-up\r`) === 200, "the shell refused to drop the upstream's branch");
+      await suggests(suggested);
+    } finally {
+      assert(await runInShell(`git remote remove revcmp-up && rm -rf ${upstream}\r`) === 200, "the shell refused the cleanup");
+    }
     await page.click("[data-editor-revdiff-close]");
     await page.waitForSelector("[data-editor-revdiff]", { state: "hidden", timeout: 8000 });
-    return `${suggested} to the working copy without a reset, the reset after the other question and after HEAD~2 picked as the base, its click back on ${suggested}, then ${auto} after a reload without a pick`;
+    return `${suggested} to the working copy without a reset, the reset after the other question and after HEAD~2 picked as the base, its click back on ${suggested}, then ${auto} after a reload without a pick, ${tracking} once ${branch} follows it, ${suggested} again once its branch is gone`;
   });
 
   await run("compare: the left side against the working copy since the split is the branch's base on every device, each branch with its own, a pick gone giving way, other pairs the device's", async () => {

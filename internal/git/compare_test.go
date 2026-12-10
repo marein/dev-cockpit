@@ -372,12 +372,22 @@ func TestDefaultCompareWithoutTheRemotesHEADKeepsTheFreshnessRule(t *testing.T) 
 	}
 }
 
-func TestDefaultCompareOnAStaleMainOrDetachedMeasuresFromTheLastTag(t *testing.T) {
+func TestDefaultCompareOnMainWithoutItsUpstreamOrDetachedMeasuresFromTheLastTag(t *testing.T) {
 	work, _ := staleMain(t, "main")
 	repo := New(work)
 	runGit(t, work, "switch", "-q", "main")
+	tracked := gitOut(t, work, "rev-parse", "origin/main")
+	runGit(t, work, "update-ref", "-d", "refs/remotes/origin/main")
 	if got := repo.DefaultCompare(context.Background()); got.From != "v1" || got.To != "main" {
-		t.Fatalf("on main itself, stale or not, the tag before it: %+v", got)
+		t.Fatalf("on main whose upstream is gone, the tag before it: %+v", got)
+	}
+	if got, err := repo.Since(context.Background()); err != nil || got.From.Name != "v1" {
+		t.Fatalf("a gone upstream is no error: %v %+v", err, got)
+	}
+	runGit(t, work, "update-ref", "refs/remotes/origin/main", tracked)
+	runGit(t, work, "branch", "-q", "--unset-upstream")
+	if got := repo.DefaultCompare(context.Background()); got.From != "v1" || got.To != "main" {
+		t.Fatalf("on main without an upstream, stale or not, the tag before it: %+v", got)
 	}
 	runGit(t, work, "switch", "-q", "--detach", "feature")
 	if got := repo.DefaultCompare(context.Background()); got.From != "v1" || got.To != "HEAD" {
@@ -389,6 +399,22 @@ func TestDefaultCompareOnAStaleMainOrDetachedMeasuresFromTheLastTag(t *testing.T
 	runGit(t, work, "tag", "-d", "v1")
 	if got := repo.DefaultCompare(context.Background()); got.From != "trunk~1" || got.To != "trunk" {
 		t.Fatalf("without any main the commit before: %+v", got)
+	}
+}
+
+// On the main branch the pair is measured against the upstream it follows,
+// every other branch against the main branch, an upstream of its own or not.
+func TestDefaultCompareMeasuresMainAgainstItsUpstream(t *testing.T) {
+	work, _ := staleMain(t, "main")
+	repo := New(work)
+	runGit(t, work, "switch", "-q", "main")
+	if got := repo.DefaultCompare(context.Background()); got.From != "origin/main" || got.To != "main" {
+		t.Fatalf("on main its upstream: %+v", got)
+	}
+	runGit(t, work, "switch", "-q", "-c", "develop")
+	runGit(t, work, "push", "-q", "-u", "origin", "develop")
+	if got := repo.DefaultCompare(context.Background()); got.From != "origin/main" || got.To != "develop" {
+		t.Fatalf("another branch with an upstream of its own is measured against main: %+v", got)
 	}
 }
 
@@ -537,14 +563,18 @@ func TestDefaultCompareTakesTheMainBranchTheCallerNamesBeforeOriginsHEAD(t *test
 			t.Fatalf("without a main branch of this branch here origin/HEAD's is the base: %q", got)
 		}
 	}
-	runGit(t, work, "switch", "-q", "-C", "develop", "origin/develop")
+	runGit(t, work, "switch", "-q", "--track", "-C", "develop", "origin/develop")
 	onDevelop := repo.MainNamed("develop", "develop")
-	if got := onDevelop.DefaultCompare(context.Background()); got.From != "v1" || got.To != "develop" || from(repo) != "origin/main" {
-		t.Fatalf("the main branch itself is measured from its newest tag, not origin/HEAD's: %+v", got)
+	if got := onDevelop.DefaultCompare(context.Background()); got.From != "origin/develop" || got.To != "develop" || from(repo) != "origin/main" {
+		t.Fatalf("the main branch itself is measured against its upstream, not origin/HEAD's: %+v", got)
 	}
 	runGit(t, work, "update-ref", "refs/heads/origin/develop", "HEAD")
+	if got := from(onDevelop); got != "remotes/origin/develop" {
+		t.Fatalf("a local branch named like the upstream never stands in for it: %q", got)
+	}
+	runGit(t, work, "branch", "-q", "--unset-upstream")
 	if got := from(onDevelop); got != "v1" {
-		t.Fatalf("the main branch itself is never measured against itself: %q", got)
+		t.Fatalf("the main branch itself without an upstream is measured from its newest tag, never against itself: %q", got)
 	}
 	runGit(t, work, "tag", "-d", "v1")
 	if got := from(onDevelop); got != "develop~1" {

@@ -387,11 +387,13 @@ type ComparePreset struct {
 // it merges into, on any other branch that is not the main one the main
 // branch itself, the one the caller knows (see MainNamed), else the one
 // mainBranch names, each the fresher of its local and its remote tracking
-// copy, which asks what the branch brings. On the main branch, detached, or
-// wherever there is no other branch to measure against, it is the newest tag
-// before HEAD, which asks what changed since the last release, and without a
-// tag the commit before HEAD. A repository with one commit compares HEAD with
-// itself, which is honest and empty.
+// copy, which asks what the branch brings. On the main branch it is the
+// upstream that branch follows where its ref exists, which asks what is here
+// and not on the remote yet. Without one, detached, or wherever there is no
+// other branch to measure against, it is the newest tag before HEAD, which
+// asks what changed since the last release, and without a tag the commit
+// before HEAD. A repository with one commit compares HEAD with itself, which
+// is honest and empty.
 func (r *Repo) DefaultCompare(ctx context.Context) ComparePreset {
 	to := "HEAD"
 	branch := ""
@@ -416,8 +418,14 @@ func (r *Repo) suggest(ctx context.Context, branch, to string) ComparePreset {
 		if into := r.intoBranch(ctx, branch); into != "" {
 			return ComparePreset{From: into, To: to}
 		}
-		if main := r.mainOf(ctx, branch); main != "" {
+		main, onMain := r.mainOf(ctx, branch)
+		if main != "" {
 			return ComparePreset{From: main, To: to}
+		}
+		if onMain {
+			if upstream := r.upstream(ctx); upstream != "" {
+				return ComparePreset{From: upstream, To: to}
+			}
 		}
 	}
 	if out, err := r.run(ctx, []string{"describe", "--tags", "--abbrev=0", "HEAD^"}, nil); err == nil {
@@ -432,21 +440,37 @@ func (r *Repo) suggest(ctx context.Context, branch, to string) ComparePreset {
 }
 
 // mainOf names the main branch branch is measured against, "" on the main
-// branch itself and without one: the one MainNamed set for branch where git
-// has it, read like the target of MergingInto, else the one mainBranch names.
-func (r *Repo) mainOf(ctx context.Context, branch string) string {
+// branch itself and without one, and says whether branch is the main branch:
+// the one MainNamed set for branch where git has it, read like the target of
+// MergingInto, else the one mainBranch names.
+func (r *Repo) mainOf(ctx context.Context, branch string) (string, bool) {
 	if r.merge.branch == branch && r.merge.main != "" {
 		if r.merge.main == branch {
-			return ""
+			return "", true
 		}
 		if main := r.namedBranch(ctx, r.merge.main); main != "" {
-			return main
+			return main, false
 		}
 	}
-	if main := r.mainBranch(ctx); main != branch && strings.TrimPrefix(main, "origin/") != branch {
-		return main
+	main := r.mainBranch(ctx)
+	if main == "" {
+		return "", false
 	}
-	return ""
+	if main == branch || strings.TrimPrefix(main, "origin/") == branch {
+		return "", true
+	}
+	return main, false
+}
+
+// upstream names the branch HEAD's branch follows by git's shortest name for
+// it, origin/<branch> as a rule, "" detached, without one configured and where
+// the configured one's ref is gone, which git resolves to nothing.
+func (r *Repo) upstream(ctx context.Context) string {
+	out, err := r.run(ctx, []string{"rev-parse", "--verify", "--quiet", "--abbrev-ref", "@{upstream}"}, nil)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 // mainBranch names the branch the repository measures itself against: the

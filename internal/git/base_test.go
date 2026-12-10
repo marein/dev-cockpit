@@ -63,6 +63,20 @@ func TestAPickedBaseComesBeforeTheSuggestion(t *testing.T) {
 	}
 }
 
+// On main a picked base comes before its upstream too, and a pick gone gives
+// way to the upstream and is named.
+func TestAPickedBaseComesBeforeTheUpstreamOfMain(t *testing.T) {
+	work, _ := staleMain(t, "main")
+	ctx := context.Background()
+	runGit(t, work, "switch", "-q", "main")
+	if got := New(work).Picked(map[string]string{"main": "v1"}).DefaultCompare(ctx); got.From != "v1" || got.To != "main" || !got.Picked || got.Gone != "" {
+		t.Fatalf("the pick for main is its base before its upstream: %+v", got)
+	}
+	if got := New(work).Picked(map[string]string{"main": "nowhere"}).DefaultCompare(ctx); got.From != "origin/main" || got.Picked || got.Gone != "nowhere" {
+		t.Fatalf("a pick gone gives way to the upstream: %+v", got)
+	}
+}
+
 // HeadBranch names the branch below refs/heads as git status does, also where
 // a tag of the same name makes git's short name heads/<name>, and a detached
 // HEAD as "".
