@@ -254,6 +254,7 @@ func (s *Server) handleEditorTerminals(c *gin.Context) {
 					Page:            page,
 					Identifier:      t.ID,
 					MaxUploadSizeMB: maxRequestBodyMegabytes(s.cfg.MaxRequestBodySize),
+					PasteFile:       s.coderPasteFile(acc),
 				}
 				if files, err := co.Coder().SessionRepository().ListFiles(running.Identifier); err == nil {
 					et.FilesData.Files = files

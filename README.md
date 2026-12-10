@@ -43,7 +43,8 @@ Each area of the cockpit is described below.
   * **Layout**: Reorder tabs, group terminals into split views with columns, and switch with keyboard shortcuts
     or swipes on a phone.
   * **Copy view**: Shows a coder's recorded conversation or a shell's scrollback as selectable text.
-  * **Files**: Drop or paste files into a coder terminal and reference them in a prompt.
+  * **Files**: Drop or paste files into a coder terminal and reference them in a prompt. A long pasted text
+    becomes a file, its path goes into the prompt.
   * **Phone input**: On screen keys and direction pads.
   * **Git passphrase**: `dev-cockpit git` runs git through the cockpit, so an ssh passphrase is asked in the
     browser instead of blocking a terminal.
@@ -84,8 +85,8 @@ Each area of the cockpit is described below.
     request and what a commit changed.
   * **Actions**: They run compose commands and delete projects, coders or assistants, with an approval step
     where configured.
-  * **Media**: Attach pictures and files, speak by holding the microphone to send or insert the transcript,
-    and have answers read aloud. Speech runs locally in Docker.
+  * **Media**: Attach pictures and files, paste a long text as a file, speak by holding the microphone to
+    send or insert the transcript, and have answers read aloud. Speech runs locally in Docker.
   * **Models**: The model is set per assistant for chat, checks and triggers.
 </details>
 

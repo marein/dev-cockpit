@@ -1,7 +1,8 @@
 import { confirm } from "@dc/dialog";
-import { notifyError } from "@dc/toast";
+import { notifyError, notifyInfo } from "@dc/toast";
 import { watchFileDrop } from "@dc/filedrop";
 import { flash } from "@dc/dom";
+import { longerThan, pastedTextFile } from "@dc/paste-file";
 
 const finePointer = window.matchMedia("(pointer: fine)");
 
@@ -19,6 +20,8 @@ class CoderFileUpload extends HTMLElement {
       ? Array.from(document.querySelectorAll(`.coder-files-button[data-bs-target="${modalSelector}"]`))
       : [];
     this.form = this.modal?.querySelector("[data-coder-file-upload-form]");
+    this.pasteChars = Number(this.form?.dataset.pasteFileChars) || 0;
+    this.pasteBytes = Number(this.form?.dataset.pasteFileBytes) || 0;
     this.input = this.modal?.querySelector('input[type="file"][name="files"]');
     this.submitButton = this.modal?.querySelector('button[type="submit"]');
     this.progress = this.modal?.querySelector("[data-coder-file-upload-progress]");
@@ -92,6 +95,7 @@ class CoderFileUpload extends HTMLElement {
     const signal = this.ac.signal;
     watchFileDrop(this.terminal, (files) => this.uploadFiles(files), { signal });
     this.terminal.addEventListener("paste", (event) => this.onPaste(event), { signal, capture: true });
+    this.terminal.addEventListener("terminal-paste", (event) => this.onPastedText(event), { signal });
   }
 
   onPaste(event) {
@@ -104,6 +108,19 @@ class CoderFileUpload extends HTMLElement {
     this.uploadFiles(files);
   }
 
+  // The terminal takes no more than pasteBytes in one paste.
+  onPastedText(event) {
+    const text = event.detail?.text || "";
+    if (!this.pasteChars || !text) {
+      return;
+    }
+    if (!longerThan(text, this.pasteChars) && new TextEncoder().encode(text).length <= this.pasteBytes) {
+      return;
+    }
+    event.preventDefault();
+    this.uploadFiles([pastedTextFile(text)], text);
+  }
+
   onPicked() {
     if ((this.input.files || []).length === 0) {
       return;
@@ -111,10 +128,10 @@ class CoderFileUpload extends HTMLElement {
     this.submitFiles({ preventDefault() {} });
   }
 
-  uploadFiles(files) {
+  uploadFiles(files, pasted = "") {
     this.assignFiles(files);
     this.openModal();
-    this.submitFiles({ preventDefault() {} }, 700);
+    this.submitFiles({ preventDefault() {} }, 700, pasted);
   }
 
   assignFiles(files) {
@@ -131,7 +148,7 @@ class CoderFileUpload extends HTMLElement {
     }
   }
 
-  submitFiles(event, startDelayMs = 0) {
+  submitFiles(event, startDelayMs = 0, pasted = "") {
     event.preventDefault();
 
     const files = Array.from(this.input.files || []);
@@ -141,7 +158,7 @@ class CoderFileUpload extends HTMLElement {
       return;
     }
 
-    const batch = { names: [] };
+    const batch = { names: [], pasted };
     this.batch = batch;
     this.markBatch();
     this.activeUploads = files.length;
@@ -181,11 +198,16 @@ class CoderFileUpload extends HTMLElement {
       this.updateButtonState();
       const listed = allSucceeded && this.isModalOpen() ? this.refreshFiles() : Promise.resolve();
       listed.then(() => {
-        if (this.batch === batch) {
-          batch.done = true;
-          this.markBatch();
-          this.pointAtBatch();
+        if (this.batch !== batch) {
+          return;
         }
+        batch.done = true;
+        this.markBatch();
+        if (batch.pasted && allSucceeded) {
+          this.insertPasted();
+          return;
+        }
+        this.pointAtBatch();
       });
     });
 
@@ -260,11 +282,32 @@ class CoderFileUpload extends HTMLElement {
   }
 
   insertBatch() {
-    const words = this.batchRows().map((row) => row.querySelector("[data-insert-file-path]")?.getAttribute("data-insert-file-path") || "").filter(Boolean);
+    const words = this.batchWords();
     if (words.length === 0 || !this.isModalOpen() || !this.insert(words)) {
       return;
     }
     window.bootstrap?.Modal.getOrCreateInstance(this.modal).hide();
+  }
+
+  // Unlike Insert all, this inserts also when the dialog was closed during
+  // the upload.
+  insertPasted() {
+    const words = this.batchWords();
+    if (words.length === 0 || !this.insert(words)) {
+      return;
+    }
+    notifyInfo("Pasted as a file.");
+    this.closeAfterPaste();
+  }
+
+  // A dialog closed during the upload already returned the focus, its next
+  // close must not count this paste as an Insert.
+  closeAfterPaste() {
+    if (this.isModalOpen()) {
+      window.bootstrap?.Modal.getOrCreateInstance(this.modal).hide();
+    } else {
+      this.inserted = false;
+    }
   }
 
   insert(words) {
@@ -287,6 +330,10 @@ class CoderFileUpload extends HTMLElement {
     }
     queueMicrotask(() => this.focusTerminal());
     this.modal.addEventListener("hidden.bs.modal", () => this.focusTerminal(), { once: true, signal: this.ac.signal });
+  }
+
+  batchWords() {
+    return this.batchRows().map((row) => row.querySelector("[data-insert-file-path]")?.getAttribute("data-insert-file-path") || "").filter(Boolean);
   }
 
   batchRows() {

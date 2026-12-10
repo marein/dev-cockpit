@@ -1,5 +1,5 @@
 import { postForm, ensureOk, getText, getJSON, csrfHeaders } from "@dc/http";
-import { notifyError, showToast } from "@dc/toast";
+import { notifyError, notifyInfo, showToast } from "@dc/toast";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { growTextarea, jumpTextEdge, keepGrown, markWorking } from "@dc/dom";
 import { DoubleTap } from "@dc/doubletap";
@@ -12,10 +12,9 @@ import { ChatEarlier, placeEarlier, pullPath } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
+import { pastedFile, renderTray, transferFile } from "@dc/assistant-attach";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-
-const ATTACH_ICONS = { image: "ti-photo", video: "ti-video", audio: "ti-microphone", file: "ti-paperclip" };
 
 // How long the typing has to rest before the draft is saved. Short, because the
 // draft is its own small file on the server and saving it costs a few hundred
@@ -134,6 +133,7 @@ class Assistant extends HTMLElement {
     this.draftUrl = this.getAttribute("draft-url");
     this.maxBytes = Number(this.getAttribute("max-bytes")) || 32768;
     this.maxFileBytes = Number(this.getAttribute("max-file-bytes")) || 0;
+    this.pasteChars = Number(this.getAttribute("paste-file-chars")) || 0;
     this.log = this.querySelector("[data-assistant-log]");
     resolveHostlessLinks(this.log);
     this.form = this.querySelector("[data-assistant-form]");
@@ -221,9 +221,15 @@ class Assistant extends HTMLElement {
       }, { signal });
       this.input?.addEventListener("paste", (event) => {
         const files = Array.from(event.clipboardData?.files || []);
-        if (!files.length) return;
+        if (files.length) {
+          event.preventDefault();
+          void this.upload(files);
+          return;
+        }
+        const file = pastedFile(this.input, event.clipboardData?.getData("text/plain") || "", this.pasteChars, this.maxBytes);
+        if (!file) return;
         event.preventDefault();
-        void this.upload(files);
+        void this.upload([file]).then((attached) => attached && notifyInfo("Pasted as a file."));
       }, { signal });
       watchFileDrop(this, (files) => void this.upload(files), { signal });
       this.attachTray?.addEventListener("click", (event) => {
@@ -1929,7 +1935,8 @@ class Assistant extends HTMLElement {
   }
 
   async upload(files) {
-    if (!this.uploadUrl || !files.length) return;
+    if (!this.uploadUrl || !files.length) return 0;
+    let attached = 0;
     for (const file of files) {
       if (this.maxFileBytes && file.size > this.maxFileBytes) {
         notifyError(`${file.name} is too large.`);
@@ -1939,8 +1946,12 @@ class Assistant extends HTMLElement {
       this.attached.push(pending);
       this.renderAttachments();
       try {
-        const saved = await this.transfer(file, pending);
+        const saved = await transferFile(this.uploadUrl, file, (progress) => {
+          pending.progress = progress;
+          this.renderAttachments();
+        });
         Object.assign(pending, saved, { progress: 1 });
+        attached += 1;
       } catch (error) {
         this.attached = this.attached.filter((entry) => entry !== pending);
         notifyError(error.message || "The file could not be attached.");
@@ -1948,64 +1959,12 @@ class Assistant extends HTMLElement {
       this.renderAttachments();
     }
     this.onInput();
-  }
-
-  transfer(file, pending) {
-    return new Promise((resolve, reject) => {
-      const data = new FormData();
-      data.append("file", file, file.name);
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", this.uploadUrl);
-      const headers = csrfHeaders({ Accept: "application/json" });
-      Object.keys(headers).forEach((key) => xhr.setRequestHeader(key, headers[key]));
-      xhr.upload.addEventListener("progress", (event) => {
-        if (!event.lengthComputable) return;
-        pending.progress = event.loaded / event.total;
-        this.renderAttachments();
-      });
-      xhr.addEventListener("load", () => {
-        let payload = {};
-        try {
-          payload = JSON.parse(xhr.responseText || "{}");
-        } catch {
-          payload = {};
-        }
-        if (xhr.status >= 200 && xhr.status < 300 && payload.files?.length) {
-          resolve(payload.files[0]);
-          return;
-        }
-        reject(new Error(payload.error || "The file could not be attached."));
-      });
-      xhr.addEventListener("error", () => reject(new Error("The file could not be attached.")));
-      xhr.send(data);
-    });
+    return attached;
   }
 
   renderAttachments() {
     this.syncSendFace();
-    if (!this.attachTray) return;
-    this.attachTray.classList.toggle("d-none", this.attached.length === 0);
-    this.attachTray.replaceChildren(...this.attached.map((file) => {
-      const chip = document.createElement("span");
-      chip.className = "badge bg-secondary-lt d-inline-flex align-items-center gap-1";
-      chip.setAttribute("data-assistant-attachment", file.name);
-      const icon = document.createElement("i");
-      icon.className = `ti ${ATTACH_ICONS[file.media] || "ti-paperclip"}`;
-      const label = document.createElement("span");
-      label.className = "text-truncate";
-      label.style.maxWidth = "10rem";
-      label.textContent = file.progress < 1 ? `${file.name} ${Math.round(file.progress * 100)}%` : file.name;
-      chip.append(icon, label);
-      if (file.progress >= 1) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "btn-close btn-close-sm";
-        remove.setAttribute("aria-label", `Remove ${file.name}`);
-        remove.setAttribute("data-assistant-attachment-remove", file.name);
-        chip.append(remove);
-      }
-      return chip;
-    }));
+    if (this.attachTray) renderTray(this.attachTray, this.attached);
   }
 
   async send() {

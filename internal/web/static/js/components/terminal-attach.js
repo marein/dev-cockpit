@@ -211,7 +211,7 @@ function initTerminalAttach(host) {
       if (!text) return;
       event.preventDefault();
       event.stopPropagation();
-      host.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { paste: text } }));
+      host.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { clipboard: text } }));
       followCursor();
     }, { capture: true });
     if (host.hasAttribute("active") && !embedded) {

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -275,4 +276,39 @@ func (s *Server) handleAssistantUpload(c *gin.Context) {
 		saved = append(saved, file)
 	}
 	c.JSON(http.StatusOK, gin.H{"files": saved})
+}
+
+// assistantDraftViews renders the draft's attachments the way the composer
+// stores them, so the chips come back with the text they were attached to. A
+// file that no longer resolves is left out instead of turning into a chip that
+// points nowhere.
+func (s *Server) assistantDraftViews(instanceID string, draft assistant.Draft) []gin.H {
+	files := make([]gin.H, 0, len(draft.Attachments))
+	for _, a := range draft.Attachments {
+		path := s.attachmentPath(instanceID, a)
+		url := s.assistantMediaURL(instanceID, path)
+		if url == "" {
+			continue
+		}
+		file := gin.H{"name": a.Name, "media": a.Media, "size": a.Size, "url": url}
+		if width, height := assistantMediaSize(a.Media, path); width > 0 {
+			file["width"], file["height"] = width, height
+		}
+		files = append(files, file)
+	}
+	return files
+}
+
+// assistantDraftFiles is the same list as the attribute the page renders, so
+// the composer starts from the draft without a request of its own.
+func (s *Server) assistantDraftFiles(instanceID string, draft assistant.Draft) string {
+	files := s.assistantDraftViews(instanceID, draft)
+	if len(files) == 0 {
+		return ""
+	}
+	out, err := json.Marshal(files)
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }

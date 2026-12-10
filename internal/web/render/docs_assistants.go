@@ -30,6 +30,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Drop files onto the assistant or paste them into the message box; the paperclip <i class="ti ti-paperclip align-text-bottom" aria-hidden="true"></i> does the same. In the thread a picture loads as it comes into view, a recording or a clip once you play it.`,
 			},
 			{
+				Title:    "Long text as a file",
+				Tag:      "Files",
+				TagClass: "bg-blue-lt",
+				Desc:     `A paste into the message box longer than Settings &rarr; General sets, 7500 characters by default, lands in the tray as a file named <code>pasted-text-</code> with date and time. So does one that would push the message over its limit. The box stays as it was. Switched off, a paste stays text.`,
+			},
+			{
 				Title:    "Point at a file",
 				Tag:      "Mention",
 				TagClass: "bg-blue-lt",

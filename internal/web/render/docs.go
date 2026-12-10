@@ -176,6 +176,12 @@ func DocsTopics() []DocsTopic {
 					Desc:     `Drop or paste files onto a coder terminal or its files dialog. Insert puts a file's path into the prompt at the cursor, Insert all those of the last upload. The upload button <i class="ti ti-upload align-text-bottom" aria-hidden="true"></i> in the coder footer opens that dialog.`,
 				},
 				{
+					Title:    "Long text as a file",
+					Tag:      "Coder",
+					TagClass: "bg-secondary-lt",
+					Desc:     `A paste on the terminal or with the paste button <i class="ti ti-clipboard align-text-bottom" aria-hidden="true"></i> longer than Settings &rarr; General sets, 7500 characters by default, goes up as a file named <code>pasted-text-</code> with date and time. So does one over 16000 bytes, the most a terminal takes at once. The files dialog shows the upload, then the file's path goes in instead of the text and the dialog closes. Switched off, a paste stays text.`,
+				},
+				{
 					Title: "Refresh the stream",
 					Desc:  `The refresh button <i class="ti ti-refresh align-text-bottom" aria-hidden="true"></i> in the footer reloads the terminal stream when the view looks out of sync.`,
 				},
@@ -654,6 +660,12 @@ func DocsTopics() []DocsTopic {
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
 					Desc:     `Off by default. Gives every newly started shell its own command history instead of sharing the login shell's file; the history survives a restore.`,
+				},
+				{
+					Title:    "Paste as file",
+					Tag:      "Setting",
+					TagClass: "bg-secondary-lt",
+					Desc:     `On by default. A paste into an assistant's message box or a coder longer than the set number of characters becomes a file. Assistants: 7500 by default, 500 to 32768. Coders: 7500 by default, 500 to 16000. Each switches off on its own, a paste then stays text. Open pages take a change on their next load.`,
 				},
 				{
 					Title:    "Daily price refresh",

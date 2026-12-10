@@ -472,6 +472,10 @@ func (c *Client) SendRaw(name string, data []byte) error {
 	return nil
 }
 
+// MaxPasteBytes is the longest text PasteLiteral takes, tmux carries a
+// command's arguments in one message of at most 16 KiB.
+const MaxPasteBytes = 16000
+
 // PasteLiteral pastes literal text through a temporary tmux buffer.
 func (c *Client) PasteLiteral(name, text string) error {
 	if text == "" {

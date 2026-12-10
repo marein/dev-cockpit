@@ -186,6 +186,9 @@ type AssistantData struct {
 	TTS            bool
 	MaxPromptBytes int
 	MaxUploadBytes int64
+	// PasteFileChars is the length in characters above which a paste becomes a
+	// file, zero while off.
+	PasteFileChars int
 	// Draft is the unsent message this assistant holds, rendered straight into
 	// the message box, and DraftFiles are the files that were uploaded for it,
 	// as the JSON the composer rebuilds its chips from. Both come from the

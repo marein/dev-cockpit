@@ -64,6 +64,18 @@ type SettingsGeneralData struct {
 	SettingsNav    SettingsNav
 	RestoreEnabled bool
 	HistoryEnabled bool
+	PasteAssistant PasteSetting
+	PasteCoder     PasteSetting
+}
+
+// Chars is a string because a refused value goes back into the field.
+type PasteSetting struct {
+	On      bool
+	Chars   string
+	Error   string
+	Min     int
+	Max     int
+	Default int
 }
 
 type SettingsOllamaData struct {
