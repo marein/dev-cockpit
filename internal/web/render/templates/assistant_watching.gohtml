@@ -139,6 +139,7 @@
     </div>
   </div>
   {{if not .Access.Guest}}{{template "ref_sheet.gohtml"}}{{end}}
-  {{if not .InTab}}<div class="dc-ctx-resize d-none d-xl-block" data-ctx-resize="aside" aria-hidden="true"></div>{{end}}
+  {{if not .InTab}}<div class="dc-panel-fold dc-panel-fold-end d-none d-xl-flex">{{template "panel_fold_button.gohtml" (dict "Kind" "aside" "Open" "Collapse Watching" "Closed" "Expand Watching" "Collapse" "ti-chevrons-right" "Expand" "ti-chevrons-left")}}</div>
+  <div class="dc-ctx-resize d-none d-xl-block" data-ctx-resize="aside" aria-hidden="true"></div>{{end}}
 </aside>
 {{end}}

@@ -10,6 +10,10 @@
      assistants under the link's address, refreshing alike, without the menu,
      the grip, the memory, the templates and the control that makes one. */}}
 {{define "assistant_ctx.gohtml"}}
+{{/* Folds both side panels this device folded before the first paint, by the
+     keys @dc/ctx writes through @dc/store, so a folded panel never shows
+     open first. @dc/ctx applies the same keys again once it runs. */}}
+<script>{const a=document.currentScript.closest(".dc-app");if(a){const g=document.querySelector('meta[name="dc-base"]')?.getAttribute("content")?"dc-guest:":"",k=n=>{try{return localStorage.getItem(g+"dc-ctx-"+n+":"+a.dataset.area)}catch(e){return null}};a.classList.toggle("dc-ctx-folded",k("fold")!==null);a.classList.toggle("dc-aside-folded",k("aside-fold")!==null)}}</script>
 <dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history{{end}} data-assistant-rows>
   <div class="dc-ctx-head">
     <button type="button" class="btn btn-icon btn-ghost-secondary dc-work-toggle" data-dc-focus="work" aria-label="Back"><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
@@ -40,6 +44,7 @@
       {{end}}
     </div>
   </div>
+  <div class="dc-panel-fold dc-panel-fold-start d-none d-lg-flex">{{template "panel_fold_button.gohtml" (dict "Kind" "" "Open" "Collapse the list" "Closed" "Expand the list" "Collapse" "ti-chevrons-left" "Expand" "ti-chevrons-right")}}</div>
   <div class="dc-ctx-resize" data-ctx-resize aria-hidden="true"></div>
 </dc-assistant-list>
 {{end}}
