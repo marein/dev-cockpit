@@ -4,7 +4,7 @@ import { windowSeen } from "@dc/dom";
 import { getJSON, postForm } from "@dc/http";
 import { playNotification } from "@dc/jingle";
 import { showToast } from "@dc/toast";
-import { relativeTime } from "dc-time";
+import "dc-time";
 import "@dc/gitprompt";
 
 // Notification bell + center. The element renders a bell with an unread badge
@@ -550,9 +550,10 @@ class Notifications extends HTMLElement {
       body.append(project);
     }
 
-    const time = document.createElement("div");
-    time.className = "text-secondary small mt-1";
-    time.textContent = relativeTime(n.createdAt);
+    const time = document.createElement("dc-time");
+    time.className = "d-block text-secondary small mt-1";
+    time.setAttribute("datetime", n.createdAt);
+    time.setAttribute("relative", "");
 
     body.append(time);
     item.append(icon, body);
@@ -594,9 +595,10 @@ class Notifications extends HTMLElement {
     }
     item.title = source ? `${title} · ${source}` : title;
 
-    const time = document.createElement("span");
+    const time = document.createElement("dc-time");
     time.className = "text-secondary text-nowrap";
-    time.textContent = relativeTime(n.createdAt);
+    time.setAttribute("datetime", n.createdAt);
+    time.setAttribute("relative", "");
 
     item.append(icon, text, time);
     if (!n.read) {

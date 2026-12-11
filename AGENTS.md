@@ -371,7 +371,9 @@ templates plus ES modules.
   code lives in `static/js/dc/` and is imported as `@dc/<name>` (toast,
   dialog, contextmenu, http, dom, events, ctx, store, filter, rowdrag,
   swipe, theme, etc.). A component imports `@dc/*`, from other
-  components only the exported helpers of `dc-form-modal` and `dc-time`.
+  components only the exported helpers of `dc-form-modal` and the
+  `dc-time` element. A time on a page is a `dc-time`, a relative one
+  moves on by itself.
   Behavior lives in elements and modules. There are no free page scripts
   and no window globals besides `window.pe` and `window.app`, config
   travels in attributes. Three inline scripts run before the modules load
