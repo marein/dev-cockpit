@@ -54,6 +54,32 @@ function resizable(app, box, handle, { prop, kind, fromRight = false }) {
   });
 }
 
+function foldable(app, box, button, { kind, folded }) {
+  if (!button) return;
+  app.classList.toggle(folded, get(areaKey(kind), "") !== "");
+  const scroller = box.querySelector(".dc-ctx-body");
+  let top = 0;
+  const sync = () => {
+    const open = !app.classList.contains(folded);
+    const label = (open ? button.dataset.foldOpen : button.dataset.foldClosed) || "";
+    button.setAttribute("aria-expanded", String(open));
+    button.setAttribute("aria-label", label);
+    button.title = label;
+  };
+  sync();
+  button.addEventListener("click", () => {
+    const fold = !app.classList.contains(folded);
+    if (fold && scroller) top = scroller.scrollTop;
+    app.classList.toggle(folded, fold);
+    if (fold) set(areaKey(kind), "1");
+    else remove(areaKey(kind));
+    sync();
+    if (fold) return;
+    if (scroller && top) scroller.scrollTop = top;
+    box.dispatchEvent(new CustomEvent("dc:unfolded"));
+  });
+}
+
 export function initCtxLayout() {
   const app = document.querySelector(".dc-app");
   if (!app) return;
@@ -61,6 +87,7 @@ export function initCtxLayout() {
   if (ctx && !ctx.dataset.ctxLayout) {
     ctx.dataset.ctxLayout = "1";
     resizable(app, ctx, ctx.querySelector("[data-ctx-resize]"), { prop: "--dc-ctx-w", kind: "width" });
+    foldable(app, ctx, ctx.querySelector("[data-ctx-fold]"), { kind: "fold", folded: "dc-ctx-folded" });
     const body = ctx.querySelector(".dc-ctx-body");
     if (body && ctx.hasAttribute("data-ctx-keep-scroll")) keepCtxScroll(body, pageArea());
   }
@@ -69,6 +96,7 @@ export function initCtxLayout() {
   if (aside && !aside.dataset.ctxLayout) {
     aside.dataset.ctxLayout = "1";
     resizable(app, aside, asideHandle, { prop: "--dc-aside-w", kind: "aside-width", fromRight: true });
+    foldable(app, aside, aside.querySelector("[data-ctx-fold=aside]"), { kind: "aside-fold", folded: "dc-aside-folded" });
   }
 }
 

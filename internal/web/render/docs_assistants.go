@@ -12,6 +12,10 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head, your message templates behind the bolt beside it. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A long thread opens at its last 20 messages, <em>Show earlier messages</em> above them brings the 50 before in place, each press the next 50. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
 			},
 			{
+				Title: "Fold the side panels",
+				Desc:  `On a desktop the button at the foot of the list <i class="ti ti-chevrons-left align-text-bottom" aria-hidden="true"></i> and at the foot of <em>Watching</em> <i class="ti ti-chevrons-right align-text-bottom" aria-hidden="true"></i> folds that panel to a narrow strip, and the thread takes its width. The button at the foot of the strip opens it again, at the width and the place it had. Each panel stays folded or open on this device, a guest of a shared link folds alike. The phone's sheets and the editor's assistant tab do not fold.`,
+			},
+			{
 				Title:    "It sees the cockpit",
 				Tag:      "Live state",
 				TagClass: "bg-blue-lt",
