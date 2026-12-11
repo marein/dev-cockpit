@@ -70,6 +70,9 @@ function wire(place, list) {
   place.aside.addEventListener("shown.bs.tab", (event) => {
     if (event.target.getAttribute("aria-controls") === list.id || list.contains(event.target)) save(place);
   }, { signal });
+  place.aside.addEventListener("dc:unfolded", () => {
+    if (list.classList.contains("active") && !place.landing) list.scroller().scrollTop = place.top;
+  }, { signal });
   list.addEventListener("shown.bs.collapse", () => save(place), { signal });
   list.addEventListener("hidden.bs.collapse", () => save(place), { signal });
   const scroller = list.scroller();

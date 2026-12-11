@@ -88,6 +88,9 @@ class AssistantList extends HTMLElement {
     if (this.hasAttribute("watch-url")) this.wireProjects(this.ac.signal);
 
     this.revealActive(true);
+    this.addEventListener("dc:unfolded", () => {
+      if (!this.querySelector(".dc-ctx-body")?.scrollTop) this.revealActive(true);
+    }, { signal: this.ac.signal });
     this.dropGonePlaces();
     if (this.hasAttribute("pane")) {
       this.place = assistantPlace(this, {
