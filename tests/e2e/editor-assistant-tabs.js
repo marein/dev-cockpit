@@ -956,7 +956,8 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
         };
         // Every id inside either assistant, its box and its aside wherever that
         // stands, is unique, and every reference of a fold, a switch or a list
-        // stays inside its assistant; the bolt opens the page's templates sheet.
+        // stays inside its assistant; the template icon opens the page's templates
+        // sheet.
         const ownIDs = () => page.evaluate((who) => who.map(({ host, aside }) => {
           const roots = [document.querySelector(host), document.querySelector(aside)].filter(Boolean);
           const inside = (el) => !!el && roots.some((r) => r.contains(el));

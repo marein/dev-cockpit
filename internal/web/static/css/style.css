@@ -1234,7 +1234,7 @@ pre.dc-picked-text { max-height: 20rem; overflow: auto; }
    that: the composer would tear apart under one, and the trigger's task
    would pull itself wider than the dialog it stands in. */
 textarea[data-assistant-input], textarea[data-trigger-task],
-textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-assistant-project-comment] textarea, textarea[data-template-text] { resize: none; }
+textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-assistant-project-comment] textarea { resize: none; }
 .dc-assistant-aside, .dc-assistant-memory, .dc-assistant-templates { --tblr-offcanvas-width: 420px; }
 .dc-assistant-aside .dc-assistant-aside-body { display: flex; flex-direction: column; }
 .dc-assistant-aside .card { box-shadow: none; }

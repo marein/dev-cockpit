@@ -9,7 +9,7 @@ func docsAssistantsTopic() DocsTopic {
 		Items: []DocsItem{
 			{
 				Title: "One place, always open",
-				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head, your message templates behind the bolt beside it. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A long thread opens at its last 20 messages, <em>Show earlier messages</em> above them brings the 50 before in place, each press the next 50. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
+				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head, your message templates behind the template icon beside it. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A long thread opens at its last 20 messages, <em>Show earlier messages</em> above them brings the 50 before in place, each press the next 50. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
 			},
 			{
 				Title:    "It sees the cockpit",
@@ -21,13 +21,13 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "It remembers you",
 				Tag:      "Memory",
 				TagClass: "bg-blue-lt",
-				Desc:     `Say remember that and it writes it down. The brain <i class="ti ti-brain align-text-bottom" aria-hidden="true"></i> in the list's head opens what it knows, to read and to correct. The memory is shared, so what you tell one they all know.`,
+				Desc:     `Say remember that and it writes it down. The brain <i class="ti ti-brain align-text-bottom" aria-hidden="true"></i> in the list's head opens what it knows, to read and to correct, the pencil edits a memory in place. The add form and the edit save with <kbd>Ctrl</kbd>+<kbd>Enter</kbd> or <kbd>Cmd</kbd>+<kbd>Enter</kbd> from any field, <kbd>Enter</kbd> in the text starts a new line. The memory is shared, so what you tell one they all know.`,
 			},
 			{
 				Title:    "Messages you send again and again",
 				Tag:      "Templates",
 				TagClass: "bg-blue-lt",
-				Desc:     `The bolt <i class="ti ti-message-bolt align-text-bottom" aria-hidden="true"></i> beside the brain, and in the head of an assistant's editor tab, opens your templates, kept once for every assistant and read by none. A template is a title of up to 60 characters and a text of up to 32 KB, the most one message holds, kept as typed. They are sorted by title, the pencil edits one in place and the bin deletes it after a question. The sheet loads them each time it opens, so a change from another device shows there.`,
+				Desc:     `The template icon <i class="ti ti-template align-text-bottom" aria-hidden="true"></i> beside the brain, and in the head of an assistant's editor tab, opens your templates, kept once for every assistant and read by none. A template is a title of up to 60 characters and a text of up to 32 KB, the most one message holds, kept as typed. They are sorted by title, the pencil edits one in place and the bin deletes it after a question. The add form and the edit save with <kbd>Ctrl</kbd>+<kbd>Enter</kbd> or <kbd>Cmd</kbd>+<kbd>Enter</kbd> from any field, <kbd>Enter</kbd> in the text starts a new line, a refusal stands at its field with what you typed. The sheet loads them each time it opens, so a change from another device shows there.`,
 			},
 			{
 				Title: "Insert a template",

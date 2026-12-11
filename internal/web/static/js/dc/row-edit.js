@@ -1,4 +1,3 @@
-import { growTextarea } from "@dc/dom";
 import { refuse } from "@dc/editor-comments";
 
 // A row of a list edits where it stands: the pencil hides the reading half
@@ -7,13 +6,9 @@ import { refuse } from "@dc/editor-comments";
 // to the rendered values, so a reopened row starts from what is stored, and
 // Escape cancels the edit instead of closing the whole sheet, the focus back
 // on the pencil. The kind names the row's attributes: data-<kind>-entry,
-// -view, -edit, -edit-open and -edit-cancel. A text box of the list marked
-// data-<kind>-text grows with its text.
+// -view, -edit, -edit-open and -edit-cancel.
 export function wireRowEdits(root, kind, signal) {
   const entry = `[data-${kind}-entry]`;
-  const grows = `textarea[data-${kind}-text]`;
-  const grow = (field) => growTextarea(field, () => window.innerHeight);
-  const growAll = (within) => within.querySelectorAll(grows).forEach(grow);
 
   const close = (row) => {
     const form = row?.querySelector(`[data-${kind}-edit]`);
@@ -33,7 +28,6 @@ export function wireRowEdits(root, kind, signal) {
     row.querySelector(`[data-${kind}-view]`).hidden = true;
     const form = row.querySelector(`[data-${kind}-edit]`);
     form.hidden = false;
-    growAll(form);
     const title = form.querySelector('input[name="title"]');
     title?.focus();
     title?.setSelectionRange(title.value.length, title.value.length);
@@ -61,10 +55,7 @@ export function wireRowEdits(root, kind, signal) {
   }, { signal });
   root.addEventListener("input", (event) => {
     event.target.classList?.remove("is-invalid");
-    if (event.target.matches?.(grows)) grow(event.target);
   }, { signal });
-  root.addEventListener("shown.bs.collapse", (event) => growAll(event.target), { signal });
-  window.addEventListener("resize", () => growAll(root), { signal });
 }
 
 // refuseField says why the server refused a form at the field it names and

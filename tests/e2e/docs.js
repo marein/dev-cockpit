@@ -80,15 +80,22 @@ L.runFeature("DOCS", async ({ page, run }) => {
     }
   });
 
-  await run("the assistants topic describes the templates sheet behind its bolt with the bounds the sheet names", async () => {
+  await run("the assistants topic describes the templates sheet behind its icon with the bounds the sheet names, and both sheets their save keys", async () => {
     await page.goto(`${BASE}/docs#assistants`, { waitUntil: "domcontentloaded" });
-    const row = await page.evaluate(() => {
-      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.includes("Messages you send again and again"));
-      return item ? { text: item.textContent.replace(/\s+/g, " "), bolt: !!item.querySelector("i.ti-message-bolt") } : null;
-    });
-    assert(row && row.bolt, "the templates row or its bolt is missing");
+    const [row, memory] = await page.evaluate(() => ["Messages you send again and again", "It remembers you"].map((title) => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.includes(title));
+      return item ? {
+        text: item.textContent.replace(/\s+/g, " "),
+        icon: !!item.querySelector("i.ti-template"),
+        keys: [...item.querySelectorAll("kbd")].map((k) => k.textContent.trim()).join(" "),
+      } : null;
+    }));
+    assert(row && row.icon && memory, "the templates row, its icon or the memory row is missing");
     for (const want of ["beside the brain", "assistant's editor tab", "read by none", "up to 60 characters", "up to 32 KB", "deletes it after a question", "another device"]) {
       assert(row.text.includes(want), `the templates row misses ${JSON.stringify(want)}: ${row.text}`);
+    }
+    for (const [name, keys] of [["templates", row.keys], ["memory", memory.keys]]) {
+      assert(keys.includes("Ctrl Enter") && keys.includes("Cmd Enter"), `the ${name} row names the keys ${keys}`);
     }
   });
 

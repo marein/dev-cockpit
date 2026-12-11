@@ -19,7 +19,7 @@ func renderAssistantWork(t *testing.T, data AssistantData) string {
 // assistant so a second tab keeps its own, and its aside waits hidden for the
 // editor's sheet instead of standing beside the thread; on its page it keeps
 // the page's ids and the aside the eye opens below xl. Only a tab's head
-// carries the bolt of the templates sheet, the page has it in its list
+// carries the button of the templates sheet, the page has it in its list
 // column.
 func TestAnAssistantTabCarriesItsOwnIdsAndAHiddenAside(t *testing.T) {
 	tab := renderAssistantWork(t, AssistantData{ID: "a1", PostURL: "/assistants/a1", TabURL: "/assistants/a1/tab"})

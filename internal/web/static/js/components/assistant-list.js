@@ -1,4 +1,4 @@
-import { flash, syncAnimations, takeOver } from "@dc/dom";
+import { flash, isModEnter, syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { getText, postForm, postJSON, ensureOk } from "@dc/http";
 import { confirmForm } from "@dc/dialog";
@@ -74,7 +74,10 @@ class AssistantList extends HTMLElement {
     }
 
     this.edits = this.getAttribute("edits") || "";
-    if (this.edits) wireRowEdits(this, this.edits, this.ac.signal);
+    if (this.edits) {
+      wireRowEdits(this, this.edits, this.ac.signal);
+      this.addEventListener("keydown", (event) => this.onModEnter(event), { signal: this.ac.signal });
+    }
 
     // Opening is the moment where being current matters most; closing drops the
     // work nobody is looking at. A list inside a sheet renders empty and pulls
@@ -630,6 +633,20 @@ class AssistantList extends HTMLElement {
     if (focused && !this.contains(document.activeElement)) {
       (row || this.querySelector("[data-assistant-body]"))?.querySelector("button")?.focus({ preventScroll: true });
     }
+  }
+
+  // Ctrl or Cmd plus Enter sends the form of the field it was pressed in as
+  // its button does, with the browser's checks, so an empty field stops it
+  // with what was typed kept. A button still disabled by the last send keeps
+  // a second press from sending twice.
+  onModEnter(event) {
+    if (!isModEnter(event) || !event.target.matches?.("input, textarea")) return;
+    const form = event.target.form;
+    const submit = form?.dataset.ajaxRefresh !== undefined && form.querySelector("button[type=submit]");
+    if (!submit || submit.disabled) return;
+    event.preventDefault();
+    event.stopPropagation();
+    form.requestSubmit(submit);
   }
 
   // A fill opens the list's sheet on one of its forms with fields filled in
