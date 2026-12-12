@@ -19,8 +19,7 @@ const zlib = require("zlib");
 //   a multi line draft in the composer, a #message address stands on that
 //   message, and a boosted open on a message's address (from the thread, and
 //   from Projects before the element loaded, a notification's ?from= one too)
-//   and Show earlier messages keep the message where it belongs on every
-//   frame,
+//   keep the message where it belongs on every frame,
 // - growth: a streamed answer and a picture without a size that decodes late
 //   are followed on every frame, and the composer growing under a follower,
 // - a send: a message sent through the composer stands at the end on every
@@ -50,11 +49,13 @@ const zlib = require("zlib");
 // - a thread loaded from its first message (assistant-follow-whole.js): what
 //   content-visibility skips off screen and what it always draws, and a swap
 //   keeping a reader among the earliest messages in place on every frame,
-// - paging backwards (assistant-follow-paging.js): Show earlier bringing 50
-//   at a time and counting down, a sync keeping the batches and the place, a
-//   message above the window landed on by its address, the old ?all=1 one too,
-//   and a question, a picture and a clip of a batch, on the owner's page and
-//   on a guest's,
+// - the earlier messages (assistant-follow-paging.js): scrolling up bringing
+//   50 at a time, a slow and a failed load, flings, a sync, a message landed
+//   on by its address, a batch's media, on the owner's page and a guest's,
+// - the bounded window (assistant-follow-window.js, the instance's state
+//   directory mounted at STATE_DIR): flings through 2000 messages with media
+//   holding 150 at most, back to the end, a message and a send from far up,
+//   Jump to the end, a message far back by its address, owner and guest,
 // - the guest's conversation (dc-share-chat) does the same,
 // - a question's note: lines typed into the last one keep a follower at the
 //   end with Send in view on every frame, and leave a reader away from the end
@@ -112,8 +113,11 @@ function png(width, height) {
 }
 
 // The sampler: one entry per painted frame while window.__follow.on, the
-// scroller's rest to its end, the message named in probe measured against the
-// scroller's top, how many messages on screen content-visibility left undrawn
+// frame's own start, the scroller's rest to its end, the message named in
+// probe measured against the scroller's top and against the thread's first
+// message (over), how far that first message stands above the scroller's top
+// (above), how many messages the thread
+// holds and how many of those on screen content-visibility left undrawn
 // (checkVisibility's contentVisibilityAuto, trusted in Chromium alone),
 // whether the surface's element has upgraded yet and whether an open question
 // block's Send stands inside the scroller.
@@ -123,21 +127,25 @@ function sampler() {
   window.__follow = state;
   const ids = new WeakMap();
   let next = 1;
-  const read = (scroller) => {
+  const read = (scroller, time) => {
     if (!state.on || !scroller.isConnected) return;
     const host = scroller.closest("dc-assistant, dc-share-chat");
     if (!ids.has(scroller)) ids.set(scroller, next++);
     const view = scroller.getBoundingClientRect();
     const top = view.top;
     const probe = state.probe ? document.getElementById(`message-${state.probe}`) : null;
+    const thread = scroller.querySelector("[data-assistant-log], [data-share-log]")?.getBoundingClientRect().top ?? top;
     const button = document.querySelector("[data-chat-end]");
     const send = document.querySelector("dc-assistant-choices[post-url] [data-choices-send]")?.getBoundingClientRect();
-    const blank = [...scroller.querySelectorAll("[data-assistant-message]")].filter((m) => {
+    const messages = [...scroller.querySelectorAll("[data-assistant-message]")];
+    const blank = messages.filter((m) => {
       const box = m.getBoundingClientRect();
       return box.bottom > view.top && box.top < view.bottom && m.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }) === false;
     }).length;
     state.frames.push({
       mark: state.mark,
+      time,
+      count: messages.length,
       surface: ids.get(scroller),
       rest: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
       top: Math.round(scroller.scrollTop),
@@ -145,12 +153,14 @@ function sampler() {
       defined: !!host && host.matches(":defined"),
       probe: probe ? Math.round(probe.getBoundingClientRect().top - top) : null,
       screen: probe ? Math.round(probe.getBoundingClientRect().top) : null,
+      over: probe ? Math.round(probe.getBoundingClientRect().top - thread) : null,
+      above: Math.round(top - thread),
       blank,
       button: !!button && getComputedStyle(button).display !== "none",
       send: send ? send.top >= view.top && send.bottom <= view.bottom : null,
     });
   };
-  const arm = () => {
+  const arm = (time) => {
     const scroller = document.querySelector("[data-assistant-scroll], [data-share-scroll]");
     if (!scroller) {
       window.requestAnimationFrame(arm);
@@ -158,7 +168,7 @@ function sampler() {
     }
     const observer = new ResizeObserver(() => {
       observer.disconnect();
-      read(scroller);
+      read(scroller, time);
       window.requestAnimationFrame(arm);
     });
     observer.observe(scroller);
@@ -206,7 +216,7 @@ function threadIDs(page, url) {
     const parse = async (address) => new DOMParser().parseFromString(await (await fetch(address)).text(), "text/html");
     let doc = await parse(u);
     let ids = [...doc.querySelectorAll("[data-assistant-log] > [data-message-id]")].map((n) => n.dataset.messageId);
-    for (let link = doc.querySelector("[data-assistant-earlier-url]"); link; link = doc.querySelector("[data-assistant-earlier-url]")) {
+    for (let link = doc.querySelector("[data-assistant-earlier]:not([hidden])"); link; link = doc.querySelector("[data-assistant-earlier]:not([hidden])")) {
       doc = await parse(link.getAttribute("data-assistant-earlier-url"));
       ids = [...doc.querySelectorAll("body > [data-message-id]")].map((n) => n.dataset.messageId).concat(ids);
     }
@@ -502,12 +512,21 @@ async function tapped(page, what) {
 }
 
 // stays watches the reader's place for a while the answer keeps streaming:
-// the place must not move while the thread grows under it.
+// the message read must not move while the thread grows under it. The
+// scroller's own offset says nothing, the room over the thread is part of it.
 async function stays(page, ms, what) {
+  const read = () => page.$eval("[data-assistant-scroll], [data-share-scroll]", (s, id) => {
+    const top = s.getBoundingClientRect().top;
+    const m = id ? document.getElementById(`message-${id}`) : [...s.querySelectorAll("[data-assistant-message][data-message-id]")].find((n) => n.getBoundingClientRect().bottom > top + 1);
+    return { id: m.dataset.messageId, screen: Math.round(m.getBoundingClientRect().top) };
+  }, at?.id);
+  let at = null;
+  at = await read();
   const before = await place(page);
   await sleep(ms);
   const after = await place(page);
-  assert(Math.abs(after.top - before.top) <= 1, `${what}: the page moved from ${before.top} to ${after.top} (rest ${before.rest} to ${after.rest})`);
+  const now = await read();
+  assert(Math.abs(now.screen - at.screen) <= 1, `${what}: the message read moved from ${at.screen}px to ${now.screen}px (rest ${before.rest} to ${after.rest})`);
   assert(after.height > before.height, `${what}: the answer did not grow meanwhile (${before.height} to ${after.height}), the check says nothing`);
   return after;
 }
@@ -701,33 +720,6 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
         }
       }
       return out.join(", ");
-    });
-
-    await run(`${form}: show earlier messages keeps the reading place on every frame`, async () => {
-      const opening = await opened(browser, engine, bag, options);
-      const { ctx, page: p } = opening;
-      try {
-        await landed(p, ownerURL, READY.owner);
-        await move(opening, form, -1200);
-        await still(p);
-        const anchor = await p.evaluate(() => {
-          const s = document.querySelector("[data-assistant-scroll]");
-          const top = s.getBoundingClientRect().top;
-          const m = [...s.querySelectorAll("[data-assistant-message][data-message-id]")].find((n) => n.getBoundingClientRect().bottom > top);
-          return { id: m.dataset.messageId, screen: Math.round(m.getBoundingClientRect().top) };
-        });
-        const before = await p.$$eval("[data-assistant-log] > [data-assistant-message]", (n) => n.length);
-        await p.evaluate((id) => { window.__follow.probe = id; window.__follow.frames.splice(0); window.__follow.on = true; }, anchor.id);
-        await p.evaluate(() => document.querySelector("[data-assistant-earlier-url]").click());
-        await p.waitForFunction((n) => document.querySelectorAll("[data-assistant-log] > [data-assistant-message]").length > n, before, { timeout: 15000 });
-        await sleep(900);
-        const list = (await frames(p)).filter((f) => f.screen !== null);
-        assert(list.length > 3, `only ${list.length} frames after the earlier messages came in`);
-        off(list, (f) => Math.abs(f.screen - anchor.screen) <= 2, `moved the message off ${anchor.screen}px`);
-        return `${list.length} frames, the message stood at ${anchor.screen}px`;
-      } finally {
-        await ctx.close();
-      }
     });
 
     await run(`${form}: a sent message stands at the end on every frame until its answer, also when its pull lands with the send's answer`, async () => {
@@ -938,8 +930,7 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
   }
 
   const helpers = { opened, landed, stall, READY, off, move, still, frames, sampling, say, postJSON, postAs, waitIdle, threadIDs, TAG };
-  await require("./assistant-follow-whole").wholeChecks({ browser, engine, bag, page, run, forms: [["desktop", DESKTOP], ["phone", PHONE]], ownerURL, h: helpers });
-  await require("./assistant-follow-paging").pagingChecks({ browser, engine, bag, page, run, forms: [["desktop", DESKTOP], ["phone", PHONE]], ownerURL, h: helpers });
+  for (const [name, checks] of [["whole", "wholeChecks"], ["paging", "pagingChecks"], ["window", "windowChecks"]]) await require(`./assistant-follow-${name}`)[checks]({ browser, engine, bag, page, run, forms: [["desktop", DESKTOP], ["phone", PHONE]], ownerURL, h: helpers });
 
   // Headless Chromium hides its scrollbars, this one shows them, so the thumb
   // can be dragged like a reader drags it.
@@ -955,21 +946,21 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
         assert(gutter > 0, "the scroller shows no scrollbar, the check says nothing");
         await streaming(p, fx.id);
         await p.waitForFunction(() => (document.querySelector("[data-assistant-log] > :last-child")?.textContent || "").includes("line 3 of"), null, { timeout: 20000 });
-        const thumb = () => p.$eval("[data-assistant-scroll]", (s) => {
+        // At the end the thumb stands right over the bar's lower arrow, and
+        // the room over a long thread makes it short.
+        const at = await p.$eval("[data-assistant-scroll]", (s) => {
           const r = s.getBoundingClientRect();
-          const length = Math.max(20, (s.clientHeight * s.clientHeight) / s.scrollHeight);
-          const top = r.top + (s.scrollTop / (s.scrollHeight - s.clientHeight)) * (s.clientHeight - length);
-          return { x: r.right - (s.offsetWidth - s.clientWidth) / 2, y: top + length / 2 };
+          return { x: r.right - (s.offsetWidth - s.clientWidth) / 2, y: r.bottom - 27 };
         });
-        const at = await thumb();
         await p.mouse.move(at.x, at.y);
         await p.mouse.down();
         await p.mouse.move(at.x, at.y - 30, { steps: 5 });
         await sleep(300);
         const held = await stays(p, 1200, "while the thumb is held off the end");
+        assert(held.rest > 100, `the thumb moved the reader ${held.rest}px off the end, the check says nothing`);
         await p.mouse.up();
         await stays(p, 1000, "after the thumb was let go off the end");
-        const back = await thumb();
+        const back = { x: at.x, y: at.y - 30 };
         await p.mouse.move(back.x, back.y);
         await p.mouse.down();
         await p.mouse.move(back.x, back.y + 400, { steps: 8 });

@@ -1,6 +1,6 @@
 import { ChatStream, appendLive, keepUnfolded, showTool, writeLive } from "@dc/chat-stream";
 import { ChatFollow } from "@dc/chat-follow";
-import { ChatEarlier, placeEarlier, pullPath } from "@dc/chat-earlier";
+import { ChatEarlier, placeLine, pullPath } from "@dc/chat-earlier";
 import { resolveHostlessLinks } from "@dc/docker";
 import { markWorking } from "@dc/dom";
 
@@ -22,19 +22,14 @@ class ShareChat extends HTMLElement {
     const { signal } = this.ac;
     this.live = null;
     this.follow = new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), signal });
-    this.earlier = new ChatEarlier(this.thread, this.log, this.follow);
+    this.earlier = new ChatEarlier(this.thread, this.log, this.follow, signal, () => void this.pull());
     resolveHostlessLinks(this.thread);
-    this.addEventListener("click", (event) => {
-      const earlier = event.target.closest("[data-assistant-earlier-url]");
-      if (!earlier) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void this.earlier.show(earlier);
-    }, { signal });
     // A microtask later, like the owner's: a boosted navigation pushes the
     // address it lands on after the element connected.
     queueMicrotask(() => {
-      if (this.ac && !this.landOnHash()) this.follow.toEnd();
+      if (!this.ac) return;
+      if (!this.landOnHash()) this.follow.toEnd();
+      this.earlier.start(true);
     });
     this.stream = new ChatStream(this.getAttribute("stream-url"), {
       onFrame: (frame) => this.onFrame(frame),
@@ -84,7 +79,7 @@ class ShareChat extends HTMLElement {
       case "tool":
         if (this.live?.id !== frame.messageId) break;
         this.live.tool = frame.text || "";
-        if (!showTool(this.liveBubble(), this.live.tool)) void this.pull();
+        if (!showTool(this.liveBubble(), this.live.tool)) this.pullBubble();
         break;
       case "end":
         this.live = null;
@@ -116,8 +111,15 @@ class ShareChat extends HTMLElement {
       resolveHostlessLinks(body);
       if (this.live.tool !== null) showTool(this.liveBubble(), this.live.tool);
     } else if (pullMissing) {
-      void this.pull();
+      this.pullBubble();
     }
+  }
+
+  // pullBubble asks for the bubble of the live answer the thread lacks. A
+  // thread that does not hold its end takes none, see apply, and every frame
+  // of the answer would ask again: its bubble comes with the end.
+  pullBubble() {
+    if (this.earlier.ended()) void this.pull();
   }
 
   async pull() {
@@ -148,16 +150,30 @@ class ShareChat extends HTMLElement {
     }
   }
 
-  // A pull renders the window on, the batches the guest loaded above it stay
-  // as they stand. A pull that starts at a message the thread lacks leaves a
-  // gap nothing could fill, it then stands alone.
+  // A pull renders the window on, the messages the guest holds above it stay
+  // as they stand, as many as the thread's bound leaves room for. A pull that
+  // starts at a message the thread lacks leaves a gap nothing could fill, it
+  // then stands alone. A thread that does not hold its end, its reader far
+  // up, takes nothing of it: the end comes with the reader. A pull asked from
+  // a message so far back that it ends before the thread does says nothing of
+  // the end, the next one asks for the window.
   apply(html) {
     const doc = new DOMParser().parseFromString(html, "text/html");
     const fresh = doc.querySelector("[data-share-log]");
     if (!fresh) return;
+    const head = doc.querySelector("[data-share-head-icon]");
+    if (this.headIcon && head) markWorking(this.headIcon, head.classList.contains("working") ? Number(head.dataset.workingSince) || 0 : 0);
+    if (!this.earlier.ended()) return;
+    if (doc.querySelector("[data-assistant-later]:not([hidden])")) {
+      this.removeAttribute("pull-from");
+      this.again = true;
+      return;
+    }
+    const held = new Set([...this.log.children].map((node) => node.dataset.messageId));
+    if (!this.earlier.admit([...fresh.children].filter((node) => !held.has(node.dataset.messageId)).length)) return;
     const standing = new Map([...this.log.children].map((node) => [node.dataset.messageId, node]));
     const first = standing.get(fresh.firstElementChild?.dataset.messageId);
-    if (!first) placeEarlier(this.thread, this.log, doc.querySelector("[data-assistant-earlier]"));
+    if (!first) placeLine(this.thread, this.log, "earlier", doc.querySelector("[data-assistant-earlier]"));
     const nodes = [...fresh.children].map((node) => {
       const old = standing.get(node.dataset.messageId);
       if (old && settled(old) === settled(node)) return old;
@@ -173,8 +189,6 @@ class ShareChat extends HTMLElement {
     this.thread.querySelector("[data-share-empty]")?.toggleAttribute("hidden", this.log.children.length > 0);
     const from = doc.querySelector("dc-share-chat")?.getAttribute("pull-from");
     if (from) this.setAttribute("pull-from", from);
-    const head = doc.querySelector("[data-share-head-icon]");
-    if (this.headIcon && head) markWorking(this.headIcon, head.classList.contains("working") ? Number(head.dataset.workingSince) || 0 : 0);
   }
 
   end() {

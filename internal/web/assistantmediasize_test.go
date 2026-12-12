@@ -134,7 +134,7 @@ func TestAThreadLoadsItsMediaOnlyOnceNeeded(t *testing.T) {
 		},
 	}
 	owner := renderTemplate(t, testTemplates(t), "chat_message.gohtml", render.ChatMessageData{Message: s.assistantMessageView(id, message, false, true, "claude")})
-	if strings.Count(owner, `loading="lazy"`) != 2 || strings.Count(owner, `preload="none"`) != 2 || strings.Contains(owner, `preload="metadata"`) || strings.Count(owner, `width="1280"`) != 2 {
+	if strings.Count(owner, `loading="lazy" decoding="async"`) != 2 || strings.Count(owner, `preload="none"`) != 2 || strings.Contains(owner, `preload="metadata"`) || strings.Count(owner, `width="1280"`) != 2 {
 		t.Fatalf("want both pictures lazy in their box and both players preloading nothing: %s", owner)
 	}
 	store := assistant.NewStore(s.cfg.StateDir)
@@ -143,7 +143,7 @@ func TestAThreadLoadsItsMediaOnlyOnceNeeded(t *testing.T) {
 	store.Save(inst)
 	base := sa.link(t, nil, id) + "/assistants/" + id
 	guest := sa.guest(base).Body.String()
-	if strings.Count(guest, `loading="lazy"`) != 2 || strings.Count(guest, `preload="none"`) != 2 || strings.Contains(guest, `preload="metadata"`) || strings.Count(guest, `width="1280"`) != 2 ||
+	if strings.Count(guest, `loading="lazy" decoding="async"`) != 2 || strings.Count(guest, `preload="none"`) != 2 || strings.Contains(guest, `preload="metadata"`) || strings.Count(guest, `width="1280"`) != 2 ||
 		strings.Count(guest, `src="`+base+`/media/`) != 4 || strings.Contains(guest, `src="/assistants/`) {
 		t.Fatalf("want the guest's pictures lazy in their box under the link and its players preloading nothing: %s", guest)
 	}

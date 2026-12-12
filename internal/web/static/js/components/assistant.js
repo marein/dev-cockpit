@@ -8,7 +8,7 @@ import { resolveHostlessLinks } from "@dc/docker";
 import { SwipeNav, isCurrentPage, swipeBlockedAt, watchSwipe } from "@dc/swipe";
 import { ChatStream, appendLive, keepUnfolded, showTool as showToolLine, writeLive } from "@dc/chat-stream";
 import { ChatFollow, carrySizes } from "@dc/chat-follow";
-import { ChatEarlier, placeEarlier, pullPath } from "@dc/chat-earlier";
+import { ChatEarlier, pullPath, threadMoved } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
@@ -95,17 +95,6 @@ function renderAttachment(file) {
   return link;
 }
 
-function lastMessage(root) {
-  const messages = root.querySelectorAll("[data-assistant-message][data-message-id]");
-  const last = messages[messages.length - 1];
-  return last ? `${last.getAttribute("data-message-id")}:${last.getAttribute("data-state")}` : "";
-}
-
-function lacksMessage(root, fresh) {
-  const have = new Set([...root.querySelectorAll("[data-assistant-message][data-message-id]")].map((node) => node.getAttribute("data-message-id")));
-  return [...fresh.querySelectorAll("[data-assistant-message][data-message-id]")].some((node) => !have.has(node.getAttribute("data-message-id")));
-}
-
 function composerHoldsUnsavedWords(surface, fresh) {
   const input = surface.querySelector("[data-assistant-input]");
   const freshInput = fresh.querySelector("[data-assistant-input]");
@@ -157,7 +146,7 @@ class Assistant extends HTMLElement {
     this.running = this.hasAttribute("running");
     this.pending = null;
     this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), shown: () => this.pullHeld(), signal }) : null;
-    this.earlier = this.follow ? new ChatEarlier(this, this.log, this.follow) : null;
+    this.earlier = this.follow ? new ChatEarlier(this, this.log, this.follow, signal, () => this.onThreadEnd()) : null;
 
     this.form?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -287,16 +276,6 @@ class Assistant extends HTMLElement {
     this.stream.open();
     this.onInput();
     if (!this.tab) this.takeFocus();
-    // The earlier messages come a batch at a time, in place, on the page and
-    // in a tab alike; the message the reader was looking at keeps its place
-    // in the viewport.
-    this.addEventListener("click", (event) => {
-      const earlier = event.target.closest("[data-assistant-earlier-url]");
-      if (!earlier) return;
-      event.preventDefault();
-      event.stopPropagation();
-      void this.earlier?.show(earlier);
-    }, { signal });
 
     this.setAttribute("ready", "");
     document.dispatchEvent(new CustomEvent("dc:assistant-shown"));
@@ -318,11 +297,9 @@ class Assistant extends HTMLElement {
     if (!this.follow) return;
     const carried = this.carried;
     this.carried = null;
-    if (carried) {
-      this.follow.adopt(carried, (place) => this.earlier.anchor(place.id, place.offset));
-      return;
-    }
-    if (this.tab || !this.landOnHash()) this.follow.toEnd();
+    if (carried) this.follow.adopt(carried, (place) => this.earlier.anchor(place.id, place.offset));
+    else if (this.tab || !this.landOnHash()) this.follow.toEnd();
+    this.earlier.start(!carried);
   }
 
   pullUrl() {
@@ -345,7 +322,7 @@ class Assistant extends HTMLElement {
     // gone, and the place would be read off a reflowed thread.
     next.carried = this.follow?.carry(this.earlier.readingPlace());
     carrySizes(this, next);
-    this.keepEarlier(next);
+    this.earlier?.carry(next, next.querySelector("[data-assistant-log]"));
     const aside = this.querySelector("[data-assistant-aside]");
     if (aside) next.querySelector("[data-assistant-aside]")?.replaceWith(aside);
     next.toggleAttribute("active", this.hasAttribute("active"));
@@ -359,23 +336,18 @@ class Assistant extends HTMLElement {
     return next;
   }
 
-  // A fresh render that starts at a message this one lacks leaves a gap
-  // nothing could fill, it then stands alone.
-  keepEarlier(next) {
-    const log = next.querySelector("[data-assistant-log]");
-    const first = log?.querySelector(":scope > [data-message-id]");
-    const here = first && this.bubble(first.getAttribute("data-message-id"));
-    if (!here || here.parentElement !== this.log || here === this.log.firstElementChild) return;
-    const older = [];
-    for (let node = this.log.firstElementChild; node !== here; node = node.nextElementSibling) older.push(node);
-    log.prepend(...older);
-    placeEarlier(next, log, this.querySelector("[data-assistant-earlier]"));
+  // The thread got its end back as the server holds it, a turn that runs
+  // writes into its bubble from the stream's next snapshot on.
+  onThreadEnd() {
+    this.held = [];
+    this.renderHeld();
+    if (this.running) this.stream?.restart();
   }
 
   // A notification link names the answer it announces in the fragment. The
-  // page lands on it when it is rendered, and when it stands above the thread
-  // it loads what lies between and lands there once it is in, at the end
-  // meanwhile and for a message the thread does not hold.
+  // page lands on it when it is rendered, and else brings the batch that
+  // starts at it and lands there once it is in, at the end meanwhile and for
+  // a message the thread does not hold.
   landOnHash() {
     const hash = window.location.hash;
     if (!hash.startsWith("#message-")) return false;
@@ -424,7 +396,13 @@ class Assistant extends HTMLElement {
       if (title && name && title.textContent !== name) title.textContent = name;
       this.toggleAttribute("auto-submit", fresh.hasAttribute("auto-submit"));
       this.syncSendFace();
-      const moved = lastMessage(fresh) !== lastMessage(this) || lacksMessage(this, fresh) || fresh.hasAttribute("blocked") !== this.hasAttribute("blocked");
+      const whole = this.earlier?.ended() !== false;
+      if (whole && fresh.querySelector("[data-assistant-later]:not([hidden])")) {
+        this.removeAttribute("pull-from");
+        this.syncAgain = true;
+        return;
+      }
+      const moved = (whole && threadMoved(this, fresh)) || fresh.hasAttribute("blocked") !== this.hasAttribute("blocked");
       // The messages that came over the stream are the fresh render's, so the
       // next pull starts at its window.
       if (!moved && fresh.hasAttribute("pull-from")) this.setAttribute("pull-from", fresh.getAttribute("pull-from"));
@@ -761,10 +739,12 @@ class Assistant extends HTMLElement {
       return;
     }
     if (!frame.messageId) return;
+    const away = this.earlier?.ended() === false;
     switch (frame.kind) {
       case "start":
         this.pending = { runId: frame.runId, messageId: frame.messageId };
         this.setRunning(true, frame.since);
+        if (away) break;
         // A new answer is followed when the reader stands at the end, or a
         // note's height above it after notes landed under the last answer
         // and let go of the end for them. A reader who scrolled away stays.
@@ -777,13 +757,13 @@ class Assistant extends HTMLElement {
         this.setModel(frame.messageId, frame.model);
         break;
       case "delta":
-        this.appendText(frame.messageId, frame.text || "");
+        if (!away) this.appendText(frame.messageId, frame.text || "");
         break;
       case "html":
-        this.setText(frame.messageId, frame.html, "");
+        if (!away) this.setText(frame.messageId, frame.html, "");
         break;
       case "tool":
-        this.showTool(frame.messageId, frame.text);
+        if (!away) this.showTool(frame.messageId, frame.text);
         break;
       case "message":
         // A message appeared outside a followed generation: a check wrote its
@@ -854,9 +834,13 @@ class Assistant extends HTMLElement {
         <div class="text-secondary small mt-2 d-none" data-assistant-tool><i class="ti ti-tool me-1"></i>Working<span data-assistant-tool-name class="ms-1 font-monospace"></span></div>`;
       const author = node.querySelector("[data-assistant-author]");
       if (author) author.textContent = this.getAttribute("coder-label") || "Coder";
-      this.log.append(node);
+      this.toEnd(node);
     }
     return node;
+  }
+
+  toEnd(node) {
+    if (this.earlier ? this.earlier.admit() : true) this.log.append(node);
   }
 
   body(messageId) {
@@ -1004,7 +988,7 @@ class Assistant extends HTMLElement {
     slot.style.display = "contents";
     slot.setAttribute("data-assistant-slot", "");
     slot.setAttribute("data-message-id", messageId);
-    this.log.append(slot);
+    this.toEnd(slot);
     return slot;
   }
 
@@ -1019,6 +1003,7 @@ class Assistant extends HTMLElement {
   // is under that answer. Without it the message keeps the place its frame
   // gave it, a slot reserved before the pull.
   async replaceMessage(messageId, state, hold = false) {
+    if (this.earlier?.ended() === false && !this.bubble(messageId)) return;
     if (!this.heldEntry(messageId) && !hold) this.reserveBubble(messageId);
     try {
       const html = await getText(this.messageUrl + encodeURIComponent(messageId));
@@ -1057,7 +1042,7 @@ class Assistant extends HTMLElement {
         // leaving.
         this.follow?.settle();
       } else {
-        this.log.append(fresh);
+        this.toEnd(fresh);
       }
       window.app?.loadElements?.(fresh);
       // The fresh fragment's speaker renders in the resting state; while
@@ -1201,7 +1186,7 @@ class Assistant extends HTMLElement {
     for (const entry of held) {
       const node = this.bubble(entry.id);
       if (node) node.replaceWith(entry.node);
-      else this.log.append(entry.node);
+      else this.toEnd(entry.node);
       window.app?.loadElements?.(entry.node);
     }
     this.renderHeld();
@@ -1229,9 +1214,10 @@ class Assistant extends HTMLElement {
       files.classList.remove("d-none");
       files.append(...attachments.map((file) => renderAttachment(file)));
     }
-    this.log.append(node);
-    window.app?.loadElements?.(node);
     // Asking something is asking to follow the answer, wherever the reader was.
+    this.follow?.pin();
+    this.toEnd(node);
+    window.app?.loadElements?.(node);
     this.follow?.pin();
     return node;
   }
@@ -1281,7 +1267,7 @@ class Assistant extends HTMLElement {
       const node = this.bubble(messageId);
       keepUnfolded(node, fresh);
       if (node) node.replaceWith(fresh);
-      else this.log.append(fresh);
+      else this.toEnd(fresh);
       window.app?.loadElements?.(fresh);
       this.pendingMessageId = null;
       this.stopWatchdog();
@@ -1969,6 +1955,10 @@ class Assistant extends HTMLElement {
 
   async send() {
     if (!this.input) return;
+    if (this.earlier?.ended() === false) {
+      this.follow.pin();
+      if (!(await this.earlier.end())) return;
+    }
     const text = this.input.value.trim();
     const ready = this.attached.filter((file) => file.progress >= 1);
     if (!text && !ready.length) return;

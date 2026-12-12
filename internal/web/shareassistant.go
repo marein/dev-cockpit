@@ -116,7 +116,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		title = name + " - " + assistant.Name
 	}
 	base := guestAssistantURL(g, inst.ID)
-	start, pullFrom := assistantWindow(inst.Messages, c.Query("from"))
+	start, end, pullFrom := assistantWindow(inst.Messages, c.Query("from"))
 	jobs, older := s.guestJobViews(g, inst.ID, false)
 	data := render.GuestAssistantData{
 		Page:            s.page(c, title, "assistants"),
@@ -124,8 +124,9 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		Name:            name,
 		StreamURL:       base + "/stream",
 		PageURL:         base,
-		Messages:        s.guestChatViews(g, inst, start, len(inst.Messages)),
+		Messages:        s.guestChatViews(g, inst, start, end),
 		Earlier:         assistantEarlier(inst.Messages, base, start),
+		Later:           assistantLater(inst.Messages, base, end),
 		PullFrom:        pullFrom,
 		Ctx:             s.guestAssistantsCtx(g, "/assistants/"+inst.ID),
 		Running:         activity.Mark(s.assistants.RunningSince(inst.ID)),
@@ -144,22 +145,19 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 	c.HTML(http.StatusOK, "guest_assistant.gohtml", data)
 }
 
-// handleShareAssistantEarlier is the owner's batch of earlier messages for a
-// guest, of the assistant the link binds the request to, rendered the way the
+// handleShareAssistantEarlier is the owner's batch of messages for a guest,
+// of the assistant the link binds the request to, rendered the way the
 // guest's page renders its window. A message the thread does not hold answers
 // like an address that does not exist.
 func (s *Server) handleShareAssistantEarlier(c *gin.Context) {
 	g, _ := guestOf(c)
 	inst := g.assistant
-	start, end, err := earlierSpan(inst.Messages, c.Query("before"), c.Query("since"))
+	start, end, err := batchSpan(inst.Messages, c.Request.URL.Query())
 	if err != nil {
 		s.handleNotFound(c)
 		return
 	}
-	c.HTML(http.StatusOK, "assistant_earlier_batch.gohtml", render.AssistantEarlierData{
-		Earlier:  assistantEarlier(inst.Messages, guestAssistantURL(g, inst.ID), start),
-		Messages: s.guestChatViews(g, inst, start, end),
-	})
+	c.HTML(http.StatusOK, "assistant_earlier_batch.gohtml", batchData(inst.Messages, guestAssistantURL(g, inst.ID), start, end, s.guestChatViews(g, inst, start, end)))
 }
 
 // handleShareAssistantJobs is the list of an assistant's jobs a guest's page

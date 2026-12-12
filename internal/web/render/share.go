@@ -188,6 +188,7 @@ type GuestAssistantData struct {
 	PullFrom         string
 	Messages         []AssistantMessageView
 	Earlier          AssistantEarlier
+	Later            AssistantLater
 	Ctx              *AssistantCtxData
 	Running          int64
 	Jobs             []AssistantJobView

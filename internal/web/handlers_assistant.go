@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -226,13 +225,13 @@ func (s *Server) assistantCards() []render.AssistantCard {
 }
 
 // assistantData builds the model one assistant's page renders, its thread
-// from the message from names on, at least its window.
+// from the message from names on, see assistantWindow.
 func (s *Server) assistantData(current assistant.Instance, from string) render.AssistantData {
 	blocked := s.assistantBlockedReason(current)
 	draft, _ := s.assistants.Draft(current.ID)
 	base := "/assistants/" + current.ID
-	start, pullFrom := assistantWindow(current.Messages, from)
-	messages := s.assistantMessageViews(current, blocked != "", start, len(current.Messages))
+	start, end, pullFrom := assistantWindow(current.Messages, from)
+	messages := s.assistantMessageViews(current, blocked != "", start, end)
 	s.linkOwnerChat(messages, current.ID)
 	jobs, olderJobs := s.assistantJobViews(current.ID, false)
 	// Every assistant has a stream of its own, however many of them are open at
@@ -246,6 +245,7 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		Coders:          s.assistantCoderOptions(),
 		Messages:        messages,
 		Earlier:         assistantEarlier(current.Messages, base, start),
+		Later:           assistantLater(current.Messages, base, end),
 		PullFrom:        pullFrom,
 		Running:         activity.Mark(s.assistants.RunningSince(current.ID)),
 		Blocked:         blocked,
@@ -288,54 +288,6 @@ func assistantContextPercent(current assistant.Instance) int {
 		return 0
 	}
 	return current.Context.PercentIn(current.CoderID)
-}
-
-// assistantWindowSize is how many messages a conversation page renders before
-// it starts holding the older ones back. A long conversation is mostly read
-// from its end, and rendering a hundred answers turns every visit into a scroll
-// through history nobody asked for.
-const assistantWindowSize = 20
-
-// assistantEarlierSize is how many older messages the button over the thread
-// brings at a time.
-const assistantEarlierSize = 50
-
-// assistantWindow answers where the page starts its thread and the first
-// message of its window. The window is the last messages; a from that names an
-// older message starts the thread there, so a pull keeps every message the
-// reader loaded above it and a link opens that far back. A from the thread does
-// not hold starts at the window.
-func assistantWindow(messages []assistant.Message, from string) (int, string) {
-	if len(messages) == 0 {
-		return 0, ""
-	}
-	start := max(0, len(messages)-assistantWindowSize)
-	window := messages[start].ID
-	if at := messageIndex(messages, from); at >= 0 && at < start {
-		start = at
-	}
-	return start, window
-}
-
-// assistantEarlier is the button over a thread that starts at start: the batch
-// before it, as a fragment and as the page that shows it, which lands on the
-// message the thread started at.
-func assistantEarlier(messages []assistant.Message, base string, start int) render.AssistantEarlier {
-	if start <= 0 || start >= len(messages) {
-		return render.AssistantEarlier{}
-	}
-	first := messages[start].ID
-	return render.AssistantEarlier{
-		Count:   start,
-		URL:     base + "/messages?before=" + url.QueryEscape(first),
-		PageURL: base + "?from=" + url.QueryEscape(messages[max(0, start-assistantEarlierSize)].ID) + "#message-" + url.PathEscape(first),
-	}
-}
-
-// messageIndex is where the message id names stands in the thread, -1 for
-// none.
-func messageIndex(messages []assistant.Message, id string) int {
-	return slices.IndexFunc(messages, func(m assistant.Message) bool { return m.ID == id })
 }
 
 func (s *Server) assistantCoderOptions() []render.AssistantCoderOption {

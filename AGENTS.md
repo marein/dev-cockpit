@@ -343,8 +343,8 @@ templates plus ES modules.
   (`@dc/http`). A guest never reaches the session, the owner's state or
   news, and its `@dc/store` keys stand apart from the owner's. A guest's
   assistant is the owner's bubbles (`chat_message.gohtml`), stream
-  (`@dc/chat-stream`) and batches of earlier messages (`@dc/chat-earlier`,
-  rendered by `guestChatViews`) under `dc-share-chat` between the owner's list column
+  (`@dc/chat-stream`) and bounded window of messages (`@dc/chat-earlier`,
+  its batches rendered by `guestChatViews`) under `dc-share-chat` between the owner's list column
   (`assistant_ctx.gohtml`) and aside (`assistant_aside.gohtml`),
   `dc-assistant` never runs for a guest. A guest's status line is the
   owner's (`shell_status.gohtml`) without the spend, the songs and the update
@@ -396,9 +396,9 @@ templates plus ES modules.
   (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
-  (`@dc/chat-follow` over `chat_end.gohtml`), one paging back of a long
-  conversation through its batches of earlier messages (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one terminal
+  (`@dc/chat-follow` over `chat_end.gohtml`), one bounded window of a long
+  conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question

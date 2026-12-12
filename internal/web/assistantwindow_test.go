@@ -19,9 +19,10 @@ import (
 
 // The page renders the last messages alone, each the way a longer thread
 // renders it: a question at the start of the window shows the answer that came
-// after it, one before the window is no concern of the page. The button over
-// the window names its first message, and a from that names an older message
-// starts the thread there while the window stays where it was.
+// after it, one before the window is no concern of the page. The line over
+// the window names its first message, the one under it its last, unseen, and
+// a from that names an older message starts the thread there while the window
+// stays where it was.
 func TestTheWindowRendersItsMessagesAsALongerThreadDoes(t *testing.T) {
 	sa := newSharedAssistant(t)
 	s := sa.s
@@ -52,7 +53,8 @@ func TestTheWindowRendersItsMessagesAsALongerThreadDoes(t *testing.T) {
 	window := s.assistantData(current, "")
 	longer := s.assistantData(current, current.Messages[2].ID)
 	if len(window.Messages) != assistantWindowSize || window.PullFrom != "first" || window.Earlier.Count != from ||
-		window.Earlier.URL != base+"/messages?before=first" || window.Earlier.PageURL != base+"?from="+current.Messages[0].ID+"#message-first" {
+		window.Earlier.URL != base+"/messages?before=first" || window.Earlier.PageURL != base+"?from="+current.Messages[0].ID+"#message-before" ||
+		window.Later != (render.AssistantLater{URL: base + "/messages?after=" + current.Messages[len(current.Messages)-1].ID}) {
 		t.Fatalf("want the last %d messages from first, got %d messages, pull from %q, earlier %+v", assistantWindowSize, len(window.Messages), window.PullFrom, window.Earlier)
 	}
 	if len(longer.Messages) != len(current.Messages)-2 || longer.PullFrom != "first" || longer.Earlier.Count != 2 || longer.Earlier.URL != base+"/messages?before=old2" {
@@ -74,11 +76,14 @@ func TestTheWindowRendersItsMessagesAsALongerThreadDoes(t *testing.T) {
 var batchMessage = regexp.MustCompile(`data-message-id="([^"]+)"`)
 
 // A batch is the 50 messages before the one the thread starts at, named by
-// its id, with the button for the batch before it, and none before the first
-// message. since brings everything from an older message on instead, and a
-// since that is not before it, another thread's message or none, brings no
-// message. A request that names no message of the thread is a plain 404, and
-// without the owner's session nothing is answered.
+// its id, with the line for the batch before it, unseen before the first
+// message, the 50 after the one it ends with, with the line for the batch
+// after it, unseen after the last, the 50 from a message on, or the last 50.
+// since brings everything from an older message on instead, and a since that
+// is not before it, another thread's message or none, brings no message, like
+// a from the thread does not hold. A before or an after that names no message
+// of the thread is a plain 404, and without the owner's session nothing is
+// answered.
 func TestEarlierMessagesComeInBatchesBeforeTheOneNamed(t *testing.T) {
 	sa := newSharedAssistant(t)
 	store := assistant.NewStore(sa.s.cfg.StateDir)
@@ -108,12 +113,18 @@ func TestEarlierMessagesComeInBatchesBeforeTheOneNamed(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		query  string
-		ids    []string
-		button string
+		query string
+		ids   []string
+		line  string
 	}{
-		{"before=m110", span(60, 110), `data-assistant-earlier-url="` + base + `/messages?before=m060">` + "\n    " + `<i class="ti ti-chevron-up me-1"></i>Show 60 earlier messages`},
-		{"before=m030", span(0, 30), ""},
+		{"before=m110", span(60, 110), `data-assistant-earlier data-assistant-earlier-url="` + base + `/messages?before=m060" data-assistant-earlier-count="60">` + "\n  " + `<div class="text-secondary small invisible" data-assistant-earlier-hint><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading earlier messages</div>` + "\n  " + `<noscript><a href="` + base + `?from=m010#message-m059" class="btn btn-sm"><i class="ti ti-chevron-up me-1"></i>Show 60 earlier messages</a></noscript>`},
+		{"before=m030", span(0, 30), `data-assistant-earlier-url="` + base + `/messages?before=m000" data-assistant-earlier-count="0" hidden>`},
+		{"after=m009", span(10, 60), `data-assistant-later data-assistant-later-url="` + base + `/messages?after=m059" data-assistant-later-count="70">` + "\n  " + `<div class="text-secondary small invisible" data-assistant-later-hint>`},
+		{"after=m100", span(101, 130), `data-assistant-later-url="` + base + `/messages?after=m129" data-assistant-later-count="0" hidden>`},
+		{"after=m129", nil, `data-assistant-later-url="` + base + `/messages?after=m129" data-assistant-later-count="0" hidden>`},
+		{"from=m020", span(20, 70), `<noscript><a href="` + base + `?from=m070" class="btn btn-sm"><i class="ti ti-chevron-down me-1"></i>Show 60 later messages</a></noscript>`},
+		{"from=nope", nil, `data-assistant-earlier-count="0" hidden>`},
+		{"", span(80, 130), `data-assistant-earlier-url="` + base + `/messages?before=m080" data-assistant-earlier-count="80">`},
 		{"before=m110&since=m005", span(5, 110), `Show 5 earlier messages`},
 		{"before=m110&since=nope", nil, `Show 110 earlier messages`},
 		{"before=m110&since=m110", nil, `Show 110 earlier messages`},
@@ -124,11 +135,11 @@ func TestEarlierMessagesComeInBatchesBeforeTheOneNamed(t *testing.T) {
 		if rec.Code != http.StatusOK || !reflect.DeepEqual(ids(html), tc.ids) {
 			t.Fatalf("%s: %d, messages %v", tc.query, rec.Code, ids(html))
 		}
-		if tc.button == "" && strings.Contains(html, "data-assistant-earlier") || tc.button != "" && !strings.Contains(html, tc.button) {
-			t.Fatalf("%s: want the button %q: %s", tc.query, tc.button, html)
+		if !strings.Contains(html, tc.line) {
+			t.Fatalf("%s: want the line around the batch %q: %s", tc.query, tc.line, html)
 		}
 	}
-	for _, query := range []string{"", "before=", "before=nope", "before=nope&since=m005"} {
+	for _, query := range []string{"before=", "before=nope", "before=nope&since=m005", "after=", "after=nope"} {
 		if rec := get(base + "/messages?" + query); rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "data-message-id") {
 			t.Fatalf("%q answered %d: %s", query, rec.Code, rec.Body.String())
 		}
@@ -149,6 +160,38 @@ func TestEarlierMessagesComeInBatchesBeforeTheOneNamed(t *testing.T) {
 	page := sa.get(base + "?from=m050")
 	if got := ids(page); !reflect.DeepEqual(got, span(50, 130)) || !strings.Contains(page, `pull-from="m110"`) || !strings.Contains(page, "Show 50 earlier messages") {
 		t.Fatalf("the page from m050 holds %v", got)
+	}
+}
+
+// A page from a message further back than the bound holds the batch that
+// starts there and names what comes after it, one from a message within the
+// bound holds the thread from there to its end.
+func TestAPageFromFarBackHoldsOneBatch(t *testing.T) {
+	var messages []assistant.Message
+	for i := range 400 {
+		messages = append(messages, assistant.Message{ID: fmt.Sprintf("m%03d", i)})
+	}
+	for _, tc := range []struct {
+		from       string
+		start, end int
+	}{
+		{"", 380, 400},
+		{"m390", 380, 400},
+		{"m250", 250, 400},
+		{"m249", 249, 299},
+		{"m000", 0, 50},
+		{"nope", 380, 400},
+	} {
+		if start, end, window := assistantWindow(messages, tc.from); start != tc.start || end != tc.end || window != "m380" {
+			t.Fatalf("from %q: the page holds %d to %d with its window at %q, want %d to %d", tc.from, start, end, window, tc.start, tc.end)
+		}
+	}
+	later := assistantLater(messages, "/a", 299)
+	if later != (render.AssistantLater{Count: 101, URL: "/a/messages?after=m298", PageURL: "/a?from=m299"}) {
+		t.Fatalf("the batch after a page that ends at m298 is %+v", later)
+	}
+	if earlier := assistantEarlier(messages, "/a", 249); earlier != (render.AssistantEarlier{Count: 249, URL: "/a/messages?before=m249", PageURL: "/a?from=m199#message-m248"}) {
+		t.Fatalf("the batch before a page that starts at m249 is %+v", earlier)
 	}
 }
 

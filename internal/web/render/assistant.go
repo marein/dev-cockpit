@@ -167,11 +167,12 @@ type AssistantData struct {
 	// counts: the aside shows the coders this assistant holds, not everybody's.
 	JobsURL     string
 	JobsListURL string
-	// Earlier is the button over the thread that brings the messages before
-	// the first one shown. PullFrom is the first message of the window, the
-	// one the next pull renders from: everything before it stays as the
-	// reader loaded it.
+	// Earlier names the batch of messages before the first one shown, which
+	// the page loads as its reader moves up, Later the one after the last one
+	// shown. PullFrom is the first message of the window, the one the next
+	// pull renders from: what the reader holds before it stays.
 	Earlier    AssistantEarlier
+	Later      AssistantLater
 	PullFrom   string
 	StreamURL  string
 	PostURL    string
@@ -537,19 +538,28 @@ type AssistantNoteView struct {
 // pulls when a streamed answer finished.
 type AssistantMessageData = ChatMessageData
 
-// AssistantEarlier is the button that loads the messages before the first one
-// a thread shows: Count of them stand before it, URL answers the next batch as
-// a fragment, PageURL is the page that shows that batch with the thread after
-// it, for a browser that opens the link itself.
+// AssistantEarlier names the messages before the first one a thread shows:
+// Count of them stand before it, URL answers the batch right before it as a
+// fragment, PageURL is the page that shows that batch, for a browser without
+// scripts. Without a URL the thread holds no message.
 type AssistantEarlier struct {
 	Count   int
 	URL     string
 	PageURL string
 }
 
-// AssistantEarlierData is one batch of earlier messages, with the button that
-// loads the batch before it.
+// AssistantLater names the messages after the last one a thread shows, the
+// way AssistantEarlier names those before its first.
+type AssistantLater struct {
+	Count   int
+	URL     string
+	PageURL string
+}
+
+// AssistantEarlierData is one batch of messages, with the lines that name
+// the batch before it and the one after it.
 type AssistantEarlierData struct {
 	Earlier  AssistantEarlier
+	Later    AssistantLater
 	Messages []AssistantMessageView
 }

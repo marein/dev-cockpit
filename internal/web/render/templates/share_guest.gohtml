@@ -25,12 +25,13 @@
 
 {{/* A guest's page of an assistant on a link: the owner's list column of
      the link's assistants, the owner's bubbles of the conversation's window
-     under the owner's button for the batch before it, in the owner's layout,
+     under the owner's line for the batch before it, in the owner's layout,
      and the owner's aside of its jobs and triggers, without the composer.
      dc-share-chat follows the conversation's stream, writes the answer being
      written into its bubble, puts the working ring on the phone's head icon
-     while a turn runs, brings the earlier batches in place and pulls this
-     page again from its window when the thread moved. */}}
+     while a turn runs, brings the earlier batches in place as the guest
+     moves up and pulls this page again from its window when the thread
+     moved. */}}
 {{define "guest_assistant.gohtml"}}
 {{template "app_start.gohtml" .}}
 {{template "assistant_ctx.gohtml" .Ctx}}
@@ -63,5 +64,6 @@
 <div class="d-flex flex-column gap-3" data-share-log aria-live="polite" aria-label="Conversation">
   {{range .Messages}}{{template "chat_message.gohtml" (dict "Message" .)}}{{end}}
 </div>
+{{template "assistant_later.gohtml" .Later}}
 <p class="text-secondary text-center py-5 mb-0" data-share-empty{{if .Messages}} hidden{{end}}>Nothing was said yet.</p>
 {{end}}

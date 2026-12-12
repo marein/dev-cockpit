@@ -45,11 +45,12 @@ func longSharedThread(t *testing.T, sa *sharedAssistant) {
 	store.Save(other)
 }
 
-// A guest's long thread opens on its window under the owner's button, both
-// under the link's address, and pages back through batches of the owner's
-// shape: the window from a message named on, the 50 before the one named, and
-// with since everything from an older message on, no message for a since
-// that is not before it, another assistant's message among them. Every batch
+// A guest's long thread opens on its window between the owner's lines, all
+// under the link's address, and pages through batches of the owner's shape:
+// the window from a message named on, the 50 before the one named, the 50
+// after one, the 50 from one on, the last 50, and with since everything from
+// an older message on, no message for a since that is not before it, another
+// assistant's message among them. Every batch
 // renders the way the guest's page does, its files and paths leading inside
 // the share, its pictures loading lazily, and nothing of the owner's
 // addresses.
@@ -74,8 +75,9 @@ func TestAGuestPagesBackThroughALongThreadLikeTheOwner(t *testing.T) {
 	}
 	page := sa.guest(base).Body.String()
 	for _, want := range []string{
-		`pull-from="m110"`, `data-assistant-earlier-url="` + base + `/messages?before=m110"`, `href="` + base + `?from=m060#message-m110"`, "Show 110 earlier messages",
-		`<img src="` + base + `/media/assistant-files/shot.png" alt="the shot" class="dc-assistant-media" width="640" height="400" style="--dc-media-ratio:640/400" loading="lazy">`,
+		`pull-from="m110"`, `data-assistant-earlier data-assistant-earlier-url="` + base + `/messages?before=m110"`, "invisible\" data-assistant-earlier-hint", "Loading earlier messages", `<noscript><a href="` + base + `?from=m060#message-m109"`, "Show 110 earlier messages",
+		`data-assistant-later data-assistant-later-url="` + base + `/messages?after=m129" data-assistant-later-count="0" hidden>`,
+		`<img src="` + base + `/media/assistant-files/shot.png" alt="the shot" class="dc-assistant-media" width="640" height="400" style="--dc-media-ratio:640/400" loading="lazy" decoding="async">`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("the guest's page lacks %s", want)
@@ -88,12 +90,19 @@ func TestAGuestPagesBackThroughALongThreadLikeTheOwner(t *testing.T) {
 		t.Fatalf("the guest's page from m050 holds %v", got)
 	}
 	for _, tc := range []struct {
-		query  string
-		ids    []string
-		button string
+		query string
+		ids   []string
+		line  string
 	}{
 		{"before=m110", span(60, 110), `data-assistant-earlier-url="` + base + `/messages?before=m060"`},
-		{"before=m030", span(0, 30), ""},
+		{"before=m030", span(0, 30), `data-assistant-earlier-url="` + base + `/messages?before=m000" data-assistant-earlier-count="0" hidden>`},
+		{"after=m009", span(10, 60), `data-assistant-later-url="` + base + `/messages?after=m059" data-assistant-later-count="70">`},
+		{"after=m100", span(101, 130), `data-assistant-later-url="` + base + `/messages?after=m129" data-assistant-later-count="0" hidden>`},
+		{"after=m129", nil, `data-assistant-later-url="` + base + `/messages?after=m129" data-assistant-later-count="0" hidden>`},
+		{"from=m020", span(20, 70), `<noscript><a href="` + base + `?from=m070"`},
+		{"from=nope", nil, `data-assistant-earlier-count="0" hidden>`},
+		{"from=o1", nil, `data-assistant-earlier-count="0" hidden>`},
+		{"", span(80, 130), `data-assistant-earlier-url="` + base + `/messages?before=m080" data-assistant-earlier-count="80">`},
 		{"before=m110&since=m005", span(5, 110), `Show 5 earlier messages`},
 		{"before=m110&since=nope", nil, `Show 110 earlier messages`},
 		{"before=m110&since=m120", nil, `Show 110 earlier messages`},
@@ -104,8 +113,8 @@ func TestAGuestPagesBackThroughALongThreadLikeTheOwner(t *testing.T) {
 		if rec.Code != http.StatusOK || !reflect.DeepEqual(ids(html), tc.ids) {
 			t.Fatalf("%s: %d, messages %v", tc.query, rec.Code, ids(html))
 		}
-		if tc.button == "" && strings.Contains(html, "data-assistant-earlier") || tc.button != "" && !strings.Contains(html, tc.button) {
-			t.Fatalf("%s: want the button %q: %s", tc.query, tc.button, html)
+		if !strings.Contains(html, tc.line) {
+			t.Fatalf("%s: want the line around the batch %q: %s", tc.query, tc.line, html)
 		}
 	}
 	old := sa.guest(base + "/messages?before=m010").Body.String()
@@ -179,8 +188,9 @@ func TestAGuestsBatchesStandUnderItsLinkAlone(t *testing.T) {
 	}
 	expire(t, filepath.Join(stateDir, "shares"), expired.ID)
 	for name, target := range map[string]string{
-		"no message named":            base + "/messages",
 		"an empty message":            base + "/messages?before=",
+		"no message to come after":    base + "/messages?after=nope",
+		"after another's message":     base + "/messages?after=o1",
 		"a message the thread lacks":  base + "/messages?before=nope",
 		"another assistant's message": base + "/messages?before=o1",
 		"a since before no message":   base + "/messages?before=nope&since=m005",

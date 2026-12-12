@@ -28,8 +28,8 @@ type Media struct {
 	Width  int
 	Height int
 	// Lazy loads the file only once it is needed: a picture as it nears the
-	// screen, a clip or a recording when it plays. Its box stands from the
-	// start all the same.
+	// screen, decoded off the thread that scrolls, a clip or a recording when
+	// it plays. Its box stands from the start all the same.
 	Lazy bool
 }
 
@@ -145,6 +145,7 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 				setSize(image, media)
 				if media.Lazy {
 					image.SetAttributeString("loading", "lazy")
+					image.SetAttributeString("decoding", "async")
 				}
 				return ast.WalkContinue, nil
 			}
@@ -214,7 +215,7 @@ func (r *mediaRenderer) render(w util.BufWriter, _ []byte, node ast.Node, enteri
 	label := util.EscapeHTML([]byte(n.label))
 	loading, preload := "", "metadata"
 	if n.media.Lazy {
-		loading, preload = ` loading="lazy"`, "none"
+		loading, preload = ` loading="lazy" decoding="async"`, "none"
 	}
 	switch n.media.Kind {
 	case "image":

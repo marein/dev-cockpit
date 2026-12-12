@@ -2,14 +2,15 @@ const L = require("./lib");
 const { assert, sleep } = L;
 
 // Not a runner of its own: editor-assistant-tabs.js runs these in its project's
-// editor. earlierChecks covers Show earlier messages in an assistant tab, on
-// the desktop and on a phone: the batch before the first message comes in
-// place as on the page, and the tab keeps pulling its own address (page-url)
-// from its window. The message read at the top stays where it stood on every
-// frame from the click on, and after it the tab follows its end through a sent
-// message and its answer with the batch still above. The thread is an
-// assistant of its own, longer than the window, built with the fake claude's
-// MAGIC, and earlierChecks hands its id on to placeChecks.
+// editor. earlierChecks covers the earlier messages of an assistant tab, on
+// the desktop and on a phone: a move up to the thread's first message, with
+// the room over it in view, brings the batch before it in place as on the
+// page, behind the line Loading earlier messages while it is on its way, and the tab keeps pulling its own address
+// (page-url) from its window. The message read at the top stays where it
+// stood on every frame from the move on, and after it the tab follows its end
+// through a sent message and its answer with the batch still above. The
+// thread is an assistant of its own, longer than the window, built with the
+// fake claude's MAGIC, and earlierChecks hands its id on to placeChecks.
 
 async function earlierChecks({ browser, engine, bag, page, run, h }) {
   let id = "";
@@ -44,7 +45,7 @@ async function earlierChecks({ browser, engine, bag, page, run, h }) {
   };
 
   for (const form of ["desktop", "phone"]) {
-    await run(`${form}: Show earlier in an assistant tab brings the earlier messages in place, the message read at the top stays where it stood on every frame, and the tab follows its end after it with them kept`, async () => {
+    await run(`${form}: a move up in an assistant tab brings the earlier messages in place behind their hint, the message read at the top stays where it stood on every frame, and the tab follows its end after it with them kept`, async () => {
       const phone = form === "phone";
       const ctx = phone ? await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, isMobile: engine === "chromium", viewport: { width: 390, height: 844 } }) : null;
       const p = phone ? await ctx.newPage() : page;
@@ -52,12 +53,29 @@ async function earlierChecks({ browser, engine, bag, page, run, h }) {
         L.wirePage(p, bag);
         await L.login(p);
       }
+      const batch = (url) => url.pathname === `/assistants/${id}/messages`;
+      let asked = 0;
+      await p.route(batch, async (route) => {
+        asked += 1;
+        await sleep(1500);
+        await route.continue().catch(() => {});
+      });
       try {
         await opened(p, phone);
         const before = await p.$$eval(`${host} [data-assistant-log] > [data-assistant-message]`, (n) => n.length);
-        assert(before === 20, `the tab holds ${before} messages, want the window of 20`);
-        await p.evaluate((s) => { const e = document.querySelector(`${s} [data-assistant-scroll]`); e.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true })); e.scrollTop = 0; }, host);
+        assert(before === 20 && !asked, `the tab holds ${before} messages and asked for ${asked} batches, want the window of 20 alone`);
+        await p.evaluate((s) => {
+          const e = document.querySelector(`${s} [data-assistant-scroll]`);
+          e.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true }));
+          e.scrollTop -= e.getBoundingClientRect().top - e.querySelector("[data-assistant-log]").getBoundingClientRect().top + 60;
+        }, host);
         await sleep(600);
+        const hint = await p.evaluate((s) => {
+          const line = document.querySelector(`${s} [data-assistant-earlier]:not([hidden])`);
+          const text = line?.querySelector("[data-assistant-earlier-hint]");
+          return text && { shows: getComputedStyle(text).visibility === "visible" && text.getBoundingClientRect().height > 0, text: text.textContent.trim(), pressable: [...line.querySelectorAll("a, button")].filter((b) => b.getBoundingClientRect().height > 0).length };
+        }, host);
+        assert(hint && hint.shows && hint.text === "Loading earlier messages" && !hint.pressable && asked === 1, `while the batch is on its way the tab's line reads ${JSON.stringify(hint)}, asked ${asked}`);
         const anchor = await p.evaluate((s) => {
           const scroller = document.querySelector(`${s} [data-assistant-scroll]`);
           const top = scroller.getBoundingClientRect().top;
@@ -73,8 +91,6 @@ async function earlierChecks({ browser, engine, bag, page, run, h }) {
           requestAnimationFrame(tick);
           return { id: m.dataset.messageId, at };
         }, host);
-        if (phone) await p.tap(`${host} [data-assistant-earlier-url]`);
-        else await p.click(`${host} [data-assistant-earlier-url]`);
         await p.waitForFunction(({ s, n }) => document.querySelectorAll(`${s} [data-assistant-log] > [data-assistant-message]`).length > n, { s: host, n: before }, { timeout: 15000 });
         await p.waitForFunction(() => window.__earlier.length >= 90, null, { timeout: 15000 });
         const frames = await p.evaluate(() => window.__earlier);
@@ -83,9 +99,10 @@ async function earlierChecks({ browser, engine, bag, page, run, h }) {
         const after = await p.evaluate((s) => ({
           url: document.querySelector(s).getAttribute("page-url"),
           count: document.querySelectorAll(`${s} [data-assistant-log] > [data-assistant-message]`).length,
-          button: !!document.querySelector(`${s} [data-assistant-earlier-url]`),
+          line: !!document.querySelector(`${s} [data-assistant-earlier]:not([hidden])`),
         }), host);
-        assert(after.url === `/assistants/${id}/tab` && after.count > 20 && !after.button, `the tab after Show earlier reads ${JSON.stringify(after)}`);
+        assert(after.url === `/assistants/${id}/tab` && after.count > 20 && !after.line && asked === 1, `the tab after the batch reads ${JSON.stringify(after)}, asked ${asked}`);
+        await p.unroute(batch);
         if (phone) await p.tap(`${host} [data-chat-end]`);
         else await p.click(`${host} [data-chat-end]`);
         await p.waitForFunction((s) => { const e = document.querySelector(`${s} [data-assistant-scroll]`); return e.scrollHeight - e.clientHeight - e.scrollTop <= 4; }, host, { timeout: 5000 });

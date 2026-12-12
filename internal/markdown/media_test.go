@@ -97,8 +97,8 @@ func TestLazyMediaLoadsOnlyOnceNeeded(t *testing.T) {
 		media Media
 		wants []string
 	}{
-		{"![the board](shot.png)\n", picture, []string{`loading="lazy"`, `width="640"`, `height="400"`}},
-		{"[the board](shot.png)\n", picture, []string{`loading="lazy"`, `width="640"`, `height="400"`}},
+		{"![the board](shot.png)\n", picture, []string{`loading="lazy"`, `decoding="async"`, `width="640"`, `height="400"`}},
+		{"[the board](shot.png)\n", picture, []string{`loading="lazy"`, `decoding="async"`, `width="640"`, `height="400"`}},
 		{"![the run](shot.mp4)\n", Media{URL: "/media/shot.mp4", Kind: "video", Width: 640, Height: 400, Lazy: true}, []string{`<video src="/media/shot.mp4"`, `preload="none"`, `width="640"`}},
 		{"![the memo](shot.wav)\n", Media{URL: "/media/shot.wav", Kind: "audio", Lazy: true}, []string{`<audio src="/media/shot.wav"`, `preload="none"`}},
 	} {

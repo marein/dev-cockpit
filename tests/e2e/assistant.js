@@ -81,7 +81,7 @@ async function dismissUpdate(page) {
 const READY = "dc-assistant[ready]";
 
 // The inbox the coder's Stop hook drops into, mounted like wake.js mounts it.
-// Only the show earlier check rings a coder, and without the mount it runs
+// Only the earlier messages check rings a coder, and without the mount it runs
 // without the note instead of failing.
 const NOTIFY_DIR = process.env.NOTIFY_DIR || "";
 function ring(sessionID) {
@@ -3303,7 +3303,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     assert(rest < 8, `the transcript opened ${rest}px above its end`);
   });
 
-  await run("a long transcript renders its end and opens the rest on request", async () => {
+  await run("a long transcript renders its end and brings the rest as the reader scrolls up", async () => {
     await openAssistant(page, chatID);
     // The window is 20 messages, so the transcript is pushed past it.
     for (let i = 0; (await page.locator("[data-assistant-message]").count()) <= 22 && i < 12; i += 1) {
@@ -3314,15 +3314,16 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     await openAssistant(page, chatID);
     const shown = await page.locator("[data-assistant-message]").count();
     assert(shown === 20, `the window rendered ${shown} messages instead of 20`);
-    const all = page.locator("[data-assistant-earlier-url]");
-    assert(await all.isVisible(), "no way back to the earlier messages");
+    assert((await page.locator("[data-assistant-earlier]:not([hidden])").count()) === 1, "nothing names the earlier messages");
+    assert((await page.locator("[data-assistant-earlier] :is(a, button):visible").count()) === 0, "the earlier messages wait behind something to press");
 
-    // A reader pressing the button has scrolled up. The message they were
-    // looking at must keep its place in the viewport, the earlier messages
-    // come in above it, in place.
+    // A reader who scrolls up to the thread's first message, with the room
+    // over it in view, brings the earlier messages by that move. The message
+    // they were looking at must keep its place in the viewport, the earlier
+    // messages come in above it, in place.
     const place = await page.evaluate(() => {
       const scroller = document.querySelector("[data-assistant-scroll]");
-      scroller.scrollTop = 0;
+      scroller.scrollTop -= scroller.getBoundingClientRect().top - scroller.querySelector("[data-assistant-log]").getBoundingClientRect().top + 60;
       const message = scroller.querySelector("[data-assistant-message][data-message-id]");
       return {
         id: message.getAttribute("data-message-id"),
@@ -3330,11 +3331,10 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       };
     });
 
-    await all.click();
     await page.waitForFunction((count) => document.querySelectorAll("[data-assistant-message]").length > count, shown, { timeout: 15000 });
-    assert((await page.locator("[data-assistant-earlier-url]").count()) === 0, "the thread from its first message still offers to show earlier messages");
+    assert((await page.locator("[data-assistant-earlier]:not([hidden])").count()) === 0, "the thread from its first message still names earlier messages");
     assert(new URL(page.url()).pathname === `/assistants/${chatID}` && !new URL(page.url()).search,
-      `showing the rest landed on ${page.url()}`);
+      `bringing the rest landed on ${page.url()}`);
     await sleep(500);
     const after = await page.evaluate((id) => {
       const scroller = document.querySelector("[data-assistant-scroll]");
@@ -3357,7 +3357,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
   // under an unchanged scroller. A note in the thread is the case that found
   // it (its badge's hidden label stood outside the scroller), so one is
   // written first when the inbox is mounted.
-  await run("show earlier messages keeps the reader's place on the phone and on the desktop", async () => {
+  await run("the earlier messages keep the reader's place on the phone and on the desktop", async () => {
     let noted = "no note, NOTIFY_DIR is not set";
     if (NOTIFY_DIR) {
       await L.createProject(page, jobsProject).catch(() => {});
@@ -3381,12 +3381,11 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     const mp = await mobilePage();
     for (const [label, p] of [["desktop", page], ["phone", mp]]) {
       await openAssistant(p, chatID);
-      const all = p.locator("[data-assistant-earlier-url]");
-      assert(await all.isVisible(), `${label}: no way back to the earlier messages`);
+      assert((await p.locator("[data-assistant-earlier]:not([hidden])").count()) === 1, `${label}: nothing names the earlier messages`);
       const shown = await p.locator("[data-assistant-message]").count();
       const place = await p.evaluate(() => {
         const scroller = document.querySelector("[data-assistant-scroll]");
-        scroller.scrollTop = 0;
+        scroller.scrollTop -= scroller.getBoundingClientRect().top - scroller.querySelector("[data-assistant-log]").getBoundingClientRect().top + 60;
         const message = scroller.querySelector("[data-assistant-message][data-message-id]");
         return {
           id: message.getAttribute("data-message-id"),
@@ -3394,10 +3393,6 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
           thread: scroller.getBoundingClientRect().top,
         };
       });
-      await sleep(300);
-      // The element's own click, not the driver's: the driver scrolls a
-      // button into view first, and the place is read on the click.
-      await p.evaluate(() => document.querySelector("[data-assistant-earlier-url]").click());
       await p.waitForFunction((count) => document.querySelectorAll("[data-assistant-message]").length > count, shown, { timeout: 15000 });
       await sleep(500);
       const after = await p.evaluate((id) => {

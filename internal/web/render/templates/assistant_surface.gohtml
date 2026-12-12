@@ -3,6 +3,7 @@
 <div class="d-flex flex-column gap-3" data-assistant-log aria-live="polite" aria-label="Conversation">
   {{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}
 </div>
+{{template "assistant_later.gohtml" .Later}}
 {{if not .Messages}}
 <div class="text-center py-5" data-assistant-empty>
   <div class="mb-3"><span class="dc-term-icon assistant fs-1" aria-hidden="true"><i class="ti ti-sparkles"></i></span></div>
@@ -18,20 +19,35 @@
 {{end}}
 {{end}}
 
-{{/* The button over a thread that brings the batch before its first
-     message. The element loads the fragment in place, a browser that opens
-     the link itself gets the page with that batch. */}}
+{{/* Stands over a thread and names the batch before its first message and
+     how many messages stand before it, unseen while there are none. The
+     element holds room for those over the line and loads that batch into it
+     as the reader comes near, the line showing while it does; it keeps its
+     height, so the thread under it never moves, and stays at the foot of the
+     screen for a reader up in that room. Without scripts the link opens the
+     page with that batch. */}}
 {{define "assistant_earlier.gohtml"}}
-{{if .Count}}
-<div class="text-center mb-3" data-assistant-earlier>
-  <a href="{{.PageURL}}" class="btn btn-sm" data-assistant-earlier-url="{{.URL}}">
-    <i class="ti ti-chevron-up me-1"></i>Show {{.Count}} earlier message{{if ne .Count 1}}s{{end}}
-  </a>
+{{if .URL}}
+<div class="text-center mb-3 sticky-bottom" data-assistant-earlier data-assistant-earlier-url="{{.URL}}" data-assistant-earlier-count="{{.Count}}"{{if not .Count}} hidden{{end}}>
+  <div class="text-secondary small invisible" data-assistant-earlier-hint><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading earlier messages</div>
+  {{if .Count}}<noscript><a href="{{.PageURL}}" class="btn btn-sm"><i class="ti ti-chevron-up me-1"></i>Show {{.Count}} earlier message{{if ne .Count 1}}s{{end}}</a></noscript>{{end}}
 </div>
 {{end}}
 {{end}}
 
-{{define "assistant_earlier_batch.gohtml"}}{{template "assistant_earlier.gohtml" .Earlier}}{{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}{{end}}
+{{/* Stands under a thread and names the batch after its last message, the
+     mirror of the line over it: unseen while the thread holds its end, and
+     at the head of the screen for a reader down in the room under it. */}}
+{{define "assistant_later.gohtml"}}
+{{if .URL}}
+<div class="text-center mt-3 sticky-top" data-assistant-later data-assistant-later-url="{{.URL}}" data-assistant-later-count="{{.Count}}"{{if not .Count}} hidden{{end}}>
+  <div class="text-secondary small invisible" data-assistant-later-hint><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading later messages</div>
+  {{if .Count}}<noscript><a href="{{.PageURL}}" class="btn btn-sm"><i class="ti ti-chevron-down me-1"></i>Show {{.Count}} later message{{if ne .Count 1}}s{{end}}</a></noscript>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "assistant_earlier_batch.gohtml"}}{{template "assistant_earlier.gohtml" .Earlier}}{{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}{{template "assistant_later.gohtml" .Later}}{{end}}
 
 {{define "assistant_composer.gohtml"}}
 {{if .Blocked}}
