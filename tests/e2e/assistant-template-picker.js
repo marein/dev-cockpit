@@ -10,7 +10,7 @@ const { assert, sleep, BASE } = L;
 // GET /assistants/templates as JSON in its order, the three inserted last
 // first with the history icon, the rest by title, and POSTs form=use on a
 // pick. Checked on a 390px phone: the tap that opens it moves no focus, the
-// head and every control 44 tall, the list over the keyboard's room scrolling
+// head, the rows and the filter 44 tall, the gear small, the list over the keyboard's room scrolling
 // inside while the box and the page stay, two taps from a closed composer to
 // a template in the box, the text inserted at the cursor, nothing sent, the
 // box grown, the draft and the order on the server, a filter from eight
@@ -121,7 +121,7 @@ async function pickerChecks({ page, run, mobilePage, id, helpers: { openAssistan
   });
 
   let order = [];
-  await run("phone: a tap opens the picker without moving the focus, the ones inserted last first with their icon, every target 44 tall", async () => {
+  await run("phone: a tap opens the picker without moving the focus, the ones inserted last first with their icon, the rows and the head 44 tall, the gear small", async () => {
     const mp = await mobilePage();
     const listed = mp.waitForResponse((r) => new URL(r.url()).pathname === "/assistants/templates" && r.request().method() === "GET", { timeout: 8000 });
     await mp.tap(OPEN);
@@ -140,7 +140,7 @@ async function pickerChecks({ page, run, mobilePage, id, helpers: { openAssistan
     assert(order.every((r) => r.h >= 44), `a row is ${Math.min(...order.map((r) => r.h))}px tall`);
     const head = await rect(mp, ".dc-template-head");
     const gear = await rect(mp, "[data-template-manage]");
-    assert(head.h >= 44 && gear.w >= 44 && gear.h >= 44, `head ${head.h}, gear ${gear.w}x${gear.h}`);
+    assert(head.h >= 44 && gear.h < 44, `head ${head.h}, gear ${gear.w}x${gear.h}`);
     assert(!(await shown(mp, "[data-template-save]")), "Save as template shows over an empty box");
     assert(!(await shown(mp, `${PANEL} .dc-mention-foot`)), "the key hints show on a phone");
     const panel = await rect(mp, PANEL);
@@ -148,7 +148,7 @@ async function pickerChecks({ page, run, mobilePage, id, helpers: { openAssistan
     assert(panel.bottom <= form.y && panel.x >= 0 && panel.right <= 390, `the picker stands at ${JSON.stringify(panel)} over the form at ${form.y}`);
     await mp.tap(OPEN);
     assert(!(await composer(mp)).open, "a second tap on the button left the picker open");
-    return `${order.length} rows, head ${head.h}, gear ${gear.w}`;
+    return `${order.length} rows, head ${head.h}, gear ${gear.h}`;
   });
 
   await run("phone: with the keyboard's room the picker stands above the box, its list scrolls inside, the box and the page stay, a tap inserts at the cursor and sends nothing", async () => {
@@ -456,4 +456,4 @@ async function pickerChecks({ page, run, mobilePage, id, helpers: { openAssistan
   for (const slug of made) await post(page, "/assistants/templates", { form: "delete", slug }).catch(() => {});
 }
 
-module.exports = { pickerChecks };
+module.exports = { pickerChecks, composer, rect, settled };

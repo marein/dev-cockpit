@@ -25,7 +25,7 @@
         <div class="mb-3">
           <label class="form-label" for="templates-text">Text</label>
           <textarea class="form-control font-monospace" id="templates-text" name="text" rows="4" required placeholder="The message, as you would type it." aria-describedby="templates-text-hint"></textarea>
-          <small class="form-hint" id="templates-text-hint">Up to {{.MaxTextKB}} KB, the most one message holds. Line breaks and Markdown stay as typed.</small>
+          <small class="form-hint" id="templates-text-hint">Max {{.MaxTextKB}} KB. Placeholders like <code>{{"{{name}}"}}</code> or <code>{{"{{name:default}}"}}</code> are filled in by you on insert.</small>
           <div class="invalid-feedback">A template needs a text.</div>
         </div>
         <div class="d-flex gap-2">

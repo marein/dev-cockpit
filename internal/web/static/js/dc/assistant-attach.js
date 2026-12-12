@@ -3,6 +3,62 @@ import { longerThan, pastedTextFile } from "@dc/paste-file";
 
 const ICONS = { image: "ti-photo", video: "ti-video", audio: "ti-microphone", file: "ti-paperclip" };
 
+const MEDIA_EXT = {
+  image: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"],
+  video: ["mp4", "webm", "ogv", "mov", "m4v"],
+  audio: ["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac"],
+};
+
+export function mediaKind(name) {
+  const ext = name.split(".").pop().toLowerCase();
+  for (const [kind, list] of Object.entries(MEDIA_EXT)) {
+    if (list.includes(ext)) return kind;
+  }
+  return "file";
+}
+
+function sizeMedia(node, file) {
+  if (!file.width || !file.height) return;
+  node.setAttribute("width", file.width);
+  node.setAttribute("height", file.height);
+  node.style.setProperty("--dc-media-ratio", `${file.width}/${file.height}`);
+}
+
+export function renderAttachment(file) {
+  if (file.media === "image") {
+    const link = document.createElement("a");
+    link.href = file.url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.setAttribute("data-assistant-file", file.name);
+    const image = document.createElement("img");
+    image.src = file.url;
+    image.alt = file.name;
+    image.loading = "lazy";
+    image.className = "dc-assistant-media";
+    sizeMedia(image, file);
+    link.append(image);
+    return link;
+  }
+  if (file.media === "video" || file.media === "audio") {
+    const player = document.createElement(file.media);
+    player.src = file.url;
+    player.controls = true;
+    player.preload = "none";
+    player.className = file.media === "video" ? "dc-assistant-media" : "dc-assistant-audio";
+    if (file.media === "video") player.playsInline = true;
+    sizeMedia(player, file);
+    return player;
+  }
+  const link = document.createElement("a");
+  link.href = `${file.url}?download=1`;
+  link.setAttribute("download", "");
+  link.setAttribute("data-assistant-file", file.name);
+  link.className = "d-inline-flex align-items-center gap-1 text-break";
+  link.textContent = file.name;
+  return link;
+}
+
 // A paste that would push the message over its limit becomes a file under
 // the threshold too, so no paste ends in a refused message.
 export function pastedFile(box, text, chars, maxBytes) {

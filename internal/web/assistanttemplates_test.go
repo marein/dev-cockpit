@@ -94,7 +94,7 @@ func TestTheTemplatesSheetRendersTheTextAsText(t *testing.T) {
 	if !strings.Contains(body, "&lt;b&gt;bold&lt;/b&gt;") || !strings.Contains(body, "aria-label=\"Text\">\n\n&lt;script&gt;") {
 		t.Fatalf("the template is not in the sheet as text: %s", body)
 	}
-	if !strings.Contains(body, "Up to 32 KB") {
+	if !strings.Contains(body, "Max 32 KB.") {
 		t.Fatal("the sheet does not name the bound of a text")
 	}
 }

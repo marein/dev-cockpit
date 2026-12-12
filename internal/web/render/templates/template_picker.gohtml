@@ -9,30 +9,46 @@
 {{define "template_picker.gohtml"}}
 <dc-template-picker input="[data-assistant-input]" bound=".dc-assistant-main" list-url="/assistants/templates" sheet="#assistant-templates">
   <div class="card dc-mention dc-template-picker" data-template-panel hidden>
-    {{/* One head is all the room the list gives up: where there is a filter
-         it stands in the head in place of the title. */}}
-    <div class="d-flex align-items-center gap-1 ps-2 pe-1 border-bottom dc-mention-head dc-template-head">
-      <span class="d-flex align-items-center gap-2 ps-1 small fw-medium text-nowrap" data-template-title><i class="ti ti-template text-primary" aria-hidden="true"></i>Templates</span>
-      <div class="input-icon flex-fill min-w-0" data-template-filter-row hidden>
-        <span class="input-icon-addon"><i class="ti ti-search" aria-hidden="true"></i></span>
-        <input type="text" class="form-control" placeholder="Filter" aria-label="Filter the templates by title and text" aria-controls="{{.}}-template-list" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" data-template-filter>
+    <div class="dc-template-choose" data-template-choose>
+      {{/* One head is all the room the list gives up: where there is a filter
+           it stands in the head in place of the title. */}}
+      <div class="d-flex align-items-center gap-1 ps-2 pe-1 border-bottom dc-mention-head dc-template-head">
+        <span class="d-flex align-items-center gap-2 ps-1 small fw-medium text-nowrap" data-template-title><i class="ti ti-template text-primary" aria-hidden="true"></i>Templates</span>
+        <div class="input-icon flex-fill min-w-0" data-template-filter-row hidden>
+          <span class="input-icon-addon"><i class="ti ti-search" aria-hidden="true"></i></span>
+          <input type="text" class="form-control" placeholder="Filter" aria-label="Filter the templates by title and text" aria-controls="{{.}}-template-list" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" data-template-filter>
+        </div>
+        <span class="small text-secondary text-nowrap ms-1 me-auto" data-template-count aria-live="polite"></span>
+        <button type="button" class="btn btn-sm btn-ghost-primary text-nowrap flex-shrink-0" data-template-save hidden><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Save as template</button>
+        <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="offcanvas" data-bs-target="#assistant-templates" aria-label="Manage templates" title="Manage templates" data-template-manage><i class="ti ti-settings" aria-hidden="true"></i></button>
       </div>
-      <span class="small text-secondary text-nowrap ms-1 me-auto" data-template-count aria-live="polite"></span>
-      <button type="button" class="btn btn-sm btn-ghost-primary text-nowrap flex-shrink-0" data-template-save hidden><i class="ti ti-device-floppy me-1" aria-hidden="true"></i>Save as template</button>
-      <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="offcanvas" data-bs-target="#assistant-templates" aria-label="Manage templates" title="Manage templates" data-template-manage><i class="ti ti-settings" aria-hidden="true"></i></button>
+      <div class="dc-mention-list" role="listbox" id="{{.}}-template-list" aria-label="Message templates" data-template-list></div>
+      <div class="d-flex flex-wrap column-gap-2 px-3 py-1 border-top small text-secondary dc-mention-foot" aria-hidden="true">
+        <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> move</span>
+        <span><kbd>Enter</kbd> or <kbd>Tab</kbd> insert</span>
+        <span><kbd>Esc</kbd> close</span>
+        <span class="ms-auto"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> opens this</span>
+      </div>
     </div>
-    <div class="dc-mention-list" role="listbox" id="{{.}}-template-list" aria-label="Message templates" data-template-list></div>
-    <div class="d-flex flex-wrap column-gap-2 px-3 py-1 border-top small text-secondary dc-mention-foot" aria-hidden="true">
-      <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> move</span>
-      <span><kbd>Enter</kbd> or <kbd>Tab</kbd> insert</span>
-      <span><kbd>Esc</kbd> close</span>
-      <span class="ms-auto"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> opens this</span>
+    <div class="dc-template-fill" role="group" aria-labelledby="{{.}}-template-fill-title" id="{{.}}-template-fill" data-template-fill hidden>
+      <div class="d-flex align-items-center gap-1 ps-1 pe-1 border-bottom dc-mention-head dc-template-head">
+        <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" aria-label="Back to the templates" title="Back to the templates" data-template-back><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+        <span class="d-flex align-items-center gap-2 min-w-0 me-auto small fw-medium"><i class="ti ti-template text-primary" aria-hidden="true"></i><span class="text-truncate" id="{{.}}-template-fill-title" data-template-fill-title></span></span>
+        <button type="button" class="btn btn-sm btn-icon btn-ghost-primary flex-shrink-0" aria-label="Insert" title="Insert (Ctrl+Enter)" aria-keyshortcuts="Control+Enter Meta+Enter" data-template-insert><i class="ti ti-check" aria-hidden="true"></i></button>
+      </div>
+      <div class="dc-mention-list vstack gap-2 px-3 py-2" data-template-fields></div>
     </div>
   </div>
   <template data-template-row>
     <div class="editor-palette-row" role="option" aria-selected="false">
       <span class="editor-palette-line"><i class="ti ti-template" aria-hidden="true" data-template-row-icon></i><span class="text-truncate" data-template-row-title></span></span>
       <span class="editor-palette-sub" data-template-row-text></span>
+    </div>
+  </template>
+  <template data-template-field>
+    <div>
+      <label class="form-label small mb-1" data-template-field-label></label>
+      <input type="text" class="form-control" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-template-field-input>
     </div>
   </template>
   <template data-template-note>

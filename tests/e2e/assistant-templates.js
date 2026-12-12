@@ -23,9 +23,9 @@ const { assert, sleep, BASE } = L;
 // instruction files (the fake claude's INSTRUCTIONS:<word>), the phone's
 // sheet from the list sheet's icon with a tap and the keyboard's room, a
 // change from another device on the sheet's next opening, and the editor
-// tab's icon. The picker itself is in assistant-template-picker.js, which
-// runs at the end. The guest's side is in assistant-share.js, the backup's
-// in backup.js.
+// tab's icon. The picker itself is in assistant-template-picker.js and its
+// placeholders in assistant-template-placeholders.js, which run at the end.
+// The guest's side is in assistant-share.js, the backup's in backup.js.
 //
 // Gotchas: the templates are shared by the whole instance, so the run makes
 // and removes only titles that start with TAG and reads the empty state only
@@ -311,7 +311,7 @@ async function templateChecks({ page, run, mobilePage, helpers: { openAssistant 
       await page.waitForSelector("#templates-new.show", { timeout: 8000 });
     }
     const hint = await page.textContent("#templates-new");
-    assert(!hint.includes("characters.") && hint.includes("Up to 32 KB, the most one message holds."), `the form names other bounds than the text's: ${hint}`);
+    assert(!hint.includes("characters.") && hint.includes("Max 32 KB. Placeholders like {{name}} or {{name:default}} are filled in by you on insert."), `the form names other bounds than the text's: ${hint}`);
     assert(await page.$eval("#templates-title", (el) => !el.parentElement.querySelector(".form-hint")), "the title carries a hint the memory's does not");
     await page.fill("#templates-title", `${TAG} beta release`);
     const rest = await page.$eval("#templates-text", (el) => el.offsetHeight);
@@ -530,6 +530,7 @@ async function templateChecks({ page, run, mobilePage, helpers: { openAssistant 
   });
 
   await require("./assistant-template-picker").pickerChecks({ page, run, mobilePage, id, helpers: { openAssistant, post, read, shown, openSheet, closeSheet, TAG } });
+  await require("./assistant-template-placeholders").placeholderChecks({ page, run, mobilePage, id, helpers: { openAssistant, post, read, TAG } });
   await dropMine(page).catch(() => {});
 }
 
