@@ -63,6 +63,12 @@ cannot show stays at that function, within the comment rule below.
   a folder of its own below the coder's (`claude/status-line`).
 - **User visible behavior is documented.** A changed route, control, key,
   setting or workflow updates `/docs` (`render/docs.go`) in one change.
+- **UI text is plain.** Text a person reads (page intros, labels, hints,
+  flashes, dialogs, `/docs`, notifications) is short, technically precise
+  and plain simple English, one fact per sentence. It says what a thing
+  does and never reads like AI written text: no filler, no hedging, no
+  flourish, no long chains of clauses restating what the reader already
+  sees. An intro is at most two short sentences, a hint a few words.
 - **No source file grows beyond 800 lines.** Split it by responsibility
   before new code goes in. Some files are already above, they do not grow
   further and get split when touched. The song file
@@ -477,7 +483,10 @@ templates plus ES modules.
   its coder would ask about is an approval the turn waits for
   (`tool-approval-serve`, for a coder that asks through a hook
   `tool-approval-ask`, `approval.Service.Await`), with no note in the
-  thread. Jobs, triggers and approvals belong to one assistant. The
+  thread. What the cockpit writes into a thread unasked starts folded or
+  unfolded as its kind's switch under Settings › Assistants › Thread says,
+  rendered so by the server for every surface that shows the thread. Jobs,
+  triggers and approvals belong to one assistant. The
   message templates (`assistant/templates/`) are shared like the memory
   but the user's alone: nothing of them reaches an instruction file.
 - **Code Navigation and Voice**: `internal/editorintelligence` and

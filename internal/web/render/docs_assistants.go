@@ -167,7 +167,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "A note: the cockpit speaks",
 				Tag:      "Notes",
 				TagClass: "bg-blue-lt",
-				Desc:     `A grey message is one nobody asked for, a check's report or the answer a trigger pushed. Both read the same way: the headline, under it the result and nothing else, standing as it is when it is short and behind the first words, as many as a notification on a phone carries, with the rest on a tap when it is longer. While an answer streams they wait in a bar above the composer and land under the finished answer without moving the page. Your next message tells the assistant how many arrived since its last answer.`,
+				Desc:     `A grey message is a note nobody asked for: a check's report, a trigger answer, or the result of a compose run or an approval request. It shows a headline and the result. A short result stands whole. A long one shows its first words, as many as a phone notification holds. Notes arrive folded. Kinds switched on under Settings &rsaquo; Assistants &rsaquo; Thread arrive unfolded, on every device. The chevron <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> or a tap on the first words folds and unfolds a note. While an answer streams they wait in a bar above the composer and land under the finished answer without moving the page. Your next message tells the assistant how many arrived since its last answer.`,
 			},
 			{
 				Title:    "It reacts to events",

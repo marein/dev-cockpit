@@ -502,6 +502,7 @@ type AssistantMessageView = ChatMessageView
 // headline, never in the thread.
 type AssistantNoteView struct {
 	Source   string
+	Kind     string
 	Headline string
 	Verdict  string
 	Terminal string
@@ -527,6 +528,9 @@ type AssistantNoteView struct {
 	// unfolds under the preview on a tap.
 	Preview string
 	Rest    bool
+	// Unfolded is the start of a note whose Rest folds: its kind's switch
+	// says it arrives unfolded.
+	Unfolded bool
 }
 
 // AssistantMessageData is the model for the single-message fragment the browser

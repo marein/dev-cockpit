@@ -123,6 +123,13 @@ L.runFeature("DOCS", async ({ page, run }) => {
     assert(!row.includes("a red box spells out what happens"), "the questions entry promises a red box on every destructive question");
   });
 
+  await run("the notes entry folds by the chevron or the first words, every kind folded at the start", async () => {
+    await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
+    const row = await page.evaluate(() => [...document.querySelectorAll("section#assistants .list-group-item")].find((item) => item.textContent.includes("A note: the cockpit speaks"))?.textContent.replace(/\s+/g, " ") || "");
+    assert(row.includes("The chevron or a tap on the first words folds and unfolds a note."), `the notes entry does not say what the chevron and the first words do: ${row}`);
+    assert(row.includes("Notes arrive folded. Kinds switched on under Settings › Assistants › Thread arrive unfolded, on every device."), `the notes entry names other defaults: ${row}`);
+  });
+
   await run("the browser extension's install part stands as one block per browser, headed by its name, and says once in bold that it is not signed", async () => {
     await page.goto(`${BASE}/docs#browser`, { waitUntil: "domcontentloaded" });
     const seen = await page.evaluate(() => {

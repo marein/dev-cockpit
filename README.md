@@ -81,6 +81,8 @@ Each area of the cockpit is described below.
     done. Checks look at the coder when it stops, and only done or blocked is reported.
   * **Triggers**: An assistant reacts to a job ending, a coder signal or a cron schedule, and pushes the answer
     into its thread.
+  * **Notes**: Notes from the cockpit arrive folded. Kinds switched on under Settings › Assistants › Thread
+    arrive unfolded.
   * **Projects**: A card per project an assistant's jobs work in, with git, the forge and reviews, its
     changed files as the editor's filterable tree or list, and links into the editor, the change
     request and what a commit changed.

@@ -291,6 +291,8 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST("/settings/assistant/approvals", s.handleSettingsAssistantApprovalsSave)
 	auth.GET("/settings/assistant/models", s.handleSettingsAssistantModels)
 	auth.POST("/settings/assistant/models", s.handleSettingsAssistantModelsSave)
+	auth.GET("/settings/assistant/thread", s.handleSettingsAssistantThread)
+	auth.POST("/settings/assistant/thread", s.handleSettingsAssistantThreadSave)
 	auth.GET("/settings/general", s.handleSettingsGeneral)
 	auth.POST("/settings/general", s.handleSettingsGeneralSave)
 	auth.GET(settingsBrowserPath, s.handleSettingsBrowser)

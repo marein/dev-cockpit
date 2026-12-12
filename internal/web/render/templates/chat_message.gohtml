@@ -32,8 +32,9 @@
        the one line it is read by, the time. What stands under it is the
        result and nothing else: where the preview cut the text, one control
        holds the chevron and that preview together and the message unfolds
-       below it, closed until somebody opens it, and a message the preview
-       holds whole stands as it is. The preview is as long as the push on a
+       below it, folded or open as Settings › Assistants › Thread says for
+       its kind, and a message the preview holds whole stands as it is. The
+       preview is as long as the push on a
        phone carries (assistant.PreviewRunes), so the thread reads like the
        message that brought the reader here, and one line of half a sentence
        no longer stands for the report it introduces. */}}
@@ -58,7 +59,7 @@
     {{if .Queued}}<span class="badge bg-secondary-lt flex-shrink-0 ms-auto" data-assistant-queued>{{if .CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
   </div>
   {{else}}{{with $note}}
-  <div class="d-flex align-items-center gap-2 mb-1"{{if $.Message.Note}} data-assistant-note="{{.Source}}"{{if eq .Source "check"}} data-assistant-wake="{{.Verdict}}"{{end}}{{if .Compose}} data-assistant-compose="{{.Verdict}}"{{end}}{{if .Approval}} data-assistant-approval-note="{{.Verdict}}"{{end}}{{else}} data-assistant-origin{{end}}>
+  <div class="d-flex align-items-center gap-2 mb-1" data-assistant-note-kind="{{.Kind}}"{{if $.Message.Note}} data-assistant-note="{{.Source}}"{{if eq .Source "check"}} data-assistant-wake="{{.Verdict}}"{{end}}{{if .Compose}} data-assistant-compose="{{.Verdict}}"{{end}}{{if .Approval}} data-assistant-approval-note="{{.Verdict}}"{{end}}{{else}} data-assistant-origin{{end}}>
     {{/* The badge is the icon alone, coloured by what it says: the headline
          beside it already carries the word, "DONE: readme-task", and a
          phone has no room for it twice. The word stays for a reader that
@@ -85,10 +86,11 @@
        and a fold must not turn into a pill when it opens. The chevron is a
        flex item beside the preview and never inline in it, so the second and
        third line of the preview stand under the first and not under the
-       chevron. */}}
-  <button type="button" class="bg-transparent border-0 p-0 w-100 d-flex align-items-start gap-1 text-start text-secondary" data-bs-toggle="collapse" data-bs-target="#note-{{$.Message.ID}}" aria-expanded="false" aria-controls="note-{{$.Message.ID}}" data-assistant-note-fold><i class="ti ti-chevron-down flex-shrink-0" aria-hidden="true"></i><span class="flex-fill min-w-0 text-break" data-assistant-note-preview>{{.Preview}}</span></button>
+       chevron. Where its kind arrives unfolded the server renders it open,
+       nothing opens it after the first paint. */}}
+  <button type="button" class="bg-transparent border-0 p-0 w-100 d-flex align-items-start gap-1 text-start text-secondary" data-bs-toggle="collapse" data-bs-target="#note-{{$.Message.ID}}" aria-expanded="{{.Unfolded}}" aria-controls="note-{{$.Message.ID}}" data-assistant-note-fold><i class="ti ti-chevron-down flex-shrink-0" aria-hidden="true"></i><span class="flex-fill min-w-0 text-break" data-assistant-note-preview>{{.Preview}}</span></button>
   {{end}}
-  <div{{if .Rest}} class="collapse" id="note-{{$.Message.ID}}" data-assistant-note-rest{{end}}>
+  <div{{if .Rest}} class="collapse{{if .Unfolded}} show{{end}}" id="note-{{$.Message.ID}}" data-assistant-note-rest{{end}}>
     {{template "chat_model" (dict "Model" $.Message.Model "Name" $.Message.ModelName "Class" "d-block d-md-none mt-1")}}
     <div class="text-break markdown mt-1" data-assistant-text>{{$.Message.HTML}}</div>
   </div>
