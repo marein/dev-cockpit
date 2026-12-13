@@ -258,7 +258,7 @@ The layers are listed top down, a layer imports only the layers below it.
    `web` (commit drafts, search drafts), new state goes into a service.
 3. **Domain Services**: One package per subject, `assistant`, `approval`,
    `coder` (one subpackage per coder CLI: `claude`, `copilot`,
-   `opencode`, `codex`), `shell`, `terminal`, `share`, `project`, `docker`, `git`,
+   `opencode`, `codex`, `antigravity`), `shell`, `terminal`, `share`, `project`, `docker`, `git`,
    `editorintelligence`, `voice`, `backup`, `notify`, `push`, `restore`,
    `linecomment` (the editor's line comments, a forge's review notes among
    them), `browser` (the picker, console catch and drawing the extension

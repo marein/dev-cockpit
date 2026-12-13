@@ -147,3 +147,34 @@ func TestASessionNobodyRunsHasNoOpenTurn(t *testing.T) {
 		t.Fatal("a reading without a date is not taken at its word")
 	}
 }
+
+type readingCoder struct {
+	stubCoder
+	read *[]string
+}
+
+func (c readingCoder) SessionActivity(id string, _, _ int) (Activity, error) {
+	*c.read = append(*c.read, id)
+	return Activity{Text: "read " + id, Finished: true}, nil
+}
+
+// The address a coder was started or resumed under stays the address of its
+// pane, also once the pane runs another session: what it did is read from
+// the session it runs now, not from the one it began with.
+func TestTheStartAddressReadsTheSessionThePaneRunsNow(t *testing.T) {
+	t.Setenv("TMUX", "")
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	var read []string
+	m := NewManager(config.Config{}, tmux.New(), readingCoder{read: &read}, nil)
+	m.snapshots = &snapshotCache{ttl: time.Hour}
+	began, now := "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
+	m.snapshots.put(Snapshot{Running: []Running{{Identifier: now, TmuxSession: began, StartedAt: time.Now()}}})
+	got, err := m.Activity(began, 0, ActivityBudget)
+	if err != nil || got.Text != "read "+now {
+		t.Fatalf("activity = %+v, %v, want the session the pane runs now", got, err)
+	}
+	stopped := "33333333-3333-4333-8333-333333333333"
+	if got, _ = m.Activity(stopped, 0, ActivityBudget); got.Text != "read "+stopped {
+		t.Fatalf("activity = %+v, want a stopped session read under its own id", got)
+	}
+}

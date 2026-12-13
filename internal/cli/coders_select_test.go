@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/marein/dev-cockpit/internal/coder"
+	coderantigravity "github.com/marein/dev-cockpit/internal/coder/antigravity"
 	codercodex "github.com/marein/dev-cockpit/internal/coder/codex"
 	codercopilot "github.com/marein/dev-cockpit/internal/coder/copilot"
 	"github.com/marein/dev-cockpit/internal/tmux"
@@ -27,7 +28,7 @@ func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
 	install("copilot")
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
-	registry := coder.NewRegistry(codercopilot.New(nil), codercodex.New(nil))
+	registry := coder.NewRegistry(codercopilot.New(nil), codercodex.New(nil), coderantigravity.New("", nil))
 	ids := func() []string {
 		t.Helper()
 		selected, err := selectProviders(registry)
@@ -42,11 +43,15 @@ func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
 	}
 
 	if got := ids(); len(got) != 1 || got[0] != "copilot" {
-		t.Fatalf("served = %v, want copilot alone while codex is not installed", got)
+		t.Fatalf("served = %v, want copilot alone while codex and agy are not installed", got)
 	}
 	install("codex")
 	if got := ids(); len(got) != 2 || got[1] != "codex" {
 		t.Fatalf("served = %v, want codex beside copilot once it is installed", got)
+	}
+	install("agy")
+	if got := ids(); len(got) != 3 || got[2] != "antigravity" {
+		t.Fatalf("served = %v, want antigravity once agy is installed", got)
 	}
 }
 
@@ -56,7 +61,7 @@ func TestCoderNewHelpNamesTheCodersThatTakeAnAgent(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("CODEX_HOME", t.TempDir())
 	usage := newCoderCommand(&inspectOptions{}).Flags().Lookup("agent").Usage
-	if usage != "agent the session starts with, for claude, copilot and opencode" {
+	if usage != "agent the session starts with, for antigravity, claude, copilot and opencode" {
 		t.Fatalf("the --agent line reads %q", usage)
 	}
 }

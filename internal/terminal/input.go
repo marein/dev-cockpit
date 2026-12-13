@@ -27,6 +27,7 @@ type Input struct {
 type Target interface {
 	SendRaw(name string, data []byte) error
 	SendKey(name, key string) error
+	SendKeyTimes(name, key string, times int) error
 	SendLiteral(name, text string) error
 	PasteLiteral(name, text string) error
 }
@@ -55,6 +56,9 @@ func (c ControlInput) SendRaw(name string, data []byte) error {
 	return c.gone(c.Ctl.SendRaw(name, data))
 }
 func (c ControlInput) SendKey(name, key string) error { return c.gone(c.Ctl.SendKey(name, key)) }
+func (c ControlInput) SendKeyTimes(name, key string, times int) error {
+	return c.gone(c.Ctl.SendKeyTimes(name, key, times))
+}
 func (c ControlInput) PaneForeground(name string) (tmux.PaneForeground, error) {
 	return c.Ctl.PaneForeground(name)
 }
@@ -186,6 +190,11 @@ func sendControl(t Target, mapper ControlMapper, name, raw string) error {
 	mapped, ok := mapper.Map(raw)
 	if !ok {
 		return fmt.Errorf(`Unsupported control input "%s".`, raw)
+	}
+	if repeater, ok := mapper.(ControlRepeater); ok {
+		if times := repeater.Times(raw); times > 1 {
+			return t.SendKeyTimes(name, mapped, times)
+		}
 	}
 	return t.SendKey(name, mapped)
 }

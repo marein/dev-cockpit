@@ -13,8 +13,11 @@ func TestSendKeyCommandPassesKeyAsOperand(t *testing.T) {
 		dashText: "send-keys -t work:0.0 -- " + dashText,
 	}
 	for key, want := range cases {
-		if got := sendKeyCommand("work", key); got != want {
+		if got := sendKeyCommand("work", key, 1); got != want {
 			t.Fatalf("sendKeyCommand(%q) = %q, want %q", key, got, want)
 		}
+	}
+	if got := sendKeyCommand("work", "PageUp", 1000); got != "send-keys -t work:0.0 -N 1000 -- PageUp" {
+		t.Fatalf("sendKeyCommand with a count = %q", got)
 	}
 }

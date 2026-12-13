@@ -175,7 +175,7 @@ func newRootCommand() *cobra.Command {
 		},
 	}
 	cmd.SetVersionTemplate(versionTemplate(repoURL, updateFeedFormat, updateFeedURL))
-	cmd.AddCommand(newServeCommand(), newHashPasswordCommand(), newGitCommand(), newAssistantCommand(), newDockerCommand(), newClaudeCommand(), newCodexCommand(), newOpencodeCommand(), newRunDetachedCommand(), newChildGuardCommand(), newAskpassCommand())
+	cmd.AddCommand(newServeCommand(), newHashPasswordCommand(), newGitCommand(), newAssistantCommand(), newDockerCommand(), newClaudeCommand(), newAntigravityCommand(), newCodexCommand(), newOpencodeCommand(), newRunDetachedCommand(), newChildGuardCommand(), newAskpassCommand())
 	return cmd
 }
 
@@ -577,9 +577,10 @@ func runServe(opts serveOptions) error {
 		job, ok := jobs.Find(targetID)
 		return ok && job.State.Open()
 	})
-	// A codex coder started without a prompt takes codex's own id with its
-	// first message and keeps its terminal. Its signals carry that id from
-	// then on, so what was steered under the key follows it there.
+	// A codex or agy coder started without a prompt takes its CLI's own id
+	// with its first message and keeps its terminal, an agy coder takes
+	// another with /clear. Its signals carry that id from then on, so what was
+	// steered under the id before follows it there.
 	for _, m := range coders {
 		m.OnMoved(watcher.TerminalMoved)
 	}

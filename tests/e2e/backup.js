@@ -116,7 +116,14 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     assert(!(await box("assistant").isDisabled()), "the assistant section should always be available");
     const assistantText = await page.locator('.form-check:has(input[value="assistant"])').textContent();
     assert(assistantText.includes("Needs Projects") && assistantText.includes("Claude sessions") &&
-      assistantText.includes("Copilot sessions"), `assistant dependency line missing: ${assistantText.trim().slice(0, 160)}`);
+      assistantText.includes("Copilot sessions") && assistantText.includes("Antigravity sessions"), `assistant dependency line missing: ${assistantText.trim().slice(0, 200)}`);
+    const coders = page.locator("dc-backup-sections .col-12", { has: page.locator(".form-label", { hasText: "Coders" }) });
+    const agyRow = coders.locator('.form-check:has(input[value="antigravity-sessions"])');
+    assert(await agyRow.locator(".form-check-label", { hasText: "Antigravity sessions" }).isVisible(), "the Antigravity sessions are not in the Coders group");
+    const agyText = (await agyRow.textContent()).trim();
+    const agyFound = !(await agyRow.locator("input").isDisabled());
+    const agyWords = agyFound ? "Conversations with their transcripts and summaries, and which conversation each assistant continues. Can be large." : "Nothing found on this host.";
+    assert(agyText.includes(agyWords), `the Antigravity sessions read ${agyText.slice(0, 200)}`);
     await box("projects").uncheck();
     assert(!(await box("assistant").isChecked()), "unchecking projects left the assistant checked");
     await box("assistant").check();
@@ -176,6 +183,7 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     await page.locator('#settings-backup-export form:has(input[value="backup-delete"]) button').first().click();
     await confirmSwal(page);
     await page.waitForFunction((n) => document.querySelectorAll("#settings-backup-export .list-group-item").length === n - 1, before, { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector("#settings-backup-export")?.textContent.includes("deleted"), null, { timeout: 8000 }).catch(() => {});
     const flash = await page.textContent("#settings-backup-export");
     assert(flash.includes("deleted") && flash.includes(name), `flash misses the name: ${flash.trim().slice(0, 120)}`);
   });

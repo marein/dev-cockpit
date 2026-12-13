@@ -18,6 +18,7 @@ func TestAToolLineReadsEveryCodersSpelling(t *testing.T) {
 		{"Grep", `{"pattern":"TODO"}`, "TODO"},
 		{"rg", `{"pattern":"x","paths":["."]}`, "x"},
 		{"web_fetch", `{"url":"https://example.org"}`, "https://example.org"},
+		{"run_command", `{"CommandLine":"go test ./...","WaitMsBeforeAsync":5000}`, "go test ./..."},
 		{"apply_patch", `"*** Begin Patch\n*** Update File: /d.py\n@@"`, "/d.py"},
 		{"apply_patch", `{"patchText":"*** Begin Patch\n*** Add File: /e.txt\n+x"}`, "/e.txt"},
 		{"TodoWrite", `{"todos":[{"content":"x"},{"content":"y"}]}`, "2 items"},

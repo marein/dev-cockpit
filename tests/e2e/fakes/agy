@@ -1,0 +1,689 @@
+#!/usr/bin/env python3
+# Fake agy for coder-antigravity.js: an interactive session the way agy
+# 1.5.30 keeps one on disk, without a login and without a model. It mints its
+# own conversation id with the first message (or a /rename before it, like
+# agy since 1.5.19) and never before, keeps the conversation as a SQLite
+# database under ~/.gemini/antigravity-cli/conversations/<id>.db, opened for
+# each step and closed again, presence/<id>.lock open and locked for as long
+# as it runs and, like agy, a moment past a hang up, a row in conversation_summaries.db of agy's schema (title,
+# the first prompt as preview, workspace_uris as a list of file URIs), a
+# folder below brain/<id>/ and the workspace's newest id in
+# cache/last_conversations.json, and the steps in
+# brain/<id>/.system_generated/logs/transcript_full.jsonl the way agy 1.5.30
+# writes them. It answers `conversations clean --yes <id>`
+# like agy, skipping one another agy still holds and leaving brain/<id>/
+# behind, `models` with slug, tab and label
+# rows and `agents` with the names in ~/.gemini/config/agents. A /rename before
+# the first message makes the conversation, like agy 1.5.30 does.
+#
+# Like agy it runs the status line command of its --settings with its state
+# as JSON on stdin whenever the state changes: idle when it comes up without
+# a task, working while a turn runs, tool_use while a tool runs, with
+# tool_confirmation_pending while an approval waits, and idle at a turn's
+# end, each idle run made twice the way agy repeats a state when its quota
+# moves.
+#
+# The pane says what the cockpit has to pin: ARGV (the arguments as JSON),
+# CWD, TRUST (session when --settings trusts the working directory, global
+# when settings.json does; without either the fake asks agy's question and
+# waits for a line), STATUSLINE (cockpit when --settings runs the cockpit's
+# reader below agy's own line), MODE (yolo with
+# --dangerously-skip-permissions, else ask), SETTINGS (the --settings value),
+# MODEL, AGENT, OPTION (AGY_CLI_MAC_OPTION_AS_ALT) and SSH (whether an SSH_
+# variable reached it). A line typed into it is a message: PROMPT with its
+# words, then ANSWER pong. Its index row says CASCADE_RUN_STATUS_RUNNING from
+# a moment after the message until the turn ends, CASCADE_RUN_STATUS_IDLE
+# after. WORK works until an empty line and then says
+# FINISHED, SLOW works until Escape or Ctrl+C and then says INTERRUPTED with
+# the answer canceled, HALT the same before any answer, which leaves no step
+# in the transcript, ASK runs `make all` behind agy's approval question and
+# says APPROVED for the next line, QUESTION puts ask_question to its person and
+# says CHOSE with the next line. /rename <name> retitles the conversation and
+# says RENAMED, CONFIG lists what ~/.gemini/config holds. /clear, once there is
+# a conversation, lets go of its lock and starts a new one at once, database
+# and index row included, and says CLEARED with the new id, like agy 1.5.30.
+# /resume <id> switches the running process to a conversation it had, lock
+# included, and says SWITCHED with its id, which agy's /resume picker does.
+#
+# For assistant-antigravity.js it is also agy's headless turn, `--print=` with
+# `--output-format=stream-json`, in the records agy 1.5.30 writes: init with
+# the conversation's id, a step_update per step (an answer in text_delta
+# pieces until DONE with its usage, a tool step, a checkpoint for /compact)
+# and the result with its status, agy's error and the actions it denied. A
+# new turn makes the conversation, --conversation resumes one and refuses an
+# id it does not have, --model refuses a model it does not list, and the init
+# record names the model only when --model gave one, like agy. Its list
+# holds one model of agy's own, whose context window the cockpit knows and
+# which it runs on without --model, the transcript names the model of every
+# answer like agy's, and an answer reports 68000 tokens of context. Every turn
+# writes its argv as JSON below ~/.gemini/fake-argv/. Prompts steer it:
+# TURNS (which turn of which conversation), MAGIC (AIRPORT), TOOL (a block, a
+# tool, a block), SLOW (a block, with TOOL a tool, then work until killed),
+# MODEL (the model it runs on), RESTART_CHAT (a block, a restart of the
+# cockpit, a block), OWNER and COCKPIT:<words> (run the workspace's
+# ./cockpit with --dangerously-skip-permissions, else deny it and end the
+# turn without an answer like agy), FAIL (agy's error once per conversation), TIMEOUT
+# (an error as long as a stack trace), a check's prompt (WAKE_DONE in the
+# criterion says DONE) and /compact, which compacts unless
+# --disable-slash-commands makes it words. `login --status` says nobody is
+# signed in while ~/.gemini/fake-signed-out exists, and `--help` lists the
+# flags on standard error, where agy writes them.
+import datetime
+import fcntl
+import json
+import os
+import re
+import signal
+import sqlite3
+import subprocess
+import sys
+import termios
+import time
+import tty
+import uuid
+
+ROOT = os.path.join(os.path.expanduser("~"), ".gemini")
+APP = os.path.join(ROOT, "antigravity-cli")
+CONVERSATIONS = os.path.join(APP, "conversations")
+PRESENCE = os.path.join(APP, "presence")
+SUMMARIES = os.path.join(APP, "conversation_summaries.db")
+LAST = os.path.join(APP, "cache", "last_conversations.json")
+SCHEMA = ("CREATE TABLE IF NOT EXISTS `conversation_summaries` (`conversation_id` text,`title` text NOT NULL DEFAULT \"\","
+          "`preview` text NOT NULL DEFAULT \"\",`step_count` integer NOT NULL DEFAULT 0,`last_modified_time` datetime NOT NULL,"
+          "`workspace_uris` text NOT NULL,`status` text NOT NULL DEFAULT \"\",`source` text NOT NULL DEFAULT \"\","
+          "`project_id` text NOT NULL DEFAULT \"\",`agent_name` text NOT NULL DEFAULT \"\","
+          "`parent_conversation_id` text NOT NULL DEFAULT \"\",`nesting_depth` integer NOT NULL DEFAULT 0,"
+          "`battle_id` text NOT NULL DEFAULT \"\",`winning_conversation_id` text NOT NULL DEFAULT \"\","
+          "`not_fully_idle` numeric NOT NULL DEFAULT false,`killed` numeric NOT NULL DEFAULT false,"
+          "`last_user_input_time` datetime NOT NULL,`last_user_input_step_index` integer NOT NULL DEFAULT -1,"
+          "`app_data_dir` text NOT NULL DEFAULT \"\",`raw_summary` blob,`group_id` text NOT NULL DEFAULT \"\","
+          "PRIMARY KEY (`conversation_id`))")
+MODELS = [("gemini-fake-neon-high", "Gemini Fake Neon (High)"), ("gemini-fake-flash", "Gemini Fake Flash"), ("gemini-4-neon-high", "Gemini 4 Neon (High)")]
+DEFAULT_MODEL = "gemini-4-neon-high"
+
+
+def say(text):
+    sys.stdout.write(text + "\r\n")
+    sys.stdout.flush()
+
+
+def stamp():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+def seconds():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def summaries():
+    os.makedirs(APP, exist_ok=True)
+    db = sqlite3.connect(SUMMARIES)
+    db.execute(SCHEMA)
+    return db
+
+
+def database(cid):
+    return os.path.join(CONVERSATIONS, cid + ".db")
+
+
+class Conversation:
+    def __init__(self, cwd, agent, status_line):
+        self.id = ""
+        self.cwd = cwd
+        self.agent = agent
+        self.presence = None
+        self.status_line = status_line
+        self.runs = 0
+
+    def status(self, state, pending=False):
+        if not self.status_line:
+            return
+        self.runs += 1
+        payload = {"cwd": self.cwd, "session_id": self.id, "conversation_id": self.id, "version": "1.5.30",
+                   "product": "antigravity", "agent_state": state, "terminal_width": 80,
+                   "quota": {"fake": {"remaining_fraction": 1 - self.runs / 1000}}}
+        if pending:
+            payload["tool_confirmation_pending"] = True
+        try:
+            subprocess.run(["sh", "-c", self.status_line], input=json.dumps(payload).encode(),
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+    def idle(self):
+        self.status("idle")
+        self.status("idle")
+
+    def open(self, cid):
+        if self.presence:
+            self.presence.close()
+        self.id = cid
+        os.makedirs(PRESENCE, exist_ok=True)
+        self.presence = open(os.path.join(PRESENCE, cid + ".lock"), "a")
+        fcntl.flock(self.presence, fcntl.LOCK_EX)
+        with sqlite3.connect(database(cid)) as db:
+            db.execute("CREATE TABLE IF NOT EXISTS steps (idx INTEGER PRIMARY KEY, type TEXT, content TEXT)")
+
+    def history(self):
+        db = sqlite3.connect(database(self.id))
+        try:
+            return list(db.execute("SELECT type, content FROM steps ORDER BY idx"))
+        finally:
+            db.close()
+
+    def create(self, preview):
+        os.makedirs(CONVERSATIONS, exist_ok=True)
+        self.open(str(uuid.uuid4()))
+        with summaries() as db:
+            db.execute("INSERT INTO conversation_summaries (conversation_id, preview, last_modified_time, workspace_uris,"
+                       " agent_name, last_user_input_time, app_data_dir) VALUES (?, ?, ?, ?, ?, ?, 'antigravity-cli')",
+                       (self.id, preview, stamp(), json.dumps(["file://" + self.cwd]), self.agent, stamp()))
+        os.makedirs(os.path.join(APP, "brain", self.id, ".system_generated", "logs"), exist_ok=True)
+        os.makedirs(os.path.dirname(LAST), exist_ok=True)
+        last = {}
+        if os.path.exists(LAST):
+            with open(LAST) as f:
+                last = json.load(f)
+        last[self.cwd] = self.id
+        with open(LAST, "w") as f:
+            json.dump(last, f)
+
+    def step(self, kind, content, status="DONE", tools=None, model=None):
+        db = sqlite3.connect(database(self.id))
+        try:
+            db.execute("INSERT INTO steps (type, content) VALUES (?, ?)", (kind, content))
+            db.commit()
+        finally:
+            db.close()
+        transcript = os.path.join(APP, "brain", self.id, ".system_generated", "logs", "transcript_full.jsonl")
+        index = 0
+        if os.path.exists(transcript):
+            with open(transcript) as f:
+                index = sum(1 for _ in f)
+        line = {"step_index": index, "source": "USER_EXPLICIT" if kind == "USER_INPUT" else "MODEL",
+                "type": kind, "status": status, "created_at": seconds()}
+        if kind == "USER_INPUT":
+            line["content"] = ("<USER_REQUEST>\n" + content + "\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n"
+                               "The current local time is: " + seconds() + ".\n</ADDITIONAL_METADATA>")
+        elif content:
+            line["content"] = content
+        if tools:
+            line["tool_calls"] = tools
+        if model:
+            line["model"] = model
+        with open(transcript, "a") as f:
+            f.write(json.dumps(line, ensure_ascii=False) + "\n")
+        with summaries() as db:
+            db.execute("UPDATE conversation_summaries SET last_modified_time = ? WHERE conversation_id = ?", (stamp(), self.id))
+
+    def run(self, status):
+        with summaries() as db:
+            db.execute("UPDATE conversation_summaries SET status = ? WHERE conversation_id = ?", (status, self.id))
+
+    def title(self, name):
+        with summaries() as db:
+            db.execute("UPDATE conversation_summaries SET title = ? WHERE conversation_id = ?", (name, self.id))
+
+
+def message(conversation, text):
+    if text == "/clear" and conversation.id:
+        conversation.create("")
+        say("CLEARED " + conversation.id)
+        conversation.idle()
+        return
+    if text.startswith("/resume ") and conversation.id:
+        cid = text[len("/resume "):].strip()
+        if os.path.exists(database(cid)):
+            conversation.open(cid)
+            say("SWITCHED " + cid)
+            conversation.idle()
+        return
+    if text == "CONFIG":
+        found = []
+        for base, _, files in os.walk(os.path.join(ROOT, "config")):
+            for name in files:
+                found.append(os.path.relpath(os.path.join(base, name), ROOT))
+        say("CONFIGFILES " + json.dumps(sorted(found)))
+        return
+    if text.startswith("/rename "):
+        name = text[len("/rename "):].strip()
+        if not conversation.id:
+            conversation.create(name)
+        conversation.title(name)
+        say("RENAMED " + name)
+        return
+    if not conversation.id:
+        conversation.create(text)
+    conversation.status("working")
+    conversation.step("USER_INPUT", text)
+    conversation.run("CASCADE_RUN_STATUS_RUNNING")
+    say("PROMPT " + json.dumps(text, ensure_ascii=False))
+    if text == "HALT":
+        say("WORKING")
+        wait_for_interrupt()
+        say("INTERRUPTED")
+    elif text == "WORK":
+        say("WORKING")
+        sys.stdin.readline()
+        conversation.step("PLANNER_RESPONSE", "The work is finished.")
+        say("FINISHED")
+    elif text == "SLOW":
+        say("WORKING")
+        wait_for_interrupt()
+        conversation.step("PLANNER_RESPONSE", "", status="CANCELED")
+        say("INTERRUPTED")
+    elif text == "ASK":
+        conversation.step("PLANNER_RESPONSE", "", tools=[{"name": "run_command", "args": {"CommandLine": "make all", "WaitMsBeforeAsync": 5000}}])
+        conversation.status("tool_use", pending=True)
+        say("Run this command?")
+        sys.stdin.readline()
+        say("APPROVED")
+        conversation.status("working")
+        conversation.step("GENERIC", "Command exited with code 0.")
+        conversation.step("PLANNER_RESPONSE", "approved")
+    elif text == "QUESTION":
+        conversation.step("PLANNER_RESPONSE", "", tools=[{"name": "ask_question", "args": {"questions": [{"is_multi_select": False, "options": ["red", "blue"], "question": "Which color do you like?"}]}}])
+        conversation.status("tool_use")
+        say("Which color do you like?")
+        choice = sys.stdin.readline().strip()
+        say("CHOSE " + choice)
+        conversation.status("working")
+        conversation.step("GENERIC", "A1: " + choice)
+        conversation.step("PLANNER_RESPONSE", "chosen")
+    else:
+        conversation.step("PLANNER_RESPONSE", "pong")
+        say("ANSWER pong")
+    conversation.run("CASCADE_RUN_STATUS_IDLE")
+    conversation.idle()
+
+
+def wait_for_interrupt():
+    fd = sys.stdin.fileno()
+    before = termios.tcgetattr(fd)
+
+    def interrupted(*_):
+        raise KeyboardInterrupt
+
+    previous = signal.signal(signal.SIGINT, interrupted)
+    try:
+        tty.setcbreak(fd)
+        while True:
+            key = os.read(fd, 1)
+            if not key or key == b"\x1b":
+                return
+    except KeyboardInterrupt:
+        return
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, before)
+        signal.signal(signal.SIGINT, previous)
+
+
+def session_settings(value):
+    if not isinstance(value, str):
+        return {}
+    try:
+        if value.lstrip().startswith("{"):
+            return json.loads(value)
+        with open(value) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def trusted(cwd, settings):
+    if cwd in settings.get("trustedWorkspaces", []):
+        return "session"
+    try:
+        with open(os.path.join(APP, "settings.json")) as f:
+            if cwd in json.load(f).get("trustedWorkspaces", []):
+                return "global"
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def hang_up(*_):
+    time.sleep(0.6)
+    sys.exit(0)
+
+
+def interactive(args):
+    signal.signal(signal.SIGHUP, hang_up)
+    options = {}
+    for arg in args:
+        match = re.match(r"^--([a-z-]+)(?:=(.*))?$", arg, re.S)
+        if match:
+            options[match.group(1)] = match.group(2) if match.group(2) is not None else True
+    cwd = os.environ.get("PWD") or os.getcwd()
+    say("FAKE AGY")
+    say("ARGV " + json.dumps(args, ensure_ascii=False))
+    say("CWD " + cwd)
+    say("MODE " + ("yolo" if options.get("dangerously-skip-permissions") else "ask"))
+    say("SETTINGS " + str(options.get("settings", "none")))
+    say("MODEL " + str(options.get("model", "default")))
+    say("AGENT " + str(options.get("agent", "default")))
+    say("OPTION " + os.environ.get("AGY_CLI_MAC_OPTION_AS_ALT", "unset"))
+    say("SSH " + ("set" if any(k in os.environ for k in ("SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY")) else "unset"))
+    settings = session_settings(options.get("settings"))
+    line = settings.get("statusLine") if isinstance(settings.get("statusLine"), dict) else {}
+    command = line.get("command", "") if isinstance(line.get("command"), str) else ""
+    if " antigravity status-line " in command and line.get("stack_with_default") is True:
+        say("STATUSLINE cockpit")
+    trust = trusted(cwd, settings)
+    if trust:
+        say("TRUST " + trust)
+    else:
+        say("Do you trust the contents of this project?")
+        sys.stdin.readline()
+    conversation = Conversation(cwd, str(options.get("agent", "")), command)
+    resume = options.get("conversation")
+    if resume:
+        if os.path.exists(database(resume)):
+            conversation.open(resume)
+            say("RESUMED " + resume)
+            for kind, content in conversation.history():
+                if kind == "USER_INPUT":
+                    say("HISTORY " + json.dumps(content, ensure_ascii=False))
+        else:
+            say('warning: conversation "%s" not found' % resume)
+    task = options.get("prompt-interactive")
+    if isinstance(task, str) and task:
+        message(conversation, task)
+    else:
+        conversation.idle()
+    while True:
+        line = sys.stdin.readline()
+        if not line:
+            return 0
+        text = re.sub(r"\x1b\[20[01]~", "", line).strip()
+        if text:
+            message(conversation, text)
+
+
+def held(cid):
+    try:
+        with open(os.path.join(PRESENCE, cid + ".lock")) as f:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return False
+    except FileNotFoundError:
+        return False
+    except BlockingIOError:
+        return True
+
+
+def clean(args):
+    ids = [a for a in args if not a.startswith("-")]
+    if "--yes" not in args and "-y" not in args:
+        sys.stderr.write("Error: refusing to delete without --yes\n")
+        return 1
+    for cid in ids:
+        if not os.path.exists(database(cid)):
+            sys.stderr.write('Error: conversation "%s" not found\n' % cid)
+            return 1
+    print("Matched %d conversation(s) to delete (8.0 KB on disk):" % len(ids))
+    deleted = 0
+    for cid in ids:
+        if held(cid):
+            print("Skipped %s: active in another process." % cid)
+            continue
+        deleted += 1
+        for path in [database(cid) + suffix for suffix in ("", "-wal", "-shm", "-journal")] + [os.path.join(PRESENCE, cid + ".lock")]:
+            if os.path.exists(path):
+                os.remove(path)
+        with summaries() as db:
+            db.execute("DELETE FROM conversation_summaries WHERE conversation_id = ?", (cid,))
+    print("Deleted %d conversation(s), reclaimed 8.0 KB." % deleted)
+    return 0
+
+
+def agents():
+    folder = os.path.join(ROOT, "config", "agents")
+    names = []
+    for base, _, files in os.walk(folder):
+        for name in files:
+            if name.endswith(".md"):
+                with open(os.path.join(base, name)) as f:
+                    found = re.search(r"^name:\s*(.+)$", f.read(), re.M)
+                if found:
+                    names.append(found.group(1).strip())
+    for name in sorted(names):
+        print(name)
+    return 0
+
+
+HELP = """Usage of agy:
+  --conversation                  Resume a previous conversation by ID
+  --dangerously-skip-permissions  Auto-approve all tool permission requests without prompting
+  --disable-slash-commands        Disable slash command and skill expansion in print mode
+  --model                         Model for the current CLI session
+  --output-format                 Output format for print mode (text, json, stream-json) (default text)
+  --print                         Run a single prompt non-interactively and print the response
+  --prompt-interactive            Run an initial prompt interactively and continue the session
+  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path
+"""
+
+
+def restart_server():
+    pid, serve = os.getppid(), 0
+    while pid > 1:
+        try:
+            with open("/proc/%d/cmdline" % pid, "rb") as f:
+                argv = [a.decode() for a in f.read().split(b"\0") if a]
+            with open("/proc/%d/stat" % pid) as f:
+                parent = int(f.read().rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            return
+        if "serve" in argv:
+            serve = pid
+            break
+        pid = parent
+    if not serve:
+        return
+    cwd = os.readlink("/proc/%d/cwd" % serve)
+    os.kill(serve, 15)
+    for _ in range(100):
+        if not os.path.exists("/proc/%d" % serve):
+            break
+        time.sleep(0.1)
+    log = open(os.environ.get("DC_RESTART_LOG", "/tmp/dc-e2e-restart.log"), "ab")
+    subprocess.Popen(argv, cwd=cwd, stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, close_fds=True)
+
+
+def emit(record):
+    sys.stdout.write(json.dumps(record, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def result(cid, status, response="", error="", denied=None, reason=None):
+    body = {"conversation_id": cid, "status": status, "response": response, "duration_seconds": 0.5, "num_turns": 1,
+            "usage": {"input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0, "cache_read_tokens": 0, "total_tokens": 0}}
+    if error:
+        body["error"] = error
+    if denied:
+        body["denied_actions"] = denied
+    if reason:
+        body["finished_reason"] = reason
+    emit({"event": "result", "result": body})
+
+
+class Turn:
+    def __init__(self, conversation, model):
+        self.conversation = conversation
+        self.model = model
+        self.index = len(conversation.history())
+        self.said = []
+
+    def update(self, **step):
+        emit({"event": "step_update", "step_update": dict({"conversation_id": self.conversation.id}, **step)})
+
+    def answer(self, text, pieces=1, tokens=68000):
+        index = self.index
+        self.index += 1
+        size = max(1, len(text) // pieces + 1)
+        chunks = [text[i:i + size] for i in range(0, len(text), size)] or [""]
+        for chunk in chunks[:-1]:
+            self.update(step_index=index, state="ACTIVE", step_type="agent_response", text_delta=chunk)
+            time.sleep(0.05)
+        self.update(step_index=index, state="DONE", step_type="agent_response", text_delta=chunks[-1], duration_seconds=0.4,
+                    usage={"input_tokens": tokens - 9000, "output_tokens": 12, "thinking_tokens": 0, "cache_read_tokens": 9000, "total_tokens": tokens + 12})
+        self.conversation.step("PLANNER_RESPONSE", text, model=self.model)
+        self.said.append(text)
+
+    def tool(self, name, parameters, output=None):
+        index = self.index
+        self.index += 1
+        self.update(step_index=index, state="ACTIVE", step_type="tool", tool_name=name, tool_info={"name": name, "parameters": parameters})
+        time.sleep(0.3)
+        info = {"name": name, "parameters": parameters}
+        if output is not None:
+            info["output"] = output
+        self.update(step_index=index, state="DONE", step_type="tool", tool_name=name, duration_seconds=0.3, tool_info=info)
+        self.conversation.step("GENERIC", output or "")
+
+
+def headless(args):
+    options = {}
+    for arg in args:
+        match = re.match(r"^--([a-z-]+)(?:=(.*))?$", arg, re.S)
+        if match:
+            options[match.group(1)] = match.group(2) if match.group(2) is not None else True
+    cwd = os.environ.get("PWD") or os.getcwd()
+    notes = os.path.join(ROOT, "fake-argv")
+    os.makedirs(notes, exist_ok=True)
+    with open(os.path.join(notes, "%d-%d.json" % (time.time_ns(), os.getpid())), "w") as f:
+        json.dump(args, f)
+    prompt = options.get("print")
+    model = options.get("model")
+    if isinstance(model, str) and model not in [slug for slug, _ in MODELS]:
+        message = ('invalid model selection (--model "%s" --effort ""): model %s is not recognized as a known model or custom model in settings'
+                   % (model, model))
+        result("", "ERROR", error=message, reason="error")
+        sys.stderr.write("error: " + message + "\n")
+        return 1
+    conversation = Conversation(cwd, "", "")
+    resume = options.get("conversation")
+    if isinstance(resume, str):
+        if not os.path.exists(database(resume)):
+            result(resume, "ERROR", error='conversation "%s" not found' % resume, reason="error")
+            sys.stderr.write('error: conversation "%s" not found\n' % resume)
+            return 1
+        conversation.open(resume)
+    else:
+        conversation.create(prompt)
+    init = {"cwd": cwd, "tools": ["run_command", "read_file", "write_to_file"], "permission_mode": "request-review"}
+    if isinstance(model, str):
+        init["model"] = model
+    emit({"event": "init", "conversation_id": conversation.id, "init": init})
+    conversation.run("CASCADE_RUN_STATUS_RUNNING")
+    conversation.step("USER_INPUT", prompt)
+    turn = Turn(conversation, model if isinstance(model, str) else DEFAULT_MODEL)
+    turn.update(step_index=turn.index - 1, state="DONE", step_type="user_input")
+    code = play(turn, prompt, options, model)
+    conversation.run("CASCADE_RUN_STATUS_IDLE")
+    return code
+
+
+def play(turn, prompt, options, model):
+    conversation = turn.conversation
+    cid = conversation.id
+    steering = "you are steering" in prompt
+    if prompt == "/compact" and not options.get("disable-slash-commands"):
+        index = turn.index
+        turn.update(step_index=index, state="DONE", step_type="system_message", duration_seconds=0.001)
+        turn.update(step_index=index + 1, state="DONE", step_type="checkpoint", duration_seconds=1.2,
+                    usage={"input_tokens": 11835, "output_tokens": 1453, "thinking_tokens": 437, "cache_read_tokens": 0, "total_tokens": 13288})
+        conversation.step("SYSTEM_MESSAGE", "")
+        conversation.step("CHECKPOINT", "# Resuming from a compaction")
+        with open(os.path.join(ROOT, "fake-compactions"), "a") as f:
+            f.write(cid + "\n")
+        result(cid, "SUCCESS")
+        sys.stderr.write("warning: run ended with no output and no recorded error\n")
+        return 0
+    if prompt.startswith("/"):
+        turn.answer("words: " + prompt)
+    elif steering:
+        turn.answer("DONE: the job is finished, the file is there." if "WAKE_DONE" in prompt else "WORKING: still going.")
+    elif "FAIL" in prompt:
+        marker = os.path.join(ROOT, "fake-failed-" + cid)
+        if not os.path.exists(marker):
+            open(marker, "w").close()
+            result(cid, "ERROR", error="stream disconnected before completion", reason="error")
+            return 1
+        turn.answer("Recovered after the retry.")
+    elif "TIMEOUT" in prompt:
+        trace = " ".join("frame%04d" % i for i in range(800))
+        result(cid, "ERROR", error="rpc error: code = DeadlineExceeded desc = context deadline exceeded " + trace, reason="error")
+        return 1
+    elif "SLOW" in prompt:
+        turn.answer("## Working\n\nstill working")
+        if "TOOL" in prompt:
+            turn.tool("run_command", {"CommandLine": "make all"})
+        time.sleep(120)
+    elif "RESTART_CHAT" in prompt:
+        turn.answer("before the restart")
+        restart_server()
+        time.sleep(3)
+        turn.answer("and after it")
+    elif "TOOL" in prompt:
+        turn.answer("Looking at the project.")
+        turn.tool("run_command", {"CommandLine": "ls"}, "Command exited with code 0.")
+        turn.answer("I looked at the project.")
+    elif "OWNER" in prompt or "COCKPIT:" in prompt:
+        words = prompt.split("COCKPIT:", 1)[1].split() if "COCKPIT:" in prompt else ["assistant-list"]
+        line = " ".join(["./cockpit"] + words)
+        if not options.get("dangerously-skip-permissions"):
+            turn.tool("run_command", {"CommandLine": line})
+            sys.stderr.write('no output produced: a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied.\n')
+            result(cid, "SUCCESS", denied=[{"action": "command", "display_name": "Bash"}])
+            return 0
+        done = subprocess.run([os.path.join(conversation.cwd, "cockpit")] + words, capture_output=True, text=True)
+        turn.tool("run_command", {"CommandLine": line}, "Command exited with code %d." % done.returncode)
+        turn.answer("```\n%s\n```" % (done.stdout + done.stderr).strip())
+    elif "TURNS" in prompt:
+        asked = sum(1 for kind, _ in conversation.history() if kind == "USER_INPUT")
+        turn.answer("turn %d of conversation %s" % (asked, cid))
+    elif "MODEL" in prompt:
+        turn.answer("model: " + (model if isinstance(model, str) else "default"))
+    elif "MAGIC" in prompt:
+        turn.answer("AIRPORT")
+    else:
+        turn.answer("pong", pieces=2)
+    result(cid, "SUCCESS", response=BLOCK.join(turn.said))
+    return 0
+
+
+BLOCK = "\n\n"
+
+
+def login_status():
+    if os.path.exists(os.path.join(ROOT, "fake-signed-out")):
+        sys.stderr.write("Error: not signed in; run 'agy login' to sign in\n")
+        return 1
+    print("Signed in as fake@example.com (Google OAuth).")
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    if args[:1] == ["--version"]:
+        print("1.5.30")
+        return 0
+    if args[:1] == ["--help"]:
+        sys.stderr.write(HELP)
+        return 0
+    if args[:2] == ["login", "--status"]:
+        return login_status()
+    if any(a == "-p" or a.startswith("--print=") for a in args):
+        return headless(args)
+    if args[:2] == ["conversations", "clean"]:
+        return clean(args[2:])
+    if args[:1] == ["models"]:
+        for slug, label in MODELS:
+            print("%s\t%s" % (slug, label))
+        return 0
+    if args[:1] == ["agents"]:
+        return agents()
+    return interactive(args)
+
+
+sys.exit(main())

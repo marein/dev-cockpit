@@ -9,6 +9,7 @@ import (
 	"os"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/coder"
 )
 
 // codex writes how full its context stands into the session's rollout, one
@@ -51,7 +52,7 @@ func readContextUsage(source io.Reader) (assistant.ContextUsage, bool) {
 	reader := bufio.NewReaderSize(source, 64<<10)
 	usage := assistant.ContextUsage{}
 	for {
-		raw, err := readLine(reader, recordLineLimit)
+		raw, err := coder.ReadLine(reader, recordLineLimit)
 		// A compaction leaves no reading of its own: the token count codex
 		// writes behind it takes in nothing, so the context stands unknown
 		// until the next request.

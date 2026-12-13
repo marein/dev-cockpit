@@ -188,6 +188,15 @@ function initTerminalAttach(host) {
         followCursor();
         return false;
       }
+      // Ctrl+Home and Ctrl+End go as controls like Shift+Enter: the server
+      // sends what the program understands as the jump to the start or the end.
+      if (event.type === "keydown" && event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey
+        && (event.key === "Home" || event.key === "End")) {
+        event.preventDefault();
+        host.dispatchEvent(new CustomEvent("terminal-control", { bubbles: true, detail: { control: event.key === "Home" ? "ctrl-page-top" : "ctrl-page-bottom" } }));
+        followCursor();
+        return false;
+      }
       if (event.type === "keydown" && (event.ctrlKey || event.metaKey)
         && (event.key === "c" || event.key === "C") && term.hasSelection()) {
         return false;

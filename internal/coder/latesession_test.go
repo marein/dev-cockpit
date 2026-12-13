@@ -1,8 +1,13 @@
 package coder
 
 import (
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/marein/dev-cockpit/internal/config"
 	"github.com/marein/dev-cockpit/internal/tmux"
@@ -52,6 +57,20 @@ func TestAPaneIsTiedToTheRecordItsProcessWrites(t *testing.T) {
 		}
 		if len(inactive) != 1 || inactive[0].SessionID != "other" {
 			t.Fatalf("inactive = %+v, want the running record left out", inactive)
+		}
+	})
+
+	t.Run("a record without a name shows the name the pane was started with", func(t *testing.T) {
+		unnamed := []Session{{SessionID: "record-2", Name: DisplayName("", "record-2"), CWD: "/work/app"}}
+		c := lateCoder{sessions: lateSessions{byPID: map[int]string{4711: "record-2"}}}
+		running, _ := scanRunning([]tmux.Pane{pane}, unnamed, c)
+		if len(running) != 1 || running[0].Identifier != "record-2" || running[0].Name != "launch name" {
+			t.Fatalf("running = %+v, want the launch name on the unnamed record", running)
+		}
+		named := lateCoder{sessions: lateSessions{byPID: map[int]string{4711: "record-1"}}}
+		running, _ = scanRunning([]tmux.Pane{pane}, stored, named)
+		if running[0].Name != "named by the cli" {
+			t.Fatalf("running = %+v, want the CLI's name over the launch name", running)
 		}
 	})
 
@@ -150,20 +169,326 @@ func TestAMoveOntoALateRecordIsAnnouncedOnce(t *testing.T) {
 	plain.announceMoves([]Running{{Identifier: "session", TmuxSession: "legacy-pane"}})
 }
 
-// A page opened before a coder took its record's id holds the key, and the
-// news it is looking at comes under the id: only a coder that moved and has
-// news names its key.
-func TestTheStartKeyOfAMovedCoderIsNamedForItsNews(t *testing.T) {
+// A page opened before a coder moved holds an address it had, and the news it
+// is looking at comes under the id it runs: only a coder that moved and has
+// news names its addresses, the key it was started under and every session
+// it was listed under before.
+func TestTheAddressesOfAMovedCoderAreNamedForItsNews(t *testing.T) {
 	running := []Running{
-		{Identifier: "record-1", TmuxSession: "minted-key"},
-		{Identifier: "record-2", TmuxSession: "other-key"},
+		{Identifier: "record-2", TmuxSession: "minted-key", Carried: []string{"record-1", "record-2"}},
+		{Identifier: "record-3", TmuxSession: "other-key"},
 		{Identifier: "stays", TmuxSession: "stays"},
 	}
-	got := startKeys(running, []string{"record-1", "stays", "gone"})
-	if len(got) != 1 || got["minted-key"] != "record-1" {
-		t.Fatalf("start keys = %v, want minted-key for record-1 alone", got)
+	got := startKeys(running, []string{"record-2", "stays", "gone"})
+	if len(got) != 2 || got["minted-key"] != "record-2" || got["record-1"] != "record-2" {
+		t.Fatalf("addresses = %v, want minted-key and record-1 for record-2 alone", got)
 	}
 	if got := startKeys(running, nil); len(got) != 0 {
-		t.Fatalf("start keys without news = %v, want none", got)
+		t.Fatalf("addresses without news = %v, want none", got)
+	}
+}
+
+type switchingSessions struct{ lateSessions }
+
+func (switchingSessions) SwitchesSessions() bool { return true }
+
+type switchingCoder struct {
+	Coder
+	sessions switchingSessions
+}
+
+func (c switchingCoder) ID() string                           { return "late" }
+func (c switchingCoder) SessionRepository() SessionRepository { return c.sessions }
+
+// agy's /clear and /resume switch a running process to another conversation
+// while its pane keeps the name of the one it began with, a task's or a
+// resume's. The pane is the conversation its process holds now, and the one
+// it left is offered for a resume. A coder whose CLI never switches keeps
+// the pane's own record, and a process that holds nothing listed keeps it too.
+func TestAPaneFollowsTheSessionItsProcessSwitchedTo(t *testing.T) {
+	stored := []Session{{SessionID: "began", Name: "first", CWD: "/work/app"}, {SessionID: "cleared", Name: "second", CWD: "/work/app"}}
+	pane := tmux.Pane{Name: "began", PID: "4711", Coder: "late", CoderName: "first", CoderDir: "/work/app"}
+	holding := func(id string) switchingCoder {
+		return switchingCoder{sessions: switchingSessions{lateSessions{byPID: map[int]string{4711: id}}}}
+	}
+
+	running, inactive := scanRunning([]tmux.Pane{pane}, stored, holding("cleared"))
+	if len(running) != 1 || running[0].Identifier != "cleared" || running[0].TmuxSession != "began" || running[0].Name != "second" {
+		t.Fatalf("running = %+v, want the pane under the session its process switched to", running)
+	}
+	if len(inactive) != 1 || inactive[0].SessionID != "began" {
+		t.Fatalf("inactive = %+v, want the session it left and nothing else", inactive)
+	}
+
+	for _, held := range []string{"began", "unlisted", ""} {
+		c := holding(held)
+		if held == "" {
+			c = switchingCoder{}
+		}
+		running, inactive = scanRunning([]tmux.Pane{pane}, stored, c)
+		if len(running) != 1 || running[0].Identifier != "began" || len(inactive) != 1 || inactive[0].SessionID != "cleared" {
+			t.Fatalf("holding %q: running = %+v, inactive = %+v, want the pane's own session", held, running, inactive)
+		}
+	}
+
+	notSwitching := lateCoder{sessions: lateSessions{byPID: map[int]string{4711: "cleared"}}}
+	if running, _ = scanRunning([]tmux.Pane{pane}, stored, notSwitching); running[0].Identifier != "began" {
+		t.Fatalf("running = %+v, want a coder that never switches on its pane's record", running)
+	}
+}
+
+// Every switch moves what was arranged under the session before to the one
+// after: a job steered under the conversation a task began, moved on by
+// /clear, follows each further /clear and a /resume back to where it began.
+func TestEverySwitchOfAPaneMovesFromTheSessionBefore(t *testing.T) {
+	var got []string
+	m := NewManager(config.Config{}, tmux.New(), switchingCoder{}, nil)
+	m.OnMoved(func(from, to string) { got = append(got, from+">"+to) })
+	for _, id := range []string{"began", "cleared", "cleared", "again", "began"} {
+		m.announceMoves([]Running{{Identifier: id, TmuxSession: "began"}, {Identifier: "stays", TmuxSession: "stays"}})
+	}
+	if strings.Join(got, ",") != "began>cleared,cleared>again,again>began" {
+		t.Fatalf("announced %v, want each switch once from the session before", got)
+	}
+}
+
+// A pane remembers every session it moved to, so a restart of the cockpit
+// moves what was arranged under the last one, not under the pane's name.
+func TestARestartMovesFromTheLastSessionAPaneCarries(t *testing.T) {
+	var got []string
+	m := NewManager(config.Config{}, tmux.New(), switchingCoder{}, nil)
+	m.OnMoved(func(from, to string) { got = append(got, from+">"+to) })
+	moves := m.announceMoves([]Running{{Identifier: "again", TmuxSession: "began", Carried: []string{"cleared"}}})
+	if strings.Join(got, ",") != "cleared>again" {
+		t.Fatalf("announced %v, want the move from the session the pane carried last", got)
+	}
+	if len(moves) != 1 || moves[0].pane != "began" || !slices.Equal(carriedAfter(moves[0].carried, moves[0].to), []string{"cleared", "again"}) {
+		t.Fatalf("moves = %+v, want the pane to carry both sessions", moves)
+	}
+	m.announceMoves([]Running{{Identifier: "again", TmuxSession: "began", Carried: []string{"cleared", "again"}}})
+	if len(got) != 1 {
+		t.Fatalf("announced %v, want a session the pane carries last announced once", got)
+	}
+}
+
+// What a pane carries holds each session once, the latest last, and only so
+// many of them. A value that is no identifier is not an address.
+func TestAPaneCarriesEachSessionOnceAndOnlySoMany(t *testing.T) {
+	if got := carriedAfter([]string{"a", "b", "c"}, "a"); !slices.Equal(got, []string{"b", "c", "a"}) {
+		t.Fatalf("carried = %v, want a moved to the end", got)
+	}
+	var long []string
+	for i := range maxCarried {
+		long = append(long, "s"+strings.Repeat("x", i))
+	}
+	if got := carriedAfter(long, "new"); len(got) != maxCarried || got[0] != long[1] || got[maxCarried-1] != "new" {
+		t.Fatalf("carried = %v, want the oldest dropped", got)
+	}
+	if got := carriedIDs(tmux.Pane{CoderIDs: " one  two;rm  three "}); !slices.Equal(got, []string{"one", "three"}) {
+		t.Fatalf("carried ids = %v, want the identifiers alone", got)
+	}
+	pane := tmux.Pane{Name: "began", PID: "4711", Coder: "late", CoderIDs: "cleared"}
+	running, _ := scanRunning([]tmux.Pane{pane}, nil, lateCoder{})
+	if len(running) != 1 || !slices.Equal(running[0].Carried, []string{"cleared"}) {
+		t.Fatalf("running = %+v, want the sessions the pane carries", running)
+	}
+}
+
+// A coder started with a task runs on a pane named after its first
+// conversation, one started without on a minted key. After /clear and
+// /clear again every address it had reaches its terminal, so a page opened
+// under any of them keeps typing and a reload finds it. A stop, a rename or a
+// delete under an address that is a stored conversation acts on that
+// conversation alone: it does not run, and the coder that left it is never
+// stopped, renamed or deleted through it. The minted key names no
+// conversation and stays the coder's own.
+func TestEveryAddressReachesTheTerminalButASessionOfItsOwnIsNeverTheCoder(t *testing.T) {
+	m := NewManager(config.Config{SnapshotCacheTTL: time.Hour}, tmux.New(), switchingCoder{}, nil)
+	stored := []Session{{SessionID: "began"}, {SessionID: "cleared"}, {SessionID: "again"}, {SessionID: "listed"}, {SessionID: "now"}}
+	m.snapshots.put(Snapshot{
+		Running: []Running{
+			{Identifier: "again", TmuxSession: "began", Carried: []string{"cleared", "again"}},
+			{Identifier: "now", TmuxSession: "minted-key", Carried: []string{"listed", "now"}},
+		},
+		Resumable: stored,
+	})
+	for address, want := range map[string]string{"began": "again", "cleared": "again", "again": "again", "minted-key": "now", "listed": "now", "now": "now"} {
+		r, err := m.ResolveRunning(address)
+		if err != nil || r.Identifier != want {
+			t.Errorf("the terminal under %s = %+v %v, want the coder running %s", address, r, err, want)
+		}
+	}
+	for address, want := range map[string]string{"again": "again", "now": "now", "minted-key": "now"} {
+		r, err := m.ResolveRunningSession(address)
+		if err != nil || r.Identifier != want {
+			t.Errorf("the session under %s = %+v %v, want the coder running %s", address, r, err, want)
+		}
+	}
+	for _, left := range []string{"began", "cleared", "listed"} {
+		if r, err := m.ResolveRunningSession(left); !errors.Is(err, ErrNotRunning) {
+			t.Errorf("the session %s a coder left resolves to %+v %v, want it not running", left, r, err)
+		}
+		if _, err := m.Stop(left); !errors.Is(err, ErrNotRunning) {
+			t.Errorf("a stop of the session %s a coder left answered %v, want it not running", left, err)
+		}
+		if r, ok := m.KeyedAs(left); ok {
+			t.Errorf("an action on the session %s a coder left reaches %+v", left, r)
+		}
+		if r, ok := m.Addressed(left); !ok || r.TmuxSession == "" {
+			t.Errorf("a page under the session %s a coder left reaches nothing", left)
+		}
+	}
+	if r, ok := m.KeyedAs("minted-key"); !ok || r.Identifier != "now" {
+		t.Errorf("an action under the minted key reaches %+v, want the coder it started", r)
+	}
+	if _, ok := m.Addressed("now"); ok {
+		t.Error("the session a coder runs counts as an address it had before")
+	}
+}
+
+// A conversation a coder left and resumed beside it runs in a pane of its
+// own, for a coder started without a task and for one whose pane is named
+// after the conversation it was started or resumed with. Its id reaches that
+// pane alone: its page, its input and a job steered on it, and the news of
+// the coder that left it never names it. Once it moves on too, a page on it
+// follows the pane named after it.
+func TestALeftSessionResumedBesideItsCoderIsACoderOfItsOwn(t *testing.T) {
+	for _, leaving := range []Running{
+		{Identifier: "cleared", TmuxSession: "minted-key", Carried: []string{"left", "cleared"}},
+		{Identifier: "cleared", TmuxSession: "began", Carried: []string{"began", "left", "cleared"}},
+	} {
+		resumed := Running{Identifier: "left", TmuxSession: "left"}
+		m := NewManager(config.Config{SnapshotCacheTTL: time.Hour}, tmux.New(), switchingCoder{}, nil)
+		stored := []Session{{SessionID: "began"}, {SessionID: "left"}, {SessionID: "cleared"}, {SessionID: "after"}}
+		for _, running := range [][]Running{{leaving, resumed}, {resumed, leaving}} {
+			m.snapshots.put(Snapshot{Running: running, Resumable: stored})
+			for _, resolve := range []func(string) (Running, error){m.ResolveRunning, m.ResolveRunningSession} {
+				if r, err := resolve("left"); err != nil || r.TmuxSession != "left" {
+					t.Errorf("%s: the resumed session resolves to %+v %v, want its own pane", leaving.TmuxSession, r, err)
+				}
+			}
+			if r, ok := m.Addressed("left"); ok {
+				t.Errorf("%s: the resumed session is an address of %+v", leaving.TmuxSession, r)
+			}
+			if r, ok := m.KeyedAs("left"); ok {
+				t.Errorf("%s: an action on the resumed session reaches %+v", leaving.TmuxSession, r)
+			}
+			if r, ok := m.Addressed(leaving.TmuxSession); !ok || r.Identifier != "cleared" {
+				t.Errorf("%s: the pane of the coder that left it answers %+v", leaving.TmuxSession, r)
+			}
+			keys := startKeys(running, []string{"cleared", "left"})
+			if _, ok := keys["left"]; ok || keys[leaving.TmuxSession] != "cleared" {
+				t.Errorf("%s: the news names %v, want the resumed session for nobody", leaving.TmuxSession, keys)
+			}
+		}
+		moved := Running{Identifier: "after", TmuxSession: "left", Carried: []string{"left", "after"}}
+		for _, running := range [][]Running{{leaving, moved}, {moved, leaving}} {
+			m.snapshots.put(Snapshot{Running: running, Resumable: stored})
+			if r, ok := m.Addressed("left"); !ok || r.Identifier != "after" {
+				t.Errorf("%s: a page on the session both left reaches %+v, want the pane named after it", leaving.TmuxSession, r)
+			}
+			if keys := startKeys(running, []string{"cleared", "after"}); keys["left"] != "after" {
+				t.Errorf("%s: the news names %v, want the session both left for the pane named after it", leaving.TmuxSession, keys)
+			}
+		}
+	}
+}
+
+type otherCoder struct{ plainCoder }
+
+func (otherCoder) ID() string { return "other" }
+
+// A stop of the conversation a pane left reads that it does not run, from
+// every coder: the pane named after it is a coder's, and only a pane no
+// coder tagged is refused as one that is none.
+func TestALeftSessionDoesNotRunWhileItsPaneDoes(t *testing.T) {
+	bin := t.TempDir()
+	line := func(name, coder string) string {
+		return name + `\t4711\t1700000000\t0\t0\t\t\t` + coder + `\tname\t/work\t\t\t\t\t\t\t\n`
+	}
+	script := "#!/bin/sh\n[ \"$1\" = list-panes ] && printf '" + line("began", "late") + line("plain", "") + "'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	for _, c := range []Coder{switchingCoder{}, otherCoder{}} {
+		m := NewManager(config.Config{SnapshotCacheTTL: time.Hour}, tmux.New(), c, nil)
+		snap := Snapshot{Resumable: []Session{{SessionID: "began"}, {SessionID: "cleared"}}}
+		if c.ID() == "late" {
+			snap.Running = []Running{{Identifier: "cleared", TmuxSession: "began", Carried: []string{"cleared"}}}
+		}
+		m.snapshots.put(snap)
+		if _, err := m.Stop("began"); !errors.Is(err, ErrNotRunning) {
+			t.Errorf("%s: a stop of the session the pane left answered %v, want it not running", c.ID(), err)
+		}
+		if _, err := m.ResolveRunningSession("plain"); err == nil || errors.Is(err, ErrNotRunning) {
+			t.Errorf("%s: a pane no coder tagged answered %v, want it refused", c.ID(), err)
+		}
+	}
+}
+
+// The name a pane was started with belongs to the first session a pane
+// started without one took. A session its process switched to later keeps
+// its own name, also once the session the pane is named after was deleted.
+func TestTheLaunchNameStaysWithTheFirstSessionOfAPane(t *testing.T) {
+	untitled := func(ids ...string) []Session {
+		var out []Session
+		for _, id := range ids {
+			out = append(out, Session{SessionID: id, Name: DisplayName("", id)})
+		}
+		return out
+	}
+	holding := func(id string) switchingCoder {
+		return switchingCoder{sessions: switchingSessions{lateSessions{byPID: map[int]string{4711: id}}}}
+	}
+	keyed := tmux.Pane{Name: "minted-key", PID: "4711", Coder: "late", CoderName: "launch name"}
+	cases := []struct {
+		what    string
+		pane    tmux.Pane
+		carried string
+		held    string
+		want    string
+	}{
+		{"the first record of a pane started without one", keyed, "", "first", "launch name"},
+		{"the first record once it is carried", keyed, "first", "first", "launch name"},
+		{"a record after /clear", keyed, "first cleared", "cleared", DisplayName("", "cleared")},
+		{"a record after /clear once the session the pane is named after went", tmux.Pane{Name: "began", PID: "4711", Coder: "late", CoderName: "launch name"}, "began cleared", "cleared", DisplayName("", "cleared")},
+	}
+	for _, c := range cases {
+		pane := c.pane
+		pane.CoderIDs = c.carried
+		running, _ := scanRunning([]tmux.Pane{pane}, untitled("first", "cleared"), holding(c.held))
+		if len(running) != 1 || running[0].Identifier != c.held || running[0].Name != c.want {
+			t.Errorf("%s: running = %+v, want %q", c.what, running, c.want)
+		}
+	}
+}
+
+// A pane named after a stored session carries that session first when its
+// process moves on, a pane started under a minted key carries only the
+// sessions it took.
+func TestAPaneNamedAfterASessionCarriesItFirst(t *testing.T) {
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	script := "#!/bin/sh\necho \"$@\" >> '" + calls + "'\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	m := NewManager(config.Config{}, tmux.New(), switchingCoder{}, nil)
+	m.carry([]lateMove{
+		{pane: "began", from: "began", to: "cleared"},
+		{pane: "minted-key", from: "minted-key", to: "first"},
+		{pane: "other", from: "cleared-before", to: "again", carried: []string{"cleared-before"}},
+	}, []Session{{SessionID: "began"}, {SessionID: "cleared"}, {SessionID: "first"}})
+	got, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "set-option -t began @dc_coder_ids began cleared\n" +
+		"set-option -t minted-key @dc_coder_ids first\n" +
+		"set-option -t other @dc_coder_ids cleared-before again\n"
+	if string(got) != want {
+		t.Fatalf("tmux was told\n%s\nwant\n%s", got, want)
 	}
 }

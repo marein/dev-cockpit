@@ -59,7 +59,7 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				// nothing on the new host. So it travels here and not with
 				// the projects.
 				{Name: "recent-terminals.json", Path: st("recent-terminals.json")}},
-			Requires: []string{"projects", "claude-sessions", "copilot-sessions"}},
+			Requires: []string{"projects", "claude-sessions", "copilot-sessions", "antigravity-sessions"}},
 		{ID: "assistant", Group: "Cockpit", Label: "Assistants",
 			Description: "The shared memory, your message templates and every assistant's thread with the jobs it steers, its workspace and the files a message carried. The generated instruction files stay out, the next turn writes them from the memory again.",
 			Sources: []Source{
@@ -86,7 +86,7 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				{Name: "conversations", Path: st("assistant/conversations")},
 				{Name: "jobs.json", Path: st("assistant/jobs.json")},
 				{Name: "workspace", Path: st("assistant/workspace"), Skip: []string{"CLAUDE.md", "AGENTS.md"}}},
-			Requires: []string{"projects", "claude-sessions", "copilot-sessions"}},
+			Requires: []string{"projects", "claude-sessions", "copilot-sessions", "antigravity-sessions"}},
 
 		{ID: "claude", Group: "Coders", Label: "Claude config",
 			Description: "Instructions, agents, skills, settings and the login credentials.",
@@ -132,6 +132,28 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				{Name: "config.toml", Path: hm(".codex/config.toml")},
 				{Name: "agents", Path: hm(".codex/agents")},
 				{Name: "skills", Path: hm(".codex/skills")}}},
+		// agy keeps its login in the keyring or a secret file of its own, never
+		// in these files, so the section carries no login.
+		{ID: "antigravity", Group: "Coders", Label: "Antigravity config",
+			Description: "Instructions, agents, skills and settings.json. The login stays out, agy asks for it again on the new host.",
+			Sources: []Source{
+				{Name: "AGENTS.md", Path: hm(".gemini/config/AGENTS.md")},
+				{Name: "settings.json", Path: hm(".gemini/antigravity-cli/settings.json")},
+				{Name: "agents", Path: hm(".gemini/config/agents")},
+				{Name: "skills", Path: hm(".gemini/config/skills")}}},
+		// agy writes its conversation databases in WAL mode, so each travels
+		// with its -wal and -shm like copilot's session store: the database
+		// alone would lack what agy has not checkpointed yet. The assistants'
+		// map names the conversations below and is worth nothing without them.
+		{ID: "antigravity-sessions", Group: "Coders", Label: "Antigravity sessions",
+			Description: "Conversations with their transcripts and summaries, and which conversation each assistant continues. Can be large.",
+			Sources: []Source{
+				{Name: "conversations", Path: hm(".gemini/antigravity-cli/conversations")},
+				{Name: "brain", Path: hm(".gemini/antigravity-cli/brain")},
+				{Name: "conversation_summaries.db", Path: hm(".gemini/antigravity-cli/conversation_summaries.db")},
+				{Name: "conversation_summaries.db-wal", Path: hm(".gemini/antigravity-cli/conversation_summaries.db-wal")},
+				{Name: "conversation_summaries.db-shm", Path: hm(".gemini/antigravity-cli/conversation_summaries.db-shm")},
+				{Name: "assistant-sessions.json", Path: st("antigravity/assistant-sessions.json")}}},
 		{ID: "ollama", Group: "Coders", Label: "Ollama",
 			Description: "The launcher's config.json, what ollama launch writes for the coders it wraps.",
 			Sources:     []Source{{Name: "config.json", Path: hm(".ollama/config.json")}}},

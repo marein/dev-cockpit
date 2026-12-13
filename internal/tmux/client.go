@@ -26,6 +26,7 @@ type Pane struct {
 	CoderName string // @dc_coder_name option; the coder's display name at launch
 	CoderDir  string // @dc_coder_dir option; the coder's start directory
 	CoderAt   string // @dc_coder_at option; when the cockpit launched the coder, unix milliseconds, raw
+	CoderIDs  string // @dc_coder_ids option; the session ids the coder's pane was listed under, space separated, raw
 	TabPos    string // @dc_tab_pos option; the session's tab strip position, raw
 	TabGroup  string // @dc_tab_group option; non-empty puts the session into a split view group
 	TabGPos   string // @dc_tab_gpos option; the session's position inside its group, raw
@@ -92,9 +93,13 @@ type Size struct {
 // -t or -b are safe, tmux takes the next argument whatever it looks like.
 const endOfOptions = "--"
 
-// sendKeyArgs builds the argv for one named key.
-func sendKeyArgs(name, key string) []string {
-	return []string{"send-keys", "-t", Target(name), endOfOptions, key}
+// sendKeyArgs builds the argv for one named key, pressed times times in a row.
+func sendKeyArgs(name, key string, times int) []string {
+	args := []string{"send-keys", "-t", Target(name)}
+	if times > 1 {
+		args = append(args, "-N", strconv.Itoa(times))
+	}
+	return append(args, endOfOptions, key)
 }
 
 // sendLiteralArgs builds the argv for literal text without key interpretation.
@@ -435,7 +440,12 @@ func (c *Client) Kill(name string) error {
 
 // SendKey sends one named key (e.g. "Enter", "Up").
 func (c *Client) SendKey(name, key string) error {
-	return clirun.Check("tmux", sendKeyArgs(name, key)...)
+	return c.SendKeyTimes(name, key, 1)
+}
+
+// SendKeyTimes sends one named key times times in a row, in one call.
+func (c *Client) SendKeyTimes(name, key string, times int) error {
+	return clirun.Check("tmux", sendKeyArgs(name, key, times)...)
 }
 
 // SendLiteral sends literal text without key interpretation.
@@ -488,7 +498,7 @@ func (c *Client) PasteLiteral(name, text string) error {
 // ListPanes returns the unique first-pane entries for every session.
 func (c *Client) ListPanes() ([]Pane, error) {
 	r := clirun.Run("tmux", "list-panes", "-a", "-F",
-		"#{session_name}\t#{pane_pid}\t#{session_created}\t#{window_index}\t#{pane_index}\t#{@dc_shell_name}\t#{@dc_shell_dir}\t#{@dc_coder}\t#{@dc_coder_name}\t#{@dc_coder_dir}\t#{@dc_tab_pos}\t#{@dc_tab_group}\t#{@dc_tab_gpos}\t#{@dc_tab_gname}\t#{@dc_tab_gcol}\t#{@dc_coder_at}")
+		"#{session_name}\t#{pane_pid}\t#{session_created}\t#{window_index}\t#{pane_index}\t#{@dc_shell_name}\t#{@dc_shell_dir}\t#{@dc_coder}\t#{@dc_coder_name}\t#{@dc_coder_dir}\t#{@dc_tab_pos}\t#{@dc_tab_group}\t#{@dc_tab_gpos}\t#{@dc_tab_gname}\t#{@dc_tab_gcol}\t#{@dc_coder_at}\t#{@dc_coder_ids}")
 	if r.Err != nil && r.ExitCode != 0 {
 		if isNoServerError(r.Stderr) {
 			return nil, nil
@@ -518,12 +528,12 @@ func parsePanes(out string) []Pane {
 	var panes []Pane
 	for _, raw := range strings.Split(out, "\n") {
 		parts := strings.Split(strings.TrimRight(raw, "\n"), "\t")
-		if len(parts) != 16 {
+		if len(parts) != 17 {
 			continue
 		}
 		name, pid, created, win, pane, shellName, workdir := parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6]
 		coder, coderName, coderDir, tabPos := parts[7], parts[8], parts[9], parts[10]
-		tabGroup, tabGPos, tabGName, tabGCol, coderAt := parts[11], parts[12], parts[13], parts[14], parts[15]
+		tabGroup, tabGPos, tabGName, tabGCol, coderAt, coderIDs := parts[11], parts[12], parts[13], parts[14], parts[15], parts[16]
 		if win != "0" || pane != "0" || seen[name] {
 			continue
 		}
@@ -534,7 +544,7 @@ func parsePanes(out string) []Pane {
 		panes = append(panes, Pane{
 			Name: name, PID: pid, StartedAt: created,
 			ShellName: shellName, Workdir: workdir,
-			Coder: coder, CoderName: coderName, CoderDir: coderDir, CoderAt: coderAt,
+			Coder: coder, CoderName: coderName, CoderDir: coderDir, CoderAt: coderAt, CoderIDs: coderIDs,
 			TabPos: tabPos, TabGroup: tabGroup, TabGPos: tabGPos, TabGName: tabGName, TabGCol: tabGCol,
 		})
 	}

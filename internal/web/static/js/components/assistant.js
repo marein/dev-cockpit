@@ -717,6 +717,7 @@ class Assistant extends HTMLElement {
         this.bubble(frame.messageId)?.remove();
         break;
       case "end":
+        this.endedMessageId = frame.messageId;
         this.setRunning(false);
         this.pending = null;
         this.pendingMessageId = null;
@@ -1936,8 +1937,7 @@ class Assistant extends HTMLElement {
         return;
       }
       this.adoptSent(bubble, payload.userMessageId, "complete");
-      this.setRunning(true, payload.since);
-      this.beginPending(payload.messageId);
+      if (this.runStarted(payload.messageId, payload.since)) this.beginPending(payload.messageId);
     } catch (error) {
       bubble?.remove();
       this.input.value = text;
@@ -1997,10 +1997,18 @@ class Assistant extends HTMLElement {
   async compact() {
     if (this.running) return;
     const run = await compactConversation(this, this.postUrl);
-    if (!run?.messageId) return;
-    this.setRunning(true, run.since);
+    if (!run?.messageId || !this.runStarted(run.messageId, run.since)) return;
     void this.replaceMessage(run.messageId, "streaming");
     this.startWatchdog(run.messageId);
+  }
+
+  // A run the server settled before its POST answered, a compaction with
+  // nothing to compact among them, had its end frame already, and marking it
+  // running then would hold the page busy for good.
+  runStarted(messageId, since) {
+    if (messageId && messageId === this.endedMessageId) return false;
+    this.setRunning(true, since);
+    return true;
   }
 
   async cancel() {

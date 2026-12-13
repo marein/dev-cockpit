@@ -9,13 +9,18 @@ import (
 type recordingTarget struct {
 	raw   []byte
 	key   string
+	times int
 	paste string
 }
 
 func (r *recordingTarget) SendRaw(name string, data []byte) error { r.raw = data; return nil }
-func (r *recordingTarget) SendKey(name, key string) error         { r.key = key; return nil }
-func (r *recordingTarget) SendLiteral(name, text string) error    { return nil }
-func (r *recordingTarget) PasteLiteral(name, text string) error   { r.paste = text; return nil }
+func (r *recordingTarget) SendKey(name, key string) error         { r.key = key; r.times = 1; return nil }
+func (r *recordingTarget) SendKeyTimes(name, key string, times int) error {
+	r.key, r.times = key, times
+	return nil
+}
+func (r *recordingTarget) SendLiteral(name, text string) error  { return nil }
+func (r *recordingTarget) PasteLiteral(name, text string) error { r.paste = text; return nil }
 
 type foregroundTarget struct {
 	recordingTarget

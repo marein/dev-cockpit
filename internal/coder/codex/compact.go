@@ -14,6 +14,7 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/clirun"
+	"github.com/marein/dev-cockpit/internal/coder"
 )
 
 // No turn compacts a codex session (verified on 0.172.0): `codex exec` reads
@@ -169,7 +170,7 @@ func compactOver(w io.Writer, r io.Reader, threadID, model string) error {
 	}
 	compacted := false
 	for {
-		line, err := readLine(reader, nameLineLimit)
+		line, err := coder.ReadLine(reader, nameLineLimit)
 		var notice compactNotice
 		if len(line) > 0 && json.Unmarshal(line, &notice) == nil {
 			if done, result := readCompactNotice(notice, threadID, &compacted); done {
@@ -227,7 +228,7 @@ func (r *sessionRepository) answeredSinceCompaction(sessionID string) (bool, err
 	reader := bufio.NewReaderSize(f, 64<<10)
 	answered := false
 	for {
-		raw, err := readLine(reader, recordLineLimit)
+		raw, err := coder.ReadLine(reader, recordLineLimit)
 		switch {
 		case compactedRecord(raw):
 			answered = false

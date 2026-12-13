@@ -51,21 +51,34 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 	}
 	runningIDs := map[string]bool{}
 	legacy := legacyScanner{prov: prov, resumable: resumable}
+	switching := switchesSessions(prov)
 	for _, p := range panes {
 		if p.Coder != "" {
 			if p.Coder != prov.ID() {
 				continue
 			}
 			match, ok := resumableByID[p.Name]
-			if !ok {
-				match, ok = lateRecord(p, prov, resumableByID)
+			late := false
+			if !ok || switching {
+				if held, tied := lateRecord(p, prov, resumableByID); tied {
+					match, late = held, !ok
+					ok = true
+				}
 			}
 			if ok {
+				name := DisplayName(match.Name, match.SessionID)
+				// A record that appeared late carries no name until the CLI
+				// gives it one, the pane keeps the name it was started with.
+				// That name is the first record's, a session the process
+				// switched to later is another one.
+				if late && p.CoderName != "" && name == DisplayName("", match.SessionID) && startedAs(p, match.SessionID) {
+					name = p.CoderName
+				}
 				running = append(running, Running{
 					Identifier:   match.SessionID,
 					TmuxSession:  p.Name,
 					PID:          p.PID,
-					Name:         DisplayName(match.Name, match.SessionID),
+					Name:         name,
 					StartedAt:    p.StartTime(),
 					CWD:          match.CWD,
 					TabPos:       p.TabPosition(),
@@ -73,6 +86,7 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 					TabGroupPos:  p.TabGroupPosition(),
 					TabGroupName: p.TabGName,
 					TabGroupCol:  p.TabGroupColumn(),
+					Carried:      carriedIDs(p),
 				})
 				runningIDs[match.SessionID] = true
 				continue
@@ -91,6 +105,7 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 				TabGroupPos:  p.TabGroupPosition(),
 				TabGroupName: p.TabGName,
 				TabGroupCol:  p.TabGroupColumn(),
+				Carried:      carriedIDs(p),
 			})
 			continue
 		}

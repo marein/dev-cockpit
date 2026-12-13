@@ -7,6 +7,13 @@ type ControlMapper interface {
 	Map(raw string) (string, bool)
 }
 
+// ControlRepeater is the optional mapper capability for a program that has no
+// key for what a control does but gets there by one key pressed many times:
+// Times says how often the key Map answers goes out.
+type ControlRepeater interface {
+	Times(raw string) int
+}
+
 type defaultControlMapper struct{}
 
 func DefaultControlMapper() ControlMapper { return defaultControlMapper{} }

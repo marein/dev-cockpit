@@ -1,5 +1,5 @@
 import { onServerEvent } from "@dc/events";
-import { getText } from "@dc/http";
+import { ensureOk } from "@dc/http";
 import { renameCoder } from "@dc/rename";
 
 // A heading that keeps its terminal's name current. The name of a coder lives
@@ -11,7 +11,8 @@ import { renameCoder } from "@dc/rename";
 // re-applies it to the label and, with a title-suffix, to the browser title.
 // With rename-id, a click on the label opens that coder's rename (rename-mode
 // says how, see @dc/rename), and a new name arrives the same way once the CLI
-// ran the command.
+// ran the command. A coder that moved to another session since the page was
+// opened answers that session's id with its name, and the rename follows it.
 class LiveName extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -20,10 +21,10 @@ class LiveName extends HTMLElement {
     this.titleSuffix = this.getAttribute("title-suffix") ?? "";
     this.label = this.querySelector("[data-name-label]");
     if (!this.label) return;
-    const renameID = this.getAttribute("rename-id");
-    if (renameID) {
+    this.renameID = this.getAttribute("rename-id");
+    if (this.renameID) {
       const options = { mode: this.getAttribute("rename-mode"), label: this.getAttribute("coder-label") };
-      const rename = () => void renameCoder(renameID, this.label.textContent.trim(), options);
+      const rename = () => void renameCoder(this.renameID, this.label.textContent.trim(), options);
       this.label.addEventListener("click", rename, { signal: this.ac.signal });
       this.label.addEventListener("keydown", (event) => {
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -54,7 +55,10 @@ class LiveName extends HTMLElement {
     this.dirty = false;
     this.pulling = true;
     try {
-      const name = (await getText(this.url, { signal: this.ac.signal })).trim();
+      const response = await ensureOk(await fetch(this.url, { headers: { Accept: "text/html" }, cache: "no-store", signal: this.ac.signal }), "Request failed.");
+      const name = (await response.text()).trim();
+      const id = response.headers.get("X-Coder-Id");
+      if (id && this.renameID) this.renameID = id;
       if (name && name !== this.label.textContent.trim()) {
         this.label.textContent = name;
         if (this.titleSuffix) document.title = name + this.titleSuffix;

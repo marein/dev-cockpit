@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/marein/dev-cockpit/internal/coder"
 )
 
 // A name is written the way codex's own /rename writes it, through the
@@ -151,7 +153,7 @@ func call(w io.Writer, r *bufio.Reader, id int, method string, params any) (json
 		return nil, err
 	}
 	for range nameLines {
-		line, err := readLine(r, nameLineLimit)
+		line, err := coder.ReadLine(r, nameLineLimit)
 		if err != nil {
 			return nil, err
 		}
@@ -165,25 +167,6 @@ func call(w io.Writer, r *bufio.Reader, id int, method string, params any) (json
 		return answer.Result, nil
 	}
 	return nil, fmt.Errorf("codex %s: no answer", method)
-}
-
-// readLine reads one line and drops what a line holds beyond the limit, so
-// a line that long no longer parses and its reader skips it. The last line
-// of a source comes with the error that ended it.
-func readLine(r *bufio.Reader, limit int) ([]byte, error) {
-	var line []byte
-	for {
-		part, err := r.ReadSlice('\n')
-		if len(line) < limit {
-			line = append(line, part...)
-		}
-		if err == nil {
-			return line, nil
-		}
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return line, err
-		}
-	}
 }
 
 func clip(message string) string {

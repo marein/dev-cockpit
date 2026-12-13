@@ -23,7 +23,7 @@ func TestParsePaneSessions(t *testing.T) {
 // one launched before the stamp existed, starts at tmux's whole second.
 func TestAPaneStartsWhenItsCoderWasLaunched(t *testing.T) {
 	line := func(created, at string) string {
-		return "work\t4711\t" + created + "\t0\t0\t\t\tcodex\twork\t/work\t\t\t\t\t\t" + at + "\n"
+		return "work\t4711\t" + created + "\t0\t0\t\t\tcodex\twork\t/work\t\t\t\t\t\t" + at + "\t\n"
 	}
 	cases := []struct {
 		name, at string
