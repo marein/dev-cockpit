@@ -41,6 +41,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Drop files onto the assistant or paste them into the message box; the paperclip <i class="ti ti-paperclip align-text-bottom" aria-hidden="true"></i> does the same. In the thread a picture loads as it comes into view, a recording or a clip once you play it.`,
 			},
 			{
+				Title:    "Edit a picture",
+				Tag:      "Files",
+				TagClass: "bg-blue-lt",
+				Desc:     `Tap or click a picture in the tray, marked with a pencil <i class="ti ti-pencil align-text-bottom" aria-hidden="true"></i>, to edit it before you send it. The tools are at the bottom: pen <i class="ti ti-pencil align-text-bottom" aria-hidden="true"></i>, text <i class="ti ti-letter-t align-text-bottom" aria-hidden="true"></i>, arrow <i class="ti ti-arrow-up-right align-text-bottom" aria-hidden="true"></i>, rectangle <i class="ti ti-rectangle align-text-bottom" aria-hidden="true"></i> and crop <i class="ti ti-crop align-text-bottom" aria-hidden="true"></i>, next to the color and the size. With the text tool, tap where the text goes and type. The check <i class="ti ti-check align-text-bottom" aria-hidden="true"></i> or <kbd>Esc</kbd> places it, the move button <i class="ti ti-arrows-move align-text-bottom" aria-hidden="true"></i> drags it and the bin <i class="ti ti-trash align-text-bottom" aria-hidden="true"></i> deletes it. To crop, drag a frame and press Apply, <kbd>Esc</kbd> removes the frame. Two fingers zoom and pan. With a mouse, <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> plus the wheel zooms and the wheel alone pans. Undo <i class="ti ti-arrow-back-up align-text-bottom" aria-hidden="true"></i> is <kbd>Ctrl</kbd>+<kbd>Z</kbd>, redo <i class="ti ti-arrow-forward-up align-text-bottom" aria-hidden="true"></i> is <kbd>Shift</kbd>+<kbd>Ctrl</kbd>+<kbd>Z</kbd>, with <kbd>Cmd</kbd> on a Mac. Save puts the result in the tray in place of the picture, as a new file with <code>-edited</code> in its name. The original is not sent. Close or <kbd>Esc</kbd> asks before it discards your edits.`,
+			},
+			{
 				Title:    "Long text as a file",
 				Tag:      "Files",
 				TagClass: "bg-blue-lt",

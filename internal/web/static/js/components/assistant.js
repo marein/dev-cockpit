@@ -12,7 +12,7 @@ import { ChatEarlier, pullPath, threadMoved } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
-import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile } from "@dc/assistant-attach";
+import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile, watchTray } from "@dc/assistant-attach";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
@@ -165,13 +165,7 @@ class Assistant extends HTMLElement {
         void this.upload([file]).then((attached) => attached && notifyInfo("Pasted as a file."));
       }, { signal });
       watchFileDrop(this, (files) => void this.upload(files), { signal });
-      this.attachTray?.addEventListener("click", (event) => {
-        const remove = event.target.closest("[data-assistant-attachment-remove]");
-        if (!remove) return;
-        this.attached = this.attached.filter((file) => file.name !== remove.dataset.assistantAttachmentRemove);
-        this.renderAttachments();
-        this.queueDraft();
-      }, { signal });
+      if (this.attachTray) watchTray(this.attachTray, { files: () => this.attached, change: (files) => this.setAttached(files), uploadUrl: this.uploadUrl, maxBytes: this.maxFileBytes, signal });
     }
     keepGrown(this.input, () => this.autoGrow(), signal);
 
@@ -1872,7 +1866,7 @@ class Assistant extends HTMLElement {
         notifyError(`${file.name} is too large.`);
         continue;
       }
-      const pending = { name: file.name, media: mediaKind(file.name), size: file.size, progress: 0 };
+      const pending = { name: file.name, media: mediaKind(file.name), size: file.size, progress: 0, local: file };
       this.attached.push(pending);
       this.renderAttachments();
       try {
@@ -1895,6 +1889,12 @@ class Assistant extends HTMLElement {
   renderAttachments() {
     this.syncSendFace();
     if (this.attachTray) renderTray(this.attachTray, this.attached);
+  }
+
+  setAttached(files) {
+    this.attached = files;
+    this.renderAttachments();
+    this.queueDraft();
   }
 
   async send() {

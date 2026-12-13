@@ -88,8 +88,9 @@ Each area of the cockpit is described below.
     request and what a commit changed.
   * **Actions**: They run compose commands and delete projects, coders or assistants, with an approval step
     where configured.
-  * **Media**: Attach pictures and files, paste a long text as a file, speak by holding the microphone to
-    send or insert the transcript, and have answers read aloud. Speech runs locally in Docker.
+  * **Media**: Attach pictures and files, draw and write on a picture or crop it before you send it, paste
+    a long text as a file, speak by holding the microphone to send or insert the transcript, and have
+    answers read aloud. Speech runs locally in Docker.
   * **Models**: The model is set per assistant for chat, checks and triggers.
 </details>
 

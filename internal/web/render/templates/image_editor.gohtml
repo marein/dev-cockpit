@@ -1,0 +1,69 @@
+{{define "image_editor.gohtml"}}
+<dc-image-editor>
+  <div class="modal" data-image-editor tabindex="-1" aria-labelledby="dc-image-editor-title" aria-hidden="true" data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-fullscreen" role="document">
+      <div class="modal-content dc-image-editor">
+        <div class="modal-header position-relative">
+          <h3 class="modal-title" id="dc-image-editor-title">Edit picture</h3>
+          <button type="button" class="btn-close" aria-label="Close" data-image-close></button>
+        </div>
+        <div class="dc-image-stage flex-fill" data-image-stage>
+          <canvas data-image-canvas role="img" aria-label="Picture"></canvas>
+          <div class="dc-image-text" data-image-text hidden>
+            <div class="dc-image-text-bar btn-group shadow-sm" role="group" aria-label="Text" data-image-text-bar>
+              <button type="button" class="btn btn-icon" aria-label="Move the text" title="Move" data-image-text-move><i class="ti ti-arrows-move"></i></button>
+              <button type="button" class="btn btn-icon" aria-label="Delete the text" title="Delete" data-image-text-delete><i class="ti ti-trash"></i></button>
+              <button type="button" class="btn btn-icon" aria-label="Place the text" title="Place" data-image-text-done><i class="ti ti-check"></i></button>
+            </div>
+            <textarea rows="1" wrap="off" spellcheck="false" autocomplete="off" aria-label="Text on the picture" placeholder="Text" data-image-text-field></textarea>
+          </div>
+          <div class="position-absolute top-50 start-50 translate-middle" data-image-loading hidden>
+            <div class="spinner-border text-secondary" role="status" aria-label="Loading the picture"></div>
+          </div>
+        </div>
+        <div class="d-flex flex-wrap align-items-center gap-2 px-2 px-sm-3 py-2 border-top" data-image-foot>
+          <div class="btn-group" role="radiogroup" aria-label="Tool" data-image-tools>
+            <input type="radio" class="btn-check" name="dc-image-tool" id="dc-image-tool-pen" value="pen" aria-label="Pen" checked>
+            <label class="btn btn-icon btn-ghost-secondary" for="dc-image-tool-pen" title="Pen"><i class="ti ti-pencil"></i></label>
+            <input type="radio" class="btn-check" name="dc-image-tool" id="dc-image-tool-text" value="text" aria-label="Text">
+            <label class="btn btn-icon btn-ghost-secondary" for="dc-image-tool-text" title="Text"><i class="ti ti-letter-t"></i></label>
+            <input type="radio" class="btn-check" name="dc-image-tool" id="dc-image-tool-arrow" value="arrow" aria-label="Arrow">
+            <label class="btn btn-icon btn-ghost-secondary" for="dc-image-tool-arrow" title="Arrow"><i class="ti ti-arrow-up-right"></i></label>
+            <input type="radio" class="btn-check" name="dc-image-tool" id="dc-image-tool-rect" value="rect" aria-label="Rectangle">
+            <label class="btn btn-icon btn-ghost-secondary" for="dc-image-tool-rect" title="Rectangle"><i class="ti ti-rectangle"></i></label>
+            <input type="radio" class="btn-check" name="dc-image-tool" id="dc-image-tool-crop" value="crop" aria-label="Crop">
+            <label class="btn btn-icon btn-ghost-secondary" for="dc-image-tool-crop" title="Crop"><i class="ti ti-crop"></i></label>
+          </div>
+          <div class="d-flex flex-wrap align-items-center gap-2 order-last order-md-0" data-image-picks>
+            <div class="d-flex align-items-center gap-2" role="radiogroup" aria-label="Color" data-image-colors>
+              <label class="form-colorinput m-0" title="Red"><input type="radio" name="dc-image-color" value="red" class="form-colorinput-input" aria-label="Red" checked><span class="form-colorinput-color bg-red"></span></label>
+              <label class="form-colorinput m-0" title="Yellow"><input type="radio" name="dc-image-color" value="yellow" class="form-colorinput-input" aria-label="Yellow"><span class="form-colorinput-color bg-yellow"></span></label>
+              <label class="form-colorinput m-0" title="Green"><input type="radio" name="dc-image-color" value="green" class="form-colorinput-input" aria-label="Green"><span class="form-colorinput-color bg-green"></span></label>
+              <label class="form-colorinput m-0" title="Blue"><input type="radio" name="dc-image-color" value="blue" class="form-colorinput-input" aria-label="Blue"><span class="form-colorinput-color bg-blue"></span></label>
+              <label class="form-colorinput m-0" title="Black"><input type="radio" name="dc-image-color" value="black" class="form-colorinput-input" aria-label="Black"><span class="form-colorinput-color bg-black"></span></label>
+              <label class="form-colorinput form-colorinput-light m-0" title="White"><input type="radio" name="dc-image-color" value="white" class="form-colorinput-input" aria-label="White"><span class="form-colorinput-color bg-white"></span></label>
+            </div>
+            <div class="btn-group" role="radiogroup" aria-label="Size" data-image-sizes>
+              <input type="radio" class="btn-check" name="dc-image-size" id="dc-image-size-small" value="3" data-text="16" aria-label="Small">
+              <label class="btn btn-icon btn-ghost-secondary" for="dc-image-size-small" title="Small"><span class="dc-image-dot dc-image-dot-small"></span></label>
+              <input type="radio" class="btn-check" name="dc-image-size" id="dc-image-size-medium" value="6" data-text="24" aria-label="Medium" checked>
+              <label class="btn btn-icon btn-ghost-secondary" for="dc-image-size-medium" title="Medium"><span class="dc-image-dot dc-image-dot-medium"></span></label>
+              <input type="radio" class="btn-check" name="dc-image-size" id="dc-image-size-large" value="12" data-text="36" aria-label="Large">
+              <label class="btn btn-icon btn-ghost-secondary" for="dc-image-size-large" title="Large"><span class="dc-image-dot dc-image-dot-large"></span></label>
+            </div>
+          </div>
+          <div class="order-last order-md-0" data-image-crop hidden>
+            <button type="button" class="btn" title="Crop the picture to the frame" data-image-crop-apply disabled><i class="ti ti-check icon"></i><span class="dc-ink-cap">Apply</span></button>
+          </div>
+          <div class="btn-group" role="group" aria-label="History">
+            <button type="button" class="btn btn-icon btn-ghost-secondary" aria-label="Undo" title="Undo" data-image-undo disabled><i class="ti ti-arrow-back-up"></i></button>
+            <button type="button" class="btn btn-icon btn-ghost-secondary" aria-label="Redo" title="Redo" data-image-redo disabled><i class="ti ti-arrow-forward-up"></i></button>
+          </div>
+          <button type="button" class="btn btn-primary ms-auto px-2 px-md-3" data-image-save disabled><span class="dc-ink-cap">Save</span></button>
+          <div class="w-100 order-5 d-md-none"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</dc-image-editor>
+{{end}}
