@@ -536,6 +536,23 @@ templates plus ES modules.
 - Runners drive throwaway instances with their own state directory,
   project and tmux server. Never attach to or act on a session a runner
   did not create, scope destructive selectors to the runner's own project.
+- Inside a cockpit terminal `$TMUX` is set, and tmux takes its server
+  from it, not from `TMUX_TMPDIR`. A bare `tmux kill-server` there, even
+  behind `TMUX_TMPDIR=`, ends the cockpit's own tmux server with every
+  coder and shell. End a throwaway tmux server only through its socket,
+  `env -u TMUX tmux -S <socket> kill-server`. Start a throwaway under
+  `env -u TMUX -u TMUX_PANE` with a short `TMUX_TMPDIR` that exists
+  before the start, a missing one falls back to the default server
+  without an error. A script's stop path follows the same rules.
+- Stop a process only by its PID, noted at its start or read from its
+  own port, after `ps -o args= -p <pid>` shows the exact path of your
+  own binary. Never kill by a pattern (`pkill -f`, `pgrep -f`,
+  `ps | grep`): `dev-cockpit serve` also matches the main instance and
+  the shell running the command, whose command line holds the pattern.
+  The parent of a pane's process is the tmux server, never kill it.
+- The main instance, its binary, its state directory and its tmux
+  server are off limits to runners, probes and cleanup. It restarts
+  only through the step in `AGENTS.local.md`.
 - A check reads real visibility (computed style, box), never the
   `hidden` attribute alone. Check that things disappear, not only that
   they appear. Keep a runner in sync with the feature it covers.
