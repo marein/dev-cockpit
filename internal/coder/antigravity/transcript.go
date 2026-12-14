@@ -319,6 +319,47 @@ func answerModel(root, conversationID string, index *int) string {
 	return model
 }
 
+// lastModel is the slug of the model the newest answer step ran on, as agy
+// names it in the transcript. It reads the tail first and falls back to the
+// full transcript when long tool output pushed the newest answer past the tail.
+func lastModel(root, conversationID string) string {
+	if root == "" {
+		return ""
+	}
+	path, err := transcriptPath(root, conversationID)
+	if err != nil {
+		return ""
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	if info.Size() > transcriptTailBytes {
+		if model := scanLastModel(path, transcriptTailBytes); model != "" {
+			return model
+		}
+	}
+	return scanLastModel(path, 0)
+}
+
+func scanLastModel(path string, tail int64) string {
+	reader, done, err := openTranscript(path, tail)
+	if err != nil {
+		return ""
+	}
+	defer done()
+	model := ""
+	_ = eachStep(reader, func(s step) {
+		if s.Type != stepAnswer {
+			return
+		}
+		if name, err := assistant.CleanModel(s.Model); err == nil && name != "" {
+			model = name
+		}
+	})
+	return model
+}
+
 // questionPending says the newest step of a conversation is an answer that
 // put a question to the person, which stands until its result is written.
 // Only the end of the transcript is read.

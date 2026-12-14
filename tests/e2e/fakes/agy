@@ -133,10 +133,11 @@ def database(cid):
 
 
 class Conversation:
-    def __init__(self, cwd, agent, status_line):
+    def __init__(self, cwd, agent, status_line, model=DEFAULT_MODEL):
         self.id = ""
         self.cwd = cwd
         self.agent = agent
+        self.model = model or DEFAULT_MODEL
         self.presence = None
         self.status_line = status_line
         self.runs = 0
@@ -221,6 +222,8 @@ class Conversation:
             line["content"] = content
         if tools:
             line["tool_calls"] = tools
+        if model is None and kind == "PLANNER_RESPONSE":
+            model = self.model
         if model:
             line["model"] = model
         with open(transcript, "a") as f:
@@ -264,6 +267,10 @@ def message(conversation, text):
             conversation.create(name)
         conversation.title(name)
         say("RENAMED " + name)
+        return
+    if text.startswith("/model "):
+        conversation.model = text[len("/model "):].strip() or DEFAULT_MODEL
+        say("MODEL " + conversation.model)
         return
     if not conversation.id:
         conversation.create(text)
@@ -413,7 +420,8 @@ def interactive(args):
     else:
         say("Do you trust the contents of this project?")
         sys.stdin.readline()
-    conversation = Conversation(cwd, str(options.get("agent", "")), command)
+    model = options.get("model") if isinstance(options.get("model"), str) else DEFAULT_MODEL
+    conversation = Conversation(cwd, str(options.get("agent", "")), command, model)
     resume = options.get("conversation")
     if resume:
         if os.path.exists(database(resume)):

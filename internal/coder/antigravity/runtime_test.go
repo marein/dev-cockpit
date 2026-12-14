@@ -86,10 +86,10 @@ func TestAPlainStartCarriesOnlyTheSessionSettings(t *testing.T) {
 	}
 }
 
-// A resume names agy's conversation and carries no model, so what was set
-// inside the conversation stands. Its status line reports under the
-// conversation's id.
-func TestAResumeNamesTheConversationAndNoModel(t *testing.T) {
+// A resume names agy's conversation and carries the model it last ran on, or
+// omits --model when none is recorded yet. Its status line reports under the
+// session's id, and an assistant session resumes agy's native conversation.
+func TestAResumeNamesTheConversationAndKeepsItsLastModel(t *testing.T) {
 	dir := t.TempDir()
 	got := argvOf(t, testRuntime.ResumeCommand(firstID, dir, true))
 	want := []string{"--settings=" + testRuntime.sessionSettings(dir, firstID), "--dangerously-skip-permissions", "--conversation=" + firstID}
@@ -103,6 +103,41 @@ func TestAResumeNamesTheConversationAndNoModel(t *testing.T) {
 	line := shellWords(t, settingsOf(t, got[1])["statusLine"].(map[string]any)["command"].(string))
 	if len(line) != 9 || line[5] != "--terminal" || line[6] != firstID {
 		t.Fatalf("the resumed status line reports under %q", line)
+	}
+
+	repo, root, _ := testRepository(t)
+	repo.assistant = newAssistantSessions(t.TempDir())
+	rt := runtime{binary: testRuntime.binary, stateDir: testRuntime.stateDir, life: testRuntime.life, sessions: repo}
+
+	writeTranscript(t, root, firstID,
+		userDate,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"first"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-carbon-low","content":"second"}`,
+	)
+	got = argvOf(t, rt.ResumeCommand(firstID, dir, true))
+	want = []string{"--settings=" + rt.sessionSettings(dir, firstID), "--dangerously-skip-permissions", "--conversation=" + firstID, "--model=gemini-4-carbon-low"}
+	if strings.Join(got[1:], "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("resumed with model: argv = %q\nwant %q", got[1:], want)
+	}
+
+	writeTranscript(t, root, secondID, userDate, `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"-bad $(touch pwned)"}`)
+	got = argvOf(t, rt.ResumeCommand(secondID, dir, false))
+	want = []string{"--settings=" + rt.sessionSettings(dir, secondID), "--conversation=" + secondID}
+	if strings.Join(got[1:], "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("resumed with invalid model: argv = %q\nwant %q", got[1:], want)
+	}
+
+	if err := repo.assistant.begin(cockpitID, "Plan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.assistant.minted(cockpitID, agyID); err != nil {
+		t.Fatal(err)
+	}
+	writeTranscript(t, root, agyID, userDate, `{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"ok"}`)
+	got = argvOf(t, rt.ResumeCommand(cockpitID, dir, true))
+	want = []string{"--settings=" + rt.sessionSettings(dir, cockpitID), "--dangerously-skip-permissions", "--conversation=" + agyID, "--model=gemini-4-hydrogen-low"}
+	if strings.Join(got[1:], "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("resumed assistant session: argv = %q\nwant %q", got[1:], want)
 	}
 }
 

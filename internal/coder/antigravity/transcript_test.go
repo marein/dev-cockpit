@@ -230,3 +230,60 @@ func TestTheIndexKeepsBackgroundWorkOpen(t *testing.T) {
 		t.Fatalf("the report waking the model reads %+v, %v", a, err)
 	}
 }
+
+func TestLastModelReadsTheNewestValidAnswerModel(t *testing.T) {
+	_, root := transcriptCoder(t)
+	if got := lastModel("", firstID); got != "" {
+		t.Fatalf("empty root = %q", got)
+	}
+	if got := lastModel(root, firstID); got != "" {
+		t.Fatalf("missing transcript = %q", got)
+	}
+	if got := lastModel(root, "../"+firstID); got != "" {
+		t.Fatalf("invalid id = %q", got)
+	}
+
+	writeTranscript(t, root, firstID,
+		userDate,
+		`{"step_index":1,"type":"GENERIC","status":"DONE","model":"gemini-4-neon-high","content":"tool"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":""}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","model":"-bad-flag"}`,
+		`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","model":"has space"}`,
+	)
+	if got := lastModel(root, firstID); got != "" {
+		t.Fatalf("only non-answer and invalid models = %q", got)
+	}
+
+	writeTranscript(t, root, firstID,
+		userDate,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"first"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"CANCELED","model":"gemini-4-carbon-low"}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","model":""}`,
+		`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","model":"-bad"}`,
+		`{"step_index":5,"type":"GENERIC","status":"DONE","model":"gemini-4-neon-high","content":"ignored"}`,
+	)
+	if got := lastModel(root, firstID); got != "gemini-4-carbon-low" {
+		t.Fatalf("switched model = %q, want gemini-4-carbon-low", got)
+	}
+
+	bigTool := `{"step_index":10,"type":"GENERIC","status":"DONE","content":"` + strings.Repeat("x", 100<<10) + `"}`
+	pastTail := []string{
+		userDate,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"early"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-carbon-low","content":"later"}`,
+	}
+	for range 7 {
+		pastTail = append(pastTail, bigTool)
+	}
+	writeTranscript(t, root, secondID, pastTail...)
+	if got := lastModel(root, secondID); got != "gemini-4-carbon-low" {
+		t.Fatalf("large transcript past tail = %q, want gemini-4-carbon-low", got)
+	}
+
+	inTail := append([]string{}, pastTail...)
+	inTail = append(inTail, `{"step_index":20,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-high","content":"newest"}`)
+	writeTranscript(t, root, secondID, inTail...)
+	if got := lastModel(root, secondID); got != "gemini-4-neon-high" {
+		t.Fatalf("large transcript in tail = %q, want gemini-4-neon-high", got)
+	}
+}

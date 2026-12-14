@@ -183,6 +183,13 @@ func (r *sessionRepository) nativeID(sessionID string) string {
 	return id
 }
 
+func (r *sessionRepository) lastModel(sessionID string) string {
+	if r == nil || r.root == "" {
+		return ""
+	}
+	return lastModel(r.root, r.nativeID(sessionID))
+}
+
 // assistantExists answers whether agy still holds the conversation of an
 // assistant's session.
 func (r *sessionRepository) assistantExists(sessionID string) bool {
