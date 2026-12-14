@@ -4312,6 +4312,8 @@ L.runFeature("EDITOR", async ({ engine, browser, ctx, page, run, mobilePage, bag
       }
     });
 
+    await require("./editor-menu-scroll").editorMenuScrollChecks({ engine, browser, page, run, bag, editorURL });
+
     await run("lifecycle teardown (remove dc-editor, no new errors)", async ({} = {}) => {
       await page.evaluate(() => document.querySelector("dc-editor").remove());
       await sleep(600);

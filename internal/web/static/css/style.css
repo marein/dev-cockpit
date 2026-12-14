@@ -1369,64 +1369,6 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
   from { left: 0; }
   to { left: 60%; }
 }
-.dropdown-menu {
-  --tblr-dropdown-bg: var(--dc-float-bg);
-  --tblr-dropdown-border-color: var(--dc-float-border);
-  --tblr-dropdown-box-shadow: var(--dc-float-shadow);
-  border: var(--tblr-dropdown-border-width) solid var(--tblr-dropdown-border-color);
-}
-.dropdown-menu .dropdown-item:focus {
-  outline: 0;
-}
-.dc-context-menu {
-  position: fixed;
-  z-index: 1070;
-  min-width: 11rem;
-  /* Without a max width one long entry (a routed host is long) grows the menu
-     past the viewport and its text runs off the screen. The menu stops at the
-     window minus the placement margin on both sides, and the labels ellipsize
-     inside it. */
-  max-width: min(26rem, calc(100vw - 0.75rem));
-  max-height: calc(100vh - 0.75rem);
-  overflow-y: auto;
-  outline: 0;
-}
-.dc-context-menu .dropdown-item {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.dc-context-menu .dropdown-item > i {
-  flex: 0 0 auto;
-}
-/* A label that must keep its end: the head takes the space that is left and
-   ellipsizes, the tail always stands, so the ellipsis lands in the middle.
-   Both halves are one line, the item never wraps. Each half ends a line of
-   its own, where nowrap would drop a trailing space ("Open " before ":8083"),
-   so they keep their spaces. */
-.dc-menu-label-head {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-  min-width: 0;
-}
-.dc-menu-label-tail {
-  flex: 0 0 auto;
-  white-space: pre;
-}
-/* A row with a chip is highlighted as a whole, chip included, and the
-   translucent tint is laid once, not again under the row. */
-.dc-menu-split:is(:hover, :focus-within) {
-  background-color: var(--tblr-dropdown-link-hover-bg);
-}
-.dc-context-menu .dc-menu-split > .dropdown-item {
-  flex: 1 1 auto;
-  width: auto;
-  background-color: transparent;
-}
-@media (pointer: coarse) {
-  .dc-menu-chip { min-height: 2rem; padding-inline: 0.75rem; }
-}
 /* ---- project editor --------------------------------------------------- */
 /* The editor fills the work surface and scrolls internally. The explicit
    heights down the chain keep the flex and percent heights (and CodeMirror)
@@ -2344,6 +2286,8 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
   display: block;
   float: none;
   width: 100%;
+  max-height: none;
+  overflow: visible;
   margin: 0;
   padding: 0;
   border: 0;
