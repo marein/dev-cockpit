@@ -134,7 +134,7 @@ func TestNoTranscriptIsNoRecordYet(t *testing.T) {
 	if _, err := c.SessionActivity("../"+firstID, 0, coder.ActivityBudget); err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("a path for an id: err = %v", err)
 	}
-	writeTranscript(t, root, firstID, `{"step_index":0,"type":"SYSTEM_MESSAGE","status":"DONE","content":"note"}`)
+	writeTranscript(t, root, firstID, `{"step_index":0,"type":"GENERIC","status":"DONE","content":"note"}`)
 	if a, err := c.SessionActivity(firstID, 0, coder.ActivityBudget); err != nil || !a.Empty || !a.Finished {
 		t.Fatalf("a transcript without a turn reads %+v, %v", a, err)
 	}
@@ -185,5 +185,48 @@ func TestAQuestionStandsUntilItsResult(t *testing.T) {
 	}
 	if questionPending(root, secondID) || questionPending(root, "..") {
 		t.Fatal("a missing transcript reads as a question")
+	}
+}
+
+func TestTheIndexKeepsBackgroundWorkOpen(t *testing.T) {
+	r, root, project := testRepository(t)
+	c := &Coder{sessions: r}
+	r.now = func() time.Time { return time.Date(2026, 12, 13, 19, 10, 0, 0, time.UTC) }
+	const (
+		waitAnswer = `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-13T19:06:34Z","content":"Waiting in the background."}`
+		reportStep = `{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-13T19:07:24Z","content":"<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"}`
+	)
+	writeTranscript(t, root, firstID, userDate, callDate, resultDate, waitAnswer)
+	for _, tc := range []struct {
+		status   string
+		pending  bool
+		finished bool
+		waiting  bool
+	}{
+		{"CASCADE_RUN_STATUS_RUNNING", true, true, true},
+		{"CASCADE_RUN_STATUS_IDLE", true, false, true},
+		{"CASCADE_RUN_STATUS_IDLE", false, true, false},
+	} {
+		writeSummaries(t, root, summaryFixture{id: firstID, title: "x", workspaces: uri(project), status: tc.status, pending: tc.pending})
+		r.summariesStamp = ""
+		a, err := c.SessionActivity(firstID, 0, coder.ActivityBudget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Finished != tc.finished || a.InToolCall {
+			t.Errorf("%s pending %v: %+v, want finished %v", tc.status, tc.pending, a, tc.finished)
+		}
+		if got := c.TurnWaiting(firstID); got != tc.waiting {
+			t.Errorf("%s pending %v: TurnWaiting = %v, want %v", tc.status, tc.pending, got, tc.waiting)
+		}
+	}
+	if c.TurnWaiting(secondID) || c.TurnWaiting("") {
+		t.Fatal("an unknown conversation reads as waiting")
+	}
+	writeTranscript(t, root, firstID, userDate, callDate, resultDate, waitAnswer, reportStep)
+	writeSummaries(t, root, summaryFixture{id: firstID, title: "x", workspaces: uri(project), status: "CASCADE_RUN_STATUS_RUNNING", pending: true})
+	r.summariesStamp = ""
+	if a, err := c.SessionActivity(firstID, 0, coder.ActivityBudget); err != nil || a.Finished {
+		t.Fatalf("the report waking the model reads %+v, %v", a, err)
 	}
 }

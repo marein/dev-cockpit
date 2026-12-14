@@ -9,7 +9,9 @@ import (
 	"github.com/marein/dev-cockpit/internal/activity"
 	"github.com/marein/dev-cockpit/internal/coder"
 	coderclaude "github.com/marein/dev-cockpit/internal/coder/claude"
+	"github.com/marein/dev-cockpit/internal/config"
 	"github.com/marein/dev-cockpit/internal/notify"
+	"github.com/marein/dev-cockpit/internal/tmux"
 )
 
 type inboxFile struct {
@@ -167,5 +169,103 @@ func TestABellIsTheNewsItsCoderReadsIntoIt(t *testing.T) {
 	}
 	if len(heard) != 2 || heard[0] != "t1 Bell" || heard[1] != "t1 Notification" {
 		t.Fatalf("the news went out as %q", heard)
+	}
+}
+
+type fakeWaiter struct{ waiting bool }
+
+func (w *fakeWaiter) TurnWaiting(string) bool { return w.waiting }
+
+func TestInboxGateHoldsWaitingStopsAndLeavesOtherCodersAlone(t *testing.T) {
+	waiter := &fakeWaiter{waiting: true}
+	running := true
+	gate := inboxGateWith(map[string]turnWaiter{
+		"antigravity": {waiter: waiter, running: func(string) bool { return running }},
+	})
+	stop := notify.HookEvent{Name: "Stop", Session: "s1"}
+	turn := notify.HookEvent{Name: "TurnStart", Session: "s1"}
+	ask := notify.HookEvent{Name: "Notification", Session: "s1"}
+
+	if got := gate("claude", "s1", stop, true); got != notify.InboxDeliver {
+		t.Fatalf("other coder got %v, want deliver", got)
+	}
+	for _, ev := range []notify.HookEvent{turn, ask, {Name: "SessionStart", Session: "s1"}} {
+		if got := gate("antigravity", "s1", ev, false); got != notify.InboxDeliver {
+			t.Fatalf("%s got %v, want deliver", ev.Name, got)
+		}
+	}
+	if got := gate("antigravity", "s1", stop, false); got != notify.InboxHold {
+		t.Fatalf("waiting stop got %v, want hold", got)
+	}
+	if got := gate("antigravity", "s1", stop, true); got != notify.InboxDrop {
+		t.Fatalf("superseded stop got %v, want drop", got)
+	}
+	running = false
+	if got := gate("antigravity", "s1", stop, false); got != notify.InboxDrop {
+		t.Fatalf("stopped session got %v, want drop", got)
+	}
+	running = true
+	waiter.waiting = false
+	if got := gate("antigravity", "s1", stop, false); got != notify.InboxDeliver {
+		t.Fatalf("cleared index got %v, want deliver", got)
+	}
+}
+
+type fakeLateWaiterCoder struct {
+	coder.Coder
+	repo    *fakeLateWaiterRepo
+	waiting bool
+}
+
+func (c *fakeLateWaiterCoder) ID() string                                 { return "antigravity" }
+func (c *fakeLateWaiterCoder) SessionRepository() coder.SessionRepository { return c.repo }
+func (c *fakeLateWaiterCoder) TurnWaiting(string) bool                    { return c.waiting }
+
+type fakeLateWaiterRepo struct {
+	coder.SessionRepository
+	byPID map[int]string
+	list  []coder.Session
+}
+
+func (r *fakeLateWaiterRepo) List() []coder.Session { return r.list }
+func (r *fakeLateWaiterRepo) ProcessSession(pid int) (string, bool) {
+	id, ok := r.byPID[pid]
+	return id, ok
+}
+
+func TestInboxGateRefreshesAStaleSnapshotBeforeDroppingStop(t *testing.T) {
+	bin := t.TempDir()
+	panesFile := filepath.Join(bin, "panes")
+	paneLine := "minted-key\t4711\t1700000000\t0\t0\t\t\tantigravity\tlaunch\t/work/app\t\t\t\t\t\t\t\n"
+	if err := os.WriteFile(panesFile, []byte(paneLine), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nif [ \"$1\" = list-panes ]; then cat '" + panesFile + "'; fi\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	repo := &fakeLateWaiterRepo{byPID: map[int]string{}}
+	c := &fakeLateWaiterCoder{repo: repo, waiting: true}
+	mgr := coder.NewManager(config.Config{SnapshotCacheTTL: time.Hour}, tmux.New(), c, nil)
+	if snap := mgr.Snapshot(); len(snap.Running) != 1 || snap.Running[0].Identifier != "minted-key" {
+		t.Fatalf("warm cache = %+v, want minted key", snap.Running)
+	}
+
+	repo.byPID[4711] = "conv-1"
+	repo.list = []coder.Session{{SessionID: "conv-1", Name: "first", CWD: "/work/app"}}
+	gate := inboxGate([]*coder.Manager{mgr})
+	stop := notify.HookEvent{Name: "Stop", Session: "conv-1"}
+	if got := gate("antigravity", "conv-1", stop, false); got != notify.InboxHold {
+		t.Fatalf("fresh conversation behind stale cache got %v, want hold", got)
+	}
+
+	if err := os.WriteFile(panesFile, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mgr.Invalidate()
+	if got := gate("antigravity", "conv-1", stop, false); got != notify.InboxDrop {
+		t.Fatalf("stopped conversation got %v, want drop", got)
 	}
 }

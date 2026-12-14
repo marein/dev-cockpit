@@ -135,11 +135,22 @@ func (s *Manager) visibleSessions() []Session {
 // Snapshot returns the cached view of running/resumable sessions, recomputing
 // it after the TTL or an Invalidate.
 func (s *Manager) Snapshot() Snapshot {
-	if snap, ok := s.snapshots.get(); ok {
+	snap, gen, ok := s.snapshots.get()
+	if ok {
 		return snap
 	}
+	snap = s.compute()
+	s.snapshots.putIf(snap, gen)
+	return snap
+}
+
+// FreshSnapshot recomputes the session view right now, bypassing the cache so
+// a caller checking a session whose record just appeared or moved never reads
+// a stale snapshot.
+func (s *Manager) FreshSnapshot() Snapshot {
+	gen := s.snapshots.advance()
 	snap := s.compute()
-	s.snapshots.put(snap)
+	s.snapshots.putIf(snap, gen)
 	return snap
 }
 

@@ -14,27 +14,47 @@ type snapshotCache struct {
 	value   *Snapshot
 	expires time.Time
 	ttl     time.Duration
+	gen     uint64
 }
 
-func (c *snapshotCache) get() (Snapshot, bool) {
+func (c *snapshotCache) get() (Snapshot, uint64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.value != nil && time.Now().Before(c.expires) {
-		return *c.value, true
+		return *c.value, c.gen, true
 	}
-	return Snapshot{}, false
+	return Snapshot{}, c.gen, false
+}
+
+func (c *snapshotCache) advance() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	return c.gen
 }
 
 func (c *snapshotCache) put(s Snapshot) {
 	c.mu.Lock()
 	c.value = &s
 	c.expires = time.Now().Add(c.ttl)
+	c.gen++
+	c.mu.Unlock()
+}
+
+func (c *snapshotCache) putIf(s Snapshot, gen uint64) {
+	c.mu.Lock()
+	if c.gen == gen {
+		c.value = &s
+		c.expires = time.Now().Add(c.ttl)
+		c.gen++
+	}
 	c.mu.Unlock()
 }
 
 func (c *snapshotCache) invalidate() {
 	c.mu.Lock()
 	c.value = nil
+	c.gen++
 	c.mu.Unlock()
 }
 

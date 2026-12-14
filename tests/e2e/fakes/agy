@@ -38,7 +38,13 @@
 # the answer canceled, HALT the same before any answer, which leaves no step
 # in the transcript, ASK runs `make all` behind agy's approval question and
 # says APPROVED for the next line, QUESTION puts ask_question to its person and
-# says CHOSE with the next line. /rename <name> retitles the conversation and
+# says CHOSE with the next line. BACKGROUND runs `make test` as a command agy
+# moved to the background: the turn ends idle while the index stays
+# not fully idle, says BACKGROUND, and the next line is the command's report,
+# which wakes the model, says REPORTED and ends the turn for good. LAG ends
+# the turn idle while the index still reads running, sleeps past one inbox
+# pass and then clears the index, saying LAGGED.
+# /rename <name> retitles the conversation and
 # says RENAMED, CONFIG lists what ~/.gemini/config holds. /clear, once there is
 # a conversation, lets go of its lock and starts a new one at once, database
 # and index row included, and says CLEARED with the new id, like agy 1.5.30.
@@ -188,6 +194,15 @@ class Conversation:
         with open(LAST, "w") as f:
             json.dump(last, f)
 
+    def transcript(self):
+        return os.path.join(APP, "brain", self.id, ".system_generated", "logs", "transcript_full.jsonl")
+
+    def next_index(self):
+        if not os.path.exists(self.transcript()):
+            return 0
+        with open(self.transcript()) as f:
+            return sum(1 for _ in f)
+
     def step(self, kind, content, status="DONE", tools=None, model=None):
         db = sqlite3.connect(database(self.id))
         try:
@@ -195,13 +210,10 @@ class Conversation:
             db.commit()
         finally:
             db.close()
-        transcript = os.path.join(APP, "brain", self.id, ".system_generated", "logs", "transcript_full.jsonl")
-        index = 0
-        if os.path.exists(transcript):
-            with open(transcript) as f:
-                index = sum(1 for _ in f)
-        line = {"step_index": index, "source": "USER_EXPLICIT" if kind == "USER_INPUT" else "MODEL",
-                "type": kind, "status": status, "created_at": seconds()}
+        transcript = self.transcript()
+        index = self.next_index()
+        source = {"USER_INPUT": "USER_EXPLICIT", "SYSTEM_MESSAGE": "SYSTEM"}.get(kind, "MODEL")
+        line = {"step_index": index, "source": source, "type": kind, "status": status, "created_at": seconds()}
         if kind == "USER_INPUT":
             line["content"] = ("<USER_REQUEST>\n" + content + "\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n"
                                "The current local time is: " + seconds() + ".\n</ADDITIONAL_METADATA>")
@@ -216,9 +228,10 @@ class Conversation:
         with summaries() as db:
             db.execute("UPDATE conversation_summaries SET last_modified_time = ? WHERE conversation_id = ?", (stamp(), self.id))
 
-    def run(self, status):
+    def run(self, status, waiting=False):
+        busy = status == "CASCADE_RUN_STATUS_RUNNING" or waiting
         with summaries() as db:
-            db.execute("UPDATE conversation_summaries SET status = ? WHERE conversation_id = ?", (status, self.id))
+            db.execute("UPDATE conversation_summaries SET status = ?, not_fully_idle = ? WHERE conversation_id = ?", (status, busy, self.id))
 
     def title(self, name):
         with summaries() as db:
@@ -290,6 +303,31 @@ def message(conversation, text):
         conversation.status("working")
         conversation.step("GENERIC", "A1: " + choice)
         conversation.step("PLANNER_RESPONSE", "chosen")
+    elif text == "BACKGROUND":
+        conversation.step("PLANNER_RESPONSE", "", tools=[{"name": "run_command", "args": {"CommandLine": "make test", "WaitMsBeforeAsync": 10000}}])
+        task = conversation.id + "/task-" + str(conversation.next_index())
+        conversation.step("GENERIC", "Tool is running as a background task with task id: " + task + "\nTask Description: make test", status="RUNNING")
+        conversation.status("working")
+        conversation.step("PLANNER_RESPONSE", "Waiting for make test.")
+        conversation.run("CASCADE_RUN_STATUS_IDLE", waiting=True)
+        conversation.idle()
+        say("BACKGROUND")
+        sys.stdin.readline()
+        conversation.status("idle")
+        conversation.step("SYSTEM_MESSAGE", "<SYSTEM_MESSAGE>\n[Message] timestamp=" + seconds() + " sender=" + task +
+                          " priority=MESSAGE_PRIORITY_HIGH content=Task id \"" + task + "\" finished with result:\nCommand exited with code 0.\n</SYSTEM_MESSAGE>")
+        conversation.status("working")
+        conversation.run("CASCADE_RUN_STATUS_RUNNING")
+        conversation.step("PLANNER_RESPONSE", "The tests pass.")
+        say("REPORTED")
+    elif text == "LAG":
+        conversation.step("PLANNER_RESPONSE", "lagged")
+        conversation.idle()
+        say("LAGGING")
+        time.sleep(1.5)
+        conversation.run("CASCADE_RUN_STATUS_IDLE")
+        say("LAGGED")
+        return
     else:
         conversation.step("PLANNER_RESPONSE", "pong")
         say("ANSWER pong")

@@ -20,7 +20,8 @@ import (
 // step once the step is done or canceled: the person's message (USER_INPUT,
 // its words between <USER_REQUEST> tags), the model's answer
 // (PLANNER_RESPONSE, its text and the tool calls it makes), a tool's result
-// and notes of agy's own. An answer without a tool call ends the turn, a
+// and the reports of work a turn left in the background (SYSTEM_MESSAGE),
+// which wake the model. An answer without a tool call ends the turn, a
 // canceled one carries the status CANCELED, Escape and Ctrl+C alike.
 // created_at is when a step began, in whole seconds. transcript.jsonl beside
 // it cuts long texts, the full one keeps them. All verified on 1.5.30.
@@ -31,6 +32,7 @@ const (
 	transcriptTailBytes = 512 << 10
 	stepUser            = "USER_INPUT"
 	stepAnswer          = "PLANNER_RESPONSE"
+	stepReport          = "SYSTEM_MESSAGE"
 	statusCanceled      = "CANCELED"
 	statusError         = "ERROR"
 	questionTool        = "ask_question"
@@ -151,7 +153,9 @@ const indexGrace = 2 * time.Second
 
 // SessionActivity reports what a conversation last said and whether its turn
 // is over, read from the end of its transcript. A turn canceled before its
-// answer began leaves no step there, only agy's index says it is over.
+// answer began leaves no step there, only agy's index says it is over. A turn
+// that ended while work it left in the background runs is not over either,
+// agy's index says so once it caught up with the turn's end.
 func (p *Coder) SessionActivity(sessionID string, entries, budget int) (coder.Activity, error) {
 	path, err := transcriptPath(p.sessions.root, sessionID)
 	if err != nil {
@@ -163,20 +167,32 @@ func (p *Coder) SessionActivity(sessionID string, entries, budget int) (coder.Ac
 	}
 	defer done()
 	activity, err := readActivity(reader, entries, budget)
-	if err != nil || activity.Finished || activity.Empty {
+	if err != nil || activity.Empty {
 		return activity, err
 	}
-	if p.sessions.readSummaries()[strings.TrimSpace(sessionID)].idle && p.sessions.now().Sub(activity.LastMessageAt) > indexGrace {
-		activity.Finished, activity.InToolCall = true, false
+	index := p.sessions.readSummaries()[strings.TrimSpace(sessionID)]
+	if index.idle {
+		if index.pending {
+			activity.Finished, activity.InToolCall = false, false
+		} else if !activity.Finished && p.sessions.now().Sub(activity.LastMessageAt) > indexGrace {
+			activity.Finished, activity.InToolCall = true, false
+		}
 	}
 	return activity, nil
 }
 
+// TurnWaiting reports whether agy's index still marks the conversation not
+// fully idle, either because the index has not caught up with the turn's end
+// yet or because background work still runs after it.
+func (p *Coder) TurnWaiting(sessionID string) bool {
+	return p.sessions.readSummaries()[strings.TrimSpace(sessionID)].pending
+}
+
 // readActivity renders the steps, keeping the last entries lines and spending
 // at most budget runes, see coder.ActivityBounds. A turn is open from the
-// person's message until an answer without a tool call or a step that was
-// canceled or failed. A call is open until the next step, the tool's result.
-// agy's own notes in between change nothing.
+// person's message or a report that wakes the model until an answer without a
+// tool call or a step that was canceled or failed. A call is open until the
+// next step, the tool's result.
 func readActivity(reader *bufio.Reader, entries, budget int) (coder.Activity, error) {
 	keep, line := coder.ActivityBounds(entries, budget)
 	var lines, tools []string
@@ -201,6 +217,8 @@ func readActivity(reader *bufio.Reader, entries, budget int) (coder.Activity, er
 			if text := s.words(); text != "" {
 				say("user: " + coder.OneLine(text))
 			}
+			finished, inTool = false, false
+		case stepReport:
 			finished, inTool = false, false
 		case stepAnswer:
 			if text := strings.TrimSpace(s.Content); text != "" {

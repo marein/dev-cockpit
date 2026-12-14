@@ -26,10 +26,13 @@ import (
 // or with a /rename before it, together with a row in its index beside it,
 // conversation_summaries.db: the title, a preview, the workspace as
 // workspace_uris (["file:///path"]) and parent_conversation_id, set for a
-// subagent's conversation, and status, CASCADE_RUN_STATUS_RUNNING while a
-// turn runs or waits on an approval and CASCADE_RUN_STATUS_IDLE once it is
-// over, also after a cancel the transcript has no step for (all verified on
-// 1.5.30). The index is read strictly read only, see coder.SQLiteQuery.
+// subagent's conversation, status, CASCADE_RUN_STATUS_RUNNING while a turn
+// runs or waits on an approval and CASCADE_RUN_STATUS_IDLE once it is over,
+// also after a cancel the transcript has no step for, and not_fully_idle, set
+// while a turn runs and, once it is over, while work it left in the
+// background runs. A daemon, a killed subagent and a command killed from
+// outside leave it clear, and a fresh start of agy resets it (all verified
+// on 1.5.30). The index is read strictly read only, see coder.SQLiteQuery.
 // Where it has no row, cache/last_conversations.json, which maps a workspace
 // to its newest conversation for `agy -c`, names the workspace.
 
@@ -47,7 +50,7 @@ const (
 	deletePoll       = 250 * time.Millisecond
 )
 
-const summariesQuery = `SELECT conversation_id, title, preview, workspace_uris, parent_conversation_id, status FROM conversation_summaries`
+const summariesQuery = `SELECT conversation_id, title, preview, workspace_uris, parent_conversation_id, status, not_fully_idle != 0 AS pending FROM conversation_summaries`
 
 const runIdle = "CASCADE_RUN_STATUS_IDLE"
 
@@ -64,6 +67,7 @@ type summaryRow struct {
 	WorkspaceURIs string `json:"workspace_uris"`
 	Parent        string `json:"parent_conversation_id"`
 	Status        string `json:"status"`
+	Pending       int    `json:"pending"`
 }
 
 type summary struct {
@@ -71,6 +75,7 @@ type summary struct {
 	workspace string
 	subagent  bool
 	idle      bool
+	pending   bool
 }
 
 type sessionRepository struct {
@@ -233,6 +238,7 @@ func (r *sessionRepository) readSummaries() map[string]summary {
 			workspace: firstWorkspace(row.WorkspaceURIs),
 			subagent:  strings.TrimSpace(row.Parent) != "",
 			idle:      strings.TrimSpace(row.Status) == runIdle,
+			pending:   row.Pending != 0,
 		}
 	}
 	r.summaries, r.summariesStamp = summaries, stamp

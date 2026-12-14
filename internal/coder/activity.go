@@ -116,6 +116,14 @@ type TurnSignaler interface {
 	TurnSignal(ev HookEvent) TurnSignal
 }
 
+// TurnWaiter is the optional capability of a coder whose CLI may report a
+// turn over while work it left in the background still runs, or before its
+// index caught up with the turn's end. While TurnWaiting holds, the inbox
+// holds a Stop until the index clears or a newer signal replaces it.
+type TurnWaiter interface {
+	TurnWaiting(sessionID string) bool
+}
+
 // InboxTurnSignal reads the inbox's own words for a coder that brings no
 // reading of its own: TurnStart, which the cockpit's opencode plugin drops
 // when a session turns busy, opens a turn, and Stop and Notification, the

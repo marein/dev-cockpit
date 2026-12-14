@@ -713,3 +713,51 @@ func TestUnreadFailedNamesTargetsWhoseUnreadNewsFailed(t *testing.T) {
 		t.Fatalf("want only the unread failure, got %v", failed)
 	}
 }
+
+func TestInboxGateHoldsDropsAndDelivers(t *testing.T) {
+	dir := t.TempDir()
+	s := testService(t)
+	var hooks, rings []string
+	s.SetHook(func(target string, ev HookEvent) { hooks = append(hooks, target+" "+ev.Name) })
+	s.SetSignal(func(target string) { rings = append(rings, target) })
+	hold := true
+	s.SetInboxGate(func(coderID, targetID string, ev HookEvent, superseded bool) InboxAction {
+		if ev.Name != "Stop" {
+			return InboxDeliver
+		}
+		if superseded {
+			return InboxDrop
+		}
+		if hold {
+			return InboxHold
+		}
+		return InboxDeliver
+	})
+	write := func(name, target, hook string) {
+		t.Helper()
+		body := `{"terminal":"` + target + `","event":{"session_id":"` + target + `","hook_event_name":"` + hook + `"}}`
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("100.json", "a", "TurnStart")
+	write("101.json", "a", "Stop")
+	write("102.json", "b", "Stop")
+	s.DrainInbox(dir, "antigravity")
+	if len(hooks) != 1 || hooks[0] != "a TurnStart" || len(rings) != 0 {
+		t.Fatalf("held pass: hooks %v rings %v", hooks, rings)
+	}
+	write("200.json", "a", "TurnStart")
+	s.DrainInbox(dir, "antigravity")
+	if len(hooks) != 2 || hooks[1] != "a TurnStart" || len(rings) != 0 {
+		t.Fatalf("superseded pass: hooks %v rings %v", hooks, rings)
+	}
+	hold = false
+	s.DrainInbox(dir, "antigravity")
+	if len(hooks) != 3 || hooks[2] != "b Stop" || len(rings) != 1 || rings[0] != "b" {
+		t.Fatalf("release pass: hooks %v rings %v", hooks, rings)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("inbox left %v", entries)
+	}
+}
