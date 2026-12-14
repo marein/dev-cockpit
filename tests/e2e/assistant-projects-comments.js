@@ -110,7 +110,7 @@ const view = (p) => p.evaluate((pane) => {
     unpublished: text(root?.querySelector("[data-assistant-project-unpublished-box]")),
     threads: [...(root?.querySelectorAll("[data-assistant-project-threads-open] [data-line-thread]") || [])].map(thread),
     resolved: [...(root?.querySelectorAll("[data-assistant-project-threads-resolved] [data-line-thread]") || [])].map(thread),
-    controls: root ? [...root.querySelectorAll("button, form, textarea, input")].filter((el) => !el.matches("[data-assistant-project-back], [data-assistant-project-switch], [data-assistant-project-resolved-toggle], [data-assistant-changed-toggle], [data-assistant-changed-more], [data-assistant-changes-older]")).length : 0,
+    controls: root ? [...root.querySelectorAll("button, form, textarea, input")].filter((el) => !el.matches("[data-assistant-project-back], [data-assistant-project-switch], [data-assistant-project-resolved-toggle], [data-assistant-changed-toggle], [data-assistant-changes-older], [data-assistant-changes-filter], [data-assistant-changes-filter-clear], [data-assistant-changes-group], [data-editor-commit-fold], [data-editor-commit-show-more]")).length : 0,
     field: shown(input),
     fieldValue: input ? input.value : null,
     fieldInvalid: !!input?.classList.contains("is-invalid") && shown(field.querySelector(".invalid-feedback")),

@@ -11,6 +11,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/clirun"
 	"github.com/marein/dev-cockpit/internal/coder"
+	coderantigravity "github.com/marein/dev-cockpit/internal/coder/antigravity"
 	coderclaude "github.com/marein/dev-cockpit/internal/coder/claude"
 	codercodex "github.com/marein/dev-cockpit/internal/coder/codex"
 	codercopilot "github.com/marein/dev-cockpit/internal/coder/copilot"
@@ -69,6 +70,7 @@ func knownCoders(stateDir string, store *settings.Store, launcher *ollama.Client
 		coderclaude.New(stateDir, notify.InboxDir(stateDir, "claude"), store, launcher),
 		coderopencode.New(notify.InboxDir(stateDir, "opencode"), store),
 		codercodex.New(store),
+		coderantigravity.New(stateDir, store),
 	}
 }
 

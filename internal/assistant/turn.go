@@ -86,9 +86,12 @@ func (s *Service) launchAndFollow(a *activeRun, runner Runner, req TurnRequest) 
 		// The placeholder becomes the failed turn, in the same shape as any
 		// other failure, so the page offers the same retry.
 		close(a.done)
-		if a.rec.Kind == RunCompact {
+		switch {
+		case a.rec.Kind == RunCompact && errors.Is(err, ErrNothingToCompact):
+			s.settleCompact(a, "", &CompactReport{Outcome: CompactNothing}, nil, nil)
+		case a.rec.Kind == RunCompact:
 			s.settleCompact(a, "", nil, nil, err)
-		} else {
+		default:
 			s.settleChat(a, "", nil, err)
 		}
 		return

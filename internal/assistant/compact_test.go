@@ -235,6 +235,26 @@ func TestACompactionWritesHowItWent(t *testing.T) {
 
 var errFinish = errors.New("The coder could not finish this answer.")
 
+// A coder that can tell from its session that there is nothing to compact
+// starts no process, and the line says so like a coder that ran and said it.
+func TestACompactionTheCoderKnowsIsEmptyRunsNothing(t *testing.T) {
+	runner := compactingRunner(compactReport(CompactApplied, ""))
+	runner.compactErr = ErrNothingToCompact
+	svc, _, _ := newTestService(t, runner)
+	c := withAnswer(t, svc)
+	before := len(svc.runs.List())
+	line := compacted(t, svc, c.ID)
+	if line.State != StateComplete || line.Compact == nil || line.Compact.Outcome != CompactNothing || line.Error != "" {
+		t.Fatalf("the line reads state %s, compact %+v, error %q", line.State, line.Compact, line.Error)
+	}
+	if len(runner.compactions) != 1 || len(svc.runs.List()) != before {
+		t.Fatalf("compactions %d, runs %d before %d", len(runner.compactions), len(svc.runs.List()), before)
+	}
+	if got, _ := svc.Send(c.ID, "after", nil); got.MessageID == "" {
+		t.Fatal("the next message did not go out")
+	}
+}
+
 func TestAStoppedCompactionSaysSo(t *testing.T) {
 	runner := compactingRunner()
 	svc, _, _ := newTestService(t, runner)
@@ -314,6 +334,37 @@ func TestTheGaugeAfterACompaction(t *testing.T) {
 	compacted(t, svc, c.ID)
 	if got := context(); got.Pending || got.Percent() != 20 {
 		t.Fatalf("the compaction's own reading did not land: %+v", got)
+	}
+}
+
+// A reading whose window neither the coder nor the table knows never showed a
+// fill, and no answer after a compaction will show one. So the compaction
+// leaves it as it was: not pending, on the page and in the stored reading.
+func TestACompactionLeavesAReadingWithoutAWindowAlone(t *testing.T) {
+	runner := &fakeRunner{exists: true}
+	runner.answer = func(req TurnRequest) []Event {
+		if req.Prompt == fakeCompactPrompt {
+			return []Event{compactReport(CompactApplied, "")}
+		}
+		return []Event{{Kind: EventDelta, Text: "words"}, {Kind: EventUsage, Usage: &ContextUsage{Model: "no-window", Tokens: 18_252}}}
+	}
+	svc, _, _ := newTestService(t, runner)
+	c := withAnswer(t, svc)
+	if ContextWindow(c.CoderID, "no-window", "") != 0 {
+		t.Fatal("the table knows the model this test needs unknown")
+	}
+	frames := collectFrames(svc, c.ID)
+	if line := compacted(t, svc, c.ID); line.Compact == nil || line.Compact.Outcome != CompactApplied {
+		t.Fatalf("the compaction did not apply: %+v", line.Compact)
+	}
+	got, _ := svc.Get(c.ID)
+	if got.Context == nil || got.Context.Pending || got.Context.PercentIn(got.CoderID) != 0 {
+		t.Fatalf("a compaction marked a reading without a window: %+v", got.Context)
+	}
+	for _, f := range frames.stop() {
+		if f.ContextPending {
+			t.Fatalf("the end frame promised a reading: %+v", f)
+		}
 	}
 }
 

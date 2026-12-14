@@ -142,12 +142,24 @@ func (s *Server) redirectLegacyCoderPath(c *gin.Context) {
 }
 
 // resolveRunning finds the coder owning the live session with the given
-// identifier. On a miss it keeps the most specific error: any validation or
-// refusal error wins over plain "no active session".
+// identifier, also under an address it had before (coder.Manager.Addressed).
+// On a miss it keeps the most specific error: any validation or refusal error
+// wins over plain "no active session".
 func (s *Server) resolveRunning(rawID string) (*coder.Manager, coder.Running, error) {
+	return s.resolveIn(rawID, (*coder.Manager).ResolveRunning)
+}
+
+// resolveRunningSession is resolveRunning for an action on a session: an
+// address that names a stored session of its own is that session, never the
+// coder that carried it before (coder.Manager.ResolveRunningSession).
+func (s *Server) resolveRunningSession(rawID string) (*coder.Manager, coder.Running, error) {
+	return s.resolveIn(rawID, (*coder.Manager).ResolveRunningSession)
+}
+
+func (s *Server) resolveIn(rawID string, resolve func(*coder.Manager, string) (coder.Running, error)) (*coder.Manager, coder.Running, error) {
 	var firstErr error
 	for i := range s.coders {
-		r, err := s.coders[i].ResolveRunning(rawID)
+		r, err := resolve(s.coders[i], rawID)
 		if err == nil {
 			return s.coders[i], r, nil
 		}
@@ -158,33 +170,49 @@ func (s *Server) resolveRunning(rawID string) (*coder.Manager, coder.Running, er
 	return nil, coder.Running{}, firstErr
 }
 
-// startedAs answers the id a running coder took since it was started under
-// key, once its record appeared late (coder.Manager.StartedAs). A page opened
-// before holds that key, so the coder's routes answer to it.
-func (s *Server) startedAs(key string) (string, bool) {
+// addressed answers the id of the running coder key was an address of
+// (coder.Manager.Addressed). A page opened before holds that address, so the
+// coder's terminal answers to it.
+func (s *Server) addressed(key string) (string, bool) {
+	return s.addressedBy(key, (*coder.Manager).Addressed)
+}
+
+func (s *Server) addressedBy(key string, address func(*coder.Manager, string) (coder.Running, bool)) (string, bool) {
 	for i := range s.coders {
-		if r, ok := s.coders[i].StartedAs(key); ok {
+		if r, ok := address(s.coders[i], key); ok {
 			return r.Identifier, true
 		}
 	}
 	return "", false
 }
 
-// coderID is the id a request names a coder by, the one it took since when
-// the request holds the key it was started under, see startedAs. A job or a
-// trigger keeps the id the coder's signals carry.
+// coderID is the id a request names a coder by, the one it runs now when the
+// request holds an address it had before, see addressed. A job or a trigger
+// keeps the id the coder's signals carry.
 func (s *Server) coderID(raw string) string {
 	id := strings.TrimSpace(raw)
-	if moved, ok := s.startedAs(id); ok {
+	if moved, ok := s.addressed(id); ok {
 		return moved
 	}
 	return id
 }
 
-// coderAddress serves a coder's routes under the id it took when the request
-// names the key it was started under, see startedAs.
+// coderAddress serves the routes of a coder's terminal under the id it runs
+// now when the request names an address it had before, see addressed.
 func (s *Server) coderAddress(c *gin.Context) {
-	if id, ok := s.startedAs(c.Param("id")); ok {
+	s.readdress(c, (*coder.Manager).Addressed)
+}
+
+// coderSessionAddress serves the routes that act on a session under the id
+// its coder runs now only for the key it was started under, which names no
+// session (coder.Manager.KeyedAs). Any other address is a session of its own
+// and stays one, so deleting a session a coder left never reaches the coder.
+func (s *Server) coderSessionAddress(c *gin.Context) {
+	s.readdress(c, (*coder.Manager).KeyedAs)
+}
+
+func (s *Server) readdress(c *gin.Context, address func(*coder.Manager, string) (coder.Running, bool)) {
+	if id, ok := s.addressedBy(c.Param("id"), address); ok {
 		for i := range c.Params {
 			if c.Params[i].Key == "id" {
 				c.Params[i].Value = id
@@ -194,11 +222,11 @@ func (s *Server) coderAddress(c *gin.Context) {
 	c.Next()
 }
 
-// coderPageAddress moves a coder's page from the key it was started under to
-// the id it took, see startedAs, so a reload stands at the address the coder
+// coderPageAddress moves a coder's page from an address it had before to the
+// id it runs now, see addressed, so a reload stands at the address the coder
 // keeps once it stops.
 func (s *Server) coderPageAddress(c *gin.Context) {
-	id, ok := s.startedAs(c.Param("id"))
+	id, ok := s.addressed(c.Param("id"))
 	if !ok {
 		c.Next()
 		return
@@ -230,7 +258,7 @@ func (s *Server) resolveResumable(rawID string) (*coder.Manager, coder.Session, 
 // coderForSession locates the coder responsible for a session id, live or
 // stored, for the session file endpoints.
 func (s *Server) coderForSession(rawID string) (*coder.Manager, error) {
-	co, _, errRun := s.resolveRunning(rawID)
+	co, _, errRun := s.resolveRunningSession(rawID)
 	if errRun == nil {
 		return co, nil
 	}

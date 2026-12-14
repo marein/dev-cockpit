@@ -59,11 +59,18 @@ func (s *Server) handleSettings(c *gin.Context) {
 }
 
 func (s *Server) handleSettingsGeneral(c *gin.Context) {
-	c.HTML(http.StatusOK, "settings_general.gohtml", render.SettingsGeneralData{
+	s.renderSettingsGeneral(c, http.StatusOK, s.settings.Get(restore.SettingKey) == "on",
+		s.settings.Get(shell.HistorySettingKey) == "on", assistantPaste.form(s.settings), coderPaste.form(s.settings))
+}
+
+func (s *Server) renderSettingsGeneral(c *gin.Context, code int, restoreOn, historyOn bool, assistantForm, coderForm render.PasteSetting) {
+	c.HTML(code, "settings_general.gohtml", render.SettingsGeneralData{
 		Page:           s.page(c, "Settings", "settings"),
 		SettingsNav:    s.settingsNav("general"),
-		RestoreEnabled: s.settings.Get(restore.SettingKey) == "on",
-		HistoryEnabled: s.settings.Get(shell.HistorySettingKey) == "on",
+		RestoreEnabled: restoreOn,
+		HistoryEnabled: historyOn,
+		PasteAssistant: assistantForm,
+		PasteCoder:     coderForm,
 	})
 }
 
@@ -144,8 +151,20 @@ func (s *Server) handleSettingsGeneralSave(c *gin.Context) {
 	}
 	switch c.PostForm("form") {
 	case "general":
+		assistantForm, assistantPosted := assistantPaste.posted(c, s.settings)
+		coderForm, coderPosted := coderPaste.posted(c, s.settings)
+		if assistantForm.Error != "" || coderForm.Error != "" {
+			s.renderSettingsGeneral(c, http.StatusUnprocessableEntity, onOff("restore") == "on", onOff("history") == "on", assistantForm, coderForm)
+			return
+		}
 		s.settings.Set(restore.SettingKey, onOff("restore"))
 		s.settings.Set(shell.HistorySettingKey, onOff("history"))
+		if assistantPosted {
+			assistantPaste.store(s.settings, assistantForm)
+		}
+		if coderPosted {
+			coderPaste.store(s.settings, coderForm)
+		}
 		s.redirectWithAnchoredFlash(c, "/settings/general", "settings-general", "Settings saved.", "")
 	case "shell-history":
 		s.settings.Set(shell.HistorySettingKey, onOff("history"))

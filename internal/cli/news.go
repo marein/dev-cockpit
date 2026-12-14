@@ -113,15 +113,15 @@ func notifyResolver(coders []*coder.Manager, shells *shell.Shells, conversations
 			}
 			// One bell for all of them. The name is what this assistant is
 			// called, cut to a label, and it opens the line below the title.
-			// The link is that assistant's page, and the fragment names the
-			// answer the page scrolls to. An assistant with nothing in it goes
+			// The link is that assistant's page on the answer, see
+			// assistantAnswerURL. An assistant with nothing in it goes
 			// through the same wording with an empty message, so there is one
 			// sentence for the branch and not two.
 			info.Name = assistantNewsName(entry)
 			info.URL = "/assistants/" + entry.ID
 			m, ok := conversations.LastAnswer(entry.ID)
 			if ok {
-				info.URL += "#message-" + m.ID
+				info.URL = assistantAnswerURL(entry.ID, m.ID)
 			}
 			info.Title, info.Detail, info.Failed = assistantNews(info.Name, m)
 			return info
@@ -172,6 +172,14 @@ func notifyResolver(coders []*coder.Manager, shells *shell.Shells, conversations
 		// either, and every surface falls back to "Something new in ...".
 		return info
 	}
+}
+
+// assistantAnswerURL is the address of an assistant's page on one of its
+// messages. The fragment never reaches the server, the query does: the page
+// comes rendered from that message on and stands on it from its first frame,
+// however far above the last messages it lies.
+func assistantAnswerURL(assistantID, messageID string) string {
+	return "/assistants/" + assistantID + "?from=" + url.QueryEscape(messageID) + "#message-" + url.PathEscape(messageID)
 }
 
 // Every notification this cockpit writes reads the same way: the title says

@@ -63,6 +63,12 @@ cannot show stays at that function, within the comment rule below.
   a folder of its own below the coder's (`claude/status-line`).
 - **User visible behavior is documented.** A changed route, control, key,
   setting or workflow updates `/docs` (`render/docs.go`) in one change.
+- **UI text is plain.** Text a person reads (page intros, labels, hints,
+  flashes, dialogs, `/docs`, notifications) is short, technically precise
+  and plain simple English, one fact per sentence. It says what a thing
+  does and never reads like AI written text: no filler, no hedging, no
+  flourish, no long chains of clauses restating what the reader already
+  sees. An intro is at most two short sentences, a hint a few words.
 - **No source file grows beyond 800 lines.** Split it by responsibility
   before new code goes in. Some files are already above, they do not grow
   further and get split when touched. The song file
@@ -252,7 +258,7 @@ The layers are listed top down, a layer imports only the layers below it.
    `web` (commit drafts, search drafts), new state goes into a service.
 3. **Domain Services**: One package per subject, `assistant`, `approval`,
    `coder` (one subpackage per coder CLI: `claude`, `copilot`,
-   `opencode`, `codex`), `shell`, `terminal`, `share`, `project`, `docker`, `git`,
+   `opencode`, `codex`, `antigravity`), `shell`, `terminal`, `share`, `project`, `docker`, `git`,
    `editorintelligence`, `voice`, `backup`, `notify`, `push`, `restore`,
    `linecomment` (the editor's line comments, a forge's review notes among
    them), `browser` (the picker, console catch and drawing the extension
@@ -336,8 +342,9 @@ templates plus ES modules.
   calls stands under `.Access.Base`, in scripts through `appPath`
   (`@dc/http`). A guest never reaches the session, the owner's state or
   news, and its `@dc/store` keys stand apart from the owner's. A guest's
-  assistant is the owner's bubbles (`chat_message.gohtml`) and stream
-  (`@dc/chat-stream`) under `dc-share-chat` between the owner's list column
+  assistant is the owner's bubbles (`chat_message.gohtml`), stream
+  (`@dc/chat-stream`) and bounded window of messages (`@dc/chat-earlier`,
+  its batches rendered by `guestChatViews`) under `dc-share-chat` between the owner's list column
   (`assistant_ctx.gohtml`) and aside (`assistant_aside.gohtml`),
   `dc-assistant` never runs for a guest. A guest's status line is the
   owner's (`shell_status.gohtml`) without the spend, the songs and the update
@@ -370,7 +377,9 @@ templates plus ES modules.
   code lives in `static/js/dc/` and is imported as `@dc/<name>` (toast,
   dialog, contextmenu, http, dom, events, ctx, store, filter, rowdrag,
   swipe, theme, etc.). A component imports `@dc/*`, from other
-  components only the exported helpers of `dc-form-modal` and `dc-time`.
+  components only the exported helpers of `dc-form-modal` and the
+  `dc-time` element. A time on a page is a `dc-time`, a relative one
+  moves on by itself.
   Behavior lives in elements and modules. There are no free page scripts
   and no window globals besides `window.pe` and `window.app`, config
   travels in attributes. Three inline scripts run before the modules load
@@ -381,10 +390,15 @@ templates plus ES modules.
 - **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
-  (`@dc/rowdrag`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
+  (`@dc/rowdrag`), one edit in place of a list's row that says a refusal at
+  its field (`@dc/row-edit`), one placement and hit marking of a popup over
+  a message box, the @ list's and the template picker's
+  (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
-  (`@dc/chat-follow` over `chat_end.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one tag filter over a project list (`@dc/tags`), one terminal
+  (`@dc/chat-follow` over `chat_end.gohtml`), one bounded window of a long
+  conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -433,7 +447,10 @@ templates plus ES modules.
   name what moved (`terminals`, `projects`, `docker`, `git`, etc.), never
   content. Each client pulls its own fragment or JSON and swaps it. It
   coalesces bursts behind one request in flight and keeps scroll, focus
-  and unfolded state. On every connect, the server sends a snapshot of
+  and unfolded state. Beside a long list the swapped element keeps its
+  place (`takeOver`, `@dc/dom`): Chromium styles every node under an
+  element again once a child is inserted or removed anywhere but at its
+  end. On every connect, the server sends a snapshot of
   all signals so a reconnect catches up. An element loads after its
   markup, so the stream can bring its signal before it listens: once it
   stands it asks `missedServerEvent(type)` and pulls once. A ping arrives
@@ -466,7 +483,12 @@ templates plus ES modules.
   its coder would ask about is an approval the turn waits for
   (`tool-approval-serve`, for a coder that asks through a hook
   `tool-approval-ask`, `approval.Service.Await`), with no note in the
-  thread. Jobs, triggers and approvals belong to one assistant.
+  thread. What the cockpit writes into a thread unasked starts folded or
+  unfolded as its kind's switch under Settings › Assistants › Thread says,
+  rendered so by the server for every surface that shows the thread. Jobs,
+  triggers and approvals belong to one assistant. The
+  message templates (`assistant/templates/`) are shared like the memory
+  but the user's alone: nothing of them reaches an instruction file.
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the
@@ -514,6 +536,23 @@ templates plus ES modules.
 - Runners drive throwaway instances with their own state directory,
   project and tmux server. Never attach to or act on a session a runner
   did not create, scope destructive selectors to the runner's own project.
+- Inside a cockpit terminal `$TMUX` is set, and tmux takes its server
+  from it, not from `TMUX_TMPDIR`. A bare `tmux kill-server` there, even
+  behind `TMUX_TMPDIR=`, ends the cockpit's own tmux server with every
+  coder and shell. End a throwaway tmux server only through its socket,
+  `env -u TMUX tmux -S <socket> kill-server`. Start a throwaway under
+  `env -u TMUX -u TMUX_PANE` with a short `TMUX_TMPDIR` that exists
+  before the start, a missing one falls back to the default server
+  without an error. A script's stop path follows the same rules.
+- Stop a process only by its PID, noted at its start or read from its
+  own port, after `ps -o args= -p <pid>` shows the exact path of your
+  own binary. Never kill by a pattern (`pkill -f`, `pgrep -f`,
+  `ps | grep`): `dev-cockpit serve` also matches the main instance and
+  the shell running the command, whose command line holds the pattern.
+  The parent of a pane's process is the tmux server, never kill it.
+- The main instance, its binary, its state directory and its tmux
+  server are off limits to runners, probes and cleanup. It restarts
+  only through the step in `AGENTS.local.md`.
 - A check reads real visibility (computed style, box), never the
   `hidden` attribute alone. Check that things disappear, not only that
   they appear. Keep a runner in sync with the feature it covers.

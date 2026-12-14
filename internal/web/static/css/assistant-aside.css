@@ -22,3 +22,16 @@
 @keyframes dc-aside-waited {
   to { opacity: 0; display: none; }
 }
+/* The box the lists of Changes scroll in while a batch put back grows
+   (@dc/assistant-changes). */
+.dc-changes-growing {
+  overflow-anchor: none;
+}
+/* A file row of Changes marked by the keyboard walk (@dc/editor-changes),
+   the way the editor marks its change rows. */
+.dc-changes-file:focus {
+  outline: none;
+}
+.dc-changes-file.active > [data-assistant-changed-toggle] {
+  background: var(--tblr-active-bg);
+}

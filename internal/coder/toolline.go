@@ -9,11 +9,11 @@ import (
 )
 
 // A tool call in the copy view is one line that names the tool and what it was
-// about. The three coders call their tools by different names and spell the
+// about. The coders call their tools by different names and spell the
 // arguments differently, claude's Bash takes a command, copilot's view a
-// path, opencode's read a filePath, so the one table below knows every
-// spelling and each coder hands over the name and the arguments as its
-// record has them.
+// path, opencode's read a filePath, agy's run_command a CommandLine, so the
+// one table below knows every spelling and each coder hands over the name and
+// the arguments as its record has them.
 
 // toolLineFields is the input field that says what a call of the tool is
 // about, keyed by the tool's name in lower case. An empty field stands for
@@ -22,6 +22,7 @@ import (
 var toolLineFields = map[string]string{
 	"bash":          "command",
 	"shell":         "command",
+	"run_command":   "CommandLine",
 	"read":          "",
 	"view":          "path",
 	"edit":          "",

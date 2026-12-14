@@ -2,6 +2,11 @@ package git
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -38,13 +43,107 @@ func TestSinceComparesTheSplitWithTheWorkingCopy(t *testing.T) {
 	}
 }
 
-func TestSinceOnMainMeasuresFromTheLastTag(t *testing.T) {
+func TestSinceOfAStaleLocalMainCountsWhatGitCountsFromTheRemotes(t *testing.T) {
+	work, _ := staleMain(t, "main")
+	writeAt(t, work, "f.txt", "f\ng\n")
+	writeAt(t, work, "loose.txt", "u\nv\nw\n")
+
+	got, err := New(work).Since(context.Background())
+	if err != nil {
+		t.Fatalf("since: %v", err)
+	}
+	base := gitOut(t, work, "merge-base", "origin/main", "HEAD")
+	commits, _ := strconv.Atoi(gitOut(t, work, "rev-list", "--count", base+"..HEAD"))
+	if got.From.Name != "origin/main" || got.Base != base || got.Base != got.From.SHA || got.Commits != commits || commits != 1 {
+		t.Fatalf("the base is the remote's main, the counts git's: %d commits, %+v", commits, got)
+	}
+	changed, added, removed := 0, 0, 0
+	for _, line := range strings.Split(gitOut(t, work, "diff", "--numstat", base), "\n") {
+		var a, r int
+		var path string
+		if _, err := fmt.Sscanf(line, "%d\t%d\t%s", &a, &r, &path); err != nil {
+			t.Fatalf("numstat %q: %v", line, err)
+		}
+		changed, added, removed = changed+1, added+a, removed+r
+	}
+	if untracked := gitOut(t, work, "ls-files", "--others", "--exclude-standard"); untracked != "loose.txt" {
+		t.Fatalf("one untracked file: %q", untracked)
+	}
+	changed, added = changed+1, added+3
+	if got.Changed != changed || got.Added != added || got.Removed != removed || changed != 2 {
+		t.Fatalf("git counts %d files +%d -%d: %+v", changed, added, removed, got)
+	}
+}
+
+func TestSinceOfABranchMeasuredAgainstDevelopCountsWhatGitCountsFromOrigins(t *testing.T) {
+	work, _ := staleDevelop(t)
+	writeAt(t, work, "f.txt", "f\ng\n")
+	repo := New(work)
+	for _, r := range []*Repo{repo.MergingInto("feature", "develop"), repo.MainNamed("feature", "develop")} {
+		got, err := r.Since(context.Background())
+		if err != nil {
+			t.Fatalf("since: %v", err)
+		}
+		base := gitOut(t, work, "merge-base", "origin/develop", "HEAD")
+		commits, _ := strconv.Atoi(gitOut(t, work, "rev-list", "--count", base+"..HEAD"))
+		shortstat := gitOut(t, work, "diff", "--shortstat", base)
+		if got.From.Name != "origin/develop" || got.Base != base || got.Commits != commits || commits != 1 {
+			t.Fatalf("the base is origin's develop, the count git's: %d commits, %+v", commits, got)
+		}
+		if want := fmt.Sprintf("%d file changed, %d insertions(+)", got.Changed, got.Added); shortstat != want || got.Removed != 0 {
+			t.Fatalf("git counts %q: %+v", shortstat, got)
+		}
+	}
+}
+
+func TestSinceOnMainWithoutAnUpstreamMeasuresFromTheLastTag(t *testing.T) {
 	dir := t.TempDir()
 	compareRepo(t, dir)
 
 	got, err := New(dir).Since(context.Background())
 	if err != nil || got.From.Name != "v1" || got.To.Name != "main" || got.Base != got.From.SHA || got.Commits != 1 || got.Changed != 2 {
 		t.Fatalf("main since its tag: %v %+v", err, got)
+	}
+}
+
+// On main Since counts what its upstream lacks: behind it only the working
+// copy, never the commits others pushed, in sync and clean nothing, ahead the
+// unpushed commits and the working copy, also once the upstream moved on.
+func TestSinceOnMainCountsWhatItsUpstreamLacks(t *testing.T) {
+	work, other := staleMain(t, "main")
+	repo := New(work)
+	ctx := context.Background()
+	runGit(t, work, "switch", "-q", "main")
+	writeAt(t, work, "loose.txt", "u\nv\n")
+	got, err := repo.Since(ctx)
+	if err != nil || got.From.Name != "origin/main" || got.Base != gitOut(t, work, "rev-parse", "main") || got.Commits != 0 || got.Changed != 1 || got.Files[0].Path != "loose.txt" {
+		t.Fatalf("behind its upstream, the working copy alone: %v %+v", err, got)
+	}
+
+	if err := os.Remove(filepath.Join(work, "loose.txt")); err != nil {
+		t.Fatal(err)
+	}
+	runGit(t, work, "merge", "-q", "--ff-only", "origin/main")
+	got, err = repo.Since(ctx)
+	if err != nil || got.From.Name != "origin/main" || got.Base != got.To.SHA || got.Commits != 0 || got.Changed != 0 || got.Added != 0 || got.Removed != 0 {
+		t.Fatalf("in sync and clean, nothing: %v %+v", err, got)
+	}
+
+	writeAt(t, work, "e.txt", "e\n")
+	runGit(t, work, "add", "-A")
+	runGit(t, work, "commit", "-qm", "e")
+	writeAt(t, work, "loose.txt", "u\nv\n")
+	for _, moved := range []bool{false, true} {
+		if moved {
+			pushOne(t, other, "main", "g.txt")
+			runGit(t, work, "fetch", "-q", "origin")
+		}
+		got, err = repo.Since(ctx)
+		unpushed, _ := strconv.Atoi(gitOut(t, work, "rev-list", "--count", "origin/main..HEAD"))
+		byPath := changesByPath(got.Files)
+		if err != nil || got.Commits != unpushed || unpushed != 1 || got.Changed != 2 || got.Added != 3 || byPath["e.txt"].Status != "A" || byPath["loose.txt"].Status != "?" {
+			t.Fatalf("the unpushed commit and the working copy, upstream moved on %v: %v %+v", moved, err, got)
+		}
 	}
 }
 

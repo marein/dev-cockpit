@@ -1,6 +1,9 @@
 package assistant
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // TurnRequest is one prompt handed to a provider CLI.
 type TurnRequest struct {
@@ -164,6 +167,12 @@ type WorkdirTruster interface {
 // Compactor is the optional capability of a runner whose CLI compacts the
 // session it drives. CompactCommand builds that process the way Command builds
 // a turn, req carries no prompt, and the runner's own Parse reads its output.
+// A runner that can tell ahead from the session that there is nothing to
+// compact answers ErrNothingToCompact, and no process starts.
 type Compactor interface {
 	CompactCommand(req TurnRequest) (Command, error)
 }
+
+// ErrNothingToCompact is a Compactor's answer for a session that holds
+// nothing to compact.
+var ErrNothingToCompact = errors.New("nothing to compact")

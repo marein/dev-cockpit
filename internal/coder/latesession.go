@@ -4,7 +4,9 @@ import (
 	"log"
 	"slices"
 	"strconv"
+	"strings"
 
+	"github.com/marein/dev-cockpit/internal/terminal"
 	"github.com/marein/dev-cockpit/internal/tmux"
 )
 
@@ -18,6 +20,22 @@ import (
 // it for a pane that has no record under its own name.
 type LateSessionRecords interface {
 	ProcessSession(pid int) (string, bool)
+}
+
+// SwitchingSessionRecords is the optional capability of a LateSessionRecords
+// repository whose CLI switches its running process to another session, a
+// new one or one it had before, while the pane stays. The pane's name may
+// then be a record the process left, so every snapshot asks the process tie
+// for every pane of the coder, and the record the process holds wins over
+// the pane's name.
+type SwitchingSessionRecords interface {
+	LateSessionRecords
+	SwitchesSessions() bool
+}
+
+func switchesSessions(prov Coder) bool {
+	switching, ok := prov.SessionRepository().(SwitchingSessionRecords)
+	return ok && switching.SwitchesSessions()
 }
 
 // SessionNamer is the optional capability of a repository to write a name
@@ -108,34 +126,76 @@ func (s *Manager) nameLateSessions(panes []tmux.Pane, running []Running) {
 	}
 }
 
-// StartedAs answers the running coder that was started under key and took
-// the id of its record since, see LateSessionRecords. The key is the address
-// a page opened before still holds, so every route of a coder answers to it.
-func (s *Manager) StartedAs(key string) (Running, bool) {
-	return startedAs(s.Snapshot().Running, key)
+// Addressed answers the running coder id was an address of: the name of its
+// pane, the key it was started under or the session it was started or
+// resumed with, or a session its process held before, see
+// SwitchingSessionRecords. A page opened before still holds that address, so
+// the coder's terminal answers to it. A session that runs is no address of
+// another coder: resumed beside the coder that left it, it is a coder of its
+// own.
+func (s *Manager) Addressed(id string) (Running, bool) {
+	return addressed(s.Snapshot(), id)
 }
 
-func startedAs(running []Running, key string) (Running, bool) {
-	for _, r := range running {
-		if r.TmuxSession == key && r.Identifier != key {
-			return r, true
+// KeyedAs is Addressed for an action on a session: it answers only for a key
+// that names no stored session, the one a coder was started under before its
+// record appeared. Any other address is a session of its own, which a stop,
+// a rename or a delete acts on and never on the running coder.
+func (s *Manager) KeyedAs(id string) (Running, bool) {
+	return keyed(s.Snapshot(), id)
+}
+
+// addressed prefers the pane named id over one that only carried it: the
+// streams of a terminal are keyed by its pane's name, so input under id
+// reaches that pane whatever the lookup says.
+func addressed(snap Snapshot, id string) (Running, bool) {
+	var held Running
+	found := false
+	for _, r := range snap.Running {
+		switch {
+		case r.Identifier == id:
+			return Running{}, false
+		case r.TmuxSession == id:
+			held, found = r, true
+		case !found && slices.Contains(r.Carried, id):
+			held, found = r, true
 		}
 	}
-	return Running{}, false
+	return held, found
 }
 
-// StartKeys answers, for the running coders among ids that took the id of
-// their record since, the key each was started under, mapped to that id. A
-// page opened before still holds the key, see StartedAs.
+func keyed(snap Snapshot, id string) (Running, bool) {
+	if slices.ContainsFunc(snap.Resumable, func(stored Session) bool { return stored.SessionID == id }) {
+		return Running{}, false
+	}
+	return addressed(snap, id)
+}
+
+// addresses are the ids a page may hold for the coder: the name of its pane
+// and every session it was listed under.
+func (r Running) addresses() []string {
+	return append([]string{r.TmuxSession}, r.Carried...)
+}
+
+// StartKeys answers, for the running coders among ids, every other address
+// each was reached under, mapped to its id. A page opened before still holds
+// such an address, see Addressed, and only one that Addressed leads to the
+// coder is named for it.
 func (s *Manager) StartKeys(ids []string) map[string]string {
 	return startKeys(s.Snapshot().Running, ids)
 }
 
 func startKeys(running []Running, ids []string) map[string]string {
+	snap := Snapshot{Running: running}
 	keys := map[string]string{}
 	for _, r := range running {
-		if r.TmuxSession != r.Identifier && slices.Contains(ids, r.Identifier) {
-			keys[r.TmuxSession] = r.Identifier
+		if !slices.Contains(ids, r.Identifier) {
+			continue
+		}
+		for _, address := range r.addresses() {
+			if held, ok := addressed(snap, address); ok && held.TmuxSession == r.TmuxSession {
+				keys[address] = r.Identifier
+			}
 		}
 	}
 	return keys
@@ -156,48 +216,110 @@ func movedPanes(before map[string]string, running map[string]Running) ([]Running
 }
 
 // OnMoved hands fn every session whose record appeared late, see
-// LateSessionRecords, once its pane is tied to that record: from is the key
-// the pane keeps, to the record's id, which its signals carry from then on
-// and its resume comes back under. Whatever was arranged under the key
-// follows it there, before any snapshot names the new id, so fn runs inside
-// the snapshot and must not ask this manager anything.
+// LateSessionRecords, once its pane is tied to that record: from is the id
+// the pane was announced under before, the key it keeps at first, to the
+// record's id, which its signals carry from then on and its resume comes
+// back under. A pane whose process switched sessions moves again, see
+// SwitchingSessionRecords. Whatever was arranged under the old id follows
+// it there, before any snapshot names the new id, so fn runs inside the
+// snapshot and must not ask this manager anything.
 func (s *Manager) OnMoved(fn func(from, to string)) {
 	s.movesMu.Lock()
 	s.moved = fn
 	s.movesMu.Unlock()
 }
 
-func (s *Manager) announceMoves(running []Running) {
+func (s *Manager) announceMoves(running []Running) []lateMove {
 	if _, ok := s.coder.SessionRepository().(LateSessionRecords); !ok {
-		return
+		return nil
 	}
 	s.movesMu.Lock()
 	defer s.movesMu.Unlock()
-	if s.moved == nil {
-		return
+	var moves []lateMove
+	moves, s.moves = lateMoves(s.moves, running)
+	if s.moved != nil {
+		for _, m := range moves {
+			s.moved(m.from, m.to)
+		}
 	}
-	var moved []Running
-	moved, s.moves = lateMoves(s.moves, running)
-	for _, r := range moved {
-		s.moved(r.TmuxSession, r.Identifier)
+	return moves
+}
+
+type lateMove struct {
+	pane, from, to string
+	carried        []string
+}
+
+// lateMoves answers the panes whose session is another one than announced,
+// each from the id announced before, and what is announced after them. A
+// pane this process has not announced yet moves from the last session the
+// pane carries, else from its own name, so a restart in between still moves
+// what was arranged under the id before, and one whose process went back to
+// the session it is named after moves back.
+func lateMoves(announced map[string]string, running []Running) ([]lateMove, map[string]string) {
+	next := make(map[string]string, len(running))
+	var moves []lateMove
+	for _, r := range running {
+		next[r.TmuxSession] = r.Identifier
+		from, ok := announced[r.TmuxSession]
+		if !ok {
+			from = r.TmuxSession
+			if n := len(r.Carried); n > 0 {
+				from = r.Carried[n-1]
+			}
+		}
+		if from != r.Identifier {
+			moves = append(moves, lateMove{pane: r.TmuxSession, from: from, to: r.Identifier, carried: r.Carried})
+		}
+	}
+	return moves, next
+}
+
+// maxCarried bounds the sessions a pane remembers, a page that still holds
+// an older one has missed that many switches.
+const maxCarried = 16
+
+// carry keeps every session a pane moved to on the pane itself, so a page
+// that holds one reaches the pane after the next move and after a restart of
+// the cockpit, see Addressed. The pane lives exactly as long as these
+// addresses mean anything. A pane named after a stored session carries that
+// one first, so no later session counts as the one it was started as, see
+// startedAs. Best effort: a pane that went away needs none.
+func (s *Manager) carry(moves []lateMove, stored []Session) {
+	for _, m := range moves {
+		carried := m.carried
+		if len(carried) == 0 && m.from == m.pane && slices.ContainsFunc(stored, func(st Session) bool { return st.SessionID == m.pane }) {
+			carried = []string{m.pane}
+		}
+		_ = s.tmux.SetOption(m.pane, coderIDsOption, strings.Join(carriedAfter(carried, m.to), " "))
 	}
 }
 
-// lateMoves answers the running sessions whose id is not the name of their
-// pane and which announced does not hold yet, and what is announced after
-// them. Every process announces such a pane once, so a restart in between
-// still moves what was arranged under the key.
-func lateMoves(announced map[string]string, running []Running) ([]Running, map[string]string) {
-	next := map[string]string{}
-	var moved []Running
-	for _, r := range running {
-		if r.TmuxSession == r.Identifier {
-			continue
-		}
-		next[r.TmuxSession] = r.Identifier
-		if announced[r.TmuxSession] != r.Identifier {
-			moved = append(moved, r)
+// startedAs reports whether id is the session a pane started without one
+// took first, the one its launch name belongs to.
+func startedAs(p tmux.Pane, id string) bool {
+	carried := carriedIDs(p)
+	return len(carried) == 0 || carried[0] == id
+}
+
+// carriedAfter is what a pane carries once it moved to id: id last, once.
+func carriedAfter(carried []string, id string) []string {
+	next := slices.DeleteFunc(slices.Clone(carried), func(c string) bool { return c == id })
+	next = append(next, id)
+	if len(next) > maxCarried {
+		next = next[len(next)-maxCarried:]
+	}
+	return next
+}
+
+// carriedIDs reads the sessions a pane carries. Only the cockpit writes the
+// option, a value that is no identifier is dropped all the same.
+func carriedIDs(p tmux.Pane) []string {
+	var ids []string
+	for _, id := range strings.Fields(p.CoderIDs) {
+		if _, err := terminal.ValidateIdentifier(id); err == nil {
+			ids = append(ids, id)
 		}
 	}
-	return moved, next
+	return ids
 }

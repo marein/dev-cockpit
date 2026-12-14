@@ -157,6 +157,17 @@ function initTerminalInput(host) {
     void pumpTerminalInputs();
   };
 
+  // A coder's files dialog takes a long paste as a file by cancelling the
+  // offer.
+  const pasteText = (text) => {
+    const terminal = document.querySelector(`terminal-attach[terminal-id="${CSS.escape(terminalId)}"]`);
+    const offer = new CustomEvent("terminal-paste", { cancelable: true, detail: { text } });
+    if (terminal && !terminal.dispatchEvent(offer)) {
+      return;
+    }
+    void sendTerminalInput({ paste: text });
+  };
+
   const bindInputs = () => {
     listen(document, "keydown", forTerminalInputs((event) => {
       if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -240,7 +251,7 @@ function initTerminalInput(host) {
         return;
       }
       event.preventDefault();
-      void sendTerminalInput({ paste: pastedText });
+      pasteText(pastedText);
     }));
   };
   bindInputs();
@@ -311,7 +322,7 @@ function initTerminalInput(host) {
       return;
     }
     if (text) {
-      void sendTerminalInput({ paste: text });
+      pasteText(text);
     }
   };
   for (const button of document.querySelectorAll("[data-terminal-paste]")) {
@@ -333,8 +344,8 @@ function initTerminalInput(host) {
     }
   });
 
-  // Raw terminal bytes emitted by xterm when a desktop client types straight
-  // into the terminal (see terminal-attach.js).
+  // What xterm emits on a desktop (see terminal-attach.js). A path the files
+  // dialog inserts comes as paste, not clipboard, so it is not offered again.
   listen(document, "terminal-input", (event) => {
     if (!accepts(event)) {
       return;
@@ -342,6 +353,11 @@ function initTerminalInput(host) {
     const raw = event.detail?.raw;
     if (typeof raw === "string" && raw !== "") {
       void sendTerminalInput({ raw });
+      return;
+    }
+    const clipboard = event.detail?.clipboard;
+    if (typeof clipboard === "string" && clipboard !== "") {
+      pasteText(clipboard);
       return;
     }
     const paste = event.detail?.paste;

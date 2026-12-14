@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -17,14 +18,17 @@ import (
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-// assistantMessageViews renders the transcript. A blocked assistant takes no
-// new turn, so it offers no retry and lets no waiting message be removed.
-func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool) []render.AssistantMessageView {
-	out := make([]render.AssistantMessageView, 0, len(current.Messages))
+// assistantMessageViews renders the messages from the one at from up to the
+// one at to, the part a page shows, each message at its place in the whole
+// thread: the messages after a question say whether it was answered. A
+// blocked assistant takes no new turn, so it offers no retry and lets no
+// waiting message be removed.
+func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool, from, to int) []render.AssistantMessageView {
+	out := make([]render.AssistantMessageView, 0, to-from)
 	answering := s.ownerChoices(current.ID, !blocked)
-	for i, m := range current.Messages {
+	for i := from; i < to; i++ {
 		last := i == len(current.Messages)-1 && !blocked
-		view := s.assistantMessageView(current.ID, m, last, !blocked, current.CoderID)
+		view := s.assistantMessageView(current.ID, current.Messages[i], last, !blocked, current.CoderID)
 		answerChoices(&view, current.Messages, i, answering)
 		out = append(out, view)
 	}
@@ -34,9 +38,12 @@ func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool)
 // chatMedia is where the files a rendered message links are served: base is
 // the address they hang under, the owner's media route or a guest's shared
 // link. linked, when set, collects those files as paths inside the workspace.
+// lazy loads them only once they are needed, so a long thread pulls only what
+// is read.
 type chatMedia struct {
 	base   string
 	linked map[string]bool
+	lazy   bool
 }
 
 func (m chatMedia) url(rel string) string {
@@ -47,7 +54,7 @@ func (m chatMedia) url(rel string) string {
 }
 
 func ownerMedia(instanceID string) chatMedia {
-	return chatMedia{base: "/assistants/" + instanceID + "/media/"}
+	return chatMedia{base: "/assistants/" + instanceID + "/media/", lazy: true}
 }
 
 func (s *Server) assistantMessageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string) render.AssistantMessageView {
@@ -93,6 +100,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 			SizeText: filesystem.HumanSize(a.Size),
 			Width:    width,
 			Height:   height,
+			Lazy:     media.lazy,
 		})
 	}
 	if view.Note != nil || view.Compact != nil {
@@ -211,6 +219,7 @@ func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut 
 			Kind:   kind,
 			Width:  width,
 			Height: height,
+			Lazy:   media.lazy,
 		}, true
 	}, cut)
 	if err != nil {
@@ -242,6 +251,158 @@ func (s *Server) handleAssistantMessage(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusNotFound, "Message not found.")
+}
+
+// assistantWindowSize is how many messages a conversation page renders before
+// it starts holding the older ones back. A long conversation is mostly read
+// from its end, and rendering a hundred answers turns every visit into a scroll
+// through history nobody asked for.
+const assistantWindowSize = 20
+
+// assistantBatchSize is how many messages a thread brings at a time as its
+// reader moves toward the first or the last one it holds.
+const assistantBatchSize = 50
+
+// assistantWindowBound is how many messages a page renders at most from the
+// message from names to the thread's end. The thread in the browser holds
+// about as many at a time, see BOUND in chat-earlier.js.
+const assistantWindowBound = 150
+
+// assistantWindow answers where the page starts and ends its thread and the
+// first message of its window. The window is the last messages; a from that
+// names an older message starts the thread there, so a pull keeps the
+// messages the reader holds above it and a link opens that far back. From a
+// message further back than the bound the page holds one batch and not the
+// end, the thread brings what comes after as its reader moves down. A from
+// the thread does not hold starts at the window.
+func assistantWindow(messages []assistant.Message, from string) (int, int, string) {
+	if len(messages) == 0 {
+		return 0, 0, ""
+	}
+	start, end := max(0, len(messages)-assistantWindowSize), len(messages)
+	window := messages[start].ID
+	if at := messageIndex(messages, from); at >= 0 && at < start {
+		start = at
+		if end-at > assistantWindowBound {
+			end = at + assistantBatchSize
+		}
+	}
+	return start, end, window
+}
+
+// assistantEarlier names the batch before a thread that starts at start: as
+// the fragment the page loads in place, and as the page that shows it, which
+// lands on its last message. Before the first message it names no batch and
+// counts none, the line it renders waits unseen for a thread that lets go of
+// its first messages.
+func assistantEarlier(messages []assistant.Message, base string, start int) render.AssistantEarlier {
+	if start < 0 || start >= len(messages) {
+		return render.AssistantEarlier{}
+	}
+	earlier := render.AssistantEarlier{Count: start, URL: base + "/messages?before=" + url.QueryEscape(messages[start].ID)}
+	if start > 0 {
+		earlier.PageURL = base + "?from=" + url.QueryEscape(messages[max(0, start-assistantBatchSize)].ID) + "#message-" + url.PathEscape(messages[start-1].ID)
+	}
+	return earlier
+}
+
+// assistantLater names the batch after a thread that ends before end, the
+// way assistantEarlier names the one before it. Its page starts at the first
+// message of that batch.
+func assistantLater(messages []assistant.Message, base string, end int) render.AssistantLater {
+	if end <= 0 || end > len(messages) {
+		return render.AssistantLater{}
+	}
+	later := render.AssistantLater{Count: len(messages) - end, URL: base + "/messages?after=" + url.QueryEscape(messages[end-1].ID)}
+	if end < len(messages) {
+		later.PageURL = base + "?from=" + url.QueryEscape(messages[end].ID)
+	}
+	return later
+}
+
+// messageIndex is where the message id names stands in the thread, -1 for
+// none.
+func messageIndex(messages []assistant.Message, id string) int {
+	return slices.IndexFunc(messages, func(m assistant.Message) bool { return m.ID == id })
+}
+
+// handleAssistantEarlier answers one batch of a thread's messages with the
+// lines that name the batch before it and the one after it, see batchSpan.
+func (s *Server) handleAssistantEarlier(c *gin.Context) {
+	current, err := s.assistants.Get(c.Param("id"))
+	if err != nil {
+		c.String(http.StatusNotFound, "There is no such assistant.")
+		return
+	}
+	start, end, err := batchSpan(current.Messages, c.Request.URL.Query())
+	if err != nil {
+		c.String(http.StatusNotFound, err.Error())
+		return
+	}
+	views := s.assistantMessageViews(current, s.assistantBlockedReason(current) != "", start, end)
+	s.linkOwnerChat(views, current.ID)
+	base := "/assistants/" + current.ID
+	c.HTML(http.StatusOK, "assistant_earlier_batch.gohtml", batchData(current.Messages, base, start, end, views))
+}
+
+// batchData is a batch from start to end with its two lines.
+func batchData(messages []assistant.Message, base string, start, end int, views []render.AssistantMessageView) render.AssistantEarlierData {
+	return render.AssistantEarlierData{
+		Earlier:  assistantEarlier(messages, base, start),
+		Later:    assistantLater(messages, base, end),
+		Messages: views,
+	}
+}
+
+var errNoMessage = errors.New("There is no such message.")
+
+// batchSpan is where the batch a request names starts and ends. The thread
+// names a message instead of counting, so a message removed meanwhile shifts
+// nothing: before is the oldest message a thread holds and asks for the batch
+// right before it, after is the last one and asks for the batch right after
+// it, from asks for the batch that starts at a message, the way a link to one
+// the thread does not hold lands on it, and none of them asks for the last
+// batch of the thread. A from the thread does not hold is an address of
+// another thread or none, its page stays where it is, so it gets nothing and
+// no failure in its console.
+func batchSpan(messages []assistant.Message, query url.Values) (int, int, error) {
+	if query.Has("before") {
+		return earlierSpan(messages, query.Get("before"), query.Get("since"))
+	}
+	if query.Has("after") {
+		at := messageIndex(messages, query.Get("after"))
+		if at < 0 {
+			return 0, 0, errNoMessage
+		}
+		return at + 1, min(len(messages), at+1+assistantBatchSize), nil
+	}
+	if query.Has("from") {
+		at := messageIndex(messages, query.Get("from"))
+		if at < 0 {
+			return 0, 0, nil
+		}
+		return at, min(len(messages), at+assistantBatchSize), nil
+	}
+	return max(0, len(messages)-assistantBatchSize), len(messages), nil
+}
+
+// earlierSpan is where the batch before the message before names starts and
+// ends.
+// TODO(v2.0.0): since is how a page up to 1.105.0 asked for everything from
+// an older message on, to land on a message above its thread.
+func earlierSpan(messages []assistant.Message, before, since string) (int, int, error) {
+	end := messageIndex(messages, before)
+	if end < 0 {
+		return 0, 0, errNoMessage
+	}
+	start := max(0, end-assistantBatchSize)
+	if since != "" {
+		start = messageIndex(messages, since)
+		if start < 0 || start >= end {
+			start = end
+		}
+	}
+	return start, end, nil
 }
 
 // handleAssistantMedia serves a file out of one assistant's workspace. It goes

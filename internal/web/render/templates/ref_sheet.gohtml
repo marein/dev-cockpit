@@ -1,0 +1,16 @@
+{{/* The sheet a surface outside the editor stands @dc/ref-picker in, the
+     editor's sheet in look. It stands in the surface's own box, outside
+     what the surface swaps, so a refresh leaves an open pick alone. */}}
+{{define "ref_sheet.gohtml"}}
+<div class="editor-sheet" data-ref-sheet hidden>
+  <div class="editor-sheet-panel" role="dialog" aria-modal="true" data-ref-sheet-panel>
+    <div class="editor-sheet-head d-flex align-items-center gap-2 px-3 py-2 border-bottom">
+      <span class="fw-medium" data-ref-sheet-title></span>
+      <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary ms-auto" data-ref-sheet-close aria-label="Close">
+        <i class="ti ti-x"></i>
+      </button>
+    </div>
+    <div class="editor-sheet-body" data-ref-sheet-body></div>
+  </div>
+</div>
+{{end}}

@@ -31,6 +31,7 @@
 //
 //	<state-dir>/assistant/assistant.json                                 the index of instances
 //	<state-dir>/assistant/memory                                         one markdown file per fact, shared
+//	<state-dir>/assistant/templates                                      one markdown file per message template, the user's alone
 //	<state-dir>/assistant/instances/<id>/transcript.json                 one transcript
 //	<state-dir>/assistant/instances/<id>/jobs.json                       the jobs it steers
 //	<state-dir>/assistant/instances/<id>/workspace                       the working directory of its turns

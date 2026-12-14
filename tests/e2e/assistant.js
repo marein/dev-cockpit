@@ -11,7 +11,7 @@ const path = require("path");
 // beside it holds every assistant (the phone opens it as a sheet from the tab
 // bar), the steered coders and the memory stand in an aside that is inline
 // from xl up and a sheet the head's buttons open below. A notification link
-// (/assistants/<id>#message-<id>) lands on the announced answer. The APIs stay:
+// (/assistants/<id>?from=<id>#message-<id>) lands on the announced answer. The APIs stay:
 // POST /assistants/:id dispatching on the hidden form field (message, retry,
 // cancel, draft, new, rename, delete), the SSE at
 // /assistants/:id/stream, the message fragment, uploads, drafts and the byte
@@ -81,7 +81,7 @@ async function dismissUpdate(page) {
 const READY = "dc-assistant[ready]";
 
 // The inbox the coder's Stop hook drops into, mounted like wake.js mounts it.
-// Only the show earlier check rings a coder, and without the mount it runs
+// Only the earlier messages check rings a coder, and without the mount it runs
 // without the note instead of failing.
 const NOTIFY_DIR = process.env.NOTIFY_DIR || "";
 function ring(sessionID) {
@@ -224,7 +224,7 @@ async function newConversation(page) {
 // the viewBox coder_icon.gohtml draws it in; FONT_CODER_GLYPH names the font
 // icon of the others, in a span the ring icon template centers the same way.
 const SVG_CODER_VIEWBOX = { claude: "0 0 24 24", opencode: "0 0 256 320" };
-const FONT_CODER_GLYPH = { copilot: "ti-brand-github-copilot", codex: "ti-brand-openai" };
+const FONT_CODER_GLYPH = { copilot: "ti-brand-github-copilot", codex: "ti-brand-openai", antigravity: "ti-brand-google" };
 
 // coderIDs reads which coders this host actually offers, out of the New
 // assistant button's own entries in the list column, so a check that must
@@ -606,7 +606,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
   // runs once per coder this host installs, plus a shape check that it is
   // really that coder's own glyph: an svg with that coder's own viewBox
   // where the glyph is an svg (claude, opencode), a span wrapping the
-  // webfont glyph otherwise (copilot, codex). Rest state only: the geometry itself
+  // webfont glyph otherwise (copilot, codex, antigravity). Rest state only: the geometry itself
   // does not change with the coder, only what is drawn inside it, so
   // light/dark and hover/open stay the check above's job. An assistant per
   // coder is the honest way to render each icon, and the cheap one too: a
@@ -1033,7 +1033,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       check: document.querySelector('select[name="check-claude"]').options[0].textContent.trim(),
       trigger: document.querySelector('select[name="trigger-claude"]').options[0].textContent.trim(),
     }));
-    assert(empties.tabs.join(",") === "Models,Approvals,Voice,Jobs", `the assistant settings tabs are out of order: ${JSON.stringify(empties)}`);
+    assert(empties.tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread", `the assistant settings tabs are out of order: ${JSON.stringify(empties)}`);
     assert(empties.chat === "Coder default (CLI)" && empties.check === "Same as chat" && empties.trigger === "Same as chat",
       `the Models tab's empty entries are off: ${JSON.stringify(empties)}`);
     await storeDefault("haiku");
@@ -2370,17 +2370,22 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     return `pending pill kept across a swap, chained to ${ids.indexOf(two)}, swiping back aborted; second finger, touchcancel, context menu, selection and a field left alone`;
   });
 
-  // ?all=1 is the same thread shown whole, so a round that lands back on the
-  // assistant already open aborts the load in flight and keeps that address,
-  // for Ctrl+Tab and for the swipe alike. Every other assistant's page is held
-  // back, so each step after the first chains from the pending one: once a
-  // step back, once a whole round forward over every row. A same page check
-  // that compares the query again reads the open row's plain address as
-  // another page and loads it.
-  await run("a step or a swipe back onto the open assistant keeps ?all=1 and loads nothing", async () => {
+  // ?from=<id> is the same thread shown from an earlier message, so a round
+  // that lands back on the assistant already open aborts the load in flight
+  // and keeps that address, for Ctrl+Tab and for the swipe alike. Every other
+  // assistant's page is held back, so each step after the first chains from
+  // the pending one: once a step back, once a whole round forward over every
+  // row. A same page check that compares the query again reads the open row's
+  // plain address as another page and loads it.
+  await run("a step or a swipe back onto the open assistant keeps ?from= and loads nothing", async () => {
     if (engine !== "chromium") return "skipped, the touch gesture goes through CDP, which is chromium only";
+    // An empty thread starts nowhere, a from it does not hold renders the
+    // window, so the address alone is what is kept.
+    const first = await page.evaluate(async (u) => new DOMParser().parseFromString(await (await fetch(u)).text(), "text/html")
+      .querySelector("[data-assistant-log] > [data-message-id]")?.dataset.messageId || "", `/assistants/${chatID}`);
+    const query = `?from=${first || "none"}`;
     const round = async (p, label, steps) => {
-      await p.goto(`${BASE}/assistants/${chatID}?all=1`, { waitUntil: "domcontentloaded" });
+      await p.goto(`${BASE}/assistants/${chatID}${query}`, { waitUntil: "domcontentloaded" });
       await dismissUpdate(p);
       await p.waitForSelector(READY, { timeout: 15000 });
       await idle(p);
@@ -2399,7 +2404,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       const aborted = [];
       const watch = (request) => {
         const url = new URL(request.url());
-        if (url.pathname === `/assistants/${chatID}` && url.search !== "?all=1") plain.push(request.url());
+        if (url.pathname === `/assistants/${chatID}` && !url.searchParams.has("from")) plain.push(request.url());
       };
       const failed = (request) => {
         if (slowed(new URL(request.url()))) aborted.push(request.url());
@@ -2421,9 +2426,10 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
         await p.unroute(slowed).catch(() => {});
       }
       const url = new URL(p.url());
-      assert(url.pathname === `/assistants/${chatID}` && url.search === "?all=1", `${label} back onto the open assistant left ${p.url()}`);
+      assert(url.pathname === `/assistants/${chatID}` && url.search === query, `${label} back onto the open assistant left ${p.url()}`);
       assert(!plain.length, `${label} back onto the open assistant loaded the plain page: ${plain.join(" ")}`);
-      assert((await p.locator("[data-assistant-all]").count()) === 0, `${label}: the whole transcript went away`);
+      const start = first ? await p.locator("[data-assistant-log] > [data-assistant-message]").first().getAttribute("data-message-id") : "";
+      assert(start === first, `${label}: the thread starts at ${start}, not at ${first}`);
       assert(!(await p.locator(".dc-swipe-pill").count()), `${label} left a pill standing`);
     };
     const back = (forward, backward) => () => [forward, backward];
@@ -2454,7 +2460,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
 
     await openConversation(page, chatID);
     await openConversation(mp, chatID);
-    return "a step back and a whole round, by Ctrl+Tab and by swipe, came back to ?all=1, aborted the load and loaded nothing";
+    return "a step back and a whole round, by Ctrl+Tab and by swipe, came back to ?from=, aborted the load and loaded nothing";
   });
 
   // A name is how several of them are told apart, so the list column renames
@@ -3228,6 +3234,9 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     assert(entry.url.startsWith(`/assistants/${chatID}`), `the entry does not name the assistant's page: ${entry.url}`);
     const answered = entry.url.split("#message-")[1];
     assert(answered, `the entry does not link at a message: ${entry.url}`);
+    // The fragment never reaches the server, the query has the page rendered
+    // from the answer on, however far above the last messages it lies.
+    assert(new URL(entry.url, BASE).searchParams.get("from") === answered, `the entry does not name the answer in its query: ${entry.url}`);
 
     // An early answer, so the jump has somewhere to go: the newest one sits at
     // the end of the transcript, where an un-anchored open lands anyway.
@@ -3294,7 +3303,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     assert(rest < 8, `the transcript opened ${rest}px above its end`);
   });
 
-  await run("a long transcript renders its end and opens the rest on request", async () => {
+  await run("a long transcript renders its end and brings the rest as the reader scrolls up", async () => {
     await openAssistant(page, chatID);
     // The window is 20 messages, so the transcript is pushed past it.
     for (let i = 0; (await page.locator("[data-assistant-message]").count()) <= 22 && i < 12; i += 1) {
@@ -3305,15 +3314,16 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     await openAssistant(page, chatID);
     const shown = await page.locator("[data-assistant-message]").count();
     assert(shown === 20, `the window rendered ${shown} messages instead of 20`);
-    const all = page.locator("[data-assistant-all]");
-    assert(await all.isVisible(), "no way back to the earlier messages");
+    assert((await page.locator("[data-assistant-earlier]:not([hidden])").count()) === 1, "nothing names the earlier messages");
+    assert((await page.locator("[data-assistant-earlier] :is(a, button):visible").count()) === 0, "the earlier messages wait behind something to press");
 
-    // A reader pressing the button has scrolled up. The message they were
-    // looking at must keep its place in the viewport, the earlier messages
-    // extend above it.
+    // A reader who scrolls up to the thread's first message, with the room
+    // over it in view, brings the earlier messages by that move. The message
+    // they were looking at must keep its place in the viewport, the earlier
+    // messages come in above it, in place.
     const place = await page.evaluate(() => {
       const scroller = document.querySelector("[data-assistant-scroll]");
-      scroller.scrollTop = 0;
+      scroller.scrollTop -= scroller.getBoundingClientRect().top - scroller.querySelector("[data-assistant-log]").getBoundingClientRect().top + 60;
       const message = scroller.querySelector("[data-assistant-message][data-message-id]");
       return {
         id: message.getAttribute("data-message-id"),
@@ -3321,12 +3331,10 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       };
     });
 
-    await all.click();
     await page.waitForFunction((count) => document.querySelectorAll("[data-assistant-message]").length > count, shown, { timeout: 15000 });
-    await page.waitForSelector(READY, { timeout: 15000 });
-    assert((await page.locator("[data-assistant-all]").count()) === 0, "the whole transcript still offers to show earlier messages");
-    assert(new URL(page.url()).pathname === `/assistants/${chatID}` && new URL(page.url()).search === "?all=1",
-      `showing the rest landed on ${page.url()}`);
+    assert((await page.locator("[data-assistant-earlier]:not([hidden])").count()) === 0, "the thread from its first message still names earlier messages");
+    assert(new URL(page.url()).pathname === `/assistants/${chatID}` && !new URL(page.url()).search,
+      `bringing the rest landed on ${page.url()}`);
     await sleep(500);
     const after = await page.evaluate((id) => {
       const scroller = document.querySelector("[data-assistant-scroll]");
@@ -3337,7 +3345,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
         above: scroller.scrollTop,
       };
     }, place.id);
-    assert(after, "the anchor message is gone from the full transcript");
+    assert(after, "the anchor message is gone after the earlier messages came in");
     assert(Math.abs(after.top - place.top) < 8,
       `the anchor message moved from ${Math.round(place.top)} to ${Math.round(after.top)}`);
     assert(after.above > 0, "no earlier messages extend above the anchor");
@@ -3349,7 +3357,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
   // under an unchanged scroller. A note in the thread is the case that found
   // it (its badge's hidden label stood outside the scroller), so one is
   // written first when the inbox is mounted.
-  await run("show earlier messages keeps the reader's place on the phone and on the desktop", async () => {
+  await run("the earlier messages keep the reader's place on the phone and on the desktop", async () => {
     let noted = "no note, NOTIFY_DIR is not set";
     if (NOTIFY_DIR) {
       await L.createProject(page, jobsProject).catch(() => {});
@@ -3373,12 +3381,11 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     const mp = await mobilePage();
     for (const [label, p] of [["desktop", page], ["phone", mp]]) {
       await openAssistant(p, chatID);
-      const all = p.locator("[data-assistant-all]");
-      assert(await all.isVisible(), `${label}: no way back to the earlier messages`);
+      assert((await p.locator("[data-assistant-earlier]:not([hidden])").count()) === 1, `${label}: nothing names the earlier messages`);
       const shown = await p.locator("[data-assistant-message]").count();
       const place = await p.evaluate(() => {
         const scroller = document.querySelector("[data-assistant-scroll]");
-        scroller.scrollTop = 0;
+        scroller.scrollTop -= scroller.getBoundingClientRect().top - scroller.querySelector("[data-assistant-log]").getBoundingClientRect().top + 60;
         const message = scroller.querySelector("[data-assistant-message][data-message-id]");
         return {
           id: message.getAttribute("data-message-id"),
@@ -3386,12 +3393,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
           thread: scroller.getBoundingClientRect().top,
         };
       });
-      await sleep(300);
-      // The element's own click, not the driver's: the driver scrolls a
-      // button into view first, and the place is read on the click.
-      await p.evaluate(() => document.querySelector("[data-assistant-all]").click());
       await p.waitForFunction((count) => document.querySelectorAll("[data-assistant-message]").length > count, shown, { timeout: 15000 });
-      await p.waitForSelector(READY, { timeout: 15000 });
       await sleep(500);
       const after = await p.evaluate((id) => {
         const scroller = document.querySelector("[data-assistant-scroll]");
@@ -3399,7 +3401,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
         if (!message) return null;
         return { top: message.getBoundingClientRect().top, thread: scroller.getBoundingClientRect().top };
       }, place.id);
-      assert(after, `${label}: the anchor message is gone from the full transcript`);
+      assert(after, `${label}: the anchor message is gone after the earlier messages came in`);
       assert(Math.abs(after.top - place.top) < 2,
         `${label}: the anchor message moved from ${Math.round(place.top)} to ${Math.round(after.top)} on the screen`);
       assert(Math.abs(after.thread - place.thread) < 2,
@@ -3975,6 +3977,9 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
   await require("./assistant-choices").choicesChecks({ page, run, mobilePage, helpers: { openAssistant, useClaude, newConversation, idle, postForm, closePanel } });
   await require("./assistant-handover").chatChecks({ page, run, browser, engine });
   await require("./assistant-keys").keyChecks({ page, run, helpers: { openAssistant, afterSwap, postForm, closePanel } });
+  await require("./assistant-talk").talkChecks({ page, run, mobilePage, helpers: { openAssistant, openConversation } });
+  await require("./assistant-quote").quoteChecks({ page, run, mobilePage, helpers: { openAssistant, useClaude, newConversation, idle, postForm } });
+  await require("./assistant-templates").templateChecks({ page, run, mobilePage, helpers: { openAssistant } });
   // The error state replaces the whole panel body, so it must carry its own
   // close control, on a phone there is no Escape key to fall back to.
 });

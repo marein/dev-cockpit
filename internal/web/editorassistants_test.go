@@ -14,7 +14,7 @@ import (
 func TestAnAssistantTabIsItsSurfaceAlone(t *testing.T) {
 	sa := newSharedAssistant(t)
 	body := sa.get("/assistants/" + sa.id + "/tab")
-	for _, want := range []string{`<dc-assistant`, ` tab page-url="/assistants/` + sa.id + `/tab"`, `id="assistant-` + sa.id + `-aside"`, "Shop helper"} {
+	for _, want := range []string{`<dc-assistant`, ` tab page-url="/assistants/` + sa.id + `/tab"`, ` pull-from="m1"`, `id="assistant-` + sa.id + `-aside"`, "Shop helper"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("the tab misses %s", want)
 		}
@@ -23,10 +23,6 @@ func TestAnAssistantTabIsItsSurfaceAlone(t *testing.T) {
 		if strings.Contains(body, never) {
 			t.Fatalf("the tab carries %s", never)
 		}
-	}
-	all := sa.get("/assistants/" + sa.id + "/tab?all=1")
-	if !strings.Contains(all, `page-url="/assistants/`+sa.id+`/tab?all=1"`) {
-		t.Fatal("the whole transcript does not keep pulling itself whole")
 	}
 	send, _ := ownerSession(t, sa.s)
 	if rec := send(httptest.NewRequest(http.MethodGet, "/assistants/nope/tab", nil)); rec.Code != http.StatusNotFound {

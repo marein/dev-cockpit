@@ -141,7 +141,7 @@ func (i recordItem) tool(cwd string) (name, line string) {
 func eachRecord(source io.Reader, visit func(line recordLine, at time.Time)) error {
 	reader := bufio.NewReaderSize(source, 64<<10)
 	for {
-		raw, err := readLine(reader, recordLineLimit)
+		raw, err := coder.ReadLine(reader, recordLineLimit)
 		if len(raw) > 0 {
 			var line recordLine
 			if json.Unmarshal(raw, &line) == nil {

@@ -187,9 +187,9 @@ func TestAPushedAnswerReadsByItsHeadlineAndHoldsNothingButTheAnswer(t *testing.T
 // A check's report and a pushed answer are the two messages nobody asked for,
 // and they read the same way: a header that carries no switch, one control
 // under it that is the chevron and the preview together, and the whole text
-// folded below it, closed until somebody opens it. Two shapes for the same
-// kind of message is what this pins away: the switch stood on the right of
-// one header and under the other, and one of the two arrived open.
+// folded below it, closed unless its kind's switch opens it. Two shapes for
+// the same kind of message is what this pins away: the switch stood on the
+// right of one header and under the other, and one of the two arrived open.
 func TestANoteAndAPushedAnswerFoldTheSameWay(t *testing.T) {
 	report := renderAssistantMessage(t, AssistantMessageView{
 		ID: "m1", Author: "Cockpit", Time: "2026-09-20T10:00:00Z", HTML: "<p>It is done.</p>",

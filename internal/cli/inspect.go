@@ -15,6 +15,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/clirun"
 	"github.com/marein/dev-cockpit/internal/coder"
+	coderantigravity "github.com/marein/dev-cockpit/internal/coder/antigravity"
 	coderclaude "github.com/marein/dev-cockpit/internal/coder/claude"
 	codercodex "github.com/marein/dev-cockpit/internal/coder/codex"
 	codercopilot "github.com/marein/dev-cockpit/internal/coder/copilot"
@@ -1306,7 +1307,7 @@ func openTerminals(opts inspectOptions) (terminals, error) {
 	hidden := reservedSessions(cfg.StateDir)
 
 	out := terminals{cfg: cfg, projects: projectRepo}
-	registry := coder.NewRegistry(codercopilot.New(nil), coderclaude.New(cfg.StateDir, notify.InboxDir(cfg.StateDir, "claude"), nil, ollama.New(nil, ollamaCatalogURL, "")), coderopencode.New(notify.InboxDir(cfg.StateDir, "opencode"), nil), codercodex.New(nil))
+	registry := coder.NewRegistry(codercopilot.New(nil), coderclaude.New(cfg.StateDir, notify.InboxDir(cfg.StateDir, "claude"), nil, ollama.New(nil, ollamaCatalogURL, "")), coderopencode.New(notify.InboxDir(cfg.StateDir, "opencode"), nil), codercodex.New(nil), coderantigravity.New(cfg.StateDir, nil))
 	for _, c := range registry.All() {
 		if len(clirun.MissingTools(c.RequiredTools())) > 0 {
 			continue

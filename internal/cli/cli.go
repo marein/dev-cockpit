@@ -175,7 +175,7 @@ func newRootCommand() *cobra.Command {
 		},
 	}
 	cmd.SetVersionTemplate(versionTemplate(repoURL, updateFeedFormat, updateFeedURL))
-	cmd.AddCommand(newServeCommand(), newHashPasswordCommand(), newGitCommand(), newAssistantCommand(), newDockerCommand(), newClaudeCommand(), newCodexCommand(), newOpencodeCommand(), newRunDetachedCommand(), newChildGuardCommand(), newAskpassCommand())
+	cmd.AddCommand(newServeCommand(), newHashPasswordCommand(), newGitCommand(), newAssistantCommand(), newDockerCommand(), newClaudeCommand(), newAntigravityCommand(), newCodexCommand(), newOpencodeCommand(), newRunDetachedCommand(), newChildGuardCommand(), newAskpassCommand())
 	return cmd
 }
 
@@ -252,7 +252,7 @@ func runServe(opts serveOptions) error {
 		return fmt.Errorf("invalid --auth-password-hash: %w", err)
 	}
 	tmuxClient := tmux.New()
-	projectRepo := project.NewRepository(cfg.ProjectsRoot, recent.New(filepath.Join(cfg.StateDir, "recent-projects.json"))).UseTags(project.NewTags(cfg.StateDir))
+	projectRepo := project.NewRepository(cfg.ProjectsRoot, recent.New(filepath.Join(cfg.StateDir, "recent-projects.json"))).UseTags(project.NewTags(cfg.StateDir)).UseBases(project.NewBases(cfg.StateDir))
 	// The plugins configure here, with the configuration loaded and before
 	// anything listens: everything their Serve answers is real, and what they
 	// add becomes part of the server built below. The bus exists this early
@@ -518,6 +518,7 @@ func runServe(opts serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize web server: %w", err)
 	}
+	srv.SetMessageTemplates(assistant.NewMessageTemplates(cfg.StateDir))
 	// A plugin that loads while the cockpit runs gets its settings and memory
 	// at load, as the start applied them above.
 	pluginHooks := srv.PluginHooks()
@@ -576,9 +577,10 @@ func runServe(opts serveOptions) error {
 		job, ok := jobs.Find(targetID)
 		return ok && job.State.Open()
 	})
-	// A codex coder started without a prompt takes codex's own id with its
-	// first message and keeps its terminal. Its signals carry that id from
-	// then on, so what was steered under the key follows it there.
+	// A codex or agy coder started without a prompt takes its CLI's own id
+	// with its first message and keeps its terminal, an agy coder takes
+	// another with /clear. Its signals carry that id from then on, so what was
+	// steered under the id before follows it there.
 	for _, m := range coders {
 		m.OnMoved(watcher.TerminalMoved)
 	}

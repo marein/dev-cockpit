@@ -11,7 +11,7 @@ import (
 
 func (s *Server) handleCoderRename(c *gin.Context) {
 	id := c.Param("id")
-	co, _, err := s.resolveRunning(id)
+	co, _, err := s.resolveRunningSession(id)
 	if err != nil {
 		if _, _, stored := s.resolveResumable(id); stored == nil {
 			c.String(http.StatusConflict, "Inactive coders cannot be renamed.")

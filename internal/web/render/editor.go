@@ -53,6 +53,10 @@ type EditorData struct {
 	// Suggested says the compare view opens on the pair the repository
 	// suggests, as a file of an assistant's Changes does.
 	Suggested bool
+	// From and To are the pair the compare view opens on where a link names
+	// one, as a commit of an assistant's Changes does, both empty otherwise.
+	From string
+	To   string
 }
 
 // EditorProjectsData feeds the switcher fragment, the very rows the editor

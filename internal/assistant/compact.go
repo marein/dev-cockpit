@@ -69,8 +69,10 @@ func commandFor(kind RunKind, runner Runner, req TurnRequest) (Command, error) {
 // settleCompact writes how a compaction went into its line, the way
 // settleChat writes an answer, and lets the queue go. A compaction that
 // applied without a reading leaves the old one pending: its number is no
-// longer the context's, and the next turn reads the real one. One that did
-// not apply changed nothing, the reading stays as it was.
+// longer the context's, and the next turn reads the real one. A reading
+// whose window nobody knows never showed a number, and no turn will, so it
+// is not marked pending. One that did not apply changed nothing, the reading
+// stays as it was.
 func (s *Service) settleCompact(a *activeRun, text string, report *CompactReport, usage *ContextUsage, turnErr error) {
 	state, message, outcome := a.compactState(text, report, turnErr)
 	pending := false
@@ -90,7 +92,7 @@ func (s *Service) settleCompact(a *activeRun, text string, report *CompactReport
 			case usage != nil:
 				reading := *usage
 				c.Context = &reading
-			case c.Context != nil:
+			case c.Context != nil && c.Context.WindowIn(c.CoderID) > 0:
 				reading := *c.Context
 				reading.Tokens, reading.Pending = 0, true
 				c.Context = &reading

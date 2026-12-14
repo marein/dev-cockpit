@@ -150,6 +150,14 @@ func TestAnAnsweredNotificationCarriesAnExcerpt(t *testing.T) {
 	}
 }
 
+// An answer's link names the answer in the query as well as in the fragment,
+// so the page arrives rendered from it, however many messages followed.
+func TestAnAnswersLinkOpensThePageFromThatAnswer(t *testing.T) {
+	if got, want := assistantAnswerURL("a1b2", "m 9"), "/assistants/a1b2?from=m+9#message-m%209"; got != want {
+		t.Fatalf("want %q, got %q", want, got)
+	}
+}
+
 // A long answer is cut at a word boundary and says that it goes on, and a
 // short one arrives whole.
 func TestAnExcerptIsCutAtAWord(t *testing.T) {

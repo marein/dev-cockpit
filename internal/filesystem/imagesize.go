@@ -7,6 +7,8 @@ import (
 	"image"
 	"io"
 	"os"
+	"path/filepath"
+	"strings"
 
 	// The decoders the standard library brings, registered for their headers
 	// alone: DecodeConfig reads the size out of the first bytes of a file and
@@ -17,23 +19,40 @@ import (
 )
 
 // ImageSize is the pixel size an image file is drawn at, 0 and 0 when it
-// cannot be read: a format no decoder here knows (webp, avif, svg), a file that
-// is not an image after all, or one that is truncated. A caller uses it to
-// reserve the space a picture will take before the browser has it, so a zero
-// means "say nothing" rather than an error: a page that cannot name the size
-// still renders, it only shifts the way it always did.
+// cannot be read: a format nothing here knows (avif), a file that is not an
+// image after all, or one that is truncated. A caller uses it to reserve the
+// space a picture will take before the browser has it, so a zero means "say
+// nothing" rather than an error: a page that cannot name the size still
+// renders, it only shifts the way it always did. A wrong size is worse than
+// none, the box forces its shape on the picture, so whatever leaves a doubt
+// answers zero.
 //
 // Drawn at, not stored as: a picture out of a phone often sits sideways in the
 // file with an Exif tag that says how far to turn it, and a browser turns it
 // before it draws it. Its two sides are then swapped against the frame header,
 // and a caller that reserved the header's box would hold open a box the
 // picture never fills.
+//
+// A browser tells a PNG, JPEG, GIF or WebP by its first bytes whatever its
+// name, and draws an SVG only when it is served as one, which its name
+// decides: a file named .svg is read as an SVG and as nothing else.
 func ImageSize(path string) (width, height int) {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, 0
+	}
 	file, err := os.Open(path)
 	if err != nil {
 		return 0, 0
 	}
 	defer func() { _ = file.Close() }()
+	if strings.EqualFold(filepath.Ext(path), ".svg") {
+		return svgSize(file, info.Size())
+	}
+	var magic [12]byte
+	if readFull(file, magic[:], 0) && string(magic[:4]) == "RIFF" && string(magic[8:]) == "WEBP" {
+		return webpSize(file, info.Size())
+	}
 	config, format, err := image.DecodeConfig(file)
 	if err != nil || config.Width <= 0 || config.Height <= 0 {
 		return 0, 0

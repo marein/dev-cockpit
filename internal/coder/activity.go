@@ -234,6 +234,11 @@ func (s *Manager) Activity(rawID string, entries, budget int) (Activity, error) 
 	if err != nil {
 		return Activity{}, err
 	}
+	// An address the coder had before reads the session its pane runs now,
+	// see Addressed.
+	if running, err := s.ResolveRunning(id); err == nil {
+		id = running.Identifier
+	}
 	if reporter, ok := s.coder.(ActivityReporter); ok {
 		activity, err := reporter.SessionActivity(id, entries, budget)
 		if err == nil {

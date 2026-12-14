@@ -18,8 +18,9 @@ import (
 // split. Like Compare it is the project's own view: paths are relative to the
 // directory asked, and a project below the repository root counts only the
 // commits that touched it. Truncated says git's output cap cut the files, so
-// the counts are those of its head. A directory without a repository, or one
-// without a commit, answers Repo false and nothing else.
+// the counts are those of its head. Picked and Gone are DefaultCompare's. A
+// directory without a repository, or one without a commit, answers Repo false
+// and nothing else.
 type Since struct {
 	Repo      bool
 	From      Revision
@@ -31,6 +32,8 @@ type Since struct {
 	Removed   int
 	Files     []RevisionChange
 	Truncated bool
+	Picked    bool
+	Gone      string
 }
 
 // Since reads it. It is asked for a page that lists several projects at once,
@@ -45,7 +48,7 @@ func (r *Repo) Since(ctx context.Context) (Since, error) {
 	}
 	out.Repo = true
 	preset := r.DefaultCompare(ctx)
-	out.To.Name = preset.To
+	out.To.Name, out.Picked, out.Gone = preset.To, preset.Picked, preset.Gone
 	bounded, cancel := context.WithTimeout(ctx, DefaultTimeout)
 	defer cancel()
 	pair, err := r.Compare(bounded, CompareRequest{From: preset.From, Since: true, Worktree: true})

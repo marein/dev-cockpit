@@ -515,7 +515,7 @@ func TestTheAssistantSectionDependsOnTheSessions(t *testing.T) {
 	if i < 0 {
 		t.Fatal("there is no assistant section any more")
 	}
-	want := []string{"projects", "claude-sessions", "copilot-sessions"}
+	want := []string{"projects", "claude-sessions", "copilot-sessions", "antigravity-sessions"}
 	if !slices.Equal(sections[i].Requires, want) {
 		t.Fatalf("requires %v, want %v", sections[i].Requires, want)
 	}
@@ -541,6 +541,28 @@ func TestTheCodexSectionCarriesItsConfigWithoutTheLogin(t *testing.T) {
 	}
 	if slices.ContainsFunc(sections[i].Sources, func(src Source) bool { return strings.Contains(src.Path, "auth") || src.Path == "/home/user/.codex" }) {
 		t.Fatalf("the codex section carries the login: %+v", sections[i].Sources)
+	}
+}
+
+// agy's instructions, agents, skills and settings travel, its login does not.
+func TestTheAntigravitySectionCarriesItsConfig(t *testing.T) {
+	sections := buildSections("/state", "/projects", "/home/user")
+	i := slices.IndexFunc(sections, func(sec Section) bool { return sec.ID == "antigravity" })
+	if i < 0 {
+		t.Fatal("there is no antigravity section")
+	}
+	var paths []string
+	for _, src := range sections[i].Sources {
+		paths = append(paths, src.Path)
+	}
+	want := []string{
+		"/home/user/.gemini/config/AGENTS.md",
+		"/home/user/.gemini/antigravity-cli/settings.json",
+		"/home/user/.gemini/config/agents",
+		"/home/user/.gemini/config/skills",
+	}
+	if !slices.Equal(paths, want) {
+		t.Fatalf("the antigravity section carries %v, want %v", paths, want)
 	}
 }
 

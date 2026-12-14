@@ -138,6 +138,7 @@
       </dc-assistant-list>
     </div>
   </div>
+  {{if not .Access.Guest}}{{template "ref_sheet.gohtml"}}{{end}}
   {{if not .InTab}}<div class="dc-ctx-resize d-none d-xl-block" data-ctx-resize="aside" aria-hidden="true"></div>{{end}}
 </aside>
 {{end}}
