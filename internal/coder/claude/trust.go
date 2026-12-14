@@ -7,9 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/marein/dev-cockpit/internal/filesystem"
 )
+
+var trustMu sync.Mutex
 
 // trustFlag is the key claude keeps its answer to the workspace trust dialog
 // under, one entry per directory in its config. claude names it in the clear
@@ -37,16 +40,17 @@ func newProjectEntry() map[string]any {
 }
 
 // TrustWorkdir records dir as trusted, so a session that starts there comes up
-// on its task instead of on the trust dialog. It writes nothing when claude
-// already trusts the directory, which includes trust inherited from a parent:
-// claude walks the path upwards looking for the flag, and so does this, so a
-// user who trusted the projects root once keeps a config without an entry per
-// project.
+// on its task instead of on the trust dialog. It checks only dir itself because
+// claude does not inherit trust into git repositories or worktrees, and a
+// trusted parent would otherwise hide an explicit false on dir.
 func (runtime) TrustWorkdir(dir string) error {
 	key, err := trustKey(dir)
 	if err != nil {
 		return err
 	}
+	trustMu.Lock()
+	defer trustMu.Unlock()
+
 	path, err := configPath()
 	if err != nil {
 		return err
@@ -89,20 +93,13 @@ func trustKey(dir string) (string, error) {
 	return abs, nil
 }
 
-// trusted reports whether claude already trusts the key or one of its parents.
 func trusted(projects map[string]any, key string) bool {
-	for dir := key; ; {
-		if entry, ok := projects[dir].(map[string]any); ok {
-			if flag, ok := entry[trustFlag].(bool); ok && flag {
-				return true
-			}
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return false
-		}
-		dir = parent
+	entry, ok := projects[key].(map[string]any)
+	if !ok {
+		return false
 	}
+	flag, ok := entry[trustFlag].(bool)
+	return ok && flag
 }
 
 // configPath resolves the file claude keeps that state in, the way claude
@@ -154,20 +151,42 @@ func readConfig(path string) (map[string]any, os.FileMode, error) {
 // writeConfig replaces the config atomically and under its own permissions,
 // which are the login's: a temporary file next to it, then a rename.
 func writeConfig(path string, config map[string]any, mode os.FileMode) error {
+	if mode == 0 {
+		mode = 0o600
+	}
 	out, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".dc.tmp"
-	if err := os.WriteFile(tmp, append(out, '\n'), mode); err != nil {
+	tmp, err := os.CreateTemp(dir, ".dc-trust-*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(append(out, '\n')); err != nil {
+		_ = tmp.Close()
 		return err
 	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
 	return nil
 }
