@@ -13,9 +13,8 @@ import (
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-// The search sheet's rows: a hit inside the window the page shows links the
-// thread with the message as its fragment, a hit further back links the whole
-// thread, so the page lands on it at once. What a message says is escaped, a
+// The search sheet's rows: a hit links its thread from that message on with
+// the message as its fragment, so the page lands on it at once. What a message says is escaped, a
 // word nobody types is refused with a sentence, and the route answers the
 // owner alone: no link reaches it.
 func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
@@ -48,10 +47,10 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("search: %d: %s", code, body)
 	}
-	recent := strings.Index(body, `href="/assistants/`+id+`#message-new"`)
-	older := strings.Index(body, `href="/assistants/`+id+`?all=1#message-old"`)
+	recent := strings.Index(body, `href="/assistants/`+id+`?from=new#message-new"`)
+	older := strings.Index(body, `href="/assistants/`+id+`?from=old#message-old"`)
 	if recent < 0 || older < 0 || recent > older {
-		t.Fatalf("want the recent hit in the window first and the older one on the whole thread:\n%s", body)
+		t.Fatalf("want the recent hit first and both from their message on:\n%s", body)
 	}
 	if !strings.Contains(body, "the &lt;b&gt;<mark>needle</mark>&lt;/b&gt; is old") || !strings.Contains(body, "Haystack") || !strings.Contains(body, "You") {
 		t.Fatalf("a row names the assistant and who spoke and marks the escaped match:\n%s", body)

@@ -8,9 +8,9 @@ const { assert, BASE, sleep } = L;
 // one row per message that carries it, newest first, each naming the assistant
 // and who spoke with the match marked as it was written; the arrows walk from
 // the field through the rows and back, Escape closes the sheet; Enter in the
-// field opens the first hit on its message inside the window, a click on a hit
-// older than the window opens the whole thread on it, and the sheet is gone
-// both times; a hit in the open thread lands on it and back returns to the
+// field opens the first hit on its message, a click on a hit older than the
+// window opens the thread from that message on (`?from=`), and the sheet is
+// gone both times; a hit in the open thread lands on it and back returns to the
 // page before; typing fast ends on the last word, odd characters answer
 // without markup or error, and the word stays for the next opening; a word
 // nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
@@ -142,8 +142,12 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
 
   await run("a word lists every message that carries it, newest first, the match marked as written", async () => {
     const hits = await search(page, TAG, 2);
-    assert(hits[0].href === `/assistants/${fx.recent}#message-${hits[0].href.split("#message-")[1]}`, `the recent hit links ${hits[0].href}`);
-    assert(/\?all=1#message-/.test(hits[1].href) && hits[1].href.startsWith(`/assistants/${fx.old}?`), `the old hit links ${hits[1].href}`);
+    const fromItself = (href, id) => {
+      const message = href.split("#message-")[1];
+      return href === `/assistants/${id}?from=${message}#message-${message}`;
+    };
+    assert(fromItself(hits[0].href, fx.recent), `the recent hit links ${hits[0].href}`);
+    assert(fromItself(hits[1].href, fx.old), `the old hit links ${hits[1].href}`);
     assert(hits[0].mark === TAG && hits[1].mark === TAG.toUpperCase(), `marks read ${hits[0].mark} and ${hits[1].mark}`);
     assert(hits.every((h) => h.text.includes("You")), `a row names who spoke: ${JSON.stringify(hits)}`);
     return hits.map((h) => h.text).join(" | ");
@@ -176,19 +180,19 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await search(page, TAG, 2);
     await page.focus(FIELD);
     await page.keyboard.press("Enter");
-    const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}#message-`));
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}\\?from=[^#]+#message-`));
     assert(at.found && at.inView, `the hit is not in view: ${JSON.stringify(at)}`);
     await sheetGone(page);
   });
 
-  await run("a hit older than the window opens the whole thread on it", async () => {
+  await run("a hit older than the window opens the thread from that message on", async () => {
     await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
     await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
     await search(page, TAG, 2);
     await page.click(`${HIT} >> nth=1`);
-    const at = await waitLanded(page, new RegExp(`/assistants/${fx.old}\\?all=1#message-`));
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.old}\\?from=[^#]+#message-`));
     assert(at.found && at.inView, `the old hit is not in view: ${JSON.stringify(at)}`);
-    assert(at.messages === 22, `the whole thread shows ${at.messages} messages, want 22`);
+    assert(at.messages === 22, `the thread from the hit on shows ${at.messages} messages, want 22`);
     await sheetGone(page);
     return `${at.messages} messages`;
   });
@@ -200,7 +204,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
     await search(page, TAG, 2);
     await page.click(`${HIT} >> nth=0`);
-    const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}#message-`));
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}\\?from=[^#]+#message-`));
     assert(at.found && at.inView, `the hit in the open thread is not in view: ${JSON.stringify(at)}`);
     await sheetGone(page);
     await page.goBack();
@@ -270,7 +274,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await mp.fill(FIELD, TAG);
     await mp.waitForFunction((sel) => document.querySelectorAll(sel).length === 2, HIT, { timeout: 8000 });
     await mp.tap(`${HIT} >> nth=1`);
-    const at = await waitLanded(mp, new RegExp(`/assistants/${fx.old}\\?all=1#message-`));
+    const at = await waitLanded(mp, new RegExp(`/assistants/${fx.old}\\?from=[^#]+#message-`));
     assert(at.found && at.inView, `the old hit is not in view on the phone: ${JSON.stringify(at)}`);
     await sheetGone(mp);
   });

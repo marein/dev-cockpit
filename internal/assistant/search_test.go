@@ -11,7 +11,7 @@ import (
 // The search across the assistants reads every message of every thread by
 // the rule `assistant-show --contains` reads one thread by: the body and the
 // headline of a note, case insensitively, a match older than any window
-// included. Each hit names its thread, how many messages follow it and the
+// included. Each hit names its thread, who spoke and the
 // words around the match, the match apart, newest first.
 func TestHitsSearchEveryThreadNewestFirst(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
@@ -43,8 +43,8 @@ func TestHitsSearchEveryThreadNewestFirst(t *testing.T) {
 		t.Fatalf("a headline hit is a note's and cut out of the headline, got %+v", hits[1])
 	}
 	old := hits[2]
-	if old.AssistantID != long.ID || old.Title != "Long" || old.Later != 30 || old.Role != RoleUser {
-		t.Fatalf("a hit names its thread and the messages after it, got %+v", old)
+	if old.AssistantID != long.ID || old.Title != "Long" || old.Role != RoleUser {
+		t.Fatalf("a hit names its thread and who spoke, got %+v", old)
 	}
 	if old.Match != "Release" || !strings.HasPrefix(old.Before, "…") || !strings.HasSuffix(old.Before, "word the ") {
 		t.Fatalf("the match keeps how it was written, the words before it on one line, got %q %q", old.Before, old.Match)

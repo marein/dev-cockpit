@@ -25,10 +25,8 @@ const (
 )
 
 // Hit is one message that carries a searched word: whose thread it stands
-// in, where in that thread, and the words around the first match, the match
-// apart so a surface can mark it. Later counts the messages after it, which
-// is what tells a reader of the thread's last messages whether it is among
-// them.
+// in and the words around the first match, the match apart so a surface can
+// mark it.
 type Hit struct {
 	AssistantID string
 	Title       string
@@ -36,7 +34,6 @@ type Hit struct {
 	Role        Role
 	Note        bool
 	CreatedAt   time.Time
-	Later       int
 	Before      string
 	Match       string
 	After       string
@@ -61,7 +58,7 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 		if !ok {
 			continue
 		}
-		for i, m := range c.Messages {
+		for _, m := range c.Messages {
 			if !m.carries(word) {
 				continue
 			}
@@ -72,7 +69,6 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 				Role:        m.Role,
 				Note:        m.IsNote(),
 				CreatedAt:   m.CreatedAt,
-				Later:       len(c.Messages) - 1 - i,
 			}})
 		}
 	}

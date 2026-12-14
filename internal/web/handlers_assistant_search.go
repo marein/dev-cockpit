@@ -16,9 +16,8 @@ const assistantSearchPath = "/assistants/search"
 
 // handleAssistantSearch answers the rows of the search sheet: every message
 // of every assistant that carries the word, newest first. A hit links its
-// thread with the message as the fragment, the way a notification links an
-// answer, and a hit older than the window the page shows links the whole
-// thread right away, so the page lands on it without a second load.
+// thread from that message on, the way a notification links an answer, so
+// the page lands on it without a second load however far back it lies.
 func (s *Server) handleAssistantSearch(c *gin.Context) {
 	query := strings.TrimSpace(c.Query("q"))
 	if utf8.RuneCountInString(query) > assistant.MaxSearchRunes {
@@ -42,11 +41,7 @@ func (s *Server) handleAssistantSearch(c *gin.Context) {
 }
 
 func assistantHitURL(hit assistant.Hit) string {
-	base := "/assistants/" + url.PathEscape(hit.AssistantID)
-	if hit.Later >= assistantWindowSize {
-		base += "?all=1"
-	}
-	return base + "#message-" + url.PathEscape(hit.MessageID)
+	return "/assistants/" + url.PathEscape(hit.AssistantID) + "?from=" + url.QueryEscape(hit.MessageID) + "#message-" + url.PathEscape(hit.MessageID)
 }
 
 func assistantHitWho(hit assistant.Hit) string {
