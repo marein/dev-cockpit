@@ -11,6 +11,7 @@
 {{template "settings_ctx.gohtml" .}}
 <dc-tags-settings class="dc-work" role="main" data-next-colors="{{join .NextColors " "}}">
   <div class="dc-work-head">
+    {{template "list_fold.gohtml"}}
     {{template "settings_projects_tabs.gohtml" "tags"}}
   </div>
   <div class="dc-work-body dc-work-pad">

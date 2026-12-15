@@ -144,6 +144,12 @@ func DocsTopics() []DocsTopic {
 					Desc:  `On a desktop the list next to the rail drags wider or narrower at its right edge, a double click puts the default back. Width and scroll position are kept per area on this device.`,
 				},
 				{
+					Title:    "Fold the list column",
+					Tag:      "Desktop",
+					TagClass: "bg-secondary-lt",
+					Desc:     `<i class="ti ti-layout-sidebar-left-collapse align-text-bottom" aria-hidden="true"></i> at the start of the page's head folds the list next to the rail away, the page takes its width. <i class="ti ti-layout-sidebar-left-expand align-text-bottom" aria-hidden="true"></i> in the same place brings it back with its width and scroll position. The fold is kept per area on this device. The editor folds its file tree with its own button.`,
+				},
+				{
 					Title: "Open the terminal switcher",
 					Keys:  []DocsKeys{{Caps: []string{"Ctrl", "Ctrl"}}},
 					Desc:  `Tap Ctrl twice with no other key in between. Type to filter, the arrows move, Enter opens and Escape closes. It lists active terminals, every assistant by its name (the assistants overview only while there is none), resumable coders, project editors and the new-terminal actions. The filter matches everything a row shows. Under a filter each group lists its 30 best hits, <em>Show N more</em> below them lists the rest.`,

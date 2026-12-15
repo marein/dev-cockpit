@@ -1,0 +1,11 @@
+dc-list-fold { display: contents; }
+[data-fold-list] { display: none; }
+.dc-app[data-list-folded] [data-fold-list] .ti-layout-sidebar-left-collapse, .dc-app:not([data-list-folded]) [data-fold-list] .ti-layout-sidebar-left-expand { display: none; }
+@media (min-width: 992px) {
+  .dc-app:has(> .dc-ctx) [data-fold-list] { display: inline-flex; }
+  .dc-app[data-list-folded]:has(> .dc-ctx) {
+    grid-template-columns: var(--dc-rail-w) minmax(0, 1fr);
+    grid-template-areas: "rail work" "status status";
+  }
+  .dc-app[data-list-folded] > .dc-ctx { display: none; }
+}

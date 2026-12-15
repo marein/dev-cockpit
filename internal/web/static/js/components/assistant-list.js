@@ -91,9 +91,6 @@ class AssistantList extends HTMLElement {
     if (this.hasAttribute("watch-url")) this.wireProjects(this.ac.signal);
 
     this.revealActive(true);
-    this.addEventListener("dc:unfolded", () => {
-      if (!this.querySelector(".dc-ctx-body")?.scrollTop) this.revealActive(true);
-    }, { signal: this.ac.signal });
     this.dropGonePlaces();
     if (this.hasAttribute("pane")) {
       this.place = assistantPlace(this, {
@@ -194,6 +191,7 @@ class AssistantList extends HTMLElement {
     document.addEventListener("shown.bs.tab", () => back(true), { signal });
     this.sheet?.addEventListener("shown.bs.offcanvas", () => back(false), { signal });
     this.closest(".offcanvas-xl")?.addEventListener("shown.bs.offcanvas", () => back(true), { signal });
+    document.addEventListener("dc:aside-fold", () => back(true), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
     if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
       void this.refresh();

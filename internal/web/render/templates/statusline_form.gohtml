@@ -6,6 +6,7 @@
 {{template "settings_ctx.gohtml" .}}
 <dc-claude-statusline class="dc-work" role="main" values="{{.ValuesJSON}}" colors="{{.ColorsJSON}}" state-url="{{.Base}}/statusline/state">
   <div class="dc-work-head">
+    {{template "list_fold.gohtml"}}
     {{template "coder_sections.gohtml" .}}
   </div>
   <div class="dc-work-body dc-work-pad">

@@ -34,7 +34,8 @@ const landed = new WeakSet();
 // back quietly, the write that ends the landing drops it and dates the place,
 // which is what keeps it among the kept. A list that connects again moved
 // with its aside into a fresh surface, and a moved box loses its scroll, the
-// open tab's list gives it back. restore lends the list's pulls: older(), and
+// open tab's list gives it back, as it does when the aside unfolds (@dc/ctx,
+// toggleAsideFold). restore lends the list's pulls: older(), and
 // project(saved), which answers whether the project stands with its rows as
 // far as saved.scroll reaches, and the Projects list lends lists(), what the
 // lists of the open project's Changes keep.
@@ -70,11 +71,11 @@ function wire(place, list) {
   place.aside.addEventListener("shown.bs.tab", (event) => {
     if (event.target.getAttribute("aria-controls") === list.id || list.contains(event.target)) save(place);
   }, { signal });
-  place.aside.addEventListener("dc:unfolded", () => {
-    if (list.classList.contains("active") && !place.landing) list.scroller().scrollTop = place.top;
-  }, { signal });
   list.addEventListener("shown.bs.collapse", () => save(place), { signal });
   list.addEventListener("hidden.bs.collapse", () => save(place), { signal });
+  document.addEventListener("dc:aside-fold", (event) => {
+    if (!event.detail?.folded && list.classList.contains("active") && !place.landing) list.scroller().scrollTop = place.top;
+  }, { signal });
   const scroller = list.scroller();
   scroller.addEventListener("scroll", () => {
     if (!list.classList.contains("active")) return;

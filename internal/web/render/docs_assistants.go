@@ -12,10 +12,6 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:  `The sparkle <i class="ti ti-sparkles align-text-bottom" aria-hidden="true"></i> in the rail, the tab bar and the terminal switcher opens the assistant you looked at last, the list beside the thread, its watching aside behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, the memory behind the brain in the list's head, your message templates behind the template icon beside it. A message's left stripe says who spoke: blue you, purple an answer, grey what the cockpit brings unasked. A long thread opens at its last 20 messages, scrolling up brings the earlier ones in place, 50 at a time, before you reach the top. The page holds 150 messages at most: those farthest from the screen leave it and come back as you scroll to them, <em>Jump to the end</em> brings the last ones, and the browser's find in page reaches only those it holds. A link in a message to a full <code>http</code> or <code>https</code> address opens in a new window, also in the installed app; a link within the cockpit stays in the page.`,
 			},
 			{
-				Title: "Fold the side panels",
-				Desc:  `On a desktop the button at the foot of the list <i class="ti ti-chevrons-left align-text-bottom" aria-hidden="true"></i> and at the foot of <em>Watching</em> <i class="ti ti-chevrons-right align-text-bottom" aria-hidden="true"></i> folds that panel to a narrow strip, and the thread takes its width. The button at the foot of the strip opens it again, at the width and the place it had. Each panel stays folded or open on this device, a guest of a shared link folds alike. The phone's sheets and the editor's assistant tab do not fold.`,
-			},
-			{
 				Title:    "It sees the cockpit",
 				Tag:      "Live state",
 				TagClass: "bg-blue-lt",
@@ -154,6 +150,12 @@ func docsAssistantsTopic() DocsTopic {
 				Tag:      "Aside",
 				TagClass: "bg-blue-lt",
 				Desc:     `Beside the thread on a wide window, below that behind the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i>, stand three tabs: <em>Projects</em> its jobs work in, <em>Coders</em> it steers and <em>Triggers</em> it waits for. Beside the thread its left edge drags its width, a double click resets it, and the width is kept on this device. The <em>Projects</em> badge counts the projects that need you, the other two what is open, the eye's badge open jobs and triggers together. A coder's icon is the one its terminal tab wears: purple while the job is open, red where it closed blocked or expired, else green while the coder runs and grey once it stopped, with a dot running along its edge while the coder or a check works and the blue dot on news. A trigger's icon is purple while it stands, with the dot while it reacts, red where it ended without arriving, grey where it is over. Its fold holds what the coder was sent, what it is measured against, the last report and until when it runs, and a stopped coder's row resumes it instead of opening it. Of the rows that are over a tab shows the newest five, <em>and N older</em> the rest. The aside comes back as you left it, per assistant on this device, in its editor tab too: the open tab at its scroll, a project opened in <em>Projects</em> with its section, the lists unfolded in it, the filter, folded folders and shown files of each list of its <em>Changes</em> and the scroll of the cards behind it, the unfolded rows and the older projects. It shows once it stands there, after 2 seconds at the latest, and a spinner holds its place while the wait passes 300 ms. The editor's sheet opens at the top, and a change made there stores the top as the scroll. A project that is gone falls back to the cards, a section to <em>Reviews</em>. What <em>and N older</em> shows is not kept.`,
+			},
+			{
+				Title:    "Fold Watching",
+				Tag:      "Desktop",
+				TagClass: "bg-secondary-lt",
+				Desc:     `On a wide window <i class="ti ti-layout-sidebar-right-collapse align-text-bottom" aria-hidden="true"></i> at the end of the thread's head folds <em>Watching</em> away, the thread takes its width. Folded, <i class="ti ti-layout-sidebar-right-expand align-text-bottom" aria-hidden="true"></i> in the same place counts open jobs and triggers and brings <em>Watching</em> back at its width, on its tab and at its scroll. The fold is kept on this device for every assistant. On a narrower window the eye <i class="ti ti-eye align-text-bottom" aria-hidden="true"></i> opens <em>Watching</em> as a sheet.`,
 			},
 			{
 				Title:    "Projects: where its jobs work",
