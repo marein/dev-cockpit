@@ -20,17 +20,60 @@ document.addEventListener("hide.bs.dropdown", (event) => {
   if (dialogVisible()) event.preventDefault();
 });
 
+document.addEventListener("show.bs.dropdown", (event) => {
+  const dropdown = dropdownOf(event.target);
+  if (dropdown) fitDropdown(dropdown.toggle, dropdown.menu);
+});
+
 document.addEventListener("shown.bs.dropdown", (event) => {
   const dropdown = dropdownOf(event.target);
-  if (!dropdown || dropdown.menu.hasAttribute("data-own-selection")) return;
+  if (!dropdown) return;
   const { toggle, menu } = dropdown;
   const ac = new AbortController();
-  event.target.addEventListener("hidden.bs.dropdown", () => ac.abort(), { once: true, signal: ac.signal });
+  event.target.addEventListener("hidden.bs.dropdown", () => {
+    ac.abort();
+    menu.style.removeProperty("--dc-dropdown-room");
+  }, { once: true, signal: ac.signal });
+  window.addEventListener("resize", () => fitDropdown(toggle, menu), { signal: ac.signal });
+  if (menu.hasAttribute("data-own-selection")) return;
+  menu.scrollTop = 0;
   focusFollowsPointer(menu, toggle, { signal: ac.signal });
   if (!openedByKeyboard() || menu.contains(document.activeElement)) return;
   const row = rowsOf(menu).find((item) => item.offsetParent);
   if (row) focusRow(menu, row);
 });
+
+// Cap every scrolling Bootstrap dropdown to the larger vertical room beside its
+// toggle before Popper places it, so it scrolls inside itself instead of
+// expanding an ancestor scroller or running past the viewport.
+function fitDropdown(toggle, menu) {
+  if (getComputedStyle(menu).overflowY === "hidden") return;
+  const bounds = dropdownBounds(toggle, menu);
+  const at = toggle.getBoundingClientRect();
+  const span = bounds.bottom - bounds.top;
+  const avail = toggle.closest(".dropend, .dropstart")
+    ? span
+    : Math.max(at.top - bounds.top, bounds.bottom - at.bottom);
+  const room = Math.max(0, Math.min(Math.floor(avail), Math.floor(span)));
+  menu.style.setProperty("--dc-dropdown-room", `${room}px`);
+}
+
+function dropdownBounds(toggle, menu) {
+  let top = 0;
+  let bottom = window.innerHeight;
+  const cfg = toggle.getAttribute("data-bs-popper-config");
+  if (!cfg || !cfg.includes('"fixed"')) {
+    for (let el = menu.parentElement; el && el !== document.body && el !== document.documentElement; el = el.parentElement) {
+      const ov = getComputedStyle(el).overflowY;
+      if (ov === "hidden" || ov === "clip" || ov === "auto" || ov === "scroll") {
+        const r = el.getBoundingClientRect();
+        top = Math.max(top, r.top);
+        bottom = Math.min(bottom, r.bottom);
+      }
+    }
+  }
+  return { top, bottom };
+}
 
 function dropdownOf(target) {
   if (!(target instanceof Element)) return null;

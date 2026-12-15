@@ -80,6 +80,7 @@ func (s *Server) deleteTargets(c *gin.Context, kind deleteKind, keys []string) {
 	}
 	var targets []deleteTarget
 	seen := map[string]bool{}
+	seenTarget := map[string]bool{}
 	for _, key := range keys {
 		key = strings.TrimSpace(key)
 		if key == "" || seen[key] {
@@ -91,6 +92,10 @@ func (s *Server) deleteTargets(c *gin.Context, kind deleteKind, keys []string) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 			return
 		}
+		if seenTarget[target.Key] {
+			continue
+		}
+		seenTarget[target.Key] = true
 		targets = append(targets, target)
 	}
 	if len(targets) == 0 {

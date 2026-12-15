@@ -427,7 +427,7 @@ L.runFeature("FORGE_RETRY", async ({ browser, page, run, mobilePage, bag }) => {
     await run("the Approvals tab lists the Pipeline retry approval, off runs an assistant's retry at once, the socket cannot move it", async () => {
       await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
       const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread"]), `the tab lists ${JSON.stringify(kinds)}`);
+      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
       const label = (await page.locator('[data-assistant-approval="forge-retry"]').innerText()).replace(/\s+/g, " ").trim();
       assert(label === "Pipeline retry approval Failed jobs an assistant wants to run again on a forge stay as they are until you approve.", `the switch reads ${label}`);
       const refused = await asAssistant(assistant, "/settings/assistant/approvals", { "approval-forge-retry": "0" });

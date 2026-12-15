@@ -133,6 +133,40 @@ func PostScriptSaved(deleted bool) string {
 	}{deleted}), "\n")
 }
 
+// TagDeleted is the outcome of a tag delete, with the main projects it was
+// removed from, as Markdown for a thread note and plain text for the CLI.
+func TagDeleted(name, color string, projects []string) ForgeOutcome {
+	clean := make([]string, 0, len(projects))
+	for _, p := range projects {
+		clean = append(clean, plaintext.Visible(p))
+	}
+	return forgeOutcome("approval_tag_deleted.md.tmpl", struct {
+		Name     string
+		Color    string
+		Projects []string
+	}{plaintext.Visible(name), plaintext.Visible(color), clean})
+}
+
+// TagsMerged is the outcome of a tag merge, naming the removed source tags,
+// the kept target tag with its color, and the affected main projects, as
+// Markdown for a thread note and plain text for the CLI.
+func TagsMerged(sources []string, into, color string, projects []string) ForgeOutcome {
+	cleanSources := make([]string, 0, len(sources))
+	for _, s := range sources {
+		cleanSources = append(cleanSources, plaintext.Visible(s))
+	}
+	cleanProjects := make([]string, 0, len(projects))
+	for _, p := range projects {
+		cleanProjects = append(cleanProjects, plaintext.Visible(p))
+	}
+	return forgeOutcome("approval_tags_merged.md.tmpl", struct {
+		Sources  []string
+		Into     string
+		Color    string
+		Projects []string
+	}{cleanSources, plaintext.Visible(into), plaintext.Visible(color), cleanProjects})
+}
+
 // ForgeRetry is a retry that went through on a forge: the forge's label and
 // the repository's address there, the pipeline by its name, the branch and
 // the project it ran for, the job by its name, "" for the jobs that failed

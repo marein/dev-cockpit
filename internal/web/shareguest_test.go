@@ -87,7 +87,7 @@ func TestGuestRoutesRefuseEveryTerminalDeletion(t *testing.T) {
 		"/coders/:id/delete", "/shells/:id/delete", "/coders/delete",
 		"/coders/:id/resize", "/shells/:id/resize", "/terminal-theme",
 		"/terminal-tabs/order", "/terminal-tabs/group", "/splits/:id",
-		"/projects/delete", "/projects/:name/tags", "/projects/:name/forge", "/projects/:name/forge/status",
+		"/projects/delete", "/projects/:name/tags", "/projects/:name/tags/set", "/settings/projects/tags", "/settings/projects/tags/new", "/settings/projects/tags/edit", "/settings/projects/tags/delete", "/settings/projects/tags/merge", "/projects/:name/forge", "/projects/:name/forge/status",
 		"/projects/:name/forge/branch", "/projects/:name/forge/log", "/projects/:name/forge/retry", "/projects/:name/forge/change", "/projects/:name/forge/publish", "/settings/general", "/assistants/:id",
 		"/git/prompt", "/projects", "/editor",
 		"/assistants/memory", "/assistants/templates", "/assistants/triggers", "/assistants/jobs", "/assistants/:id/draft",

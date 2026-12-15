@@ -1,4 +1,5 @@
 import { get, set } from "@dc/store";
+import { isMac } from "@dc/terminal-keys";
 
 function asValue(normalized) {
   const numeric = parseInt(normalized, 10);
@@ -8,6 +9,12 @@ function asValue(normalized) {
 class TerminalSettingSelect extends HTMLElement {
   connectedCallback() {
     if (this.ac) {
+      return;
+    }
+    // An iPad names itself a Mac too, without a fine pointer its terminals
+    // take keys from the touch controls, which this setting never reaches.
+    if (this.hasAttribute("mac-only") && !(isMac() && window.matchMedia("(any-pointer: fine)").matches)) {
+      this.hidden = true;
       return;
     }
     this.ac = new AbortController();

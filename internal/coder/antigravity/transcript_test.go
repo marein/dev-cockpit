@@ -134,7 +134,7 @@ func TestNoTranscriptIsNoRecordYet(t *testing.T) {
 	if _, err := c.SessionActivity("../"+firstID, 0, coder.ActivityBudget); err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("a path for an id: err = %v", err)
 	}
-	writeTranscript(t, root, firstID, `{"step_index":0,"type":"SYSTEM_MESSAGE","status":"DONE","content":"note"}`)
+	writeTranscript(t, root, firstID, `{"step_index":0,"type":"GENERIC","status":"DONE","content":"note"}`)
 	if a, err := c.SessionActivity(firstID, 0, coder.ActivityBudget); err != nil || !a.Empty || !a.Finished {
 		t.Fatalf("a transcript without a turn reads %+v, %v", a, err)
 	}
@@ -185,5 +185,105 @@ func TestAQuestionStandsUntilItsResult(t *testing.T) {
 	}
 	if questionPending(root, secondID) || questionPending(root, "..") {
 		t.Fatal("a missing transcript reads as a question")
+	}
+}
+
+func TestTheIndexKeepsBackgroundWorkOpen(t *testing.T) {
+	r, root, project := testRepository(t)
+	c := &Coder{sessions: r}
+	r.now = func() time.Time { return time.Date(2026, 12, 13, 19, 10, 0, 0, time.UTC) }
+	const (
+		waitAnswer = `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-13T19:06:34Z","content":"Waiting in the background."}`
+		reportStep = `{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-13T19:07:24Z","content":"<SYSTEM_MESSAGE>done</SYSTEM_MESSAGE>"}`
+	)
+	writeTranscript(t, root, firstID, userDate, callDate, resultDate, waitAnswer)
+	for _, tc := range []struct {
+		status   string
+		pending  bool
+		finished bool
+		waiting  bool
+	}{
+		{"CASCADE_RUN_STATUS_RUNNING", true, true, true},
+		{"CASCADE_RUN_STATUS_IDLE", true, false, true},
+		{"CASCADE_RUN_STATUS_IDLE", false, true, false},
+	} {
+		writeSummaries(t, root, summaryFixture{id: firstID, title: "x", workspaces: uri(project), status: tc.status, pending: tc.pending})
+		r.summariesStamp = ""
+		a, err := c.SessionActivity(firstID, 0, coder.ActivityBudget)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Finished != tc.finished || a.InToolCall {
+			t.Errorf("%s pending %v: %+v, want finished %v", tc.status, tc.pending, a, tc.finished)
+		}
+		if got := c.TurnWaiting(firstID); got != tc.waiting {
+			t.Errorf("%s pending %v: TurnWaiting = %v, want %v", tc.status, tc.pending, got, tc.waiting)
+		}
+	}
+	if c.TurnWaiting(secondID) || c.TurnWaiting("") {
+		t.Fatal("an unknown conversation reads as waiting")
+	}
+	writeTranscript(t, root, firstID, userDate, callDate, resultDate, waitAnswer, reportStep)
+	writeSummaries(t, root, summaryFixture{id: firstID, title: "x", workspaces: uri(project), status: "CASCADE_RUN_STATUS_RUNNING", pending: true})
+	r.summariesStamp = ""
+	if a, err := c.SessionActivity(firstID, 0, coder.ActivityBudget); err != nil || a.Finished {
+		t.Fatalf("the report waking the model reads %+v, %v", a, err)
+	}
+}
+
+func TestLastModelReadsTheNewestValidAnswerModel(t *testing.T) {
+	_, root := transcriptCoder(t)
+	if got := lastModel("", firstID); got != "" {
+		t.Fatalf("empty root = %q", got)
+	}
+	if got := lastModel(root, firstID); got != "" {
+		t.Fatalf("missing transcript = %q", got)
+	}
+	if got := lastModel(root, "../"+firstID); got != "" {
+		t.Fatalf("invalid id = %q", got)
+	}
+
+	writeTranscript(t, root, firstID,
+		userDate,
+		`{"step_index":1,"type":"GENERIC","status":"DONE","model":"gemini-4-neon-high","content":"tool"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":""}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","model":"-bad-flag"}`,
+		`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","model":"has space"}`,
+	)
+	if got := lastModel(root, firstID); got != "" {
+		t.Fatalf("only non-answer and invalid models = %q", got)
+	}
+
+	writeTranscript(t, root, firstID,
+		userDate,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"first"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"CANCELED","model":"gemini-4-carbon-low"}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","status":"DONE","model":""}`,
+		`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","model":"-bad"}`,
+		`{"step_index":5,"type":"GENERIC","status":"DONE","model":"gemini-4-neon-high","content":"ignored"}`,
+	)
+	if got := lastModel(root, firstID); got != "gemini-4-carbon-low" {
+		t.Fatalf("switched model = %q, want gemini-4-carbon-low", got)
+	}
+
+	bigTool := `{"step_index":10,"type":"GENERIC","status":"DONE","content":"` + strings.Repeat("x", 100<<10) + `"}`
+	pastTail := []string{
+		userDate,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"early"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-carbon-low","content":"later"}`,
+	}
+	for range 7 {
+		pastTail = append(pastTail, bigTool)
+	}
+	writeTranscript(t, root, secondID, pastTail...)
+	if got := lastModel(root, secondID); got != "gemini-4-carbon-low" {
+		t.Fatalf("large transcript past tail = %q, want gemini-4-carbon-low", got)
+	}
+
+	inTail := append([]string{}, pastTail...)
+	inTail = append(inTail, `{"step_index":20,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-high","content":"newest"}`)
+	writeTranscript(t, root, secondID, inTail...)
+	if got := lastModel(root, secondID); got != "gemini-4-neon-high" {
+		t.Fatalf("large transcript in tail = %q, want gemini-4-neon-high", got)
 	}
 }

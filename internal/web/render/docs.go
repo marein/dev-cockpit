@@ -190,6 +190,12 @@ func DocsTopics() []DocsTopic {
 					Desc:  `The gear <i class="ti ti-settings align-text-bottom" aria-hidden="true"></i> sets the font size and the color theme, stored per device. Every palette follows the OS between a light and a dark variant.`,
 				},
 				{
+					Title:    "Option as Alt",
+					Tag:      "Mac",
+					TagClass: "bg-secondary-lt",
+					Desc:     `<em>Option as Alt</em> under the gear <i class="ti ti-settings align-text-bottom" aria-hidden="true"></i> makes the Option key send Alt to the program, so <kbd>Option</kbd>+<kbd>M</kbd> sends <kbd>Esc</kbd> M. <em>Left key</em> takes the left Option key, the right one still types characters such as @ and [. <em>Both keys</em> takes both. <em>Off</em> leaves Option typing characters. It is stored per device and shows on a Mac only.`,
+				},
+				{
 					Title:    "Arrange tabs and panes",
 					Tag:      "Desktop",
 					TagClass: "bg-secondary-lt",
@@ -241,7 +247,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "On-screen controls",
 					Tag:      "Touch",
 					TagClass: "bg-blue-lt",
-					Desc:     `On a phone a bar under the terminal sends Esc, Tab, Ctrl+C, Enter and Backspace, plus Shift+Tab in a coder, and Ctrl sends the next key with Ctrl held. Two buttons are dragged instead of tapped: the direction pad <i class="ti ti-arrows-move align-text-bottom" aria-hidden="true"></i> takes the arrow key from the way you drag and repeats it while you hold, the page pad <i class="ti ti-arrow-autofit-height align-text-bottom" aria-hidden="true"></i> pages the scroll history up and down and jumps to its ends sideways.`,
+					Desc:     `On a phone a bar under the terminal sends Esc, Tab, Ctrl+C, Enter and Backspace, plus Shift+Tab in a coder. Ctrl sends the next key, typed or from the bar, with Ctrl held, Alt with Alt held, which the program gets as <kbd>Esc</kbd> before the key. Tapped together they send it with both. Ctrl skips Enter, Backspace, Tab and Esc, tmux has no Ctrl form of them. A second tap turns one off, a paste goes in as it is and turns both off. Two buttons are dragged instead of tapped: the direction pad <i class="ti ti-arrows-move align-text-bottom" aria-hidden="true"></i> takes the arrow key from the way you drag and repeats it while you hold, the page pad <i class="ti ti-arrow-autofit-height align-text-bottom" aria-hidden="true"></i> pages the scroll history up and down and jumps to its ends sideways.`,
 				},
 				{
 					Title:    "Swipe the terminal",
@@ -521,7 +527,7 @@ func DocsTopics() []DocsTopic {
 			Items: []DocsItem{
 				{
 					Title: "Coders",
-					Desc:  `Claude reports finished turns, questions and permission requests through its injected hooks. The same hooks drive the working ring on its icon, never the screen: it runs from the prompt to the end of the turn and stops while claude waits on a permission or a question. Copilot emits a terminal bell. Codex emits one too, switched on by its command line, for a finished turn and for a question; its conversation record tells the two apart and drives the working ring, which stops while a question waits. OpenCode reports through a plugin the cockpit keeps in its config directory, which stays silent for coders the cockpit did not start. Antigravity reports through its status line, set for the sessions the cockpit starts alone: a finished turn, also one ended with <kbd>Esc</kbd> or <kbd>Ctrl</kbd>+<kbd>C</kbd>, an approval and a question. The same reports drive the working ring, which stops while agy waits on its person.`,
+					Desc:  `Claude reports finished turns, questions and permission requests through its injected hooks. The same hooks drive the working ring on its icon, never the screen: it runs from the prompt to the end of the turn and stops while claude waits on a permission or a question. Copilot emits a terminal bell. Codex emits one too, switched on by its command line, for a finished turn and for a question; its conversation record tells the two apart and drives the working ring, which stops while a question waits. OpenCode reports through a plugin the cockpit keeps in its config directory, which stays silent for coders the cockpit did not start. Antigravity reports through its status line, set for the sessions the cockpit starts alone: a finished turn, also one ended with <kbd>Esc</kbd> or <kbd>Ctrl</kbd>+<kbd>C</kbd>, an approval and a question. The same reports drive the working ring, which stops while agy waits on its person. A turn that waits on a command agy moved to the background or on a subagent stays working until agy has answered its result. A daemon does not keep it working.`,
 				},
 				{
 					Title: "Shells",

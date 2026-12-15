@@ -521,6 +521,19 @@ func TestTheInstructionsNameTheWorktreeCommands(t *testing.T) {
 	)
 }
 
+func TestTheInstructionsNameTheTagCommands(t *testing.T) {
+	pinned(t,
+		"project-tag-list   # every project tag with its color and projects",
+		"project-new <name> [--tag <tag>]...",
+		"project-tag-set <project> <tag>... | --add <tag> | --remove <tag> | --clear",
+		"project-tag-new <name> [--color <color>]",
+		"project-tag-edit <tag> [--name <name>] [--color <color>]",
+		"project-tag-merge <from>... --into <into>",
+		"project-tag-delete <tag>...",
+		"`project-tag-delete`, `project-tag-merge`",
+	)
+}
+
 func TestIsMemoryFileIsTheRuleTheMemoryReadsBy(t *testing.T) {
 	_, workspace, err := New(t.TempDir(), fakeCoders{runner: &fakeRunner{dir: t.TempDir()}}, Cockpit{})
 	if err != nil {

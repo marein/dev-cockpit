@@ -492,3 +492,70 @@ func TestAPaneNamedAfterASessionCarriesItFirst(t *testing.T) {
 		t.Fatalf("tmux was told\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestFreshSnapshotBypassesTheCacheAndDropsStaleComputes(t *testing.T) {
+	cache := &snapshotCache{ttl: time.Hour}
+	_, staleGen, ok := cache.get()
+	if ok {
+		t.Fatal("an empty cache returned a hit")
+	}
+	freshGen := cache.advance()
+	cache.putIf(Snapshot{Running: []Running{{Identifier: "stale"}}}, staleGen)
+	if _, _, ok := cache.get(); ok {
+		t.Fatal("a stale compute populated the cache after advance")
+	}
+	cache.putIf(Snapshot{Running: []Running{{Identifier: "fresh"}}}, freshGen)
+	got, _, ok := cache.get()
+	if !ok || len(got.Running) != 1 || got.Running[0].Identifier != "fresh" {
+		t.Fatalf("cache = %+v ok=%v, want fresh", got.Running, ok)
+	}
+	cache.invalidate()
+	cache.putIf(Snapshot{Running: []Running{{Identifier: "older"}}}, freshGen)
+	if _, _, ok := cache.get(); ok {
+		t.Fatal("a compute populated the cache after invalidate")
+	}
+
+	bin := t.TempDir()
+	paneLine := "minted-key\t4711\t1700000000\t0\t0\t\t\tlate\tlaunch\t/work/app\t\t\t\t\t\t\t"
+	script := "#!/bin/sh\nif [ \"$1\" = list-panes ]; then printf '%s\\n' '" + paneLine + "'; fi\nexit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	repo := &mutableLateRepo{byPID: map[int]string{}}
+	m := NewManager(config.Config{SnapshotCacheTTL: time.Hour}, tmux.New(), mutableLateCoder{repo: repo}, nil)
+	if snap := m.Snapshot(); len(snap.Running) != 1 || snap.Running[0].Identifier != "minted-key" {
+		t.Fatalf("initial snapshot = %+v, want minted key", snap.Running)
+	}
+	repo.byPID[4711] = "conv-1"
+	repo.list = []Session{{SessionID: "conv-1", Name: "first", CWD: "/work/app"}}
+	if snap := m.Snapshot(); len(snap.Running) != 1 || snap.Running[0].Identifier != "minted-key" {
+		t.Fatalf("cached snapshot = %+v, want stale minted key", snap.Running)
+	}
+	if snap := m.FreshSnapshot(); len(snap.Running) != 1 || snap.Running[0].Identifier != "conv-1" {
+		t.Fatalf("fresh snapshot = %+v, want conv-1", snap.Running)
+	}
+	if snap := m.Snapshot(); len(snap.Running) != 1 || snap.Running[0].Identifier != "conv-1" {
+		t.Fatalf("snapshot after fresh = %+v, want conv-1 cached", snap.Running)
+	}
+}
+
+type mutableLateCoder struct {
+	Coder
+	repo *mutableLateRepo
+}
+
+func (c mutableLateCoder) ID() string                           { return "late" }
+func (c mutableLateCoder) SessionRepository() SessionRepository { return c.repo }
+
+type mutableLateRepo struct {
+	SessionRepository
+	byPID map[int]string
+	list  []Session
+}
+
+func (r *mutableLateRepo) List() []Session { return r.list }
+func (r *mutableLateRepo) ProcessSession(pid int) (string, bool) {
+	id, ok := r.byPID[pid]
+	return id, ok
+}

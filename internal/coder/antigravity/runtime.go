@@ -20,6 +20,9 @@ type runtime struct {
 	// life names one life of a session, the start or the resume its status
 	// line keeps its words for.
 	life func() string
+	// sessions maps an assistant's id onto agy's conversation and reads the
+	// model a conversation last ran on.
+	sessions *sessionRepository
 }
 
 // sessionSettings are settings.json keys for this session alone: agy's
@@ -113,12 +116,24 @@ func (r runtime) StartCommand(start coder.SessionStart) string {
 	return command
 }
 
-// ResumeCommand resumes by agy's own id. A conversation agy no longer has
-// would come up as a fresh one, agy only warns (verified on 1.5.30), which is
-// why only a conversation the repository lists can be resumed.
+// ResumeCommand resumes by agy's own id and keeps the model the conversation
+// last ran on, because agy otherwise falls back to its settings default on
+// resume. A conversation agy no longer has would come up as a fresh one, agy
+// only warns (verified on 1.5.30), which is why only a conversation the
+// repository lists can be resumed.
 func (r runtime) ResumeCommand(sessionID, workdir string, automaticApproval bool) string {
-	return fmt.Sprintf("cd %s && exec %s%s --conversation=%s",
-		clirun.ShellQuote(workdir), launch, r.flags(workdir, sessionID, automaticApproval), clirun.ShellQuote(sessionID))
+	native := sessionID
+	model := ""
+	if r.sessions != nil {
+		native = r.sessions.nativeID(sessionID)
+		model = r.sessions.lastModel(native)
+	}
+	command := fmt.Sprintf("cd %s && exec %s%s --conversation=%s",
+		clirun.ShellQuote(workdir), launch, r.flags(workdir, sessionID, automaticApproval), clirun.ShellQuote(native))
+	if model != "" {
+		command += " --model=" + clirun.ShellQuote(model)
+	}
+	return command
 }
 
 func (r runtime) flags(workdir, key string, automaticApproval bool) string {

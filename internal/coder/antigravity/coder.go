@@ -58,7 +58,7 @@ func New(stateDir string, store *settings.Store) *Coder {
 		sessions:     sessions,
 		skills:       coder.NewStandardSkillRepository(filepath.Join(config, "skills")),
 		instructions: coder.NewFileGlobalInstructions(filepath.Join(config, "AGENTS.md")),
-		runtime:      runtime{binary: clirun.Executable(), stateDir: stateDir, life: newLife},
+		runtime:      runtime{binary: clirun.Executable(), stateDir: stateDir, life: newLife, sessions: sessions},
 		controls:     controlMapper{base: terminal.DefaultControlMapper()},
 		modelCache:   coder.NewModelList(modelListTTL, listModels),
 	}

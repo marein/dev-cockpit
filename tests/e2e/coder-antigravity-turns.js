@@ -15,7 +15,9 @@
 //
 // A steered agy coder gets its check on the turn's end and on an approval:
 // the job's criterion names what the fake claude that runs the check answers
-// (WAKE_DONE, WAKE_BLOCKED, see wake.js).
+// (WAKE_DONE, WAKE_BLOCKED, see wake.js). A turn that waits on a command agy
+// moved to the background stays working, with no news and no check, until
+// agy answered the command's report.
 //
 // Needs the instance of coder-antigravity.js: tests/e2e/fakes first on PATH,
 // a scratch HOME mounted into the runner at the same path and named in
@@ -353,6 +355,34 @@ const AGY_HOME = process.env.AGY_HOME || "";
       assert(await newsCount(lateKey) === 0, "the news went to the key the coder was started under");
     });
 
+    await run("a coder started without a prompt whose first turn ends while the index lags still clears its mark and makes news", async () => {
+      await phone.goto(`${BASE}/coders/new?project=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
+      const f = phone.locator('form:has(select[name="agent"])').first();
+      await f.locator('select[name="coder"]').selectOption("antigravity");
+      await f.locator('input[name="name"]').fill(`lag ${tag}`);
+      await Promise.all([phone.waitForURL(/\/coders\/(?!new)[^/]+$/, { timeout: 20000 }), f.locator('button[type="submit"]').first().tap()]);
+      const lagKey = idOf(phone.url());
+      started.push(lagKey);
+      await phone.waitForSelector("#terminal-cursor-input", { timeout: 15000 });
+      await shows(phone, "STATUSLINE cockpit");
+      await sleep(1600);
+      const before = new Set(await running());
+      await phone.evaluate(() => document.getElementById("terminal-cursor-input").focus());
+      await typeLine(phone, "LAG");
+      await shows(phone, "LAGGED");
+      let lagID = "";
+      await waitFor(async () => {
+        lagID = (await running()).find((id) => !before.has(id) && id !== lagKey) || "";
+        return lagID !== "";
+      }, "the lagged coder being listed under agy's own id");
+      started.push(lagID);
+      await idle(lagID, "the mark going down once the lagging index clears");
+      await waitFor(async () => (await newsCount(lagID)) === 1, "the news landing once the lagging index clears", 40);
+      assert(await newsCount(lagKey) === 0, "the news went to the start key");
+      const stopped = await post(page, `/coders/${lagID}/stop`);
+      assert(stopped.status < 400, `stop of lagged coder answered ${stopped.status}`);
+    });
+
     await run("a steered agy coder gets its check on the turn's end, the job closes done and its own news stays quiet", async () => {
       const made = await post(page, "/assistants/new", { form: "new", coder: "claude" });
       assistant = made.body.id || "";
@@ -372,10 +402,31 @@ const AGY_HOME = process.env.AGY_HOME || "";
       assert(own.length >= 1 && own.every((n) => n.read), `a steered agy coder rang the user: ${JSON.stringify(own)}`);
     });
 
+    await run("a steered agy coder waiting on a command agy moved to the background stays working without news or check until the report is answered", async () => {
+      const bgID = await start("background", "BACKGROUND");
+      await open(page, bgID);
+      await shows(page, "BACKGROUND");
+      const steered = await jobs({ form: "steer", assistant, terminal: bgID, done_when: "WAKE_DONE the tests pass" });
+      assert(steered.status === 200, `steering answered ${steered.status} ${JSON.stringify(steered.body)}`);
+      await sleep(3500);
+      assert(await marked(bgID), "the mark went down while the command runs in the background");
+      assert(await newsCount(bgID) === 0, `the background wait made news: ${JSON.stringify(await news(bgID))}`);
+      assert(await jobState(bgID) === "steering", `the job is ${await jobState(bgID)} while the command runs`);
+      const a = await activity(bgID);
+      assert(a.finished === false && a.text === "user: BACKGROUND\ncoder ran run_command\ncoder: Waiting for make test.", `the activity reads ${JSON.stringify(a)}`);
+      await page.click("#terminal");
+      await page.keyboard.press("Enter");
+      await shows(page, "REPORTED");
+      await idle(bgID, "the mark going down once the report is answered");
+      await waitFor(async () => (await jobState(bgID)) === "done", "the job closing done", 160);
+      assert((await activity(bgID)).finished === true, "the answered report reads as a turn still running");
+    });
+
     await run("a steered agy coder that asks gets its check on the approval, the job closes blocked", async () => {
       const blockedID = await start("blocked", "hello", "off");
       await open(page, blockedID);
       await shows(page, "ANSWER pong");
+      await waitFor(async () => (await newsCount(blockedID)) >= 1, "the initial turn's stop landing before steering", 40);
       const steered = await jobs({ form: "steer", assistant, terminal: blockedID, done_when: "WAKE_BLOCKED it asks for a permission" });
       assert(steered.status === 200, `steering answered ${steered.status} ${JSON.stringify(steered.body)}`);
       await sleep(2500);
@@ -392,6 +443,7 @@ const AGY_HOME = process.env.AGY_HOME || "";
       beganID = await start("clear", "hello");
       await open(page, beganID);
       await shows(page, "ANSWER pong");
+      await waitFor(async () => (await newsCount(beganID)) >= 1, "the initial turn's stop landing before steering", 40);
       const steered = await jobs({ form: "steer", assistant, terminal: beganID, done_when: "WAKE_DONE the work is finished" });
       assert(steered.status === 200, `steering answered ${steered.status} ${JSON.stringify(steered.body)}`);
       const before = await newsCount(beganID);
