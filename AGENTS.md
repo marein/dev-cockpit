@@ -330,7 +330,13 @@ templates plus ES modules.
   column (`ctx_start`/`ctx_body`/`ctx_end`), the work surface
   (`work_start`, `work_body` or `work_body_fill`) and the status line
   (`app_start`, `app_end`). Below `lg`, the rail becomes a bottom tab bar
-  and the list column becomes a sheet loaded from `/ctx/<area>`. The work
+  and the list column becomes a sheet loaded from `/ctx/<area>`. From `lg`
+  up the column folds away per area and device through the first button of
+  the work head beside it (`list_fold.gohtml`, `dc-list-fold`, `@dc/ctx`),
+  which a page that writes its own `.dc-work-head` puts first too. From
+  `xl` up an assistant's aside folds away the same way through the mirrored
+  button at the end of its head (`dc-aside-fold`), per device for every
+  assistant, below `xl` the eye in its place opens it as a sheet. The work
   body scrolls, the page never does. A bar that has to stay in view, like
   Save, is a `.dc-work-foot` under the body, never sticky inside it, so it
   covers no row and no focused field.
@@ -382,11 +388,12 @@ templates plus ES modules.
   moves on by itself.
   Behavior lives in elements and modules. There are no free page scripts
   and no window globals besides `window.pe` and `window.app`, config
-  travels in attributes. Three inline scripts run before the modules load
-  and hide nothing: the head's theme, the first paint landing of a
-  conversation in `chat_end.gohtml` and the one in
-  `assistant_watching.gohtml` that shows an assistant's aside at once where
-  the device kept no place of it.
+  travels in attributes. Four inline scripts run before the modules load:
+  the head's theme, the first paint landing of a conversation in
+  `chat_end.gohtml`, the one in `assistant_watching.gohtml` that shows an
+  assistant's aside at once where the device kept no place of it, and the
+  one in `app_start.gohtml` that folds the list column and the aside where
+  the device folded them. They hide nothing else.
 - **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
