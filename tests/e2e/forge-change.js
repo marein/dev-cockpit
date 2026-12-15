@@ -519,7 +519,7 @@ L.runFeature("FORGE_CHANGE", async ({ browser, page, run, mobilePage, bag }) => 
     await run("the Approvals tab lists the Change request approval, off opens at once as named, the socket cannot move it", async () => {
       await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
       const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread"]), `the tab lists ${JSON.stringify(kinds)}`);
+      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
       const label = (await page.locator('[data-assistant-approval="forge-change"]').innerText()).replace(/\s+/g, " ").trim();
       assert(label === "Change request approval A merge or pull request an assistant wants to open stays unopened until you approve.", `the switch reads ${label}`);
       const refused = await asAssistant(assistant, "/settings/assistant/approvals", { "approval-forge-change": "0" });

@@ -921,7 +921,6 @@ module.exports.tagChecks = async function tagChecks({ page, run, mobilePage, pro
       await sleep(300);
       assert((await mp.getAttribute(barChip, "aria-pressed")) === "true", "the sheet moved the board's tag filter");
       await mp.click("dc-project-list [data-project-filter-clear]");
-
       for (const scheme of ["light", "dark"]) {
         await mp.emulateMedia({ colorScheme: scheme });
         await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
@@ -950,4 +949,5 @@ module.exports.tagChecks = async function tagChecks({ page, run, mobilePage, pro
       await L.deleteProject(mp, other).catch(() => {});
     }
   });
+  await require("./projects-tags-cli").cliTagChecks({ page, run, source, tag });
 };

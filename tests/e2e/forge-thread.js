@@ -528,7 +528,7 @@ L.runFeature("FORGE_THREAD", async ({ browser, page, run, mobilePage, bag }) => 
     await run("the Approvals tab lists the Review thread approval, off resolves at once, a resolved thread is refused before anybody is asked, the socket cannot move it", async () => {
       await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
       const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread"]), `the tab lists ${JSON.stringify(kinds)}`);
+      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
       const label = (await page.locator('[data-assistant-approval="forge-thread"]').innerText()).replace(/\s+/g, " ").trim();
       assert(label === "Review thread approval A reply or resolve an assistant wants on a forge's review thread waits until you approve.", `the switch reads ${label}`);
       const refused = await asAssistant(assistant, "/settings/assistant/approvals", { "approval-forge-thread": "0" });

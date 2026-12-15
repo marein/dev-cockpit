@@ -1,6 +1,7 @@
 const http = require("http");
 const zlib = require("zlib");
 const L = require("./lib");
+const { tagApprovalChecks } = require("./tag-approvals");
 const { assert, BASE, sleep, dismissUpdate } = L;
 
 // Compose commands run by an assistant, and the approval a confirm action
@@ -350,7 +351,7 @@ L.runFeature("COMPOSE APPROVALS", async ({ engine, browser, page, run }) => {
     await visit(page, `${BASE}/settings/assistant/approvals`);
     await dismissUpdate(page);
     const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-    assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread"]), `the tab lists ${JSON.stringify(kinds)}`);
+    assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
     const label = (await page.textContent('[data-assistant-approval="compose-actions"]')).trim();
     assert(label.startsWith("Compose actions approval"), `the row reads "${label}"`);
     assert(await page.locator(`[data-assistant-approval="${assistantID}"]`).count() === 0, "the tab still carries a row per assistant");
@@ -577,6 +578,10 @@ L.runFeature("COMPOSE APPROVALS", async ({ engine, browser, page, run }) => {
     await page.selectOption("[data-trigger-event]", "job-closed");
     assert(await mode.isVisible(), "a job event hides the mode");
     return "mode only for job and coder";
+  });
+
+  await tagApprovalChecks({
+    engine, browser, page, run, assistantID, asAssistant, dialogRows, approvalNote, visit, csrfOf, saveApprovals,
   });
 
   await run("the assistant is taken away again", async () => {
