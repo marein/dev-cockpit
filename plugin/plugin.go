@@ -66,6 +66,15 @@ const (
 	// SlotProjectsEmptyActions sits in the empty state of the projects page,
 	// next to the create project action a fresh install shows.
 	SlotProjectsEmptyActions = "projects-empty-actions"
+	// SlotAssistantReport sits under every report a job closed with, done,
+	// blocked or expired, in the owner's assistant chat, never on a shared
+	// link. The markup renders once per report inside a wrapper that names
+	// the report in escaped data attributes: data-report-assistant (the
+	// assistant's id), data-report-message (the report's id, Event.Message
+	// of the job event that closed it), data-report-terminal,
+	// data-report-project and data-report-verdict (done, blocked or
+	// expired). An element reads them with closest("[data-report-message]").
+	SlotAssistantReport = "assistant-report"
 )
 
 // Event sources for AddEventHandler. The cockpit decides which exist, the

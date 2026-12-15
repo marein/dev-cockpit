@@ -37,3 +37,18 @@ func TestThePluginDocsNameWhatAJobEventCarries(t *testing.T) {
 		}
 	}
 }
+
+// The docs name the report slot and every attribute it hands a plugin.
+func TestThePluginDocsNameTheReportSlot(t *testing.T) {
+	var slot string
+	for _, item := range docsPluginsTopic().Items {
+		if item.Title == "Under a job report" {
+			slot = string(item.Desc)
+		}
+	}
+	for _, words := range []string{"<code>assistant-report</code>", "<code>data-report-assistant</code>", "<code>data-report-message</code>", "<code>data-report-terminal</code>", "<code>data-report-project</code>", "<code>data-report-verdict</code>", "shared link never"} {
+		if !strings.Contains(slot, words) {
+			t.Errorf("the docs of the report slot do not say %q", words)
+		}
+	}
+}

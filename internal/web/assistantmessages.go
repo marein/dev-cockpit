@@ -57,8 +57,14 @@ func ownerMedia(instanceID string) chatMedia {
 	return chatMedia{base: "/assistants/" + instanceID + "/media/", lazy: true}
 }
 
+// assistantMessageView is a message of the owner's chat. Only it carries the
+// report a plugin's slot reads, a guest's view is built without.
 func (s *Server) assistantMessageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string) render.AssistantMessageView {
-	return s.messageView(instanceID, m, retryable, writable, coderID, ownerMedia(instanceID))
+	view := s.messageView(instanceID, m, retryable, writable, coderID, ownerMedia(instanceID))
+	if m.JobReport() {
+		view.Report = &render.ChatReportView{Assistant: instanceID, Message: m.ID, Terminal: m.Note.Terminal, Project: m.Note.Project, Verdict: m.Note.Verdict}
+	}
+	return view
 }
 
 func (s *Server) messageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string, media chatMedia) render.AssistantMessageView {

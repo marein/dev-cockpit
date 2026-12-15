@@ -5,6 +5,8 @@
      and never moves. */}}
 {{define "plugin_region_slot"}}<dc-plugin-region data-region="slot-{{.Slot}}" data-version="{{pluginVersion}}">{{range pluginMounts .Slot}}{{.HTML}}{{end}}</dc-plugin-region>{{end}}
 
+{{define "plugin_report_slot"}}<div data-report-assistant="{{.Assistant}}" data-report-message="{{.Message}}" data-report-terminal="{{.Terminal}}" data-report-project="{{.Project}}" data-report-verdict="{{.Verdict}}">{{pluginSlot "assistant-report"}}{{template "plugin_region_slot" (dict "Slot" "assistant-report")}}</div>{{end}}
+
 {{define "plugin_region_rail"}}<dc-plugin-region data-region="rail" data-tab="{{.Tab}}" data-version="{{pluginVersion}}">
   {{- range pluginPages}}
   <a class="dc-rail-btn{{if eq $.Tab .Tab}} active{{end}}" href="{{.URL}}" title="{{.Title}}" aria-label="{{.Title}}" data-region-key="{{.Key}}"><i class="ti {{.Icon}} icon" aria-hidden="true"></i><span class="dc-trunc mw-100">{{.Label}}</span></a>

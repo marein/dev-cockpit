@@ -23,7 +23,7 @@ func docsPluginsTopic() DocsTopic {
 			},
 			{
 				Title: "What a plugin can do",
-				Desc:  `It runs as your user on the host, and its frontend code runs in the cockpit page, signed in as you. Install only plugins you trust. A plugin serves its own addresses below <code>/plugins/&lt;id&gt;/</code> behind your login, adds a page to the rail and the Cockpit sheet, buttons to the projects column and the empty projects page, settings and assistant memory, creates projects, starts assistants on a coder of its choice, lists them, reads their last message and follows jobs, coders, compose runs and the pipelines and review comments of a forge. An assistant a plugin starts with a first message answers it at once, a paid turn nobody approves.`,
+				Desc:  `It runs as your user on the host, and its frontend code runs in the cockpit page, signed in as you. Install only plugins you trust. A plugin serves its own addresses below <code>/plugins/&lt;id&gt;/</code> behind your login, adds a page to the rail and the Cockpit sheet, buttons to the projects column and the empty projects page, an element under every job report in an assistant's chat, settings and assistant memory, creates projects, starts assistants on a coder of its choice, lists them, reads their last message and follows jobs, coders, compose runs and the pipelines and review comments of a forge. An assistant a plugin starts with a first message answers it at once, a paid turn nobody approves.`,
 			},
 			{
 				Title: "Events",
@@ -32,6 +32,10 @@ func docsPluginsTopic() DocsTopic {
 			{
 				Title: "Job events",
 				Desc:  `A job event carries the id of the assistant that steers the job as <code>assistant</code>. Its <code>project</code> is a directory of that name in <code>--projects-dir</code>, a worktree project too. The kind <code>steered</code> comes once per job, when an assistant takes a coder on. The kinds <code>done</code>, <code>blocked</code> and <code>expired</code> come when the job closes. They carry the id of the report in the assistant's thread as <code>message</code>, the <code>data-message-id</code> of that message in the chat. A coder steered again is a new job with its own <code>steered</code>. Triggers never react to <code>steered</code>.`,
+			},
+			{
+				Title: "Under a job report",
+				Desc:  `The slot <code>assistant-report</code> shows a plugin's markup under every report a job closed with, done, blocked or expired, in your assistant's chat and in the editor's assistant tab. A wrapper around it names the report in <code>data-report-assistant</code>, <code>data-report-message</code>, <code>data-report-terminal</code>, <code>data-report-project</code> and <code>data-report-verdict</code>. Other messages get nothing. A shared link never shows it. A plugin that is off or not running leaves nothing there.`,
 			},
 			{
 				Title: "Where a plugin stands",

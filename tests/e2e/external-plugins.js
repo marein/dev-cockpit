@@ -146,7 +146,7 @@ function copyExample(id) {
   const manifest = JSON.parse(fs.readFileSync(path.join(dest, "plugin.json"), "utf8"));
   manifest.id = id;
   fs.writeFileSync(path.join(dest, "plugin.json"), JSON.stringify(manifest));
-  for (const name of ["page.html", "slot.html"]) {
+  for (const name of ["page.html", "slot.html", "report.html"]) {
     const file = path.join(dest, name);
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/(<\/?)hello-/g, `$1${id}-`));
   }
