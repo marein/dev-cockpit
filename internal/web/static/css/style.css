@@ -637,7 +637,7 @@ body:has(#terminal-cursor-input:focus) .attach-footer {
 }
 .attach-controls::-webkit-scrollbar { display: none; }
 .attach-controls .btn { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
-.attach-controls .btn { flex: 0 0 auto; }
+.attach-controls > *, .attach-controls .btn { flex: 0 1 auto; min-width: 0; }
 .attach-controls .btn-icon { width: 2.75rem; height: 1.875rem; }
 .attach-desktop .btn { min-height: 2rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
 .attach-controls .btn, .attach-desktop .btn { --tblr-btn-color: var(--tblr-secondary); }
@@ -2624,7 +2624,7 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
   display: inline-block;
   animation: coder-files-upload-icon-pulse 1s ease-in-out infinite;
 }
-[data-shell-ctrl].active, [data-terminal-copy].active, [data-editor-quickopen-regex].active, [data-editor-quickopen-case].active, [data-editor-quickopen-kind].active {
+[data-shell-ctrl].active, [data-shell-alt].active, [data-terminal-copy].active, [data-editor-quickopen-regex].active, [data-editor-quickopen-case].active, [data-editor-quickopen-kind].active {
   --tblr-btn-active-bg: var(--tblr-success);
   --tblr-btn-active-border-color: var(--tblr-success);
   --tblr-btn-active-color: #fff;

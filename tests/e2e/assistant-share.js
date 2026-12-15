@@ -329,7 +329,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       await gp.click(`terminal-tabs .terminal-tab[href="${fx.base}/coders/${fx.steering}"]`);
       await gp.waitForURL((u) => u.pathname === `${fx.base}/coders/${fx.steering}`, { timeout: 10000 });
       await gp.waitForSelector("#terminal .xterm-screen canvas", { timeout: 15000 });
-      assert(!(await gp.$("terminal-input, [data-terminal-control], [data-tab-close], [data-tab-menu], dc-inline-rename")), "the coder's page offers a write");
+      assert(!(await gp.$("terminal-input, [data-terminal-control], [data-shell-ctrl], [data-shell-alt], [data-tab-close], [data-tab-menu], dc-inline-rename")), "the coder's page offers a write");
       assert(!(await gp.$(`a[href*="/projects/${OFF}"]`)), "the coder's page links the project off the link");
       await gp.click("[data-terminal-copy]:visible");
       await gp.waitForSelector("terminal-copy:not([hidden]) [data-copy-log]:not([hidden]) [data-message-id]", { timeout: 15000 });
