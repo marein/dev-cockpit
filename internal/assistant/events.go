@@ -43,9 +43,14 @@ type CockpitEvent struct {
 	// Owner is the assistant the event belongs to, a job's owner, so only that
 	// assistant's triggers see it. Empty is everybody's, a coder's signal is.
 	Owner string `json:"owner,omitempty"`
-	// Project and Branch are what a forge event is about.
+	// Project is the project a job or a forge event is about, Branch the
+	// branch of a forge event.
 	Project string `json:"project,omitempty"`
 	Branch  string `json:"branch,omitempty"`
+	// Message is the report a job's end wrote into its owner's thread, under
+	// the id the chat names it by. It is read off the job with the event and
+	// never stored.
+	Message string `json:"-"`
 	// Folded makes this entry a fold: the events a full window, or the one
 	// turn of a one shot, had no room for, counted by their headline, see
 	// fold. Headline and Body then say the same in words.
@@ -150,9 +155,9 @@ func eventBody(body string) string {
 // Names are what tell this event apart from every other, the way the
 // account of a trigger does, see Trigger.took: a job's end by its terminal
 // and when it closed, also under the key the terminal was steered under
-// where it took another id since, every other event by the ID its source
-// gave it. An event its source named nothing has no name, it is never
-// handed twice.
+// where it took another id since, a job's start by its terminal and when it
+// was steered, every other event by the ID its source gave it. An event its
+// source named nothing has no name, it is never handed twice.
 func (ev CockpitEvent) Names() []string {
 	if ev.Source != EventJob {
 		if ev.ID == "" {
@@ -160,10 +165,13 @@ func (ev CockpitEvent) Names() []string {
 		}
 		return []string{ev.ID}
 	}
-	closed := " " + ev.Time.UTC().Format(time.RFC3339Nano)
-	names := []string{"job " + ev.Target + closed}
+	at := " " + ev.Time.UTC().Format(time.RFC3339Nano)
+	if ev.Kind == JobKindSteered {
+		return []string{"job " + JobKindSteered + " " + ev.Target + at}
+	}
+	names := []string{"job " + ev.Target + at}
 	if ev.was != "" {
-		names = append(names, "job "+ev.was+closed)
+		names = append(names, "job "+ev.was+at)
 	}
 	return names
 }
@@ -547,7 +555,8 @@ func (r *Reactor) Coder(terminal, kind, entry string) {
 // of every closed job the store holds, because the report that publishes an
 // end can die with the process after the close, and the end a barrier takes
 // when it is made. So the same event comes more than once, its Names tell
-// it. fn must not block.
+// it. The start of a job comes here and nowhere else, see steered. fn must
+// not block.
 func (r *Reactor) OnPublish(fn func(ev CockpitEvent, stored bool)) { r.published = fn }
 
 // stored hands an end of a job read out of the store to the hook of
@@ -1273,40 +1282,4 @@ func (r *Reactor) settle(owner string, seen time.Time) {
 			return true
 		})
 	}
-}
-
-// jobEvent is the end of a closed job read out of the entry alone, the event a
-// check's report published when it closed, see recordWake. Its time is when
-// the job closed, which with the terminal names the end. Besides the report it
-// is for the two passes that look at the store: the recovery after a restart,
-// and a barrier made after one of its jobs had already closed.
-func jobEvent(job Job) (CockpitEvent, bool) {
-	verdict, ok := jobEndVerdict(job.State)
-	if !ok {
-		return CockpitEvent{}, false
-	}
-	return CockpitEvent{
-		Source:   EventJob,
-		Kind:     string(verdict),
-		Target:   job.Terminal,
-		Owner:    job.Owner,
-		Time:     job.closedAt(),
-		Headline: "Job " + strings.ToLower(string(verdict)) + ": " + noteName(job.Name, job.Terminal) + inProject(job.Project),
-		Body:     job.Note,
-		was:      job.MovedFrom,
-	}, true
-}
-
-// jobEndVerdict is the verdict a closed job's state was written with; a job
-// the user called off is no event.
-func jobEndVerdict(state JobState) (Verdict, bool) {
-	switch state {
-	case JobDone:
-		return VerdictDone, true
-	case JobBlocked:
-		return VerdictBlocked, true
-	case JobExpired:
-		return VerdictExpired, true
-	}
-	return "", false
 }

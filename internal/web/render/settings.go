@@ -240,10 +240,9 @@ type NoteKindRow struct {
 	Unfolded bool
 }
 
-// SettingsAssistantJobsData feeds the assistant settings page's jobs tab: how
-// many checks may run at once across every assistant, and whether a report
-// shows what its coder changed. Section marks the open tab the way the voice
-// tab does.
+// SettingsAssistantJobsData feeds the assistant settings page's jobs tab. One
+// number: how many checks may run at once across every assistant. Section marks
+// the open tab the way the voice tab does.
 type SettingsAssistantJobsData struct {
 	Page
 	SettingsNav SettingsNav
@@ -251,12 +250,10 @@ type SettingsAssistantJobsData struct {
 	// MaxChecks is the stored limit, Min and Max what the field accepts, and
 	// Default what it falls back to, named in the help text so the number is
 	// never a mystery.
-	MaxChecks        int
-	Min              int
-	Max              int
-	Default          int
-	TurnChanges      bool
-	TurnChangesError string
+	MaxChecks int
+	Min       int
+	Max       int
+	Default   int
 }
 
 // VoiceEngine is one engine on the voice page.

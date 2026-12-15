@@ -31,7 +31,7 @@ func (f *eventFixture) outbox(t *testing.T, die *string) *pluginhost.Outbox {
 		if die != nil && *die == "before" {
 			panic(killed{})
 		}
-		o.Add(plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time, Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Branch: ev.Branch}, ev.Names(), stored)
+		o.Add(plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time, Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Branch: ev.Branch, Assistant: ev.Owner, Message: ev.Message}, ev.Names(), stored)
 		if die != nil && *die == "behind" {
 			panic(killed{})
 		}

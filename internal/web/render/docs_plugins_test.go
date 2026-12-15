@@ -21,3 +21,19 @@ func TestThePluginDocsStateTheEventContract(t *testing.T) {
 		}
 	}
 }
+
+// The docs name what a job event carries for a plugin: the assistant, the
+// report's message, the start's kind and that no trigger reacts to it.
+func TestThePluginDocsNameWhatAJobEventCarries(t *testing.T) {
+	var jobs string
+	for _, item := range docsPluginsTopic().Items {
+		if item.Title == "Job events" {
+			jobs = string(item.Desc)
+		}
+	}
+	for _, words := range []string{"<code>assistant</code>", "<code>message</code>", "<code>steered</code>", "<code>data-message-id</code>", "<code>--projects-dir</code>", "Triggers never react"} {
+		if !strings.Contains(jobs, words) {
+			t.Errorf("the docs of job events do not say %q", words)
+		}
+	}
+}

@@ -513,7 +513,6 @@ func (s *Server) deleteAssistant(id string) ([]assistant.Job, error) {
 		return nil, err
 	}
 	s.watcher.Dropped(id, held)
-	s.turns.Forget(id)
 	s.approvals.DeclineOwner(id)
 	s.docker.Disown(id)
 	s.notifier.MarkTargetRead(id)

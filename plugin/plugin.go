@@ -71,7 +71,8 @@ const (
 // Event sources for AddEventHandler. The cockpit decides which exist, the
 // list only ever grows.
 const (
-	// EventJob is an assistant's job closing, done, blocked or expired.
+	// EventJob is an assistant's job: steered when the assistant takes a
+	// coder on, done, blocked or expired when the job closes.
 	EventJob = "job"
 	// EventCoder is a coder that ended its turn or asks a question.
 	EventCoder = "coder"
@@ -103,7 +104,8 @@ type Event struct {
 	// Kind says what happened within the source, like done or asks.
 	Kind string `json:"kind"`
 	// Target is what the event is about: the terminal of a job or a coder,
-	// the run of a compose event.
+	// the run of a compose event. A terminal steered again is a new job with
+	// a steered event of its own.
 	Target string `json:"target,omitempty"`
 	// Time is when it happened.
 	Time time.Time `json:"time"`
@@ -112,7 +114,8 @@ type Event struct {
 	Headline string `json:"headline"`
 	Body     string `json:"body,omitempty"`
 	// Project names the project the event is about, where one is known, and
-	// Branch the branch of a forge event.
+	// Branch the branch of a forge event. A project, a worktree project too,
+	// is the directory of that name right in Serve.ProjectsDir.
 	Project string `json:"project,omitempty"`
 	Branch  string `json:"branch,omitempty"`
 	// ID names the event apart from every other and stays the same however
@@ -123,6 +126,15 @@ type Event struct {
 	Seq int64 `json:"seq,omitempty"`
 	// Missed is how many events a gap stands for, see EventGap.
 	Missed int64 `json:"missed,omitempty"`
+	// Assistant is the id of the assistant the event belongs to: of a job
+	// event the one that steers the job, of a compose event the one that
+	// started the run. A coder's and a forge's events belong to none.
+	Assistant string `json:"assistant,omitempty"`
+	// Message is, on a closing job event, the id of the report the job closed
+	// with: the message in the thread of its Assistant, under the id the chat
+	// names it by. It is the same however often the event comes. A job closed
+	// by a release before has none.
+	Message string `json:"message,omitempty"`
 }
 
 // ErrProjectExists is what Projects.Create answers when a project of that

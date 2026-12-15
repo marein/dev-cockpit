@@ -19,7 +19,8 @@ const { assert, sleep, BASE } = L;
 //
 // Needs the plugins folder read write, the example read only, the host path
 // of the example and the notify inbox, which takes a coder signal the plugin
-// reads off its event stream:
+// reads off its event stream and the Stop that has the fake claude check a
+// steered job:
 //   -v <state-dir>/external-plugins:/plugins -e PLUGINS_DIR=/plugins
 //   -v $PWD/examples/plugins/hello:/example:ro -e EXAMPLE=/example
 //   -e EXAMPLE_HOST=$PWD/examples/plugins/hello
@@ -426,6 +427,50 @@ L.runFeature("external-plugins", async ({ engine, browser, page, run, mobilePage
       assert(Date.now() < deadline, "the coder event never reached the plugin's page");
     }
     assert(/coder: Coder ended its turn/.test(await page.locator("[data-hello-events]").innerText()), "the event is not worded as the cockpit words it");
+  });
+
+  await run("a steered job reaches the plugin with its assistant, and closed with the id of its report", async () => {
+    assert(INBOX, "INBOX is not set");
+    await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+    const project = `xpl-jobs-${engine}-${Date.now() % 100000}`;
+    await L.createProject(page, project);
+    projects.push(project);
+    const dir = await L.projectPath(page, project);
+    const made = await page.request.post(`${BASE}/assistants/new`, { form: { csrf_token: await csrf(page), form: "new", coder: "claude" }, headers: { Accept: "application/json" } });
+    const owner = (await made.json().catch(() => ({}))).id;
+    assert(owner, `no assistant of its own, the create answered ${made.status()}`);
+    assistants.push(owner);
+    const started = await page.request.post(`${BASE}/coders/new`, { form: { csrf_token: await csrf(page), name: "xpl-job", project: dir, coder: "claude", automatic_approval: "on", prompt: "Write the README.", done_when: "WAKE_DONE: README.md exists", assistant: owner }, headers: { Accept: "application/json" } });
+    const answer = await started.json().catch(() => ({}));
+    const coder = answer.id;
+    assert(started.ok() && coder && !answer.steerError, `the steered coder answered ${started.status()} ${JSON.stringify(answer)}`);
+    const jobEvent = async (kind) => {
+      const deadline = Date.now() + 30000;
+      for (;;) {
+        const ev = JSON.parse((await call(page, "/plugins/hello/events")).text).events.find((e) => e.source === "job" && e.kind === kind && e.target === coder);
+        if (ev) return ev;
+        assert(Date.now() < deadline, `no ${kind} event of ${coder} reached the plugin`);
+        await sleep(300);
+      }
+    };
+    const steered = await jobEvent("steered");
+    assert(steered.assistant === owner && steered.project === project && !steered.message && steered.id, `the start reached the plugin as ${JSON.stringify(steered)}`);
+    const inbox = path.join(INBOX, "claude");
+    fs.mkdirSync(inbox, { recursive: true });
+    fs.writeFileSync(path.join(inbox, `${coder}.tmp`), JSON.stringify({ session_id: coder, hook_event_name: "Stop" }));
+    fs.renameSync(path.join(inbox, `${coder}.tmp`), path.join(inbox, `${coder}.json`));
+    const done = await jobEvent("done");
+    assert(done.assistant === owner && done.project === project && done.message && done.id !== steered.id, `the end reached the plugin as ${JSON.stringify(done)}`);
+    await page.goto(`${BASE}/assistants/${owner}`, { waitUntil: "domcontentloaded" });
+    const report = `[data-message-id="${done.message}"]`;
+    await waitShown(page, report);
+    assert(await page.locator(report).getAttribute("data-role") === "cockpit" && /the job is finished/.test(await page.locator(report).innerText()), "the message the end names is not the report in the thread");
+    await page.goto(`${BASE}/plugins/hello/`, { waitUntil: "domcontentloaded" });
+    await waitShown(page, "hello-board input");
+    await page.waitForFunction(() => {
+      const text = document.querySelector("[data-hello-events]")?.innerText || "";
+      return /job: Job steered: xpl-job in xpl-jobs-/.test(text) && /job: Job done: xpl-job in xpl-jobs-/.test(text);
+    }, null, { timeout: 8000 });
   });
 
   await run("a proxied request carries no cookie and no CSRF token, a POST without one never arrives", async () => {

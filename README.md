@@ -414,12 +414,21 @@ HTTP on `DEV_COCKPIT_SOCKET` with `Authorization: Bearer <DEV_COCKPIT_TOKEN>`, J
 * The JSON names are the Go fields of `plugin.Assistants`' inputs and outputs, and fields only get added. A
   field or query parameter these calls do not know answers `400`, so a plugin notices a cockpit older than
   the field.
-* `GET /v1/events`: server sent events of the sources in `events`, `job` (a steered job closed), `coder` (a
-  coder ended its turn or asks), `compose` (a compose run ended) and `forge` (the pipeline of a project's
-  checked out branch ended or a review comment came on its change request). One JSON object per `data:` line
-  with `source`, `kind`, `target`, `time`, `headline`, `body`, `project`, `branch`, `id` and `seq`, behind an
-  `id:` line with its `seq`, and a comment line every 15 seconds. `id` names the event and stays the same
-  however often it comes, `seq` is its place in the cockpit's outbox, one more for every event.
+* `GET /v1/events`: server sent events of the sources in `events`, `job` (an assistant steered a coder, or
+  its job closed), `coder` (a coder ended its turn or asks), `compose` (a compose run ended) and `forge` (the
+  pipeline of a project's checked out branch ended or a review comment came on its change request). One JSON
+  object per `data:` line with `source`, `kind`, `target`, `time`, `headline`, `body`, `project`, `branch`,
+  `assistant`, `message`, `id` and `seq`, behind an `id:` line with its `seq`, and a comment line every 15
+  seconds. `id` names the event and stays the same however often it comes, `seq` is its place in the
+  cockpit's outbox, one more for every event.
+* A `job` event names the assistant that steers the job in `assistant`, the terminal in `target` and the
+  project in `project`. The kind `steered` comes once per job when it starts. A coder steered again is a new
+  job with a `steered` of its own. No trigger fires on `steered`, and no thread, bell or prompt hears of it.
+  The kinds `done`, `blocked` and `expired` come when the job closes, with the id of the report its check
+  wrote into the assistant's thread in `message`, the `data-message-id` of that message in the chat. A
+  report written again after a restart keeps both ids. A job closed by a release before has no `message`.
+* `assistant` of a `compose` event is the assistant that started the run. `project` is a directory of that
+  name right in `projects_dir`, a worktree project too.
 * A stream begins at the newest event. One sent with `Last-Event-ID: <seq>` or `?after=<seq>` begins right
   after that event, the header before the query, and anything else answers `400`. At the newest event the
   stream sends an `id:` line without data with the `seq` it read up to, past events of other sources too,
