@@ -3,6 +3,7 @@
 {{template "projects_ctx.gohtml" .}}
 <dc-project-list class="dc-work" role="main">
   <div class="dc-work-head">
+    {{template "list_fold.gohtml"}}
 {{if .Projects}}
     <div class="dc-filter dc-filter-flow">
       <i class="ti ti-search" aria-hidden="true"></i>

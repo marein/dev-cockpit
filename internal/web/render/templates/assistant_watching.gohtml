@@ -13,10 +13,13 @@
      A count is the one number that still moves: projects that need the user on
      the first tab, open jobs on the second, triggers that still fire on the
      third, and open jobs and triggers together on the button, because a phone
-     sees nothing of the aside but that button. All of them are the one badge
-     the cockpit paints a count with, `.dc-steer-badge`, out of the flow, so a
-     number that comes and goes moves nothing and the row stands still while
-     jobs open and close. Only where it hangs differs: the corner of the
+     sees nothing of the aside but that button, and neither does a desktop that
+     folded it away. From xl up the eye gives its place to the mirror of the
+     list column's fold (list_fold.gohtml), whose icon says the state and whose
+     badge shows only while the aside is folded, the tabs carry the counts
+     otherwise. All of them are the one badge the cockpit paints a count with,
+     `.dc-steer-badge`, out of the flow, so a number that comes and goes moves
+     nothing and the row stands still while jobs open and close. Only where it hangs differs: the corner of the
      button's glyph, and on a tab the end of the label, which is the anchor
      because it is the one thing that ends where the word ends. There it stands
      raised, its bottom edge on the word's middle line, so it covers the upper
@@ -45,12 +48,15 @@
      link, so the active tab's 2px border runs to its edges and says where the
      tab ends, and a gap would only notch that line. */}}
 {{define "assistant_watching_button.gohtml"}}
-<button type="button" class="btn btn-icon btn-ghost-secondary flex-shrink-0 position-relative{{if not .InTab}} d-xl-none{{end}}"{{if .InTab}} aria-haspopup="dialog"{{else}} data-bs-toggle="offcanvas" data-bs-target="#{{.DOMID}}-aside"{{end}}
+<button type="button" class="btn btn-icon btn-ghost-secondary flex-shrink-0 position-relative{{if not .InTab}} d-xl-none{{end}}"{{if .InTab}} aria-haspopup="dialog"{{else}} data-bs-toggle="offcanvas" data-bs-target="#{{.DOMID}}-aside" aria-controls="{{.DOMID}}-aside"{{end}}
         aria-label="Watching" title="Watching" data-assistant-watching-button>
   <i class="ti ti-eye" aria-hidden="true"></i>
-  <dc-steer-badge class="dc-steer-badge{{if not .WatchingOpen}} d-none{{end}}" count="jobs triggers" scope="{{.DOMID}}-aside" aria-hidden="true">{{.WatchingOpen}}</dc-steer-badge>
+  {{template "assistant_watching_badge.gohtml" .}}
 </button>
+{{if not .InTab}}<dc-aside-fold><button type="button" class="btn btn-icon btn-ghost-secondary flex-shrink-0 position-relative d-none d-xl-inline-flex" data-fold-aside aria-controls="{{.DOMID}}-aside" aria-expanded="true" aria-label="Hide Watching" title="Hide Watching"><i class="ti ti-layout-sidebar-right-collapse" aria-hidden="true"></i><i class="ti ti-layout-sidebar-right-expand" aria-hidden="true"></i>{{template "assistant_watching_badge.gohtml" .}}</button></dc-aside-fold>{{end}}
 {{end}}
+
+{{define "assistant_watching_badge.gohtml"}}<dc-steer-badge class="dc-steer-badge{{if not .WatchingOpen}} d-none{{end}}" count="jobs triggers" scope="{{.DOMID}}-aside" aria-hidden="true">{{.WatchingOpen}}</dc-steer-badge>{{end}}
 
 {{define "assistant_watching_tabs.gohtml"}}
 <div class="nav nav-bordered nav-justified mb-2" role="tablist">
@@ -75,8 +81,9 @@
 {{/* The aside holds the projects the assistant works in and what it
      carries on by itself: the coders it steers and the triggers it waits
      for. Tabs of equal standing, built alike. Beside the conversation from
-     xl up, below xl the sheet the head's eye opens. The memory sheet is the
-     layout's, opened from the list column's head. */}}
+     xl up, where the last button of the head folds it away, below xl the
+     sheet the head's eye opens. The memory sheet is the layout's, opened
+     from the list column's head. */}}
 <aside class="{{if not .InTab}}offcanvas-xl offcanvas-end {{end}}dc-assistant-aside" tabindex="-1" id="{{.DOMID}}-aside" aria-label="Watching" data-assistant-aside="{{.ID}}">
   {{/* The same head the list column and the thread wear, so all three end
        on one line; see the memory sheet in ctx_fragments.gohtml. It is

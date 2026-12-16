@@ -37,6 +37,7 @@
 {{template "assistant_ctx.gohtml" .Ctx}}
 <dc-share-chat class="dc-work" stream-url="{{.StreamURL}}" page-url="{{.PageURL}}"{{with .PullFrom}} pull-from="{{.}}"{{end}}>
   <div class="dc-work-head">
+    {{template "list_fold.gohtml"}}
     <span class="dc-term-icon assistant d-lg-none{{if .Running}} working{{end}}"{{with .Running}} data-working-since="{{.}}"{{end}} data-share-head-icon aria-hidden="true"><i class="ti ti-sparkles"></i></span>
     <h1 class="dc-work-title flex-fill min-w-0 text-truncate" data-share-title>{{template "assistant_title.gohtml" .Name}}</h1>
     <span class="badge bg-secondary-lt flex-shrink-0">Read only</span>
