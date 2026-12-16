@@ -19,8 +19,11 @@ const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./for
 // unfolds the quiet cards past the newest five and, then reading "Show fewer
 // projects", folds them again; a failed pipeline brings a card up from behind
 // it too. A read that failed says why, a project without a forge shows git
-// alone. On a phone's sheet the lines fit; a guest of a link to the
-// assistant reads them with the mark and the count, live, and no Retry.
+// alone. On a phone's sheet the lines fit, Needs you ends at the card's edge
+// with the way into the editor on a line below it, and a tap on the merge
+// request opens its page in a new tab, underlined on a desktop's hover like
+// the name and the pipeline; a guest of a link to the assistant reads them with the mark
+// and the count, live, and no Retry.
 //
 // Instance like assistant-projects.js's (tests/e2e/fakes first on PATH, a
 // scratch HOME, its --projects-dir mounted into the runner at the same path)
@@ -219,7 +222,7 @@ L.runFeature("assistant-projects-forge", async ({ browser, page, run, mobilePage
       await steer(page, owner, plainCoder);
     });
 
-    await run("a bound card shows the merge request, the running pipeline with its stages and the review counts", async () => {
+    await run("a bound card shows the merge request, the running pipeline with its stages and the review counts, its links underlined on hover", async () => {
       await page.setViewportSize({ width: 1360, height: 900 });
       await openPage(page, `${BASE}/assistants/${owner}`);
       const all = await until(page, (_, c) => c(REPO)?.pipeline === "running" && /3 open threads/.test(c(REPO)?.review) && c(LOST)?.problem, "the forge never reached the cards");
@@ -234,6 +237,14 @@ L.runFeature("assistant-projects-forge", async ({ browser, page, run, mobilePage
       const plain = all.find((c) => c.name === PLAIN);
       assert(plain.lines === 0 && !plain.needs, `the project without a forge shows ${JSON.stringify(plain)}`);
       assert((await badge(page)) === 0, "the count shows while nothing needs you");
+      const card = `${PANE} [data-assistant-project="${REPO}"]`;
+      for (const link of ["[data-assistant-project-link]", "[data-assistant-project-change-link]", "[data-assistant-project-pipeline-link]"]) {
+        const line = () => page.evaluate((sel) => getComputedStyle(document.querySelector(sel)).textDecorationLine, `${card} ${link}`);
+        await page.mouse.move(1, 1);
+        const rest = await line();
+        await page.hover(`${card} ${link}`);
+        assert(rest === "none" && await line() === "underline", `${link} reads ${rest} at rest, ${await line()} hovered`);
+      }
       return `${repo.change}; ${repo.note}; ${repo.review}`;
     });
 
@@ -252,7 +263,7 @@ L.runFeature("assistant-projects-forge", async ({ browser, page, run, mobilePage
       return repo.note;
     });
 
-    await run("a phone's sheet shows the forge lines inside the card", async () => {
+    await run("a phone's sheet shows the forge lines inside the card, a tap on the merge request opens it in a new tab", async () => {
       const mp = await mobilePage();
       await openPage(mp, `${BASE}/assistants/${owner}`);
       await mp.tap("[data-assistant-watching-button]");
@@ -264,7 +275,25 @@ L.runFeature("assistant-projects-forge", async ({ browser, page, run, mobilePage
       const overflow = await mp.evaluate((name) => [...document.querySelectorAll(`[data-assistant-project="${name}"] [data-assistant-project-pipeline] > *`)]
         .filter((el) => el.getBoundingClientRect().right > el.closest("[data-assistant-project]").getBoundingClientRect().right + 0.5).length, REPO);
       assert(overflow === 0, "a part of the pipeline line sticks out of the phone's card");
+      const head = await mp.evaluate((name) => {
+        const card = document.querySelector(`#assistant-aside.show [data-assistant-project="${name}"]`);
+        const body = card.querySelector(".card-body").getBoundingClientRect();
+        const end = body.right - parseFloat(getComputedStyle(card.querySelector(".card-body")).paddingRight);
+        const editor = card.querySelector("[data-assistant-project-editor]").getBoundingClientRect();
+        return { gap: end - card.querySelector("[data-assistant-project-needs]").getBoundingClientRect().right, below: editor.top >= body.bottom, wide: editor.width >= card.getBoundingClientRect().width - 4 };
+      }, REPO);
+      assert(repo.needs && Math.abs(head.gap) < 1 && head.below && head.wide, `the phone's head reads ${JSON.stringify(head)}`);
       if (SHOTS_DIR) await mp.screenshot({ path: path.join(SHOTS_DIR, "assistant-projects-forge-phone.png") });
+      const forgePage = "https://gitlab.example.com/**";
+      const answer = (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<title>merge request</title>" });
+      await mp.context().route(forgePage, answer);
+      const opened = mp.context().waitForEvent("page", { timeout: 10000 });
+      await mp.tap(`#assistant-aside.show [data-assistant-project="${REPO}"] [data-assistant-project-change-link]`);
+      const tab = await opened;
+      await tab.waitForLoadState("domcontentloaded").catch(() => {});
+      await mp.context().unroute(forgePage, answer);
+      assert(tab.url() === repo.changeHref && new URL(mp.url()).pathname === `/assistants/${owner}`, `the tap opened ${tab.url()}, the sheet's page stands on ${mp.url()}`);
+      await tab.close();
     });
 
     await run("a guest of a link reads the forge lines, the mark and the count, without Retry", async () => {

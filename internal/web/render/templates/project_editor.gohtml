@@ -19,7 +19,9 @@
      data-editor-file="{{.File}}"
      data-editor-line="{{.Line}}"
      data-editor-col="{{.Col}}"
-     data-editor-pair="{{if .Suggested}}suggested{{end}}">
+     data-editor-pair="{{if .Suggested}}suggested{{end}}"
+     data-editor-from="{{.From}}"
+     data-editor-to="{{.To}}">
   <div class="editor-body">
     <div class="editor-tree-col">
       <div class="dc-ctx-head editor-pane-header">
@@ -236,7 +238,7 @@
         </label>
       </div>
       <div class="dropdown-menu terminal-settings-menu" data-editor-term-settings-menu>
-        {{template "terminal_settings.gohtml"}}
+        {{template "terminal_settings.gohtml" .Access}}
       </div>
       <div class="dropdown-menu" data-editor-docker-menu>
         <div data-editor-docker-list></div>

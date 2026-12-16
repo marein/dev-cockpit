@@ -2,6 +2,7 @@ package notify
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,6 +29,34 @@ type inboxEvent struct {
 type inboxFile struct {
 	Terminal string          `json:"terminal"`
 	Event    json.RawMessage `json:"event"`
+}
+
+// WriteInbox drops one event into a coder's inbox the way every writer does:
+// wrapped with the terminal it belongs to, under a .tmp name that becomes
+// .json once complete, so the poller reads only whole files and the file's
+// time is the moment it was written.
+func WriteInbox(dir, terminal string, event any) error {
+	raw, err := json.Marshal(event)
+	if err != nil {
+		return err
+	}
+	data, err := json.Marshal(inboxFile{Terminal: terminal, Event: raw})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	name := filepath.Join(dir, fmt.Sprintf("%d-%d", time.Now().UnixNano(), os.Getpid()))
+	if err := os.WriteFile(name+".tmp", data, 0o644); err != nil {
+		_ = os.Remove(name + ".tmp")
+		return err
+	}
+	if err := os.Rename(name+".tmp", name+".json"); err != nil {
+		_ = os.Remove(name + ".tmp")
+		return err
+	}
+	return nil
 }
 
 // HookEvent is one ingested hook as the raw fact: the coder whose inbox it
@@ -78,11 +107,30 @@ func (s *Service) RunInbox(dir, coderID string, interval time.Duration) {
 // person, the signal and the hook listener cannot tell a signal handed again
 // from a second one, so they hear each file once or, where the process dies
 // right there, not at all, and never twice.
+// InboxAction says what DrainInbox does with an event its gate weighed:
+// deliver it now, keep its file in the inbox for the next pass, or remove it
+// without delivering.
+type InboxAction int
+
+const (
+	InboxDeliver InboxAction = iota
+	InboxHold
+	InboxDrop
+)
+
+type inboxItem struct {
+	path, entry, targetID string
+	ev                    HookEvent
+	news                  bool
+}
+
 func (s *Service) DrainInbox(dir, coderID string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
+	items := make([]inboxItem, 0, len(entries))
+	last := map[string]int{}
 	for _, entry := range entries {
 		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
@@ -97,18 +145,36 @@ func (s *Service) DrainInbox(dir, coderID string) {
 			continue
 		}
 		targetID, ev, news := readInboxEvent(data, coderID, info.ModTime())
-		if news && s.event != nil {
-			s.event(targetID, ev.Name, coderID+"/"+strings.TrimSuffix(entry.Name(), ".json"))
+		if targetID != "" {
+			last[targetID] = len(items)
 		}
-		_ = os.Remove(path)
-		if targetID == "" {
+		items = append(items, inboxItem{
+			path: path, entry: strings.TrimSuffix(entry.Name(), ".json"),
+			targetID: targetID, ev: ev, news: news,
+		})
+	}
+	for i, item := range items {
+		if s.gate != nil && item.targetID != "" {
+			switch s.gate(coderID, item.targetID, item.ev, i < last[item.targetID]) {
+			case InboxHold:
+				continue
+			case InboxDrop:
+				_ = os.Remove(item.path)
+				continue
+			}
+		}
+		if item.news && s.event != nil {
+			s.event(item.targetID, item.ev.Name, coderID+"/"+item.entry)
+		}
+		_ = os.Remove(item.path)
+		if item.targetID == "" {
 			continue
 		}
 		if s.hook != nil {
-			s.hook(targetID, ev)
+			s.hook(item.targetID, item.ev)
 		}
-		if news {
-			s.Signal(targetID)
+		if item.news {
+			s.Signal(item.targetID)
 		}
 	}
 }

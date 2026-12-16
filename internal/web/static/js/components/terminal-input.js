@@ -49,28 +49,37 @@ function initTerminalInput(host) {
     }
   };
   const controlButtons = document.querySelectorAll("[data-terminal-control]");
-  const ctrlToggle = document.querySelector(`[data-terminal-footer="${terminalId}"] [data-shell-ctrl]`) || document.querySelector("[data-shell-ctrl]");
-
-  let ctrlArmed = false;
-  const setCtrlArmed = (armed) => {
-    ctrlArmed = armed;
-    if (!ctrlToggle) {
-      return;
-    }
-    ctrlToggle.classList.toggle("active", armed);
-    ctrlToggle.setAttribute("aria-pressed", armed ? "true" : "false");
+  // A page with several terminals gives each its own footer, a toggle of
+  // another terminal's footer must never arm this one.
+  const footer = document.querySelector(`[data-terminal-footer="${CSS.escape(terminalId)}"]`);
+  const toggles = {
+    ctrl: (footer || document).querySelector("[data-shell-ctrl]"),
+    alt: (footer || document).querySelector("[data-shell-alt]"),
   };
-  if (ctrlToggle) {
-    listen(ctrlToggle, "click", () => {
+
+  const armed = { ctrl: false, alt: false };
+  const arm = (modifier, on) => {
+    armed[modifier] = on;
+    toggles[modifier]?.classList.toggle("active", on);
+    toggles[modifier]?.setAttribute("aria-pressed", on ? "true" : "false");
+  };
+  const disarm = () => {
+    arm("ctrl", false);
+    arm("alt", false);
+  };
+  // A terminal moved in the page starts over, its toggles must not stay lit.
+  disarm();
+  for (const [modifier, toggle] of Object.entries(toggles)) {
+    listen(toggle, "click", () => {
       if (!isActive()) {
         return;
       }
-      setCtrlArmed(!ctrlArmed);
+      arm(modifier, !armed[modifier]);
       // Arming means a letter comes next: focus the cursor input right here in
       // the tap handler so the on-screen keyboard opens (iOS requires the focus
       // inside the user gesture).
-      if (ctrlArmed) {
-        (document.querySelector(`terminal-attach[terminal-id="${terminalId}"] #terminal-cursor-input`) || document.getElementById("terminal-cursor-input"))?.focus();
+      if (armed[modifier]) {
+        (document.querySelector(`terminal-attach[terminal-id="${CSS.escape(terminalId)}"] #terminal-cursor-input`) || document.getElementById("terminal-cursor-input"))?.focus();
       }
     });
   }
@@ -157,6 +166,61 @@ function initTerminalInput(host) {
     void pumpTerminalInputs();
   };
 
+  // The armed toggles take the first character typed and disarm. Ctrl reaches
+  // letters and digits, the server maps them. Alt goes as the escape byte
+  // before the character, the way a terminal sends it, so every character
+  // keeps its case.
+  const sendTyped = (text) => {
+    if (!armed.ctrl && !armed.alt) {
+      sendTerminalInput({ text });
+      return;
+    }
+    const [first, ...rest] = Array.from(text);
+    const lower = first.toLowerCase();
+    const ctrl = armed.ctrl && /^[a-z0-9]$/.test(lower);
+    const alt = armed.alt;
+    disarm();
+    if (ctrl) {
+      sendTerminalInput({ control: `ctrl-${alt ? "alt-" : ""}${lower}` });
+    } else if (alt) {
+      sendTerminalInput({ raw: `\x1b${first}` });
+    } else {
+      sendTerminalInput({ text: first });
+    }
+    if (rest.length > 0) {
+      sendTerminalInput({ text: rest.join("") });
+    }
+  };
+
+  // A named key takes the armed toggles the same way. tmux 3.4 has no Ctrl
+  // form of Enter, Backspace, Tab, Shift+Tab or Esc, it sends nothing, the
+  // plain key or, with Alt, the key's name as text, so Ctrl goes only with
+  // the arrows. Paging and scrolling are no keys and leave the toggles alone.
+  const ARROWS = ["arrow-up", "arrow-down", "arrow-left", "arrow-right"];
+  const CTRL_KEYS = new Set(ARROWS);
+  const ARMED_KEYS = new Set([...ARROWS, "enter", "backspace", "tab", "shift-tab", "escape", "ctrl-c"]);
+  const withArmed = (control, altHeld = false) => {
+    const taken = ARMED_KEYS.has(control) && (armed.ctrl || armed.alt);
+    const ctrl = taken && armed.ctrl && CTRL_KEYS.has(control);
+    const alt = altHeld || (taken && armed.alt);
+    if (taken) {
+      disarm();
+    }
+    return `${ctrl ? "ctrl-" : ""}${alt ? "alt-" : ""}${control}`;
+  };
+
+  // A coder's files dialog takes a long paste as a file by cancelling the
+  // offer.
+  const pasteText = (text) => {
+    disarm();
+    const terminal = document.querySelector(`terminal-attach[terminal-id="${CSS.escape(terminalId)}"]`);
+    const offer = new CustomEvent("terminal-paste", { cancelable: true, detail: { text } });
+    if (terminal && !terminal.dispatchEvent(offer)) {
+      return;
+    }
+    void sendTerminalInput({ paste: text });
+  };
+
   const bindInputs = () => {
     listen(document, "keydown", forTerminalInputs((event) => {
       if (event.key === "Tab" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
@@ -198,7 +262,7 @@ function initTerminalInput(host) {
       if (control) {
         event.preventDefault();
         const mapped = mapControl(control);
-        void sendTerminalInput({ control: event.altKey && mapped === control ? `alt-${control}` : mapped });
+        void sendTerminalInput({ control: mapped === control ? withArmed(control, event.altKey) : mapped });
       }
     }));
 
@@ -210,38 +274,31 @@ function initTerminalInput(host) {
         return;
       }
       event.preventDefault();
-      if (ctrlArmed) {
-        const ch = event.data[0].toLowerCase();
-        setCtrlArmed(false);
-        if (/[a-z0-9]/.test(ch)) {
-          void sendTerminalInput({ control: "ctrl-" + ch });
-        } else {
-          void sendTerminalInput({ text: event.data[0] });
-        }
-        const rest = event.data.slice(1);
-        if (rest) {
-          void sendTerminalInput({ text: rest });
-        }
-        return;
-      }
-      void sendTerminalInput({ text: event.data });
+      sendTyped(event.data);
     }));
 
     listen(document, "compositionend", forTerminalInputs((event) => {
       event.target.value = "";
       if (event.data) {
-        void sendTerminalInput({ text: event.data });
+        sendTyped(event.data);
       }
     }));
 
+    // The cursor input stands inside xterm's element, whose own paste
+    // listener would stop the event before it bubbles up here. Files go on to
+    // the coder's files dialog.
     listen(document, "paste", forTerminalInputs((event) => {
+      if (event.clipboardData?.files?.length) {
+        return;
+      }
       const pastedText = event.clipboardData?.getData("text") ?? "";
       if (!pastedText) {
         return;
       }
       event.preventDefault();
-      void sendTerminalInput({ paste: pastedText });
-    }));
+      event.stopPropagation();
+      pasteText(pastedText);
+    }), { capture: true });
   };
   bindInputs();
 
@@ -255,7 +312,7 @@ function initTerminalInput(host) {
       if (!isActive()) {
         return;
       }
-      void sendTerminalInput({ control });
+      void sendTerminalInput({ control: withArmed(control) });
     };
     const repeater = createRepeater(fire, REPEAT_INITIAL_DELAY, REPEAT_INTERVAL);
     repeaters.push(repeater);
@@ -311,7 +368,7 @@ function initTerminalInput(host) {
       return;
     }
     if (text) {
-      void sendTerminalInput({ paste: text });
+      pasteText(text);
     }
   };
   for (const button of document.querySelectorAll("[data-terminal-paste]")) {
@@ -329,12 +386,15 @@ function initTerminalInput(host) {
     }
     const control = event.detail?.control;
     if (typeof control === "string" && control !== "") {
-      void sendTerminalInput({ control });
+      // A swipe and a desktop key send controls too, the toggles belong to the
+      // bar's pads alone.
+      const fromPad = event.target instanceof Element && event.target.closest("terminal-direction-pad");
+      void sendTerminalInput({ control: fromPad ? withArmed(control) : control });
     }
   });
 
-  // Raw terminal bytes emitted by xterm when a desktop client types straight
-  // into the terminal (see terminal-attach.js).
+  // What xterm emits on a desktop (see terminal-attach.js). A path the files
+  // dialog inserts comes as paste, not clipboard, so it is not offered again.
   listen(document, "terminal-input", (event) => {
     if (!accepts(event)) {
       return;
@@ -342,6 +402,11 @@ function initTerminalInput(host) {
     const raw = event.detail?.raw;
     if (typeof raw === "string" && raw !== "") {
       void sendTerminalInput({ raw });
+      return;
+    }
+    const clipboard = event.detail?.clipboard;
+    if (typeof clipboard === "string" && clipboard !== "") {
+      pasteText(clipboard);
       return;
     }
     const paste = event.detail?.paste;

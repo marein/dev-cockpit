@@ -24,6 +24,12 @@ var ErrRevision = errors.New("The revision is not known to this repository.")
 // rev-parse below, this only keeps an option out of an argument.
 var revPattern = regexp.MustCompile(`^[\p{L}\p{N}_@][\p{L}\p{M}\p{N}._/~^@{}+-]*$`)
 
+// IsRevision reports whether rev passes that gate, for a revision a request
+// carries on to git later.
+func IsRevision(rev string) bool {
+	return revPattern.MatchString(rev)
+}
+
 // FileAt returns a file's bytes at a revision, HEAD when rev is empty. The
 // second value is false when the path simply does not exist there, which is
 // what a new file looks like and no error at all. Any revision but HEAD is

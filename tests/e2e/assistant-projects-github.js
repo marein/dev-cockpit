@@ -118,7 +118,7 @@ const tab = (p, name) => p.evaluate(({ pane, name }) => {
     resolvedToggle: shown(root?.querySelector("[data-assistant-project-resolved-toggle]")) ? root.querySelector("[data-assistant-project-resolved-toggle]").innerText.replace(/\s+/g, " ").trim() : "",
     resolvedOpen: root?.querySelector("[data-assistant-project-resolved-toggle]")?.getAttribute("aria-expanded") || "",
     resolved: [...(root?.querySelectorAll("[data-assistant-project-threads-resolved] [data-line-thread]") || [])].map(thread),
-    controls: root ? [...root.querySelectorAll("button, form, textarea, input")].filter((el) => !el.matches("[data-assistant-project-back], [data-assistant-project-switch], [data-assistant-project-resolved-toggle], [data-assistant-changed-toggle], [data-assistant-changed-more], [data-assistant-changes-older]")).length : 0,
+    controls: root ? [...root.querySelectorAll("button, form, textarea, input")].filter((el) => !el.matches("[data-assistant-project-back], [data-assistant-project-switch], [data-assistant-project-resolved-toggle], [data-assistant-changed-toggle], [data-assistant-changes-older], [data-assistant-changes-filter], [data-assistant-changes-filter-clear], [data-assistant-changes-group], [data-editor-commit-fold], [data-editor-commit-show-more]")).length : 0,
     width: window.innerWidth,
   };
 }, { pane: PANE, name });

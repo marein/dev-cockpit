@@ -37,8 +37,12 @@ func TestSetBufferArgsPassTextAsOperand(t *testing.T) {
 
 func TestSendKeyArgsPassKeyAsOperand(t *testing.T) {
 	want := []string{"send-keys", "-t", "work:0.0", "--", "Enter"}
-	if got := sendKeyArgs("work", "Enter"); !slices.Equal(got, want) {
+	if got := sendKeyArgs("work", "Enter", 1); !slices.Equal(got, want) {
 		t.Fatalf("sendKeyArgs = %v, want %v", got, want)
+	}
+	want = []string{"send-keys", "-t", "work:0.0", "-N", "3", "--", "PageDown"}
+	if got := sendKeyArgs("work", "PageDown", 3); !slices.Equal(got, want) {
+		t.Fatalf("sendKeyArgs with a count = %v, want %v", got, want)
 	}
 }
 

@@ -75,6 +75,7 @@ type CoderAttachData struct {
 	TextURL         string
 	// ConversationURL serves the pages of the copy view.
 	ConversationURL string
+	PasteFile       PasteFile
 }
 
 // CoderFilesData is the model for the coder files HTML fragment.
@@ -85,4 +86,12 @@ type CoderFilesData struct {
 	MaxUploadSizeMB string
 	Error           string
 	Message         string
+	PasteFile       PasteFile
+}
+
+// PasteFile holds the characters, zero while off, and the bytes above which a
+// paste into a coder becomes a file.
+type PasteFile struct {
+	Chars    int
+	MaxBytes int
 }

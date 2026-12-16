@@ -64,6 +64,18 @@ type SettingsGeneralData struct {
 	SettingsNav    SettingsNav
 	RestoreEnabled bool
 	HistoryEnabled bool
+	PasteAssistant PasteSetting
+	PasteCoder     PasteSetting
+}
+
+// Chars is a string because a refused value goes back into the field.
+type PasteSetting struct {
+	On      bool
+	Chars   string
+	Error   string
+	Min     int
+	Max     int
+	Default int
 }
 
 type SettingsOllamaData struct {
@@ -179,7 +191,8 @@ type SettingsVoiceData struct {
 	Engines []VoiceEngine
 	// DockerOK is whether the local daemon answers right now, named in the
 	// description under each select.
-	DockerOK bool
+	DockerOK   bool
+	AutoSubmit bool
 }
 
 // SettingsAssistantApprovalsData is the Approvals tab: one switch per kind
@@ -207,6 +220,24 @@ type ApprovalRow struct {
 	Label string
 	Hint  string
 	Ask   bool
+}
+
+// SettingsAssistantThreadData is the Thread tab: one switch per kind of
+// message the cockpit writes into a thread unasked.
+type SettingsAssistantThreadData struct {
+	Page
+	SettingsNav SettingsNav
+	Section     string
+	Kinds       []NoteKindRow
+}
+
+// NoteKindRow is one kind on that tab; Unfolded is whether it arrives
+// unfolded.
+type NoteKindRow struct {
+	ID       string
+	Label    string
+	Hint     string
+	Unfolded bool
 }
 
 // SettingsAssistantJobsData feeds the assistant settings page's jobs tab: how

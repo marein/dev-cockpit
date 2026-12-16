@@ -5,7 +5,7 @@
     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
   </div>
   <div class="modal-body">
-    <form method="post" action="/coders/{{.Identifier}}/files" enctype="multipart/form-data" class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2" data-coder-file-upload-form data-no-pe>
+    <form method="post" action="/coders/{{.Identifier}}/files" enctype="multipart/form-data" class="d-flex flex-wrap align-items-center column-gap-3 row-gap-2" data-coder-file-upload-form{{with .PasteFile.Chars}} data-paste-file-chars="{{.}}" data-paste-file-bytes="{{$.PasteFile.MaxBytes}}"{{end}} data-no-pe>
       <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
       <input type="file" name="files" multiple hidden>
       <button type="submit" class="btn btn-primary coder-files-upload">

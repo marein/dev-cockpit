@@ -955,8 +955,9 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
           await sleep(400);
         };
         // Every id inside either assistant, its box and its aside wherever that
-        // stands, is the only one in the document, and every reference of a
-        // fold, a switch or a list stays inside the assistant that holds it.
+        // stands, is unique, and every reference of a fold, a switch or a list
+        // stays inside its assistant; the template icon opens the page's templates
+        // sheet.
         const ownIDs = () => page.evaluate((who) => who.map(({ host, aside }) => {
           const roots = [document.querySelector(host), document.querySelector(aside)].filter(Boolean);
           const inside = (el) => !!el && roots.some((r) => r.contains(el));
@@ -964,7 +965,7 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
           const twice = ids.filter((id) => document.querySelectorAll(`[id="${CSS.escape(id)}"]`).length !== 1);
           const refs = roots.flatMap((r) => [...r.querySelectorAll("[data-bs-target^='#'], [aria-controls], [aria-labelledby], [aria-activedescendant]")])
             .flatMap((el) => [el.getAttribute("data-bs-target")?.slice(1), el.getAttribute("aria-controls"), el.getAttribute("aria-labelledby"), el.getAttribute("aria-activedescendant")].filter(Boolean))
-            .filter((id) => !inside(document.getElementById(id)));
+            .filter((id) => id !== "assistant-templates" && !inside(document.getElementById(id)));
           return { ids: ids.length, twice, astray: refs };
         }), [gamma, delta].map((id) => ({ host: hostSel(id), aside: asideOf(id) })));
         await openView(gamma);
@@ -1023,6 +1024,10 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
         }
       }
     });
+
+    const h = { newAssistant, postAs, openEditor, hostSel, ready, project };
+    const long = await require("./editor-assistant-tabs-earlier").earlierChecks({ browser, engine, bag, page, run, h });
+    await require("./editor-assistant-tabs-place").placeChecks({ browser, engine, bag, page, run, h, id: long });
 
     await run("guest: a project link's editor shows no assistant, and a hand built request reaches none", async () => {
       const link = await postAs(page, "/settings/sharing/new", [["amount", "1"], ["unit", "hours"], ["name", `eat-${tag.slice(-5)}`], ["project", project]].reduce((o, [k, v]) => Object.assign(o, { [k]: v }), {}));

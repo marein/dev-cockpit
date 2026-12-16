@@ -12,14 +12,21 @@ const REST_MS = 150;
 // alone lets it wait (assistant-aside.css).
 const WAIT_MS = 2000;
 const LANDING = "dc-aside-landing";
+// What the lists of an open project's Changes keep stays small: a place holds
+// one project, and its lists hold a filter, their newest folded folders and a
+// batch.
+const KEPT_LISTS = 4;
+const KEPT_FILTER = 200;
+const KEPT_FOLDS = 200;
 
 const places = new WeakMap();
 const landed = new WeakSet();
 
 // assistantPlace keeps where the reader left the aside of an assistant, per
 // assistant and per device: the open tab, the project open in Projects with
-// its section, its unfolded lists and the scroll its cards had, the scroll,
-// the unfolded rows and the older projects. Each list of the aside calls it
+// its section, its unfolded lists, the filter, folded folders and grown batch
+// of each list of its Changes and the scroll its cards had, the scroll, the
+// unfolded rows and the older projects. Each list of the aside calls it
 // whenever it connects. The first time a list puts its own part back: its
 // rows unfold and its tab opens at once, what has to be pulled first (the
 // project, the older projects) comes while the aside's body waits invisible,
@@ -28,7 +35,9 @@ const landed = new WeakSet();
 // which is what keeps it among the kept. A list that connects again moved
 // with its aside into a fresh surface, and a moved box loses its scroll, the
 // open tab's list gives it back. restore lends the list's pulls: older(), and
-// project(saved), which answers whether the project stands.
+// project(saved), which answers whether the project stands with its rows as
+// far as saved.scroll reaches, and the Projects list lends lists(), what the
+// lists of the open project's Changes keep.
 export function assistantPlace(list, restore) {
   const aside = list.closest("[data-assistant-aside]");
   const id = aside?.dataset.assistantAside;
@@ -44,6 +53,7 @@ export function assistantPlace(list, restore) {
     if (saved) place.wait = window.setTimeout(() => show(place), WAIT_MS);
     else show(place);
   }
+  if (restore.lists) place.lists = restore.lists;
   wire(place, list);
   if (!landed.has(list)) {
     landed.add(list);
@@ -89,7 +99,7 @@ function land(place, list, restore) {
   const pulls = [];
   if (saved.older.includes(pane)) pulls.push(restore.older());
   if (pane === "projects" && saved.project) {
-    pulls.push(restore.project({ ...saved.project, folds: saved.folds }).then((stands) => {
+    pulls.push(restore.project({ ...saved.project, folds: saved.folds, scroll: top }).then((stands) => {
       if (!stands) top = saved.project.list;
     }));
   }
@@ -153,7 +163,7 @@ function save(place) {
       .filter((fold) => fold.classList.contains("show") || aside.querySelector(`[aria-controls="${CSS.escape(fold.id)}"]`)?.getAttribute("aria-expanded") === "true")
       .map((fold) => fold.id),
     older: all.filter(foldsBack).map((list) => list.getAttribute("pane")),
-    project: opened ? { name: view.dataset.project, section: view.dataset.section || "", more: view.dataset.more || "", list: Number(view.dataset.listScroll) || 0 } : null,
+    project: opened ? { name: view.dataset.project, section: view.dataset.section || "", more: view.dataset.more || "", list: Number(view.dataset.listScroll) || 0, lists: keptLists(place.lists?.()) } : null,
     at: Date.now(),
   });
   if (first) prune();
@@ -187,6 +197,22 @@ function prune() {
   for (const { key } of kept.slice(KEPT)) store.remove(key);
 }
 
+// keptLists bounds what the lists of Changes keep: a few lists, each with a
+// filter of a sane length, its newest folded folders and a batch.
+function keptLists(lists) {
+  const text = (value) => (typeof value === "string" ? value : "");
+  const kept = {};
+  for (const [name, list] of Object.entries(lists && typeof lists === "object" ? lists : {}).slice(0, KEPT_LISTS)) {
+    if (!name || !list || typeof list !== "object") continue;
+    kept[name] = {
+      filter: text(list.filter).slice(0, KEPT_FILTER),
+      folded: (Array.isArray(list.folded) ? list.folded : []).filter((dir) => typeof dir === "string" && dir).slice(-KEPT_FOLDS),
+      shown: Number.isFinite(list.shown) && list.shown > 0 ? Math.round(list.shown) : 0,
+    };
+  }
+  return kept;
+}
+
 // recall reads a place back as only the cockpit writes it, whatever the
 // storage holds.
 function recall(id) {
@@ -201,6 +227,6 @@ function recall(id) {
     scroll: offset(saved.scroll),
     folds: texts(saved.folds),
     older: texts(saved.older),
-    project: project && { name: project.name, section: text(project.section), more: text(project.more), list: offset(project.list) },
+    project: project && { name: project.name, section: text(project.section), more: text(project.more), list: offset(project.list), lists: keptLists(project.lists) },
   };
 }

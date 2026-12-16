@@ -145,6 +145,9 @@ func (s *Server) handleCoderName(c *gin.Context) {
 		c.String(http.StatusGone, err.Error())
 		return
 	}
+	// A page holds the address it was opened under, which may be a session
+	// the coder left since, so it learns the one to rename here.
+	c.Header("X-Coder-Id", running.Identifier)
 	c.String(http.StatusOK, running.Name)
 }
 
@@ -310,7 +313,7 @@ var editorReturnPath = regexp.MustCompile(`^/projects/[^/]+/editor$`)
 
 func (s *Server) handleCoderStop(c *gin.Context) {
 	id := c.Param("id")
-	co, running, err := s.resolveRunning(id)
+	co, running, err := s.resolveRunningSession(id)
 	if err != nil {
 		if coderRefused(c, err) {
 			return
@@ -602,8 +605,10 @@ func (s *Server) handleCoderResize(c *gin.Context) {
 
 func (s *Server) handleCoderResume(c *gin.Context) {
 	id := c.Param("id")
-	// Already running (e.g. resumed in another tab): just go to its page.
-	if _, running, err := s.resolveRunning(id); err == nil {
+	// Already running (e.g. resumed in another tab): just go to its page. So
+	// does the session a coder's pane is named after while that pane runs
+	// another one, a second pane under the same name cannot start.
+	if running, ok := s.resumedAs(id); ok {
 		if s.coderJSON(c, running.Identifier, running.Name, running.CWD, "/coders/"+running.Identifier, "") {
 			return
 		}
@@ -632,6 +637,18 @@ func (s *Server) handleCoderResume(c *gin.Context) {
 		return
 	}
 	c.Redirect(http.StatusSeeOther, "/coders/"+stored.SessionID)
+}
+
+// resumedAs is the running coder a resume of id leads to: the one that runs
+// it, or the one whose pane is named after it.
+func (s *Server) resumedAs(id string) (coder.Running, bool) {
+	if _, running, err := s.resolveRunningSession(id); err == nil {
+		return running, true
+	}
+	if _, running, err := s.resolveRunning(id); err == nil && running.TmuxSession == id {
+		return running, true
+	}
+	return coder.Running{}, false
 }
 
 // coderJSON answers a caller that asked for JSON, the way the create route
@@ -740,7 +757,7 @@ type deletedCoder struct {
 // second request.
 func (s *Server) deleteCoder(id string) (deletedCoder, error) {
 	deleted := deletedCoder{}
-	if co, running, err := s.resolveRunning(id); err == nil {
+	if co, running, err := s.resolveRunningSession(id); err == nil {
 		name, err := co.Stop(id)
 		if err != nil {
 			return deletedCoder{}, err
@@ -765,7 +782,7 @@ func (s *Server) deleteCoder(id string) (deletedCoder, error) {
 
 // coderSession is the name and directory of a coder, running or stored.
 func (s *Server) coderSession(id string) (string, string, error) {
-	if _, running, err := s.resolveRunning(id); err == nil {
+	if _, running, err := s.resolveRunningSession(id); err == nil {
 		return coder.DisplayName(running.Name, id), running.CWD, nil
 	}
 	_, stored, err := s.resolveResumable(id)

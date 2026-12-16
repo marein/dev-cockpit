@@ -100,9 +100,10 @@ type notifyPayload struct {
 	// particular one is. Naming a single assistant on the mark is what made it
 	// stay dark for news in every other one.
 	Assistants []string `json:"assistants"`
-	// Moved maps the key a coder with news was started under to the id it
-	// took since, see startedAs. A page opened before still holds the key and
-	// looks at the coder all the same, so it reads the news under the id.
+	// Moved maps every address a coder with news had before to the id it
+	// runs now, see addressed. A page opened before still holds such an
+	// address and looks at the coder all the same, so it reads the news under
+	// the id.
 	Moved map[string]string `json:"moved"`
 }
 

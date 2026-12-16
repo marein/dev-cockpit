@@ -110,6 +110,8 @@ func TestTheAssistantAreaIsServedInThePlural(t *testing.T) {
 		"POST /assistants/:id/stt":                false,
 		"GET /assistants/memory":                  false,
 		"POST /assistants/memory":                 false,
+		"GET /assistants/templates":               false,
+		"POST /assistants/templates":              false,
 		"GET /assistants/jobs":                    false,
 		"POST /assistants/jobs":                   false,
 		"GET /assistants/instances":               false,

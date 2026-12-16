@@ -4,6 +4,7 @@ import { appPath, ensureOk, getJSON, postForm, postJSON } from "@dc/http";
 import { get, set } from "@dc/store";
 import { linkHolds, markFileLinks, openFileLink } from "@dc/termlinks";
 import { AUTO_THEMES, decodeChunk, terminalTheme } from "@dc/terminal";
+import { keyHandler } from "@dc/terminal-keys";
 import { isDark } from "@dc/theme";
 
 const OSC52_MAX_BASE64 = 4 * Math.ceil(1048576 / 3);
@@ -177,23 +178,7 @@ function initTerminalAttach(host) {
     // The read-only stylesheet hides xterm's helper textarea; un-hide it (via a
     // class) so the terminal can take focus and receive keystrokes.
     terminalElement.classList.add("attach-terminal-interactive");
-    // Ctrl/Cmd+C with a selection copies through the browser instead of sending
-    // ^C; everything else goes to the program (Ctrl+C with no selection stays
-    // SIGINT, and paste keeps flowing through xterm's own paste handling).
-    term.attachCustomKeyEventHandler((event) => {
-      if (event.type === "keydown" && event.key === "Enter" && event.shiftKey
-        && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing) {
-        event.preventDefault();
-        host.dispatchEvent(new CustomEvent("terminal-control", { bubbles: true, detail: { control: "shift-enter" } }));
-        followCursor();
-        return false;
-      }
-      if (event.type === "keydown" && (event.ctrlKey || event.metaKey)
-        && (event.key === "c" || event.key === "C") && term.hasSelection()) {
-        return false;
-      }
-      return true;
-    });
+    term.attachCustomKeyEventHandler(keyHandler(term, host, signal, () => followCursor()));
     term.onData((data) => {
       if (data) {
         host.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { raw: data } }));
@@ -211,7 +196,7 @@ function initTerminalAttach(host) {
       if (!text) return;
       event.preventDefault();
       event.stopPropagation();
-      host.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { paste: text } }));
+      host.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { clipboard: text } }));
       followCursor();
     }, { capture: true });
     if (host.hasAttribute("active") && !embedded) {

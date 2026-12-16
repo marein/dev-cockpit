@@ -124,7 +124,14 @@ function takeRenderMark(root) {
 }
 
 export function keepUnfolded(old, fresh) {
-  if (!old?.querySelector('[data-picked-fold][aria-expanded="true"]')) return;
-  fresh.querySelector("[data-picked-body]")?.classList.add("show");
-  fresh.querySelector("[data-picked-fold]")?.setAttribute("aria-expanded", "true");
+  if (old?.querySelector('[data-picked-fold][aria-expanded="true"]')) {
+    fresh.querySelector("[data-picked-body]")?.classList.add("show");
+    fresh.querySelector("[data-picked-fold]")?.setAttribute("aria-expanded", "true");
+  }
+  const fold = old?.querySelector("[data-assistant-note-fold]");
+  if (fold) {
+    const open = fold.getAttribute("aria-expanded") === "true";
+    fresh.querySelector("[data-assistant-note-rest]")?.classList.toggle("show", open);
+    fresh.querySelector("[data-assistant-note-fold]")?.setAttribute("aria-expanded", String(open));
+  }
 }

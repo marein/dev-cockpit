@@ -80,11 +80,55 @@ L.runFeature("DOCS", async ({ page, run }) => {
     }
   });
 
+  await run("the assistants topic describes the templates sheet behind its icon with the bounds the sheet names, how a placeholder is written, and both sheets their save keys", async () => {
+    await page.goto(`${BASE}/docs#assistants`, { waitUntil: "domcontentloaded" });
+    const [row, memory] = await page.evaluate(() => ["Messages you send again and again", "It remembers you"].map((title) => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.includes(title));
+      return item ? {
+        text: item.textContent.replace(/\s+/g, " "),
+        icon: !!item.querySelector("i.ti-template"),
+        keys: [...item.querySelectorAll("kbd")].map((k) => k.textContent.trim()).join(" "),
+      } : null;
+    }));
+    assert(row && row.icon && memory, "the templates row, its icon or the memory row is missing");
+    for (const want of ["beside the brain", "assistant's editor tab", "read by none", "up to 60 characters", "up to 32 KB", "{{name}}", "{{name:default}}", "up to 40 letters", "anything else stays text", "deletes it after a question", "another device"]) {
+      assert(row.text.includes(want), `the templates row misses ${JSON.stringify(want)}: ${row.text}`);
+    }
+    for (const [name, keys] of [["templates", row.keys], ["memory", memory.keys]]) {
+      assert(keys.includes("Ctrl Enter") && keys.includes("Cmd Enter"), `the ${name} row names the keys ${keys}`);
+    }
+  });
+
+  await run("the assistants topic describes the template picker with its icon, both shortcuts, the placeholder form and Save as template", async () => {
+    await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
+    const row = await page.evaluate(() => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.includes("Insert a template"));
+      return item ? {
+        text: item.textContent.replace(/\s+/g, " "),
+        icon: !!item.querySelector("i.ti-template"),
+        keys: [...item.querySelectorAll("kbd")].map((k) => k.textContent.trim()).join(" "),
+      } : null;
+    });
+    assert(row && row.icon, "the picker's row or its icon is missing");
+    assert(row.keys.includes("Ctrl Alt P") && row.keys.includes("Cmd Option P") && row.keys.includes("Ctrl Enter") && row.keys.includes("Cmd Enter"), `the picker's row names the keys ${row.keys}`);
+    for (const want of ["right end of the message box", "three you inserted last first", "same order on every device", "at the cursor", "sends nothing", "one field per name", "used twice is one field", "inserts from the last", "goes back to the list", "keeps its placeholder", "nothing else on the page takes the focus", "filters by title and text", "from eight templates on", "Save as template", "no template yet", "in front of the focused group"]) {
+      assert(row.text.includes(want), `the picker's row misses ${JSON.stringify(want)}: ${row.text}`);
+    }
+    assert(!row.text.includes("asks first"), `the picker's row still names a question before sending: ${row.text}`);
+  });
+
   await run("the questions entry promises a red box only where a question carries one", async () => {
     await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
     const row = await page.evaluate(() => [...document.querySelectorAll(".list-group-item")].find((item) => item.textContent.includes("Questions before an action"))?.textContent || "");
     assert(row.includes("where more goes along with it, a red box spells it out"), "the questions entry does not make the red box conditional");
     assert(!row.includes("a red box spells out what happens"), "the questions entry promises a red box on every destructive question");
+  });
+
+  await run("the notes entry folds by the chevron or the first words, every kind folded at the start", async () => {
+    await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
+    const row = await page.evaluate(() => [...document.querySelectorAll("section#assistants .list-group-item")].find((item) => item.textContent.includes("A note: the cockpit speaks"))?.textContent.replace(/\s+/g, " ") || "");
+    assert(row.includes("The chevron or a tap on the first words folds and unfolds a note."), `the notes entry does not say what the chevron and the first words do: ${row}`);
+    assert(row.includes("Notes arrive folded. Kinds switched on under Settings › Assistants › Thread arrive unfolded, on every device."), `the notes entry names other defaults: ${row}`);
   });
 
   await run("the browser extension's install part stands as one block per browser, headed by its name, and says once in bold that it is not signed", async () => {
@@ -99,5 +143,15 @@ L.runFeature("DOCS", async ({ page, run }) => {
     assert(JSON.stringify(seen.heads) === JSON.stringify(["Chrome and Edge", "Firefox", "Safari", "Setup"]), `the blocks are ${JSON.stringify(seen.heads)}`);
     assert(JSON.stringify(seen.bold) === JSON.stringify(["The extension is not signed, signing can be added if it is wanted."]), `the bold text is ${JSON.stringify(seen.bold)}`);
     assert(!/Xcode|developer account|addons\.mozilla\.org/.test(await docsText(page)), "the docs still explain signing");
+  });
+
+  await run("the assistants topic describes project tags and tag delete and merge approvals", async () => {
+    await page.goto(`${BASE}/docs#assistants`, { waitUntil: "domcontentloaded" });
+    const [jobs, approvals] = await page.evaluate(() => ["It hands work over and steers it", "Approvals"].map((title) => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.trim().startsWith(title));
+      return item ? item.textContent.replace(/\s+/g, " ") : "";
+    }));
+    assert(jobs.includes("manages project tags"), `jobs docs missing project tags: ${jobs}`);
+    assert(approvals.includes("project tags") && approvals.includes("a tag merge") && approvals.includes("the tags with their color and projects"), `approvals docs missing tag approvals: ${approvals}`);
   });
 });

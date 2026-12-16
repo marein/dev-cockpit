@@ -50,8 +50,7 @@ func (s *Manager) RunSessionWatch(interval time.Duration, onOutput, onBell func(
 			}
 			if onBell != nil && bytes.IndexByte(out, 0x07) >= 0 && time.Since(lastBell) > terminal.BellCooldown {
 				lastBell = time.Now()
-				fresh := s.compute()
-				s.snapshots.put(fresh)
+				fresh := s.FreshSnapshot()
 				for _, r := range fresh.Running {
 					if r.TmuxSession == tmuxName {
 						id = r.Identifier

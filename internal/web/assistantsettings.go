@@ -149,6 +149,14 @@ const approvalForgePublish = "forge-publish"
 // review thread of a forge waits for the user's approval.
 const approvalForgeThread = "forge-thread"
 
+// approvalTagDelete is whether a project tag delete an assistant asks for
+// waits for the user's approval.
+const approvalTagDelete = "tag-delete"
+
+// approvalTagMerge is whether a project tag merge an assistant asks for waits
+// for the user's approval.
+const approvalTagMerge = "tag-merge"
+
 var approvalKinds = []approvalKind{{
 	ID:    approvalComposeActions,
 	Label: "Compose actions approval",
@@ -204,6 +212,17 @@ var approvalKinds = []approvalKind{{
 	Hint:  "A reply or resolve an assistant wants on a forge's review thread waits until you approve.",
 	Icon:  "message-reply",
 	Tone:  "git",
+}, {
+	ID:    approvalTagDelete,
+	Label: "Tag delete approval",
+	Hint:  "A project tag an assistant wants to delete stays until you approve.",
+	Icon:  "trash",
+	Tone:  "danger",
+}, {
+	ID:    approvalTagMerge,
+	Label: "Tag merge approval",
+	Hint:  "Project tags an assistant wants to merge stay separate until you approve.",
+	Icon:  "arrow-merge",
 }}
 
 // approvalKey is where one kind is stored.

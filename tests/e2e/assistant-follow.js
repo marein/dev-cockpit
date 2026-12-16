@@ -17,8 +17,9 @@ const zlib = require("zlib");
 //
 // - first paint: a full load stands at the end from its first frame, also with
 //   a multi line draft in the composer, a #message address stands on that
-//   message, and a boosted open on a message's address and Show earlier
-//   messages keep the message where it belongs on every frame,
+//   message, and a boosted open on a message's address (from the thread, and
+//   from Projects before the element loaded, a notification's ?from= one too)
+//   keep the message where it belongs on every frame,
 // - growth: a streamed answer and a picture without a size that decodes late
 //   are followed on every frame, and the composer growing under a follower,
 // - a send: a message sent through the composer stands at the end on every
@@ -42,6 +43,19 @@ const zlib = require("zlib");
 //   them, WebKit's are overlays without events),
 // - a swap of the owner's surface (syncFromServer) keeps the reader's place,
 //   or the follow,
+// - a message moving from above the screen to below it, which changes no
+//   height, keeps a follower at the end on every frame, on the owner's page
+//   and on a guest's,
+// - a thread loaded from its first message (assistant-follow-whole.js): what
+//   content-visibility skips off screen and what it always draws, and a swap
+//   keeping a reader among the earliest messages in place on every frame,
+// - the earlier messages (assistant-follow-paging.js): scrolling up bringing
+//   50 at a time, a slow and a failed load, flings, a sync, a message landed
+//   on by its address, a batch's media, on the owner's page and a guest's,
+// - the bounded window (assistant-follow-window.js, the instance's state
+//   directory mounted at STATE_DIR): flings through 2000 messages with media
+//   holding 150 at most, back to the end, a message and a send from far up,
+//   Jump to the end, a message far back by its address, owner and guest,
 // - the guest's conversation (dc-share-chat) does the same,
 // - a question's note: lines typed into the last one keep a follower at the
 //   end with Send in view on every frame, and leave a reader away from the end
@@ -49,8 +63,8 @@ const zlib = require("zlib");
 //   clamps the scroller, and WebKit keeps that clamp once it is tall again.
 //
 // Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
-// claude, a scratch HOME). The run makes one assistant and a link of it, and
-// deletes both. Run with ENGINE=chromium,webkit.
+// claude, a scratch HOME). The run makes two assistants and a link of each,
+// and deletes them all. Run with ENGINE=chromium,webkit.
 
 const TAG = Date.now().toString(36).slice(-5);
 const DESKTOP = { viewport: { width: 1440, height: 900 } };
@@ -99,26 +113,39 @@ function png(width, height) {
 }
 
 // The sampler: one entry per painted frame while window.__follow.on, the
-// scroller's rest to its end, the message named in probe measured against the
-// scroller's top, whether the surface's element has upgraded yet and whether
-// an open question block's Send stands inside the scroller.
+// frame's own start, the scroller's rest to its end, the message named in
+// probe measured against the scroller's top and against the thread's first
+// message (over), how far that first message stands above the scroller's top
+// (above), how many messages the thread
+// holds and how many of those on screen content-visibility left undrawn
+// (checkVisibility's contentVisibilityAuto, trusted in Chromium alone),
+// whether the surface's element has upgraded yet and whether an open question
+// block's Send stands inside the scroller.
 function sampler() {
   const hash = window.location.hash;
   const state = { on: true, frames: [], probe: hash.startsWith("#message-") ? hash.slice("#message-".length) : "", mark: "" };
   window.__follow = state;
   const ids = new WeakMap();
   let next = 1;
-  const read = (scroller) => {
+  const read = (scroller, time) => {
     if (!state.on || !scroller.isConnected) return;
     const host = scroller.closest("dc-assistant, dc-share-chat");
     if (!ids.has(scroller)) ids.set(scroller, next++);
     const view = scroller.getBoundingClientRect();
     const top = view.top;
     const probe = state.probe ? document.getElementById(`message-${state.probe}`) : null;
+    const thread = scroller.querySelector("[data-assistant-log], [data-share-log]")?.getBoundingClientRect().top ?? top;
     const button = document.querySelector("[data-chat-end]");
     const send = document.querySelector("dc-assistant-choices[post-url] [data-choices-send]")?.getBoundingClientRect();
+    const messages = [...scroller.querySelectorAll("[data-assistant-message]")];
+    const blank = messages.filter((m) => {
+      const box = m.getBoundingClientRect();
+      return box.bottom > view.top && box.top < view.bottom && m.firstElementChild?.checkVisibility?.({ contentVisibilityAuto: true }) === false;
+    }).length;
     state.frames.push({
       mark: state.mark,
+      time,
+      count: messages.length,
       surface: ids.get(scroller),
       rest: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight),
       top: Math.round(scroller.scrollTop),
@@ -126,11 +153,14 @@ function sampler() {
       defined: !!host && host.matches(":defined"),
       probe: probe ? Math.round(probe.getBoundingClientRect().top - top) : null,
       screen: probe ? Math.round(probe.getBoundingClientRect().top) : null,
+      over: probe ? Math.round(probe.getBoundingClientRect().top - thread) : null,
+      above: Math.round(top - thread),
+      blank,
       button: !!button && getComputedStyle(button).display !== "none",
       send: send ? send.top >= view.top && send.bottom <= view.bottom : null,
     });
   };
-  const arm = () => {
+  const arm = (time) => {
     const scroller = document.querySelector("[data-assistant-scroll], [data-share-scroll]");
     if (!scroller) {
       window.requestAnimationFrame(arm);
@@ -138,7 +168,7 @@ function sampler() {
     }
     const observer = new ResizeObserver(() => {
       observer.disconnect();
-      read(scroller);
+      read(scroller, time);
       window.requestAnimationFrame(arm);
     });
     observer.observe(scroller);
@@ -179,6 +209,21 @@ async function waitIdle(page, id) {
   throw new Error(`the assistant ${id} never finished its turn`);
 }
 
+// threadIDs reads the ids of a whole thread the way the page reaches them:
+// the window, then each batch before it.
+function threadIDs(page, url) {
+  return page.evaluate(async (u) => {
+    const parse = async (address) => new DOMParser().parseFromString(await (await fetch(address)).text(), "text/html");
+    let doc = await parse(u);
+    let ids = [...doc.querySelectorAll("[data-assistant-log] > [data-message-id]")].map((n) => n.dataset.messageId);
+    for (let link = doc.querySelector("[data-assistant-earlier]:not([hidden])"); link; link = doc.querySelector("[data-assistant-earlier]:not([hidden])")) {
+      doc = await parse(link.getAttribute("data-assistant-earlier-url"));
+      ids = [...doc.querySelectorAll("body > [data-message-id]")].map((n) => n.dataset.messageId).concat(ids);
+    }
+    return ids;
+  }, url);
+}
+
 async function say(page, id, text) {
   await postJSON(page, `/assistants/${id}`, { form: "message", message: text });
   await sleep(300);
@@ -211,6 +256,26 @@ async function opened(browser, engine, bag, options, { owner = true, hold = fals
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
   }
   return { ctx, page, cdp };
+}
+
+// stall holds the parse of the page at path right before the count-th message
+// after the one id names, or before the count-th of the thread without one:
+// a script there loads for a second and a half, and the browser paints what
+// it parsed so far meanwhile, the way a long thread parses over many frames.
+async function stall(page, path, id, count) {
+  await page.route(/\/stall-[0-9]+\.js$/, async (route) => {
+    await sleep(1500);
+    await route.fulfill({ contentType: "text/javascript", body: "" }).catch(() => {});
+  });
+  await page.route((url) => url.pathname === path, async (route) => {
+    if (route.request().resourceType() !== "document") return route.continue();
+    const response = await route.fetch();
+    const body = await response.text();
+    let at = id ? body.indexOf(`<div id="message-${id}"`) : body.indexOf("<div id=\"message-") - 1;
+    for (let i = 0; i < count && at >= 0; i += 1) at = body.indexOf("<div id=\"message-", at + 1);
+    assert(at > 0, `the page at ${path} holds no ${count} messages after ${id || "its start"}`);
+    await route.fulfill({ response, body: `${body.slice(0, at)}<script src="/stall-${Date.now()}.js"></script>${body.slice(at)}` });
+  });
 }
 
 async function landed(page, url, ready) {
@@ -447,12 +512,21 @@ async function tapped(page, what) {
 }
 
 // stays watches the reader's place for a while the answer keeps streaming:
-// the place must not move while the thread grows under it.
+// the message read must not move while the thread grows under it. The
+// scroller's own offset says nothing, the room over the thread is part of it.
 async function stays(page, ms, what) {
+  const read = () => page.$eval("[data-assistant-scroll], [data-share-scroll]", (s, id) => {
+    const top = s.getBoundingClientRect().top;
+    const m = id ? document.getElementById(`message-${id}`) : [...s.querySelectorAll("[data-assistant-message][data-message-id]")].find((n) => n.getBoundingClientRect().bottom > top + 1);
+    return { id: m.dataset.messageId, screen: Math.round(m.getBoundingClientRect().top) };
+  }, at?.id);
+  let at = null;
+  at = await read();
   const before = await place(page);
   await sleep(ms);
   const after = await place(page);
-  assert(Math.abs(after.top - before.top) <= 1, `${what}: the page moved from ${before.top} to ${after.top} (rest ${before.rest} to ${after.rest})`);
+  const now = await read();
+  assert(Math.abs(now.screen - at.screen) <= 1, `${what}: the message read moved from ${at.screen}px to ${now.screen}px (rest ${before.rest} to ${after.rest})`);
   assert(after.height > before.height, `${what}: the answer did not grow meanwhile (${before.height} to ${after.height}), the check says nothing`);
   return after;
 }
@@ -467,6 +541,40 @@ async function follows(page, ms, what) {
   assert(after.height > before.height, `${what}: the answer did not grow meanwhile, the check says nothing`);
   assert(list.length > 3, `${what}: only ${list.length} frames were sampled`);
   off(list, (f) => f.rest <= 2, `${what} stood off the end`);
+}
+
+// unmoved moves the last message above the screen to the end of the thread,
+// a change of no height, the way a sent message's bubble moves into the slot
+// its pull reserved: a follower stays at the end on every frame, the browser's
+// scroll anchoring would carry them up by the message's height.
+async function unmoved(p) {
+  await sampling(p, true);
+  const before = await place(p);
+  assert(before.rest <= 2, `the reader stands ${before.rest}px off the end before the move`);
+  const id = await p.evaluate(() => {
+    const scroller = document.querySelector("[data-assistant-scroll], [data-share-scroll]");
+    const top = scroller.getBoundingClientRect().top;
+    const above = [...scroller.querySelectorAll("[data-assistant-message][data-message-id]")].filter((n) => n.getBoundingClientRect().bottom < top);
+    const node = above[above.length - 1];
+    node.style.contentVisibility = "visible";
+    return node.getAttribute("data-message-id");
+  });
+  assert(id, "no message stands above the screen, the check says nothing");
+  await sleep(400);
+  await frames(p);
+  const moved = await p.evaluate((id) => {
+    const node = document.querySelector(`[data-message-id="${id}"]`);
+    const height = node.closest("[data-assistant-scroll], [data-share-scroll]").scrollHeight;
+    node.parentElement.append(node);
+    return { height, size: Math.round(node.getBoundingClientRect().height) };
+  }, id);
+  await sleep(800);
+  const list = await frames(p);
+  const after = await place(p);
+  assert(after.height === moved.height, `the move changed the thread's height from ${moved.height} to ${after.height}, the check says nothing`);
+  assert(list.length > 3, `only ${list.length} frames were sampled`);
+  off(list, (f) => f.rest <= 2 && !f.button, "stood off the end");
+  return `${list.length} frames at the end after a ${moved.size}px message moved below the screen`;
 }
 
 // handed holds back the pull of a sent message, the one the stream's
@@ -586,47 +694,32 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
       }
     });
 
-    await run(`${form}: a boosted open of a message's address paints no frame anywhere else`, async () => {
-      const { ctx, page: p } = await opened(browser, engine, bag, options);
-      try {
-        await landed(p, ownerURL, READY.owner);
-        await p.evaluate((id) => { window.__follow.probe = id; window.__follow.frames.splice(0); window.__follow.on = true; }, fx.target);
-        await p.evaluate((u) => window.app.navigate(u), `/assistants/${fx.id}#message-${fx.target}`);
-        await p.waitForURL(/#message-/, { timeout: 15000 });
-        await sleep(900);
-        const list = (await frames(p)).filter((f) => f.surface > 1 && f.probe !== null);
-        assert(list.length > 3, `only ${list.length} frames of the new surface`);
-        off(list, (f) => Math.abs(f.probe) <= 4, "stood off the message");
-        return `${list.length} frames on the message`;
-      } finally {
-        await ctx.close();
+    await run(`${form}: a boosted open of a message's address paints no frame anywhere else, from the thread and from Projects before the element loads, a notification's too`, async () => {
+      const out = [];
+      for (const [from, address] of [["the thread", `#message-${fx.target}`], ["Projects", `#message-${fx.target}`], ["Projects", `?from=${fx.target}#message-${fx.target}`]]) {
+        const { ctx, page: p } = await opened(browser, engine, bag, options, { hold: from === "Projects" });
+        try {
+          if (from === "Projects") {
+            await p.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+            await L.dismissUpdate(p);
+          } else {
+            await landed(p, ownerURL, READY.owner);
+          }
+          await p.evaluate((id) => { window.__follow.probe = id; window.__follow.frames.splice(0); window.__follow.on = true; }, fx.target);
+          await p.evaluate((u) => window.app.navigate(u), `/assistants/${fx.id}${address}`);
+          await p.waitForURL(/#message-/, { timeout: 15000 });
+          await p.waitForSelector(READY.owner, { timeout: 20000 });
+          await sleep(900);
+          const list = (await frames(p)).filter((f) => f.surface > (from === "Projects" ? 0 : 1));
+          assert(list.length > 3, `${address} from ${from}: only ${list.length} frames of the new surface`);
+          if (from === "Projects") assert(list.some((f) => !f.defined), `${address} from ${from}: no frame was painted before the element upgraded`);
+          off(list, (f) => f.probe !== null && Math.abs(f.probe) <= 4, `${address} from ${from}: stood off the message`);
+          out.push(`${address.startsWith("?") ? "?from=" : "#message"} from ${from} on ${list.length} frames`);
+        } finally {
+          await ctx.close();
+        }
       }
-    });
-
-    await run(`${form}: show earlier messages keeps the reading place on every frame`, async () => {
-      const opening = await opened(browser, engine, bag, options);
-      const { ctx, page: p } = opening;
-      try {
-        await landed(p, ownerURL, READY.owner);
-        await move(opening, form, -1200);
-        await still(p);
-        const anchor = await p.evaluate(() => {
-          const s = document.querySelector("[data-assistant-scroll]");
-          const top = s.getBoundingClientRect().top;
-          const m = [...s.querySelectorAll("[data-assistant-message][data-message-id]")].find((n) => n.getBoundingClientRect().bottom > top);
-          return { id: m.dataset.messageId, screen: Math.round(m.getBoundingClientRect().top) };
-        });
-        await p.evaluate((id) => { window.__follow.probe = id; window.__follow.frames.splice(0); window.__follow.on = true; }, anchor.id);
-        await p.evaluate(() => document.querySelector("[data-assistant-all]").click());
-        await p.waitForURL(/all=1/, { timeout: 15000 });
-        await sleep(900);
-        const list = (await frames(p)).filter((f) => f.surface > 1 && f.screen !== null);
-        assert(list.length > 3, `only ${list.length} frames of the whole transcript`);
-        off(list, (f) => Math.abs(f.screen - anchor.screen) <= 2, `moved the message off ${anchor.screen}px`);
-        return `${list.length} frames, the message stood at ${anchor.screen}px`;
-      } finally {
-        await ctx.close();
-      }
+      return out.join(", ");
     });
 
     await run(`${form}: a sent message stands at the end on every frame until its answer, also when its pull lands with the send's answer`, async () => {
@@ -655,6 +748,16 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
       } finally {
         await ctx.close();
         await waitIdle(page, fx.id);
+      }
+    });
+
+    await run(`${form}: a message moving from above the screen to below it keeps a follower at the end on every frame`, async () => {
+      const { ctx, page: p } = await opened(browser, engine, bag, options);
+      try {
+        await landed(p, ownerURL, READY.owner);
+        return await unmoved(p);
+      } finally {
+        await ctx.close();
       }
     });
 
@@ -826,6 +929,9 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
     }
   }
 
+  const helpers = { opened, landed, stall, READY, off, move, still, frames, sampling, say, postJSON, postAs, waitIdle, threadIDs, TAG };
+  for (const [name, checks] of [["whole", "wholeChecks"], ["paging", "pagingChecks"], ["window", "windowChecks"]]) await require(`./assistant-follow-${name}`)[checks]({ browser, engine, bag, page, run, forms: [["desktop", DESKTOP], ["phone", PHONE]], ownerURL, h: helpers });
+
   // Headless Chromium hides its scrollbars, this one shows them, so the thumb
   // can be dragged like a reader drags it.
   if (engine === "chromium") {
@@ -840,21 +946,21 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
         assert(gutter > 0, "the scroller shows no scrollbar, the check says nothing");
         await streaming(p, fx.id);
         await p.waitForFunction(() => (document.querySelector("[data-assistant-log] > :last-child")?.textContent || "").includes("line 3 of"), null, { timeout: 20000 });
-        const thumb = () => p.$eval("[data-assistant-scroll]", (s) => {
+        // At the end the thumb stands right over the bar's lower arrow, and
+        // the room over a long thread makes it short.
+        const at = await p.$eval("[data-assistant-scroll]", (s) => {
           const r = s.getBoundingClientRect();
-          const length = Math.max(20, (s.clientHeight * s.clientHeight) / s.scrollHeight);
-          const top = r.top + (s.scrollTop / (s.scrollHeight - s.clientHeight)) * (s.clientHeight - length);
-          return { x: r.right - (s.offsetWidth - s.clientWidth) / 2, y: top + length / 2 };
+          return { x: r.right - (s.offsetWidth - s.clientWidth) / 2, y: r.bottom - 27 };
         });
-        const at = await thumb();
         await p.mouse.move(at.x, at.y);
         await p.mouse.down();
         await p.mouse.move(at.x, at.y - 30, { steps: 5 });
         await sleep(300);
         const held = await stays(p, 1200, "while the thumb is held off the end");
+        assert(held.rest > 100, `the thumb moved the reader ${held.rest}px off the end, the check says nothing`);
         await p.mouse.up();
         await stays(p, 1000, "after the thumb was let go off the end");
-        const back = await thumb();
+        const back = { x: at.x, y: at.y - 30 };
         await p.mouse.move(back.x, back.y);
         await p.mouse.down();
         await p.mouse.move(back.x, back.y + 400, { steps: 8 });
@@ -876,6 +982,16 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
         assert(list.some((f) => !f.defined), "no frame was painted before the element upgraded, the hold did not hold");
         off(list, (f) => f.rest <= 2, "stood off the end");
         return `${list.length} frames at the end`;
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    await run(`guest ${form}: a message moving from above the screen to below it keeps a follower at the end on every frame`, async () => {
+      const { ctx, page: p } = await opened(browser, engine, bag, options, { owner: false });
+      try {
+        await landed(p, guestURL(), READY.guest);
+        return await unmoved(p);
       } finally {
         await ctx.close();
       }

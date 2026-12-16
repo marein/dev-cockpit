@@ -10,15 +10,29 @@ import (
 // they are ids.
 func TestCoderLabelUsesTheBrandCasing(t *testing.T) {
 	cases := map[string]string{
-		"claude":   "Claude",
-		"copilot":  "Copilot",
-		"opencode": "OpenCode",
-		"":         "",
+		"claude":      "Claude",
+		"copilot":     "Copilot",
+		"opencode":    "OpenCode",
+		"antigravity": "Antigravity",
+		"":            "",
 	}
 	for id, want := range cases {
 		if got := CoderLabel(id); got != want {
 			t.Errorf("CoderLabel(%q) = %q, want %q", id, got, want)
 		}
+	}
+}
+
+// Every coder wears its own glyph, so a list mixing coders tells them apart
+// without reading the labels.
+func TestTheCoderIconNamesAntigravity(t *testing.T) {
+	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
+	var out strings.Builder
+	if err := tmpl.ExecuteTemplate(&out, "coder_icon_glyph", "antigravity"); err != nil {
+		t.Fatalf("render the icon: %v", err)
+	}
+	if got := out.String(); got != `<i class="ti ti-brand-google" aria-hidden="true"></i>` {
+		t.Fatalf("the antigravity icon reads %q", got)
 	}
 }
 

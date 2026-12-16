@@ -26,8 +26,38 @@
               <span class="form-check-label">Separate history per shell</span>
             </label>
           </div>
+          <hr class="my-4">
+          <div class="mb-3" id="settings-paste-file">
+            <label class="form-label">Paste as file</label>
+            <div class="text-secondary small mb-2">A paste longer than set below becomes a file: an assistant gets it in its tray, a coder its path. Open pages take a change on their next load.</div>
+            <div class="row g-3">
+              <div class="col-12 col-lg-6">
+                {{template "settings_paste_threshold" (dict "Name" "paste_assistant" "ID" "settings-paste-assistant-chars" "Switch" "Assistants" "Label" "Longer than" "Setting" .PasteAssistant)}}
+                <div class="form-text">Between {{.PasteAssistant.Min}} and {{.PasteAssistant.Max}}, {{.PasteAssistant.Default}} by default. A paste that would push the message over {{.PasteAssistant.Max}} bytes becomes a file too.</div>
+              </div>
+              <div class="col-12 col-lg-6">
+                {{template "settings_paste_threshold" (dict "Name" "paste_coder" "ID" "settings-paste-coder-chars" "Switch" "Coders" "Label" "Longer than" "Setting" .PasteCoder)}}
+                <div class="form-text">Between {{.PasteCoder.Min}} and {{.PasteCoder.Max}}, {{.PasteCoder.Default}} by default. A paste over {{.PasteCoder.Max}} bytes, the most a terminal takes at once, becomes a file too.</div>
+              </div>
+            </div>
+          </div>
           <button type="submit" class="btn btn-primary">Save</button>
         </form>
 </div>
 {{template "app_end.gohtml" .}}
+{{end}}
+
+{{/* The hidden field in front posts an unticked box. */}}
+{{define "settings_paste_threshold"}}
+<input type="hidden" name="{{.Name}}" value="0">
+<label class="form-check">
+  <input class="form-check-input" type="checkbox" name="{{.Name}}" value="1"{{if .Setting.On}} checked{{end}}>
+  <span class="form-check-label">{{.Switch}}</span>
+</label>
+<label class="form-label" for="{{.ID}}">{{.Label}}</label>
+<div class="input-group{{if .Setting.Error}} has-validation{{end}}">
+  <input class="form-control{{if .Setting.Error}} is-invalid{{end}}" type="number" id="{{.ID}}" name="{{.Name}}_chars" min="{{.Setting.Min}}" max="{{.Setting.Max}}" step="1" required inputmode="numeric" value="{{.Setting.Chars}}"{{if .Setting.Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{end}}>
+  <span class="input-group-text">characters</span>
+  {{with .Setting.Error}}<div class="invalid-feedback" id="{{$.ID}}-error">{{.}}</div>{{end}}
+</div>
 {{end}}

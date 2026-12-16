@@ -10,9 +10,11 @@ import (
 
 // handleAssistantTab answers one assistant's surface as an editor tab shows
 // it: the work column of its page without the page around it. The tab pulls
-// this address again where the page pulls its own, the whole transcript
-// included once it was asked for.
+// this address again where the page pulls its own.
 func (s *Server) handleAssistantTab(c *gin.Context) {
+	if retiredWholeThread(c) {
+		return
+	}
 	current, err := s.assistants.Get(strings.TrimSpace(c.Param("id")))
 	if err != nil {
 		c.String(http.StatusNotFound, "There is no such assistant.")
@@ -20,12 +22,6 @@ func (s *Server) handleAssistantTab(c *gin.Context) {
 	}
 	data := s.assistantSurface(c, current)
 	data.TabURL = data.Path + "/tab"
-	if data.AllURL != "" {
-		data.AllURL = data.TabURL + strings.TrimPrefix(data.AllURL, data.Path)
-	}
-	if c.Query("all") != "" {
-		data.TabURL += "?all=1"
-	}
 	c.HTML(http.StatusOK, "assistant_work.gohtml", data)
 }
 

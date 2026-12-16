@@ -63,10 +63,17 @@ func (u ContextUsage) Percent() int {
 // said nothing about the model fills in by itself once it does, without waiting
 // for another turn.
 func (u ContextUsage) PercentIn(coderID string) int {
-	if u.Window == 0 {
-		u.Window = ContextWindow(coderID, u.Model, u.Tier)
-	}
+	u.Window = u.WindowIn(coderID)
 	return u.Percent()
+}
+
+// WindowIn is how much the reading's model holds, what the turn reported or
+// else the table's row for this coder, 0 when neither knows.
+func (u ContextUsage) WindowIn(coderID string) int {
+	if u.Window > 0 {
+		return u.Window
+	}
+	return ContextWindow(coderID, u.Model, u.Tier)
 }
 
 // ContextTierLong is the wide context tier a coder may put a session on. It is
@@ -115,6 +122,12 @@ type contextTiers struct {
 //     `max_prompt_tokens` (`claude-haiku-4.5` 128000, `gpt-5.3-codex` 272000,
 //     `kimi-k2.7-code` 224000), so one bound is read from two CLIs. A row
 //     here would only ever shadow what the CLI says.
+//   - antigravity: read off agy's status line. A turn of `agy -p` reports its
+//     usage without a window, and `agy models` names only id and label, but
+//     the status line of an interactive agy carries
+//     `context_window.context_window_size` from its start on, before any
+//     prompt. Verified on 2026-12-13 against 1.5.30 for every model `agy
+//     models` listed, each started with `--model`.
 //
 // A model that is not in here shows no fill. Add a row when a reading proves it,
 // not before.
@@ -143,6 +156,28 @@ var contextWindows = map[string]map[string]contextTiers{
 		"grok-4.5":                {Standard: 200_000, Long: 500_000},
 		"kimi-k2.7-code":          {Standard: 224_000},
 		"mai-code-1-flash-picker": {Standard: 128_000},
+	},
+	"antigravity": {
+		"gemini-4-neon-xhigh":           {Standard: 1_048_576},
+		"gemini-4-neon-high":            {Standard: 1_048_576},
+		"gemini-4-neon-medium":          {Standard: 1_048_576},
+		"gemini-4-neon-low":             {Standard: 1_048_576},
+		"gemini-4-carbon-high":          {Standard: 1_048_576},
+		"gemini-4-carbon-medium":        {Standard: 1_048_576},
+		"gemini-4-carbon-low":           {Standard: 1_048_576},
+		"gemini-4-hydrogen-xhigh":       {Standard: 1_048_576},
+		"gemini-4-hydrogen-high":        {Standard: 1_048_576},
+		"gemini-4-hydrogen-medium":      {Standard: 1_048_576},
+		"gemini-4-hydrogen-low":         {Standard: 1_048_576},
+		"gemini-pro-orchestrator":       {Standard: 1_048_576},
+		"gemini-pro-orchestrator-neon":  {Standard: 1_048_576},
+		"gemini-pro-orchestrator-argon": {Standard: 1_048_576},
+		"claude-opus-5-5-high":          {Standard: 1_000_000},
+		"claude-opus-5-5-medium":        {Standard: 1_000_000},
+		"claude-opus-5-5-low":           {Standard: 1_000_000},
+		"claude-sonnet-5-5-high":        {Standard: 1_000_000},
+		"claude-sonnet-5-5-medium":      {Standard: 1_000_000},
+		"claude-sonnet-5-5-low":         {Standard: 1_000_000},
 	},
 }
 

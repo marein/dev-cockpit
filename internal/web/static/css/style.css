@@ -637,7 +637,7 @@ body:has(#terminal-cursor-input:focus) .attach-footer {
 }
 .attach-controls::-webkit-scrollbar { display: none; }
 .attach-controls .btn { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
-.attach-controls .btn { flex: 0 0 auto; }
+.attach-controls > *, .attach-controls .btn { flex: 0 1 auto; min-width: 0; }
 .attach-controls .btn-icon { width: 2.75rem; height: 1.875rem; }
 .attach-desktop .btn { min-height: 2rem; padding-top: 0.25rem; padding-bottom: 0.25rem; }
 .attach-controls .btn, .attach-desktop .btn { --tblr-btn-color: var(--tblr-secondary); }
@@ -1121,6 +1121,11 @@ coder-file-upload {
 .dc-msg-assistant { border-left-color: var(--dc-steer); }
 .dc-msg-info { border-left-color: var(--tblr-border-color); }
 .dc-msg-coder { border-left-color: var(--dc-ok); }
+/* Off screen a message costs no layout and no paint, at the size it was last
+   drawn at. The last ones, where a thread opens, always draw, so its first
+   frame stands at the true end. */
+:is([data-assistant-log], [data-share-log]) > .dc-msg { contain-intrinsic-block-size: auto 6rem; }
+:is([data-assistant-log], [data-share-log]) > .dc-msg:not(:nth-last-child(-n+20)) { content-visibility: auto; }
 .dc-msg .markdown p:last-child { margin-bottom: 0; }
 .dc-msg .markdown code { font-size: 12px; }
 .dc-msg-user [data-assistant-text] { font-size: 1rem; line-height: 1.7142857; white-space: pre-wrap; }
@@ -1230,7 +1235,7 @@ pre.dc-picked-text { max-height: 20rem; overflow: auto; }
    would pull itself wider than the dialog it stands in. */
 textarea[data-assistant-input], textarea[data-trigger-task],
 textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-assistant-project-comment] textarea { resize: none; }
-.dc-assistant-aside, .dc-assistant-memory { --tblr-offcanvas-width: 420px; }
+.dc-assistant-aside, .dc-assistant-memory, .dc-assistant-templates { --tblr-offcanvas-width: 420px; }
 .dc-assistant-aside .dc-assistant-aside-body { display: flex; flex-direction: column; }
 .dc-assistant-aside .card { box-shadow: none; }
 /* The Projects tab holds its text at 4.5:1 and its icons at 3:1 on every
@@ -1282,7 +1287,6 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
    height, on a desktop they stay a line. */
 @media (pointer: coarse) {
   [data-assistant-note-fold], [data-assistant-held-note], [data-assistant-held-more] { min-height: 2.75rem; }
-  [data-chat-end] { min-width: 2.75rem; min-height: 2.75rem; }
 }
 @media (min-width: 1200px) {
   .dc-assistant-body > .dc-assistant-main { min-width: 20rem; }
@@ -1364,64 +1368,6 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
 @keyframes dc-loading-bar {
   from { left: 0; }
   to { left: 60%; }
-}
-.dropdown-menu {
-  --tblr-dropdown-bg: var(--dc-float-bg);
-  --tblr-dropdown-border-color: var(--dc-float-border);
-  --tblr-dropdown-box-shadow: var(--dc-float-shadow);
-  border: var(--tblr-dropdown-border-width) solid var(--tblr-dropdown-border-color);
-}
-.dropdown-menu .dropdown-item:focus {
-  outline: 0;
-}
-.dc-context-menu {
-  position: fixed;
-  z-index: 1070;
-  min-width: 11rem;
-  /* Without a max width one long entry (a routed host is long) grows the menu
-     past the viewport and its text runs off the screen. The menu stops at the
-     window minus the placement margin on both sides, and the labels ellipsize
-     inside it. */
-  max-width: min(26rem, calc(100vw - 0.75rem));
-  max-height: calc(100vh - 0.75rem);
-  overflow-y: auto;
-  outline: 0;
-}
-.dc-context-menu .dropdown-item {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-.dc-context-menu .dropdown-item > i {
-  flex: 0 0 auto;
-}
-/* A label that must keep its end: the head takes the space that is left and
-   ellipsizes, the tail always stands, so the ellipsis lands in the middle.
-   Both halves are one line, the item never wraps. Each half ends a line of
-   its own, where nowrap would drop a trailing space ("Open " before ":8083"),
-   so they keep their spaces. */
-.dc-menu-label-head {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: pre;
-  min-width: 0;
-}
-.dc-menu-label-tail {
-  flex: 0 0 auto;
-  white-space: pre;
-}
-/* A row with a chip is highlighted as a whole, chip included, and the
-   translucent tint is laid once, not again under the row. */
-.dc-menu-split:is(:hover, :focus-within) {
-  background-color: var(--tblr-dropdown-link-hover-bg);
-}
-.dc-context-menu .dc-menu-split > .dropdown-item {
-  flex: 1 1 auto;
-  width: auto;
-  background-color: transparent;
-}
-@media (pointer: coarse) {
-  .dc-menu-chip { min-height: 2rem; padding-inline: 0.75rem; }
 }
 /* ---- project editor --------------------------------------------------- */
 /* The editor fills the work surface and scrolls internally. The explicit
@@ -1877,6 +1823,11 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
 }
 .editor-commit-foot {
   flex: 0 1 auto;
+}
+/* A block of change rows (@dc/editor-changes) paints on its own, so a row
+   that comes or goes moves the blocks below it and not each of their rows. */
+[data-editor-commit-block] {
+  contain: paint;
 }
 .editor-commit-row {
   display: flex;
@@ -2335,6 +2286,8 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
   display: block;
   float: none;
   width: 100%;
+  max-height: none;
+  overflow: visible;
   margin: 0;
   padding: 0;
   border: 0;
@@ -2671,7 +2624,7 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
   display: inline-block;
   animation: coder-files-upload-icon-pulse 1s ease-in-out infinite;
 }
-[data-shell-ctrl].active, [data-terminal-copy].active, [data-editor-quickopen-regex].active, [data-editor-quickopen-case].active, [data-editor-quickopen-kind].active {
+[data-shell-ctrl].active, [data-shell-alt].active, [data-terminal-copy].active, [data-editor-quickopen-regex].active, [data-editor-quickopen-case].active, [data-editor-quickopen-kind].active {
   --tblr-btn-active-bg: var(--tblr-success);
   --tblr-btn-active-border-color: var(--tblr-success);
   --tblr-btn-active-color: #fff;

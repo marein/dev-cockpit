@@ -1,14 +1,9 @@
 {{define "assistant_thread.gohtml"}}
-{{if .EarlierCount}}
-<div class="text-center mb-3">
-  <a href="{{.AllURL}}" class="btn btn-sm" data-assistant-all>
-    <i class="ti ti-chevron-up me-1"></i>Show {{.EarlierCount}} earlier message{{if ne .EarlierCount 1}}s{{end}}
-  </a>
-</div>
-{{end}}
+{{template "assistant_earlier.gohtml" .Earlier}}
 <div class="d-flex flex-column gap-3" data-assistant-log aria-live="polite" aria-label="Conversation">
   {{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}
 </div>
+{{template "assistant_later.gohtml" .Later}}
 {{if not .Messages}}
 <div class="text-center py-5" data-assistant-empty>
   <div class="mb-3"><span class="dc-term-icon assistant fs-1" aria-hidden="true"><i class="ti ti-sparkles"></i></span></div>
@@ -23,6 +18,36 @@
 </div>
 {{end}}
 {{end}}
+
+{{/* Stands over a thread and names the batch before its first message and
+     how many messages stand before it, unseen while there are none. The
+     element holds room for those over the line and loads that batch into it
+     as the reader comes near, the line showing while it does; it keeps its
+     height, so the thread under it never moves, and stays at the foot of the
+     screen for a reader up in that room. Without scripts the link opens the
+     page with that batch. */}}
+{{define "assistant_earlier.gohtml"}}
+{{if .URL}}
+<div class="text-center mb-3 sticky-bottom" data-assistant-earlier data-assistant-earlier-url="{{.URL}}" data-assistant-earlier-count="{{.Count}}"{{if not .Count}} hidden{{end}}>
+  <div class="text-secondary small invisible" data-assistant-earlier-hint><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading earlier messages</div>
+  {{if .Count}}<noscript><a href="{{.PageURL}}" class="btn btn-sm"><i class="ti ti-chevron-up me-1"></i>Show {{.Count}} earlier message{{if ne .Count 1}}s{{end}}</a></noscript>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* Stands under a thread and names the batch after its last message, the
+     mirror of the line over it: unseen while the thread holds its end, and
+     at the head of the screen for a reader down in the room under it. */}}
+{{define "assistant_later.gohtml"}}
+{{if .URL}}
+<div class="text-center mt-3 sticky-top" data-assistant-later data-assistant-later-url="{{.URL}}" data-assistant-later-count="{{.Count}}"{{if not .Count}} hidden{{end}}>
+  <div class="text-secondary small invisible" data-assistant-later-hint><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Loading later messages</div>
+  {{if .Count}}<noscript><a href="{{.PageURL}}" class="btn btn-sm"><i class="ti ti-chevron-down me-1"></i>Show {{.Count}} later message{{if ne .Count 1}}s{{end}}</a></noscript>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "assistant_earlier_batch.gohtml"}}{{template "assistant_earlier.gohtml" .Earlier}}{{range .Messages}}{{template "assistant_message.gohtml" (dict "Message" .)}}{{end}}{{template "assistant_later.gohtml" .Later}}{{end}}
 
 {{define "assistant_composer.gohtml"}}
 {{if .Blocked}}
@@ -52,15 +77,17 @@
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="message">
   {{template "file_mention.gohtml" .DOMID}}
+  {{template "template_picker.gohtml" .DOMID}}
   <input type="file" class="d-none" multiple data-assistant-file accept="image/*,video/*,audio/*,.pdf,.txt,.md,.json,.csv,.log,.zip">
-  <div class="d-flex flex-wrap gap-2 mb-2 d-none" data-assistant-attachments aria-label="Attached files"></div>
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2 d-none" data-assistant-attachments aria-label="Attached files"></div>
   <div class="d-flex align-items-end gap-2">
     {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .CoderID "Models" .Models "ContextPercent" .ContextPercent "ContextPending" .ContextPending "Compact" .Compact "NewClass" "btn btn-icon btn-ghost-secondary flex-shrink-0" "Prefix" (printf "%s-new" .DOMID))}}
     <button type="button" class="btn btn-icon btn-ghost-secondary flex-shrink-0" aria-label="Attach a file" title="Attach a file, or drop it anywhere on the page" data-assistant-attach>
       <i class="ti ti-paperclip"></i>
     </button>
-    <div class="flex-fill min-w-0 position-relative">
+    <div class="flex-fill min-w-0 position-relative dc-composer-box">
       <textarea class="form-control" name="message" rows="1" data-assistant-input placeholder="What to do?" aria-label="Message" autocomplete="off" autocorrect="on" autocapitalize="sentences" spellcheck="true">{{.Draft}}</textarea>
+      {{template "template_picker_button.gohtml" .DOMID}}
       {{if .SttURL}}
       {{/* Stands over the message box while a recording runs: the red dot with
            the clock, Slide to cancel while a finger holds the button, the
@@ -233,4 +260,4 @@
      a ring is drawn around it, while an svg's ink is centered in its viewBox
      by construction. So a font glyph is wrapped in a span carrying the same
      class and attribute, centering it the way the svg centers itself. */}}
-{{define "assistant_context_ring_icon.gohtml"}}{{if eq .ID "claude"}}<svg class="dc-context-ring-icon" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}>{{template "coder_icon_claude_paths.gohtml"}}</svg>{{else if eq .ID "opencode"}}<svg class="dc-context-ring-icon" viewBox="0 0 256 320" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}>{{template "coder_icon_opencode_paths.gohtml"}}</svg>{{else if eq .ID "copilot"}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}><i class="ti ti-brand-github-copilot"></i></span>{{else if eq .ID "codex"}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}><i class="ti ti-brand-openai"></i></span>{{else}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}>{{coderLabel .ID}}</span>{{end}}{{end}}
+{{define "assistant_context_ring_icon.gohtml"}}{{if eq .ID "claude"}}<svg class="dc-context-ring-icon" viewBox="0 0 24 24" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}>{{template "coder_icon_claude_paths.gohtml"}}</svg>{{else if eq .ID "opencode"}}<svg class="dc-context-ring-icon" viewBox="0 0 256 320" fill="currentColor" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}>{{template "coder_icon_opencode_paths.gohtml"}}</svg>{{else if eq .ID "copilot"}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}><i class="ti ti-brand-github-copilot"></i></span>{{else if eq .ID "codex"}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}><i class="ti ti-brand-openai"></i></span>{{else if eq .ID "antigravity"}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}><i class="ti ti-brand-google"></i></span>{{else}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-icon{{if .Hidden}} hidden{{end}}>{{coderLabel .ID}}</span>{{end}}{{end}}

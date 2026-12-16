@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -90,6 +91,93 @@ func TestTrustWorkdirKeepsTheFileAsItIs(t *testing.T) {
 	if after.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", after.Mode().Perm())
 	}
+	assertOnlyFiles(t, filepath.Dir(path), "config.json")
+}
+
+func TestTrustWorkdirConcurrentCalls(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".copilot", "config.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	header := "// User settings belong in settings.json.\n// This file is managed automatically.\n"
+	initial := header + `{"lastLoggedInUser":{"login":"marein"},"appTipShown":true,` +
+		`"trustedFolders":["/already/there"]}`
+	if err := os.WriteFile(path, []byte(initial), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o640); err != nil {
+		t.Fatal(err)
+	}
+
+	const count = 16
+	dirs := make([]string, count)
+	for i := range dirs {
+		dirs[i] = t.TempDir()
+	}
+
+	errs := make([]error, count)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, dir := range dirs {
+		wg.Add(1)
+		go func(idx int, work string) {
+			defer wg.Done()
+			<-start
+			errs[idx] = (runtime{}).TrustWorkdir(work)
+		}(i, dir)
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("call %d failed: %v", i, err)
+		}
+	}
+
+	config, gotHeader := readTestConfig(t, path)
+	if gotHeader != header {
+		t.Errorf("header = %q, want %q", gotHeader, header)
+	}
+	if user, ok := config["lastLoggedInUser"].(map[string]any); !ok || user["login"] != "marein" {
+		t.Errorf("lastLoggedInUser = %v, want preserved", config["lastLoggedInUser"])
+	}
+	if config["appTipShown"] != true {
+		t.Errorf("appTipShown = %v, want true", config["appTipShown"])
+	}
+	folders, ok := config[trustedFoldersKey].([]any)
+	if !ok {
+		t.Fatalf("missing %s: %v", trustedFoldersKey, config)
+	}
+	if len(folders) != count+1 {
+		t.Fatalf("len(trustedFolders) = %d, want %d: %v", len(folders), count+1, folders)
+	}
+	seen := make(map[string]bool, len(folders))
+	for _, entry := range folders {
+		name, ok := entry.(string)
+		if !ok {
+			t.Fatalf("non string folder entry: %v", entry)
+		}
+		seen[name] = true
+	}
+	if !seen["/already/there"] {
+		t.Error("existing folder /already/there was lost")
+	}
+	for _, dir := range dirs {
+		if !seen[resolved(t, dir)] {
+			t.Errorf("folder %s was lost", dir)
+		}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0o640 {
+		t.Errorf("mode = %v, want 0640", info.Mode().Perm())
+	}
+	assertOnlyFiles(t, filepath.Dir(path), "config.json")
 }
 
 func TestTrustWorkdirRefusesAnUnreadableConfig(t *testing.T) {
@@ -138,4 +226,28 @@ func resolved(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	return key
+}
+
+func assertOnlyFiles(t *testing.T, dir string, want ...string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != len(want) {
+		names := make([]string, len(entries))
+		for i, entry := range entries {
+			names[i] = entry.Name()
+		}
+		t.Fatalf("dir %s files = %v, want %v", dir, names, want)
+	}
+	allowed := make(map[string]bool, len(want))
+	for _, name := range want {
+		allowed[name] = true
+	}
+	for _, entry := range entries {
+		if !allowed[entry.Name()] {
+			t.Errorf("unexpected file in %s: %s", dir, entry.Name())
+		}
+	}
 }

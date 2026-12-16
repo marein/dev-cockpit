@@ -233,7 +233,9 @@ func newCoderCommand(opts *inspectOptions) *cobra.Command {
 			"sequel runs in a session of its own, so its task has to be self contained: the " +
 			"project, what to start, where the report goes. It needs --done-when, a sequel " +
 			"hangs on a steered job, and it expires with that job: when the job is over, so " +
-			"is the sequel.",
+			"is the sequel. A sequel that starts a coder passes it its own --done-when, and its " +
+			"own --then for a further stage: without --done-when that coder runs unsteered, " +
+			"without --then the chain ends there.",
 		Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := ""
@@ -576,26 +578,40 @@ func runSendPromptAssistant(out io.Writer, opts inspectOptions, id, message stri
 }
 
 func newProjectCommand(opts *inspectOptions) *cobra.Command {
-	return &cobra.Command{
+	var tags []string
+	cmd := &cobra.Command{
 		Use:   "project-new <name>",
 		Short: "Create a project directory",
 		Long: "Create a project the same way the new project form does: a directory under " +
-			"the cockpit's projects root, ready for coders and shells.",
+			"the cockpit's projects root, ready for coders and shells. `--tag` assigns tags " +
+			"in the same call and may repeat: existing tags are reused case insensitively, " +
+			"unknown tags are created with the next free color, and an invalid tag refuses " +
+			"the call before any directory is made.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runNewProject(cmd.OutOrStdout(), *opts, args[0])
+			return runNewProject(cmd.OutOrStdout(), *opts, args[0], tags)
 		},
 	}
+	cmd.Flags().StringArrayVar(&tags, "tag", nil, "tag to assign to the new project, repeatable")
+	return cmd
 }
 
-func runNewProject(out io.Writer, opts inspectOptions, name string) error {
+func runNewProject(out io.Writer, opts inspectOptions, name string, tags []string) error {
 	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
 	if err != nil {
 		return err
 	}
-	created, err := client.PostForm("/projects", url.Values{"project_name": {strings.TrimSpace(name)}}, actionTimeout)
+	form := url.Values{"project_name": {strings.TrimSpace(name)}}
+	for _, tag := range tags {
+		form.Add("tag", tag)
+	}
+	created, err := client.PostForm("/projects", form, actionTimeout)
 	if err != nil {
 		return err
+	}
+	if assigned, _ := created["tags"].([]any); len(assigned) > 0 {
+		fmt.Fprintf(out, "project %s created at %s, tagged %s\n", text(created["name"]), text(created["path"]), formatTagSummary(assigned))
+		return nil
 	}
 	fmt.Fprintf(out, "project %s created at %s\n", text(created["name"]), text(created["path"]))
 	return nil

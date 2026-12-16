@@ -89,6 +89,18 @@ func TestTheKindOutcomesRead(t *testing.T) {
 	if got := ProjectDeleted("shop", nil, true); got != "Project shop is being deleted, its terminals stopped and its containers going down first." {
 		t.Fatalf("the running delete outcome reads %q", got)
 	}
+	if got := TagDeleted("api", "blue", []string{"alpha", "beta"}); got.Plain != "Tag api (blue) is deleted and removed from alpha, beta." {
+		t.Fatalf("tag delete outcome reads %q", got.Plain)
+	}
+	if got := TagDeleted("__raw__", "teal", nil); got.Plain != "Tag __raw__ (teal) is deleted." || !strings.Contains(got.Note, `\_\_raw\_\_`) {
+		t.Fatalf("tag delete markdown/plain read %+v", got)
+	}
+	if got := TagsMerged([]string{"old"}, "new", "orange", []string{"alpha"}); got.Plain != "Tag old is merged into new (orange) on alpha." {
+		t.Fatalf("single merge outcome reads %q", got.Plain)
+	}
+	if got := TagsMerged([]string{"a", "b"}, "c", "pink", nil); got.Plain != "Tags a, b are merged into c (pink)." {
+		t.Fatalf("multi merge outcome reads %q", got.Plain)
+	}
 }
 
 // What a forge or a repository wrote into an outcome note reads on the page

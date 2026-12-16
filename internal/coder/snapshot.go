@@ -14,27 +14,47 @@ type snapshotCache struct {
 	value   *Snapshot
 	expires time.Time
 	ttl     time.Duration
+	gen     uint64
 }
 
-func (c *snapshotCache) get() (Snapshot, bool) {
+func (c *snapshotCache) get() (Snapshot, uint64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.value != nil && time.Now().Before(c.expires) {
-		return *c.value, true
+		return *c.value, c.gen, true
 	}
-	return Snapshot{}, false
+	return Snapshot{}, c.gen, false
+}
+
+func (c *snapshotCache) advance() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
+	return c.gen
 }
 
 func (c *snapshotCache) put(s Snapshot) {
 	c.mu.Lock()
 	c.value = &s
 	c.expires = time.Now().Add(c.ttl)
+	c.gen++
+	c.mu.Unlock()
+}
+
+func (c *snapshotCache) putIf(s Snapshot, gen uint64) {
+	c.mu.Lock()
+	if c.gen == gen {
+		c.value = &s
+		c.expires = time.Now().Add(c.ttl)
+		c.gen++
+	}
 	c.mu.Unlock()
 }
 
 func (c *snapshotCache) invalidate() {
 	c.mu.Lock()
 	c.value = nil
+	c.gen++
 	c.mu.Unlock()
 }
 
@@ -51,21 +71,34 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 	}
 	runningIDs := map[string]bool{}
 	legacy := legacyScanner{prov: prov, resumable: resumable}
+	switching := switchesSessions(prov)
 	for _, p := range panes {
 		if p.Coder != "" {
 			if p.Coder != prov.ID() {
 				continue
 			}
 			match, ok := resumableByID[p.Name]
-			if !ok {
-				match, ok = lateRecord(p, prov, resumableByID)
+			late := false
+			if !ok || switching {
+				if held, tied := lateRecord(p, prov, resumableByID); tied {
+					match, late = held, !ok
+					ok = true
+				}
 			}
 			if ok {
+				name := DisplayName(match.Name, match.SessionID)
+				// A record that appeared late carries no name until the CLI
+				// gives it one, the pane keeps the name it was started with.
+				// That name is the first record's, a session the process
+				// switched to later is another one.
+				if late && p.CoderName != "" && name == DisplayName("", match.SessionID) && startedAs(p, match.SessionID) {
+					name = p.CoderName
+				}
 				running = append(running, Running{
 					Identifier:   match.SessionID,
 					TmuxSession:  p.Name,
 					PID:          p.PID,
-					Name:         DisplayName(match.Name, match.SessionID),
+					Name:         name,
 					StartedAt:    p.StartTime(),
 					CWD:          match.CWD,
 					TabPos:       p.TabPosition(),
@@ -73,6 +106,7 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 					TabGroupPos:  p.TabGroupPosition(),
 					TabGroupName: p.TabGName,
 					TabGroupCol:  p.TabGroupColumn(),
+					Carried:      carriedIDs(p),
 				})
 				runningIDs[match.SessionID] = true
 				continue
@@ -91,6 +125,7 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 				TabGroupPos:  p.TabGroupPosition(),
 				TabGroupName: p.TabGName,
 				TabGroupCol:  p.TabGroupColumn(),
+				Carried:      carriedIDs(p),
 			})
 			continue
 		}

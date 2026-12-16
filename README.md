@@ -10,7 +10,7 @@ __Table of contents__
 ## Overview
 
 This is a web cockpit for a development machine, usable from a desktop browser and a phone.
-It runs coders (Claude Code, GitHub Copilot CLI, OpenCode, Codex) and shells in tmux on the host,
+It runs coders (Claude Code, GitHub Copilot CLI, OpenCode, Codex, Antigravity CLI) and shells in tmux on the host,
 and adds an editor with git, Docker Compose control, and assistants that hand work to coders and follow it through.
 
 > This is a personal productivity tool and it is **100% vibe coded**. Coding agents write the code, test every
@@ -43,7 +43,8 @@ Each area of the cockpit is described below.
   * **Layout**: Reorder tabs, group terminals into split views with columns, and switch with keyboard shortcuts
     or swipes on a phone.
   * **Copy view**: Shows a coder's recorded conversation or a shell's scrollback as selectable text.
-  * **Files**: Drop or paste files into a coder terminal and reference them in a prompt.
+  * **Files**: Drop or paste files into a coder terminal and reference them in a prompt. A long pasted text
+    becomes a file, its path goes into the prompt.
   * **Phone input**: On screen keys and direction pads.
   * **Git passphrase**: `dev-cockpit git` runs git through the cockpit, so an ssh passphrase is asked in the
     browser instead of blocking a terminal.
@@ -73,16 +74,23 @@ Each area of the cockpit is described below.
   ### Assistants
 
   * **Conversations**: Any number of assistants, each with its own thread, running on a supported and installed coder CLI.
-    They share one memory of what they were told.
+    They share one memory of what they were told. Text selected in a message is quoted into the next one.
+  * **Templates**: Messages you send again and again, kept once in a sheet beside the memory and inserted from the message box with a tap or Ctrl+Alt+P. A `{{name}}` placeholder asks for its value before the text goes in.
   * **Awareness**: They see running coders, shells, projects and notifications.
   * **Jobs**: They start coders for a task and steer them as jobs, with a criterion that says when the task is
     done. Checks look at the coder when it stops, and only done or blocked is reported.
   * **Triggers**: An assistant reacts to a job ending, a coder signal or a cron schedule, and pushes the answer
     into its thread.
+  * **Notes**: Notes from the cockpit arrive folded. Kinds switched on under Settings › Assistants › Thread
+    arrive unfolded.
+  * **Projects**: A card per project an assistant's jobs work in, with git, the forge and reviews, its
+    changed files as the editor's filterable tree or list, and links into the editor, the change
+    request and what a commit changed.
   * **Actions**: They run compose commands and delete projects, coders or assistants, with an approval step
     where configured.
-  * **Media**: Attach pictures and files, speak by holding the microphone, and have answers read aloud.
-    Speech runs locally in Docker.
+  * **Media**: Attach pictures and files, draw and write on a picture or crop it before you send it, paste
+    a long text as a file, speak by holding the microphone to send or insert the transcript, and have
+    answers read aloud. Speech runs locally in Docker.
   * **Models**: The model is set per assistant for chat, checks and triggers.
 </details>
 
@@ -146,7 +154,7 @@ Each area of the cockpit is described below.
 
 * Linux or macOS.
 * `tmux` on the host.
-* At least one coder CLI installed and logged in: `claude`, `copilot`, `opencode` or `codex`. `claude` has to be 2.1.152 or newer, the first release that knows every hook the cockpit registers.
+* At least one coder CLI installed and logged in: `claude`, `copilot`, `opencode`, `codex` or `agy`. `claude` has to be 2.1.152 or newer, the first release that knows every hook the cockpit registers.
 * Optional: `git` for the git features, Docker for compose stacks, code navigation and voice.
 
 The server refuses to start without tmux or without any coder CLI. A coder whose CLI is missing is skipped.
@@ -158,6 +166,7 @@ The UI edits each coder's config under the home directory:
 | `copilot`  | `~/.copilot/copilot-instructions.md` | `~/.copilot/agents`        | `~/.copilot/skills`         |
 | `opencode` | `~/.config/opencode/AGENTS.md`       | `~/.config/opencode/agent` | `~/.config/opencode/skills` |
 | `codex`    | `~/.codex/AGENTS.md`                 | `~/.codex/agents`          | `~/.codex/skills`           |
+| `agy`      | `~/.gemini/config/AGENTS.md`         | `~/.gemini/config/agents`  | `~/.gemini/config/skills`   |
 
 Claude coders and assistants can run on models served by Ollama through `ollama launch`.
 Pick `ollama/<name>` as the model. Needs ollama installed, and `ollama signin` for cloud models.

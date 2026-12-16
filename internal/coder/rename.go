@@ -55,7 +55,7 @@ func (s *Manager) Rename(rawID, rawName string) (string, error) {
 	if !ok {
 		return "", ErrRenameUnsupported
 	}
-	r, err := s.ResolveRunning(rawID)
+	r, err := s.ResolveRunningSession(rawID)
 	if err != nil {
 		return "", err
 	}

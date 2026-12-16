@@ -59,6 +59,7 @@ func (s *Server) handleCoderAttach(c *gin.Context) {
 		StreamURL:       base + "/stream",
 		TextURL:         base + "/copy",
 		ConversationURL: base + "/conversation",
+		PasteFile:       s.coderPasteFile(acc),
 	}
 	if !acc.Guest {
 		data.ResizeURL = base + "/resize"

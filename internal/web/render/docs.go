@@ -176,12 +176,24 @@ func DocsTopics() []DocsTopic {
 					Desc:     `Drop or paste files onto a coder terminal or its files dialog. Insert puts a file's path into the prompt at the cursor, Insert all those of the last upload. The upload button <i class="ti ti-upload align-text-bottom" aria-hidden="true"></i> in the coder footer opens that dialog.`,
 				},
 				{
+					Title:    "Long text as a file",
+					Tag:      "Coder",
+					TagClass: "bg-secondary-lt",
+					Desc:     `A paste on the terminal or with the paste button <i class="ti ti-clipboard align-text-bottom" aria-hidden="true"></i> longer than Settings &rarr; General sets, 7500 characters by default, goes up as a file named <code>pasted-text-</code> with date and time. So does one over 16000 bytes, the most a terminal takes at once. The files dialog shows the upload, then the file's path goes in instead of the text and the dialog closes. Switched off, a paste stays text.`,
+				},
+				{
 					Title: "Refresh the stream",
 					Desc:  `The refresh button <i class="ti ti-refresh align-text-bottom" aria-hidden="true"></i> in the footer reloads the terminal stream when the view looks out of sync.`,
 				},
 				{
 					Title: "Font size and theme",
 					Desc:  `The gear <i class="ti ti-settings align-text-bottom" aria-hidden="true"></i> sets the font size and the color theme, stored per device. Every palette follows the OS between a light and a dark variant.`,
+				},
+				{
+					Title:    "Option as Alt",
+					Tag:      "Mac",
+					TagClass: "bg-secondary-lt",
+					Desc:     `<em>Option as Alt</em> under the gear <i class="ti ti-settings align-text-bottom" aria-hidden="true"></i> makes the Option key send Alt to the program, so <kbd>Option</kbd>+<kbd>M</kbd> sends <kbd>Esc</kbd> M. <em>Left key</em> takes the left Option key, the right one still types characters such as @ and [. <em>Both keys</em> takes both. <em>Off</em> leaves Option typing characters. It is stored per device and shows on a Mac only.`,
 				},
 				{
 					Title:    "Arrange tabs and panes",
@@ -205,13 +217,19 @@ func DocsTopics() []DocsTopic {
 					Title:    "A new project needs no permission",
 					Tag:      "Coder",
 					TagClass: "bg-secondary-lt",
-					Desc:     `A coder started in a project it has never seen would ask whether it may work on the files there. The cockpit marks the project trusted in the coder's own configuration beforehand, so it begins with the task. Codex gets the trust on its command line, its <code>config.toml</code> stays untouched.`,
+					Desc:     `A coder started in a project it has never seen would ask whether it may work on the files there. The cockpit marks the project trusted in the coder's own configuration beforehand, so it begins with the task. Codex and Antigravity get the trust on their command line, their own configuration stays untouched.`,
 				},
 				{
 					Title:    "Codex",
 					Tag:      "Coder",
 					TagClass: "bg-secondary-lt",
 					Desc:     `Codex saves a conversation only with its first message. Until then a coder started without a prompt takes no files and cannot be resumed once stopped. From the first message on it is listed under Codex's id: an open page keeps working, a reload lands on the new address, jobs and triggers on it move along. <em>Automatic approval</em> turns the sandbox off too, since inside it Codex cannot reach the cockpit. Codex draws with the 16 colors of the terminal palette and the syntax theme <code>ansi</code>, so a switch between light and dark reaches it at once, code, commands and diffs included. Its models are what <code>codex debug models</code> lists without the hidden ones, read again after a minute. Its agents, TOML files in <code>~/.codex/agents</code>, run only as subagents Codex hands work to, so a Codex coder cannot start as one. A Codex assistant answers block by block, runs without the sandbox as well and asks only for the tools named under Tool approvals. Hooks of your own Codex configuration run in its turns, trusted or not.`,
+				},
+				{
+					Title:    "Antigravity",
+					Tag:      "Coder",
+					TagClass: "bg-secondary-lt",
+					Desc:     `Antigravity runs the <code>agy</code> CLI, which saves a conversation only with its first message. Until then a coder started without a prompt takes no files and cannot be resumed once stopped. From the first message on it is listed under agy's id. After <code>/clear</code> or <code>/resume</code> in agy it is listed under the conversation it runs then, and the one it left is listed as inactive. A page open on any id the coder had keeps working, a reload lands on the conversation it runs, and jobs and triggers move along. Deleting the conversation it left leaves the running one alone. Resuming it starts a coder of its own, and from then on its id leads to that coder alone. The conversation a coder was started or resumed with cannot run beside it, resuming it leads to that coder while it runs. agy takes no name at its start. It titles a conversation after the first answer, and the coder then carries that title. <em>Rename</em> sets the title in agy, also before the first message. <em>Automatic approval</em> starts agy with <code>--dangerously-skip-permissions</code>. Every start and resume trusts the project folder on agy's command line alone, so agy asks no trust question in the cockpit and its <code>settings.json</code> stays as it is. In the cockpit agy runs full screen and paints with the terminal palette. The wheel, a swipe and the page pad scroll its conversation, <kbd>Ctrl</kbd>+<kbd>Home</kbd> and <kbd>Ctrl</kbd>+<kbd>End</kbd> jump to its start and end. Its working ring and its news come from agy's status line, which runs a command of the cockpit in these sessions alone and adds nothing to agy's own line. The copy view reads the conversation agy records in its <code>brain</code> folder. Its models are what <code>agy models</code> lists, read again after ten minutes. Its agents are the Markdown files in <code>~/.gemini/config/agents</code>. agy gives an agent without a <code>tools</code> list almost no tools, no shell among them, so an agent saved without one gets the tools of agy's default agent written into it. A list you wrote stays as it is. Its skills live in <code>~/.gemini/config/skills</code> and its instructions in <code>~/.gemini/config/AGENTS.md</code>. Delete removes the conversation with <code>agy conversations clean</code> and its folder in <code>~/.gemini/antigravity-cli/brain</code>. An Antigravity assistant runs <code>agy -p</code> with <code>--dangerously-skip-permissions</code>, so a turn uses every tool without asking, and its answer streams as agy writes it. Compact runs agy's <code>/compact</code>. With no answer since the last compaction there is nothing to compact. The ring fills for agy's Gemini 4, Orchestrator and Claude 5.5 models, also on agy's own default model, and stays empty for another model.`,
 				},
 				{
 					Title:    "Stop, resume and delete a coder",
@@ -229,7 +247,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "On-screen controls",
 					Tag:      "Touch",
 					TagClass: "bg-blue-lt",
-					Desc:     `On a phone a bar under the terminal sends Esc, Tab, Ctrl+C, Enter and Backspace, plus Shift+Tab in a coder, and Ctrl sends the next key with Ctrl held. Two buttons are dragged instead of tapped: the direction pad <i class="ti ti-arrows-move align-text-bottom" aria-hidden="true"></i> takes the arrow key from the way you drag and repeats it while you hold, the page pad <i class="ti ti-arrow-autofit-height align-text-bottom" aria-hidden="true"></i> pages the scroll history up and down and jumps to its ends sideways.`,
+					Desc:     `On a phone a bar under the terminal sends Esc, Tab, Ctrl+C, Enter and Backspace, plus Shift+Tab in a coder. Ctrl sends the next key, typed or from the bar, with Ctrl held, Alt with Alt held, which the program gets as <kbd>Esc</kbd> before the key. Tapped together they send it with both. Ctrl skips Enter, Backspace, Tab and Esc, tmux has no Ctrl form of them. A second tap turns one off, a paste goes in as it is and turns both off. Two buttons are dragged instead of tapped: the direction pad <i class="ti ti-arrows-move align-text-bottom" aria-hidden="true"></i> takes the arrow key from the way you drag and repeats it while you hold, the page pad <i class="ti ti-arrow-autofit-height align-text-bottom" aria-hidden="true"></i> pages the scroll history up and down and jumps to its ends sideways.`,
 				},
 				{
 					Title:    "Swipe the terminal",
@@ -330,7 +348,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "Compare from the editor",
-					Desc:  `The compare button <i class="ti ti-git-compare align-text-bottom" aria-hidden="true"></i> above the file tree, or <em>Compare</em> in the git sheet, turns the tree into the list of files that differ between two revisions. <em>from</em> and <em>to</em> open the revision picker, a typed name such as <code>HEAD~3</code> works too, and the select switches between <code>a...b</code> (changes since the split, default) and <code>a..b</code> (all differences). The list behaves like the commit view. <em>to</em> starts on <em>Working copy</em>, the files on disk, untracked ones included, and the list follows them. <em>from</em> starts on the repository's suggestion, the main branch when another branch is checked out, else the newest tag below <code>HEAD</code>, else the commit before it, and follows it on every load until a side is picked or a commit's <em>Compare with</em> entry names a pair; opened from an assistant's <em>Changes</em>, both sides return to that start. While the pair differs from that start, <i class="ti ti-restore align-text-bottom" aria-hidden="true"></i> beside the select brings it back. <kbd>Enter</kbd> opens the read only diff of a file between the two revisions, or with the working copy the file itself, editable and diffed against the left side. <em>Open file</em> in a row's menu opens the file as the right side has it, the working copy without a diff, a revision read only, a deleted file as the left side had it.`,
+					Desc:  `The compare button <i class="ti ti-git-compare align-text-bottom" aria-hidden="true"></i> above the file tree, or <em>Compare</em> in the git sheet, turns the tree into the list of files that differ between two revisions. <em>from</em> and <em>to</em> open the revision picker, a typed name such as <code>HEAD~3</code> works too, and the select switches between <code>a...b</code> (changes since the split, default) and <code>a..b</code> (all differences). The list behaves like the commit view. <em>to</em> starts on <em>Working copy</em>, the files on disk, untracked ones included, and the list follows them. <em>from</em> starts on the branch's base and follows it on every load until a side is picked or a commit's <em>Compare with</em> entry names a pair; opened from a file or the whole list of an assistant's <em>Changes</em>, both sides return to that start; a commit there opens with its first parent as <em>from</em> and itself as <em>to</em>. With <em>Working copy</em> and <code>a...b</code> the left side is the base itself: picking <em>from</em> there, or a commit's <em>Compare with the working copy</em>, picks the base of the branch for every device, the one an assistant's <em>Changes</em> and card count against too. Every other pair stays on the device, a guest's always. Each branch keeps its own pick, a detached <code>HEAD</code> one of its own. A pick git no longer resolves or that shares no history with <code>HEAD</code> any more gives way to the suggestion, the summary line says so. Without a pick the base is the repository's suggestion. On a branch with an open change request, a draft included, the suggestion is the branch it merges into. On any other branch it is the main branch: for a pushed branch the forge's default branch, else the one <code>origin/HEAD</code> names, else <code>main</code> or <code>master</code>. What the forge names counts as it was last read and only where git has that branch, locally or from <code>origin</code>, and an open compare follows a new one. Each is taken as <code>origin</code> has it where the local copy lacks commits of <code>origin</code>'s. On the main branch itself it is the branch's upstream, as a rule <code>origin/&lt;branch&gt;</code>, so the list shows what is not pushed yet. Without an upstream, with its tracking branch gone, detached or without a main branch it is the newest tag below <code>HEAD</code>, else the commit before it. While the pair differs from that start or a base is picked, <i class="ti ti-restore align-text-bottom" aria-hidden="true"></i> beside the select brings it back, a picked base to the suggestion. <kbd>Enter</kbd> opens the read only diff of a file between the two revisions, or with the working copy the file itself, editable and diffed against the left side. <em>Open file</em> in a row's menu opens the file as the right side has it, the working copy without a diff, a revision read only, a deleted file as the left side had it.`,
 				},
 				{
 					Title: "Revert a file or a folder",
@@ -509,7 +527,7 @@ func DocsTopics() []DocsTopic {
 			Items: []DocsItem{
 				{
 					Title: "Coders",
-					Desc:  `Claude reports finished turns, questions and permission requests through its injected hooks. The same hooks drive the working ring on its icon, never the screen: it runs from the prompt to the end of the turn and stops while claude waits on a permission or a question. Copilot emits a terminal bell. Codex emits one too, switched on by its command line, for a finished turn and for a question; its conversation record tells the two apart and drives the working ring, which stops while a question waits. OpenCode reports through a plugin the cockpit keeps in its config directory, which stays silent for coders the cockpit did not start.`,
+					Desc:  `Claude reports finished turns, questions and permission requests through its injected hooks. The same hooks drive the working ring on its icon, never the screen: it runs from the prompt to the end of the turn and stops while claude waits on a permission or a question. Copilot emits a terminal bell. Codex emits one too, switched on by its command line, for a finished turn and for a question; its conversation record tells the two apart and drives the working ring, which stops while a question waits. OpenCode reports through a plugin the cockpit keeps in its config directory, which stays silent for coders the cockpit did not start. Antigravity reports through its status line, set for the sessions the cockpit starts alone: a finished turn, also one ended with <kbd>Esc</kbd> or <kbd>Ctrl</kbd>+<kbd>C</kbd>, an approval and a question. The same reports drive the working ring, which stops while agy waits on its person. A turn that waits on a command agy moved to the background or on a subagent stays working until agy has answered its result. A daemon does not keep it working.`,
 				},
 				{
 					Title: "Shells",
@@ -654,6 +672,12 @@ func DocsTopics() []DocsTopic {
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
 					Desc:     `Off by default. Gives every newly started shell its own command history instead of sharing the login shell's file; the history survives a restore.`,
+				},
+				{
+					Title:    "Paste as file",
+					Tag:      "Setting",
+					TagClass: "bg-secondary-lt",
+					Desc:     `On by default. A paste into an assistant's message box or a coder longer than the set number of characters becomes a file. Assistants: 7500 by default, 500 to 32768. Coders: 7500 by default, 500 to 16000. Each switches off on its own, a paste then stays text. Open pages take a change on their next load.`,
 				},
 				{
 					Title:    "Daily price refresh",

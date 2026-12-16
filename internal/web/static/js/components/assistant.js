@@ -1,5 +1,5 @@
 import { postForm, ensureOk, getText, getJSON, csrfHeaders } from "@dc/http";
-import { notifyError, showToast } from "@dc/toast";
+import { notifyError, notifyInfo, showToast } from "@dc/toast";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { growTextarea, jumpTextEdge, keepGrown, markWorking } from "@dc/dom";
 import { DoubleTap } from "@dc/doubletap";
@@ -7,12 +7,14 @@ import { watchFileDrop } from "@dc/filedrop";
 import { resolveHostlessLinks } from "@dc/docker";
 import { SwipeNav, isCurrentPage, swipeBlockedAt, watchSwipe } from "@dc/swipe";
 import { ChatStream, appendLive, keepUnfolded, showTool as showToolLine, writeLive } from "@dc/chat-stream";
-import { ChatFollow } from "@dc/chat-follow";
+import { ChatFollow, carrySizes } from "@dc/chat-follow";
+import { ChatEarlier, pullPath, threadMoved } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
+import { startWave } from "@dc/talk-wave";
+import { watchQuote, writeUserText } from "@dc/chat-quote";
+import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile, watchTray } from "@dc/assistant-attach";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-
-const ATTACH_ICONS = { image: "ti-photo", video: "ti-video", audio: "ti-microphone", file: "ti-paperclip" };
 
 // How long the typing has to rest before the draft is saved. Short, because the
 // draft is its own small file on the server and saving it costs a few hundred
@@ -27,84 +29,15 @@ const DRAFT_DEBOUNCE_MS = 200;
 const VOICE_MODE_KEY = "dc-assistant-voice-mode";
 const VOICE_VOLUME_KEY = "dc-assistant-voice-volume";
 const VOICE_VOLUME_DEFAULT = 100;
-const PLACE_KEY = "dc-assistant-place";
 
 const MIN_CLIP_MS = 1000;
+const SEND_HOLD_MS = 400;
 const TALK_SLICE_MS = 1000;
-const WAVE_SAMPLE_MS = 50;
-const WAVE_STEP_PX = 4;
-const WAVE_BAR_PX = 2;
 
 // One silent sample. Played muted inside the microphone press or the voice
 // mode toggle, the two user gestures, it unlocks the audio element for the
 // programmatic play a finished answer asks for later.
 const SILENT_WAV = "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA";
-
-const MEDIA_EXT = {
-  image: ["png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "svg"],
-  video: ["mp4", "webm", "ogv", "mov", "m4v"],
-  audio: ["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac"],
-};
-
-function mediaKind(name) {
-  const ext = name.split(".").pop().toLowerCase();
-  for (const [kind, list] of Object.entries(MEDIA_EXT)) {
-    if (list.includes(ext)) return kind;
-  }
-  return "file";
-}
-
-function sizeMedia(node, file) {
-  if (!file.width || !file.height) return;
-  node.setAttribute("width", file.width);
-  node.setAttribute("height", file.height);
-  node.style.setProperty("--dc-media-ratio", `${file.width}/${file.height}`);
-}
-
-function renderAttachment(file) {
-  if (file.media === "image") {
-    const link = document.createElement("a");
-    link.href = file.url;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.setAttribute("data-assistant-file", file.name);
-    const image = document.createElement("img");
-    image.src = file.url;
-    image.alt = file.name;
-    image.className = "dc-assistant-media";
-    sizeMedia(image, file);
-    link.append(image);
-    return link;
-  }
-  if (file.media === "video" || file.media === "audio") {
-    const player = document.createElement(file.media);
-    player.src = file.url;
-    player.controls = true;
-    player.preload = "metadata";
-    player.className = file.media === "video" ? "dc-assistant-media" : "dc-assistant-audio";
-    if (file.media === "video") player.playsInline = true;
-    sizeMedia(player, file);
-    return player;
-  }
-  const link = document.createElement("a");
-  link.href = `${file.url}?download=1`;
-  link.setAttribute("download", "");
-  link.setAttribute("data-assistant-file", file.name);
-  link.className = "d-inline-flex align-items-center gap-1 text-break";
-  link.textContent = file.name;
-  return link;
-}
-
-function lastMessage(root) {
-  const messages = root.querySelectorAll("[data-assistant-message][data-message-id]");
-  const last = messages[messages.length - 1];
-  return last ? `${last.getAttribute("data-message-id")}:${last.getAttribute("data-state")}` : "";
-}
-
-function lacksMessage(root, fresh) {
-  const have = new Set([...root.querySelectorAll("[data-assistant-message][data-message-id]")].map((node) => node.getAttribute("data-message-id")));
-  return [...fresh.querySelectorAll("[data-assistant-message][data-message-id]")].some((node) => !have.has(node.getAttribute("data-message-id")));
-}
 
 function composerHoldsUnsavedWords(surface, fresh) {
   const input = surface.querySelector("[data-assistant-input]");
@@ -133,6 +66,7 @@ class Assistant extends HTMLElement {
     this.draftUrl = this.getAttribute("draft-url");
     this.maxBytes = Number(this.getAttribute("max-bytes")) || 32768;
     this.maxFileBytes = Number(this.getAttribute("max-file-bytes")) || 0;
+    this.pasteChars = Number(this.getAttribute("paste-file-chars")) || 0;
     this.log = this.querySelector("[data-assistant-log]");
     resolveHostlessLinks(this.log);
     this.form = this.querySelector("[data-assistant-form]");
@@ -155,7 +89,8 @@ class Assistant extends HTMLElement {
 
     this.running = this.hasAttribute("running");
     this.pending = null;
-    this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), signal }) : null;
+    this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), shown: () => this.pullHeld(), signal }) : null;
+    this.earlier = this.follow ? new ChatEarlier(this, this.log, this.follow, signal, () => this.onThreadEnd()) : null;
 
     this.form?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -198,6 +133,7 @@ class Assistant extends HTMLElement {
       }
     }, { signal });
     this.setupVoice(signal);
+    watchQuote(this, { log: this.log, scroller: this.scroller, input: this.input, button: this.querySelector("[data-assistant-quote]"), signal });
     document.addEventListener("visibilitychange", () => {
       this.stream?.check();
       void this.catchUp();
@@ -218,18 +154,18 @@ class Assistant extends HTMLElement {
       }, { signal });
       this.input?.addEventListener("paste", (event) => {
         const files = Array.from(event.clipboardData?.files || []);
-        if (!files.length) return;
+        if (files.length) {
+          event.preventDefault();
+          void this.upload(files);
+          return;
+        }
+        const file = pastedFile(this.input, event.clipboardData?.getData("text/plain") || "", this.pasteChars, this.maxBytes);
+        if (!file) return;
         event.preventDefault();
-        void this.upload(files);
+        void this.upload([file]).then((attached) => attached && notifyInfo("Pasted as a file."));
       }, { signal });
       watchFileDrop(this, (files) => void this.upload(files), { signal });
-      this.attachTray?.addEventListener("click", (event) => {
-        const remove = event.target.closest("[data-assistant-attachment-remove]");
-        if (!remove) return;
-        this.attached = this.attached.filter((file) => file.name !== remove.dataset.assistantAttachmentRemove);
-        this.renderAttachments();
-        this.queueDraft();
-      }, { signal });
+      if (this.attachTray) watchTray(this.attachTray, { files: () => this.attached, change: (files) => this.setAttached(files), uploadUrl: this.uploadUrl, maxBytes: this.maxFileBytes, signal });
     }
     keepGrown(this.input, () => this.autoGrow(), signal);
 
@@ -278,31 +214,6 @@ class Assistant extends HTMLElement {
     this.stream.open();
     this.onInput();
     if (!this.tab) this.takeFocus();
-    // The earlier messages load as the whole transcript, a page of its own;
-    // the message the reader was looking at keeps its place in the viewport
-    // across it, carried in the fragment and the session store.
-    this.addEventListener("click", (event) => {
-      const all = event.target.closest("[data-assistant-all]");
-      if (!all) return;
-      if (this.tab) {
-        event.preventDefault();
-        event.stopPropagation();
-        void this.showAll(all.getAttribute("href").split("#")[0]);
-        return;
-      }
-      const place = this.readingPlace();
-      if (!place) return;
-      event.preventDefault();
-      event.stopPropagation();
-      try {
-        window.sessionStorage.setItem(PLACE_KEY, JSON.stringify(place));
-      } catch (error) {
-        void error;
-      }
-      const target = all.getAttribute("href").split("#")[0] + "#message-" + encodeURIComponent(place.id);
-      if (window.app?.navigate) window.app.navigate(target);
-      else window.location.href = target;
-    }, { signal });
 
     this.setAttribute("ready", "");
     document.dispatchEvent(new CustomEvent("dc:assistant-shown"));
@@ -324,15 +235,13 @@ class Assistant extends HTMLElement {
     if (!this.follow) return;
     const carried = this.carried;
     this.carried = null;
-    if (carried) {
-      this.follow.adopt(carried, (place) => this.anchorTo(place.id, place.offset));
-      return;
-    }
-    if (this.tab || !this.landOnHash()) this.follow.toEnd();
+    if (carried) this.follow.adopt(carried, (place) => this.earlier.anchor(place.id, place.offset));
+    else if (this.tab || !this.landOnHash()) this.follow.toEnd();
+    this.earlier.start(!carried);
   }
 
   pullUrl() {
-    return this.getAttribute("page-url") || window.location.pathname + window.location.search;
+    return pullPath(this.getAttribute("page-url") || window.location.pathname + window.location.search, this.getAttribute("pull-from"));
   }
 
   // Alt Alt and the keys of the document belong to the page's one surface,
@@ -349,7 +258,9 @@ class Assistant extends HTMLElement {
     const next = document.adoptNode(fresh);
     // Read before the aside moves: the thread beside it widens once it is
     // gone, and the place would be read off a reflowed thread.
-    next.carried = this.follow?.carry(this.readingPlace());
+    next.carried = this.follow?.carry(this.earlier.readingPlace());
+    carrySizes(this, next);
+    this.earlier?.carry(next, next.querySelector("[data-assistant-log]"));
     const aside = this.querySelector("[data-assistant-aside]");
     if (aside) next.querySelector("[data-assistant-aside]")?.replaceWith(aside);
     next.toggleAttribute("active", this.hasAttribute("active"));
@@ -363,52 +274,22 @@ class Assistant extends HTMLElement {
     return next;
   }
 
-  // A tab has no address of its own to navigate to, so the earlier messages
-  // come in place, and the tab keeps pulling the whole transcript from then on.
-  async showAll(url) {
-    try {
-      const html = await getText(url, { headers: { "X-DC-Pull": "1" } });
-      const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("dc-assistant");
-      if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id") || !this.isConnected) return;
-      await this.swapIn(fresh);
-    } catch (error) {
-      notifyError(error.message || "The earlier messages could not be loaded.");
-    }
-  }
-
-  readingPlace() {
-    if (!this.scroller) return null;
-    const top = this.scroller.getBoundingClientRect().top;
-    for (const message of this.scroller.querySelectorAll("[data-assistant-message][data-message-id]")) {
-      const rect = message.getBoundingClientRect();
-      if (rect.bottom > top) return { id: message.getAttribute("data-message-id"), offset: rect.top - top };
-    }
-    return null;
+  // The thread got its end back as the server holds it, a turn that runs
+  // writes into its bubble from the stream's next snapshot on.
+  onThreadEnd() {
+    this.held = [];
+    this.renderHeld();
+    if (this.running) this.stream?.restart();
   }
 
   // A notification link names the answer it announces in the fragment. The
-  // page lands on it when it is rendered, and pulls the whole transcript
-  // once when the window held it back. A place stored by the show earlier
-  // link puts the message back where the reader had it instead.
+  // page lands on it when it is rendered, and else brings the batch that
+  // starts at it and lands there once it is in, at the end meanwhile and for
+  // a message the thread does not hold.
   landOnHash() {
     const hash = window.location.hash;
     if (!hash.startsWith("#message-")) return false;
-    const id = decodeURIComponent(hash.slice("#message-".length));
-    let place = null;
-    try {
-      place = JSON.parse(window.sessionStorage.getItem(PLACE_KEY) || "null");
-      window.sessionStorage.removeItem(PLACE_KEY);
-    } catch (error) {
-      void error;
-    }
-    if (place && place.id === id && this.anchorTo(id, place.offset)) return true;
-    if (this.focusMessage(id)) return true;
-    const all = this.querySelector("[data-assistant-all]");
-    if (!all || new URLSearchParams(window.location.search).has("all")) return false;
-    const target = all.getAttribute("href").split("#")[0] + hash;
-    if (window.app?.navigate) window.app.navigate(target);
-    else window.location.href = target;
-    return false;
+    return this.earlier.land(decodeURIComponent(hash.slice("#message-".length)));
   }
 
   // A page rendered while a turn ran hears its end over the stream alone, and
@@ -443,13 +324,33 @@ class Assistant extends HTMLElement {
       const doc = new DOMParser().parseFromString(html, "text/html");
       const fresh = doc.querySelector("dc-assistant");
       if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id")) return;
+      // A batch on its way lands first, so the swap carries it along.
+      await this.earlier?.loading;
+      if (!this.isConnected) return;
       // The name comes from the first message once its turn ends, which moves
       // no message of the thread.
       const title = this.querySelector("[data-assistant-title]");
       const name = fresh.querySelector("[data-assistant-title]")?.textContent;
       if (title && name && title.textContent !== name) title.textContent = name;
-      const moved = lastMessage(fresh) !== lastMessage(this) || lacksMessage(this, fresh) || fresh.hasAttribute("blocked") !== this.hasAttribute("blocked");
+      this.toggleAttribute("auto-submit", fresh.hasAttribute("auto-submit"));
+      this.syncSendFace();
+      const whole = this.earlier?.ended() !== false;
+      if (whole && fresh.querySelector("[data-assistant-later]:not([hidden])")) {
+        this.removeAttribute("pull-from");
+        this.syncAgain = true;
+        return;
+      }
+      const moved = (whole && threadMoved(this, fresh)) || fresh.hasAttribute("blocked") !== this.hasAttribute("blocked");
+      // The messages that came over the stream are the fresh render's, so the
+      // next pull starts at its window.
+      if (!moved && fresh.hasAttribute("pull-from")) this.setAttribute("pull-from", fresh.getAttribute("pull-from"));
       if (!moved || composerHoldsUnsavedWords(this, fresh) || this.running) return;
+      // A tab behind another has no reading place to carry, the swap waits
+      // until it shows again.
+      if (this.follow && !this.follow.shown()) {
+        this.pullWhenShown = true;
+        return;
+      }
       // The aside holds what the reader put where: the open tab, an unfolded
       // row, where it is scrolled. Its two lists refresh themselves on this
       // same event, so the one that stands comes along instead of being
@@ -464,6 +365,12 @@ class Assistant extends HTMLElement {
         void (next?.isConnected ? next : this).syncFromServer?.();
       }
     }
+  }
+
+  pullHeld() {
+    if (!this.pullWhenShown) return;
+    this.pullWhenShown = false;
+    void this.syncFromServer();
   }
 
   // Only a bare Alt counts as a tap, everything else resets the machine, so
@@ -542,26 +449,6 @@ class Assistant extends HTMLElement {
     return this.scroller ? this.scroller.clientHeight : window.innerHeight;
   }
 
-  // focusMessage brings one message to the top of the transcript, the way a
-  // notification's link lands on the answer it announced, and lets go of the
-  // end so the settling page does not drag the reader away from it.
-  focusMessage(messageId) {
-    const node = this.bubble(messageId);
-    if (!node || !this.follow) return false;
-    this.follow.release();
-    this.follow.place(() => node.scrollIntoView({ block: "start", behavior: "instant" }));
-    return true;
-  }
-
-  anchorTo(messageId, offset) {
-    const node = this.bubble(messageId);
-    if (!node || !this.follow) return false;
-    this.follow.release();
-    const shift = node.getBoundingClientRect().top - this.scroller.getBoundingClientRect().top - offset;
-    this.follow.place(() => { this.scroller.scrollTop += shift; });
-    return true;
-  }
-
   // A tab moved into another group of the editor leaves the document for a
   // moment, and it keeps its stream and what it holds across that: the
   // teardown waits a microtask and runs only when the element stayed away.
@@ -575,11 +462,13 @@ class Assistant extends HTMLElement {
     window.clearTimeout(this.draftTimer);
     window.clearTimeout(this.hintTimer);
     window.clearTimeout(this.lockTimer);
+    window.clearTimeout(this.holdTimer);
     window.clearInterval(this.clockTimer);
     this.hintLinger = false;
     this.lockTimer = null;
     this.press = null;
-    this.stopWave();
+    this.wave?.stop();
+    this.wave = null;
     this.swipeNav?.destroy();
     this.swipeNav = null;
     this.removeAttribute("ready");
@@ -685,9 +574,10 @@ class Assistant extends HTMLElement {
     this.autoGrow();
   }
 
-  // A hand off from the aside puts its draft under what the box holds and
-  // saves it at once through the draft's own path, so a reload right after
-  // finds it. Nothing is sent.
+  // A hand off from the aside or a quote from the thread puts its text under
+  // what the box holds and saves it at once through the draft's own path, so a
+  // reload right after finds it. Nothing is sent. A quote takes the focus on a
+  // phone too, the reply to it is typed next.
   takeHandoff(event) {
     if (!this.input || this.input.disabled || this.hasAttribute("blocked")) return;
     event.preventDefault();
@@ -695,9 +585,9 @@ class Assistant extends HTMLElement {
     const text = String(event.detail?.text || "");
     this.input.value = held ? `${held}\n\n${text}` : text;
     this.input.setSelectionRange(this.input.value.length, this.input.value.length);
+    if (event.detail?.focus || matchMedia("(pointer: fine)").matches) this.input.focus();
     this.onInput();
     void this.saveDraft();
-    if (matchMedia("(pointer: fine)").matches) this.input.focus();
   }
 
   attachmentNames(files) {
@@ -787,10 +677,12 @@ class Assistant extends HTMLElement {
       return;
     }
     if (!frame.messageId) return;
+    const away = this.earlier?.ended() === false;
     switch (frame.kind) {
       case "start":
         this.pending = { runId: frame.runId, messageId: frame.messageId };
         this.setRunning(true, frame.since);
+        if (away) break;
         // A new answer is followed when the reader stands at the end, or a
         // note's height above it after notes landed under the last answer
         // and let go of the end for them. A reader who scrolled away stays.
@@ -803,13 +695,13 @@ class Assistant extends HTMLElement {
         this.setModel(frame.messageId, frame.model);
         break;
       case "delta":
-        this.appendText(frame.messageId, frame.text || "");
+        if (!away) this.appendText(frame.messageId, frame.text || "");
         break;
       case "html":
-        this.setText(frame.messageId, frame.html, "");
+        if (!away) this.setText(frame.messageId, frame.html, "");
         break;
       case "tool":
-        this.showTool(frame.messageId, frame.text);
+        if (!away) this.showTool(frame.messageId, frame.text);
         break;
       case "message":
         // A message appeared outside a followed generation: a check wrote its
@@ -825,6 +717,7 @@ class Assistant extends HTMLElement {
         this.bubble(frame.messageId)?.remove();
         break;
       case "end":
+        this.endedMessageId = frame.messageId;
         this.setRunning(false);
         this.pending = null;
         this.pendingMessageId = null;
@@ -880,9 +773,13 @@ class Assistant extends HTMLElement {
         <div class="text-secondary small mt-2 d-none" data-assistant-tool><i class="ti ti-tool me-1"></i>Working<span data-assistant-tool-name class="ms-1 font-monospace"></span></div>`;
       const author = node.querySelector("[data-assistant-author]");
       if (author) author.textContent = this.getAttribute("coder-label") || "Coder";
-      this.log.append(node);
+      this.toEnd(node);
     }
     return node;
+  }
+
+  toEnd(node) {
+    if (this.earlier ? this.earlier.admit() : true) this.log.append(node);
   }
 
   body(messageId) {
@@ -1030,7 +927,7 @@ class Assistant extends HTMLElement {
     slot.style.display = "contents";
     slot.setAttribute("data-assistant-slot", "");
     slot.setAttribute("data-message-id", messageId);
-    this.log.append(slot);
+    this.toEnd(slot);
     return slot;
   }
 
@@ -1045,6 +942,7 @@ class Assistant extends HTMLElement {
   // is under that answer. Without it the message keeps the place its frame
   // gave it, a slot reserved before the pull.
   async replaceMessage(messageId, state, hold = false) {
+    if (this.earlier?.ended() === false && !this.bubble(messageId)) return;
     if (!this.heldEntry(messageId) && !hold) this.reserveBubble(messageId);
     try {
       const html = await getText(this.messageUrl + encodeURIComponent(messageId));
@@ -1083,7 +981,7 @@ class Assistant extends HTMLElement {
         // leaving.
         this.follow?.settle();
       } else {
-        this.log.append(fresh);
+        this.toEnd(fresh);
       }
       window.app?.loadElements?.(fresh);
       // The fresh fragment's speaker renders in the resting state; while
@@ -1227,7 +1125,7 @@ class Assistant extends HTMLElement {
     for (const entry of held) {
       const node = this.bubble(entry.id);
       if (node) node.replaceWith(entry.node);
-      else this.log.append(entry.node);
+      else this.toEnd(entry.node);
       window.app?.loadElements?.(entry.node);
     }
     this.renderHeld();
@@ -1249,20 +1147,16 @@ class Assistant extends HTMLElement {
       <div class="text-break" data-assistant-text></div>
       <div class="d-flex flex-column gap-2 mt-2 d-none" data-assistant-files></div>`;
     const body = node.querySelector("[data-assistant-text]");
-    if (body) {
-      text.split("\n").forEach((line, i) => {
-        if (i) body.append(document.createElement("br"));
-        body.append(line);
-      });
-    }
+    if (body) writeUserText(body, text);
     const files = node.querySelector("[data-assistant-files]");
     if (files && attachments.length) {
       files.classList.remove("d-none");
       files.append(...attachments.map((file) => renderAttachment(file)));
     }
-    this.log.append(node);
-    window.app?.loadElements?.(node);
     // Asking something is asking to follow the answer, wherever the reader was.
+    this.follow?.pin();
+    this.toEnd(node);
+    window.app?.loadElements?.(node);
     this.follow?.pin();
     return node;
   }
@@ -1312,7 +1206,7 @@ class Assistant extends HTMLElement {
       const node = this.bubble(messageId);
       keepUnfolded(node, fresh);
       if (node) node.replaceWith(fresh);
-      else this.log.append(fresh);
+      else this.toEnd(fresh);
       window.app?.loadElements?.(fresh);
       this.pendingMessageId = null;
       this.stopWatchdog();
@@ -1327,11 +1221,11 @@ class Assistant extends HTMLElement {
   // The microphone and the spoken answers. The one button beside the message
   // box is the microphone while the box is empty and the send once anything
   // stands in it. Holding the microphone records, releasing sends the
-  // transcript right away, sliding left while holding throws the clip away,
-  // sliding up keeps the recording going without a finger on it, and a click
-  // or the Alt Alt double tap keeps it going the same way. A finished answer
-  // then reads itself aloud while voice mode is on, and the speaker on every
-  // answer replays it.
+  // transcript right away or, with auto submit off, puts it into the box,
+  // sliding left while holding throws the clip away, sliding up keeps the
+  // recording going without a finger on it, and a click or the Alt Alt double
+  // tap keeps it going the same way. A finished answer then reads itself aloud
+  // while voice mode is on, and the speaker on every answer replays it.
   setupVoice(signal) {
     this.sttUrl = this.getAttribute("stt-url");
     this.voiceButton = this.querySelector("[data-assistant-voice]");
@@ -1391,18 +1285,39 @@ class Assistant extends HTMLElement {
   }
 
   talkFace() {
-    return Boolean(this.talkReady) && !this.talkActive() && !this.transcribing && !this.composerFilled();
+    return this.canTalk() && !this.composerFilled();
+  }
+
+  // canTalk says no recording runs or waits for its words, so a new one may
+  // start; over words or a file in the box only while auto submit is off.
+  canTalk() {
+    return Boolean(this.talkReady) && !this.talkActive() && !this.transcribing;
   }
 
   composerFilled() {
     return Boolean(this.input?.value.trim()) || (this.attached || []).some((file) => file.progress >= 1);
   }
 
+  // A finger held on the send face records too while auto submit is off, so
+  // a tap still sends and only a hold past SEND_HOLD_MS starts the recording.
   beginPress(event) {
     if (!this.talkReady || this.press) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
-    if (this.talkActive() || !this.talkFace()) return;
-    event.preventDefault();
+    if (!this.canTalk()) return;
+    if (this.talkFace()) {
+      event.preventDefault();
+      this.holdTalk(event);
+      return;
+    }
+    if (event.pointerType !== "touch" || this.hasAttribute("auto-submit")) return;
+    window.clearTimeout(this.holdTimer);
+    this.holdTimer = window.setTimeout(() => {
+      this.holdTimer = null;
+      if (!this.press && this.canTalk() && !this.hasAttribute("auto-submit")) this.holdTalk(event);
+    }, SEND_HOLD_MS);
+  }
+
+  holdTalk(event) {
     try {
       this.sendButton.setPointerCapture(event.pointerId);
     } catch {
@@ -1444,6 +1359,8 @@ class Assistant extends HTMLElement {
   }
 
   endPress(event, lost = false) {
+    window.clearTimeout(this.holdTimer);
+    this.holdTimer = null;
     const press = this.press;
     if (!press || (event && event.pointerId !== press.id)) return;
     this.press = null;
@@ -1527,7 +1444,7 @@ class Assistant extends HTMLElement {
     const icon = slide?.querySelector("i");
     if (icon) icon.className = mode === "hold" ? "ti ti-chevron-left" : mode === "discarded" ? "ti ti-trash" : "ti ti-hand-finger";
     const text = hint.querySelector("[data-assistant-talk-hint-text]");
-    if (text) text.textContent = mode === "hold" ? "Slide to cancel" : mode === "discarded" ? "Recording discarded" : "Hold to record, release to send";
+    if (text) text.textContent = mode === "hold" ? "Slide to cancel" : mode === "discarded" ? "Recording discarded" : `Hold to record, release to ${this.hasAttribute("auto-submit") ? "send" : "insert"}`;
     hint.classList.remove("d-none");
     hint.classList.add("d-flex");
     if (recording) return;
@@ -1594,73 +1511,6 @@ class Assistant extends HTMLElement {
     this.talkClock.textContent = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
   }
 
-  startWave(stream) {
-    const canvas = this.talkWave;
-    if (!canvas || !window.AudioContext) return;
-    try {
-      const audio = new AudioContext();
-      const analyser = audio.createAnalyser();
-      analyser.fftSize = 512;
-      audio.createMediaStreamSource(stream).connect(analyser);
-      this.wave = { audio, analyser, data: new Uint8Array(analyser.fftSize), levels: [], frame: 0, sampledAt: 0 };
-    } catch {
-      return;
-    }
-    const draw = () => {
-      const wave = this.wave;
-      if (!wave) return;
-      const now = performance.now();
-      if (now - wave.sampledAt >= WAVE_SAMPLE_MS) {
-        wave.sampledAt = now;
-        wave.analyser.getByteTimeDomainData(wave.data);
-        let sum = 0;
-        for (const value of wave.data) {
-          const offset = (value - 128) / 128;
-          sum += offset * offset;
-        }
-        wave.levels.push(Math.min(1, Math.sqrt(sum / wave.data.length) * 3));
-        this.drawWave();
-      }
-      wave.frame = window.requestAnimationFrame(draw);
-    };
-    this.wave.frame = window.requestAnimationFrame(draw);
-  }
-
-  drawWave() {
-    const canvas = this.talkWave;
-    const wave = this.wave;
-    if (!canvas || !wave) return;
-    const box = canvas.getBoundingClientRect();
-    if (!box.width || !box.height) return;
-    const scale = window.devicePixelRatio || 1;
-    const width = Math.round(box.width * scale);
-    const height = Math.round(box.height * scale);
-    if (canvas.width !== width || canvas.height !== height) {
-      canvas.width = width;
-      canvas.height = height;
-    }
-    const step = WAVE_STEP_PX * scale;
-    const bar = WAVE_BAR_PX * scale;
-    const count = Math.floor(width / step);
-    if (wave.levels.length > count) wave.levels.splice(0, wave.levels.length - count);
-    const context = canvas.getContext("2d");
-    context.clearRect(0, 0, width, height);
-    context.fillStyle = getComputedStyle(canvas).color;
-    wave.levels.forEach((level, index) => {
-      const tall = Math.max(bar, level * height);
-      const x = width - (wave.levels.length - index) * step;
-      context.fillRect(x, (height - tall) / 2, bar, tall);
-    });
-  }
-
-  stopWave() {
-    const wave = this.wave;
-    if (!wave) return;
-    this.wave = null;
-    window.cancelAnimationFrame(wave.frame);
-    wave.audio.close().catch(() => {});
-  }
-
   // talkActive reports a recording or a pending microphone grab; the press
   // and the Alt Alt gesture ask before they decide between start and stop.
   talkActive() {
@@ -1669,11 +1519,10 @@ class Assistant extends HTMLElement {
 
   // toggleTalk records without a finger on the button, for a click, the
   // keyboard on the button and the Alt Alt gesture alike: the first call
-  // starts recording, the second stops and sends. A recording starts only
-  // where the button wears the microphone, so with words or a file in the
-  // composer none of them records; a call while the microphone permission
-  // prompt still stands takes the grab back instead of recording into an
-  // assistant nobody watches.
+  // starts recording, the second stops it for its words. With words or a file
+  // in the composer only Alt Alt reaches here, and it records only while auto
+  // submit is off; a call while the microphone permission prompt still stands
+  // takes the grab back instead of recording into an assistant nobody watches.
   toggleTalk() {
     if (!this.talkReady) return;
     if (this.talkActive()) {
@@ -1681,7 +1530,7 @@ class Assistant extends HTMLElement {
       else this.stopTalk(false);
       return;
     }
-    if (!this.talkFace()) return;
+    if (!this.canTalk() || (this.composerFilled() && this.hasAttribute("auto-submit"))) return;
     this.talkMode = "locked";
     this.unlockSpeech();
     void this.startTalk();
@@ -1738,7 +1587,8 @@ class Assistant extends HTMLElement {
     });
     recorder.addEventListener("stop", () => {
       stream.getTracks().forEach((track) => track.stop());
-      this.stopWave();
+      this.wave?.stop();
+      this.wave = null;
       const type = recorder.mimeType || "audio/webm";
       const send = this.talkSend;
       this.recorder = null;
@@ -1753,7 +1603,7 @@ class Assistant extends HTMLElement {
     this.talkSend = false;
     recorder.start(TALK_SLICE_MS);
     this.talkStartedAt = Date.now();
-    this.startWave(stream);
+    this.wave = startWave(this.talkWave, stream);
     this.setTalkState("recording");
   }
 
@@ -1808,22 +1658,26 @@ class Assistant extends HTMLElement {
     const locked = this.talkMode === "locked";
     const busy = this.talkState === "busy";
     const mic = holding || (!locked && !busy && this.talkFace());
+    const sends = this.hasAttribute("auto-submit");
     button.classList.toggle("btn-danger", holding);
     button.classList.toggle("btn-primary", !holding);
     button.style.transform = holding && this.press ? "scale(1.5)" : "";
     const icon = button.querySelector("i");
-    if (icon) icon.className = mic ? "ti ti-microphone" : busy ? "ti ti-send dc-icon-spinner" : "ti ti-send";
+    if (icon) icon.className = mic ? "ti ti-microphone" : busy ? "ti ti-send dc-icon-spinner" : locked && !sends ? "ti ti-check" : "ti ti-send";
     if (holding) button.setAttribute("aria-pressed", "true");
     else if (mic) button.setAttribute("aria-pressed", "false");
     else button.removeAttribute("aria-pressed");
-    button.setAttribute("aria-label", holding ? "Recording, release to send" : locked ? "Send the recording" : mic ? "Hold to record" : "Send message");
-    if (mic && !holding) button.title = "Hold to record and release to send. Slide left to cancel, slide up to keep recording without holding. A click keeps recording too, and Alt Alt does from anywhere";
+    const release = sends ? "send" : "insert";
+    button.setAttribute("aria-label", holding ? `Recording, release to ${release}` : locked ? `${sends ? "Send" : "Insert"} the recording` : mic ? "Hold to record" : "Send message");
+    if (mic && !holding) button.title = `Hold to record and release to ${release}. Slide left to cancel, slide up to keep recording without holding. A click keeps recording too, and Alt Alt does from anywhere`;
     else button.removeAttribute("title");
   }
 
-  // The released clip becomes the message: transcribed, prepended with what
-  // already stood in the box, and sent right away, so what was understood
-  // stands in the transcript instead of waiting in the composer.
+  // The released clip is transcribed and, with auto submit on, sent right away
+  // behind what already stood in the box, so what was understood stands in the
+  // transcript. Off, the words are added after the box's own for the hand that
+  // sends them. The switch is read when the words arrive, so a change in the
+  // settings counts at once.
   async transcribe(clip) {
     this.transcribing = true;
     this.setTalkState("busy");
@@ -1838,11 +1692,13 @@ class Assistant extends HTMLElement {
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.error || "The recording could not be transcribed.");
       const text = (payload.text || "").trim();
-      if (!text) return;
-      if (this.input) {
-        const current = this.input.value.trim();
-        this.input.value = current ? `${current} ${text}` : text;
+      if (!text || !this.input) return;
+      if (!this.hasAttribute("auto-submit")) {
+        this.insertTranscript(text);
+        return;
       }
+      const current = this.input.value.trim();
+      this.input.value = current ? `${current} ${text}` : text;
       await this.send();
     } catch (error) {
       notifyError(error.message || "The recording could not be transcribed.");
@@ -1850,6 +1706,13 @@ class Assistant extends HTMLElement {
       this.transcribing = false;
       this.setTalkState("");
     }
+  }
+
+  insertTranscript(text) {
+    const held = this.input.value.trim() ? this.input.value : "";
+    this.input.value = !held || /\s$/.test(held) ? held + text : `${held} ${text}`;
+    this.input.focus();
+    this.input.setSelectionRange(this.input.value.length, this.input.value.length);
   }
 
   voiceModeOn() {
@@ -1997,18 +1860,23 @@ class Assistant extends HTMLElement {
   }
 
   async upload(files) {
-    if (!this.uploadUrl || !files.length) return;
+    if (!this.uploadUrl || !files.length) return 0;
+    let attached = 0;
     for (const file of files) {
       if (this.maxFileBytes && file.size > this.maxFileBytes) {
         notifyError(`${file.name} is too large.`);
         continue;
       }
-      const pending = { name: file.name, media: mediaKind(file.name), size: file.size, progress: 0 };
+      const pending = { name: file.name, media: mediaKind(file.name), size: file.size, progress: 0, local: file };
       this.attached.push(pending);
       this.renderAttachments();
       try {
-        const saved = await this.transfer(file, pending);
+        const saved = await transferFile(this.uploadUrl, file, (progress) => {
+          pending.progress = progress;
+          this.renderAttachments();
+        });
         Object.assign(pending, saved, { progress: 1 });
+        attached += 1;
       } catch (error) {
         this.attached = this.attached.filter((entry) => entry !== pending);
         notifyError(error.message || "The file could not be attached.");
@@ -2016,68 +1884,26 @@ class Assistant extends HTMLElement {
       this.renderAttachments();
     }
     this.onInput();
-  }
-
-  transfer(file, pending) {
-    return new Promise((resolve, reject) => {
-      const data = new FormData();
-      data.append("file", file, file.name);
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", this.uploadUrl);
-      const headers = csrfHeaders({ Accept: "application/json" });
-      Object.keys(headers).forEach((key) => xhr.setRequestHeader(key, headers[key]));
-      xhr.upload.addEventListener("progress", (event) => {
-        if (!event.lengthComputable) return;
-        pending.progress = event.loaded / event.total;
-        this.renderAttachments();
-      });
-      xhr.addEventListener("load", () => {
-        let payload = {};
-        try {
-          payload = JSON.parse(xhr.responseText || "{}");
-        } catch {
-          payload = {};
-        }
-        if (xhr.status >= 200 && xhr.status < 300 && payload.files?.length) {
-          resolve(payload.files[0]);
-          return;
-        }
-        reject(new Error(payload.error || "The file could not be attached."));
-      });
-      xhr.addEventListener("error", () => reject(new Error("The file could not be attached.")));
-      xhr.send(data);
-    });
+    return attached;
   }
 
   renderAttachments() {
     this.syncSendFace();
-    if (!this.attachTray) return;
-    this.attachTray.classList.toggle("d-none", this.attached.length === 0);
-    this.attachTray.replaceChildren(...this.attached.map((file) => {
-      const chip = document.createElement("span");
-      chip.className = "badge bg-secondary-lt d-inline-flex align-items-center gap-1";
-      chip.setAttribute("data-assistant-attachment", file.name);
-      const icon = document.createElement("i");
-      icon.className = `ti ${ATTACH_ICONS[file.media] || "ti-paperclip"}`;
-      const label = document.createElement("span");
-      label.className = "text-truncate";
-      label.style.maxWidth = "10rem";
-      label.textContent = file.progress < 1 ? `${file.name} ${Math.round(file.progress * 100)}%` : file.name;
-      chip.append(icon, label);
-      if (file.progress >= 1) {
-        const remove = document.createElement("button");
-        remove.type = "button";
-        remove.className = "btn-close btn-close-sm";
-        remove.setAttribute("aria-label", `Remove ${file.name}`);
-        remove.setAttribute("data-assistant-attachment-remove", file.name);
-        chip.append(remove);
-      }
-      return chip;
-    }));
+    if (this.attachTray) renderTray(this.attachTray, this.attached);
+  }
+
+  setAttached(files) {
+    this.attached = files;
+    this.renderAttachments();
+    this.queueDraft();
   }
 
   async send() {
     if (!this.input) return;
+    if (this.earlier?.ended() === false) {
+      this.follow.pin();
+      if (!(await this.earlier.end())) return;
+    }
     const text = this.input.value.trim();
     const ready = this.attached.filter((file) => file.progress >= 1);
     if (!text && !ready.length) return;
@@ -2111,8 +1937,7 @@ class Assistant extends HTMLElement {
         return;
       }
       this.adoptSent(bubble, payload.userMessageId, "complete");
-      this.setRunning(true, payload.since);
-      this.beginPending(payload.messageId);
+      if (this.runStarted(payload.messageId, payload.since)) this.beginPending(payload.messageId);
     } catch (error) {
       bubble?.remove();
       this.input.value = text;
@@ -2172,10 +1997,18 @@ class Assistant extends HTMLElement {
   async compact() {
     if (this.running) return;
     const run = await compactConversation(this, this.postUrl);
-    if (!run?.messageId) return;
-    this.setRunning(true, run.since);
+    if (!run?.messageId || !this.runStarted(run.messageId, run.since)) return;
     void this.replaceMessage(run.messageId, "streaming");
     this.startWatchdog(run.messageId);
+  }
+
+  // A run the server settled before its POST answered, a compaction with
+  // nothing to compact among them, had its end frame already, and marking it
+  // running then would hold the page busy for good.
+  runStarted(messageId, since) {
+    if (messageId && messageId === this.endedMessageId) return false;
+    this.setRunning(true, since);
+    return true;
   }
 
   async cancel() {

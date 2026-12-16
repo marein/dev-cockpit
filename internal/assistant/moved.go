@@ -9,8 +9,9 @@ import (
 // to the arrangements made about it: a codex coder started without a prompt
 // runs under the key the cockpit minted until its first message, and under
 // the id codex gave it from then on, which its signals carry and its resume
-// comes back under. A job steered under the key and every trigger waiting
-// for it move over, so the next signal finds them the way it finds those of
+// comes back under, and an agy coder moves to another conversation with
+// /clear. A job steered under the id before and every trigger waiting for it
+// move over, so the next signal finds them the way it finds those of
 // a coder that had its id from the start. One already standing under the new
 // id keeps it.
 func (w *Watcher) TerminalMoved(from, to string) {

@@ -203,6 +203,7 @@ func (s *Server) handleSplitAttach(c *gin.Context) {
 						Identifier:      m.ID,
 						Files:           files,
 						MaxUploadSizeMB: maxRequestBodyMegabytes(s.cfg.MaxRequestBodySize),
+						PasteFile:       s.coderPasteFile(accessOf(c)),
 					}
 				}
 			}

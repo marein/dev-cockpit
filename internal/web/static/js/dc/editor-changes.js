@@ -1,8 +1,7 @@
 import { matchesTokens } from "@dc/filter";
-import { baseName, parentDir } from "@dc/editor-format";
 import { buildIndex as buildTree, dirOf, emptyIndex, recountPicks as recountTree, rowSpecs } from "@dc/editor-change-tree";
+import { fileRow, groupRow, moreRow } from "@dc/editor-change-rows";
 import { LAYOUT_SAVE_MS } from "@dc/editor-saved";
-import { GIT_MARKS } from "@dc/editor-marks";
 import * as store from "@dc/store";
 
 // How many changes the commit view builds rows for in one go; the folder rows
@@ -13,13 +12,21 @@ import * as store from "@dc/store";
 // counts, the all box and the commit itself always speak for every change.
 const COMMIT_ROWS_STEP = 500;
 const MAX_SAVED_FOLDS = 200;
+// The rows stand in blocks of this many. Chromium styles every row under an
+// element again once a child is inserted or removed anywhere but at its end,
+// Tabler's universal sibling rules ask for it, so a row that comes or goes
+// costs its block and not thousands of rows.
+const BLOCK_ROWS = 200;
 
 // What every folder row needs is counted once per list into the index, see
 // @dc/editor-change-tree, and the rendered rows are held by key. Only
 // the first `shown` changes have rows, their folder rows ride along; the
 // rest waits behind a button whose numbers count changes, and the picks,
-// the summary and the commit always speak for the whole list.
-export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf, canOpen, open, active, onPick, onFilter, empty, stateKey, grouped, status, signal }) {
+// the summary and the commit always speak for the whole list. A list of its
+// own rows brings fileRow (@dc/editor-change-rows has the editor's), keepOrder
+// keeps the flat view in the order the list came in instead of by path, and
+// onRender hears every time rows were built.
+export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf, canOpen, open, active, onPick, onFilter, empty, stateKey, grouped, status, signal, fileRow: ownFileRow, keepOrder, onRender }) {
   let changes = [];
   let changesSig = null;
   let sorted = [];
@@ -49,6 +56,10 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
   let builtFiles = 0;
   let moreEl = null;
   const rowEls = new Map();
+  const rowKeys = new WeakMap();
+  const rowSigs = new WeakMap();
+  let entrySigs = new WeakMap();
+  const blocks = new WeakSet();
   const inputs = new Map();
   const picked = new Set();
   // The folded folders, by the directory their row is keyed with. A filter
@@ -73,10 +84,12 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
   // belongs to the list, not to a keystroke, so it is done here and the
   // filter only rebuilds the tree over it.
   function setChanges(list) {
-    const sig = list.map((entry) => JSON.stringify(entry)).join("\n");
+    const sigs = list.map((entry) => JSON.stringify(entry));
+    const sig = sigs.join("\n");
     if (sig === changesSig) return false;
     changesSig = sig;
     changes = list;
+    entrySigs = new WeakMap(list.map((entry, i) => [entry, sigs[i]]));
     sorted = [...list].sort((a, b) => a.path.localeCompare(b.path));
     buildIndex();
     return true;
@@ -84,6 +97,10 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
 
   function buildIndex() {
     index = buildTree(sorted, { matches, selectable, picked });
+    if (keepOrder) {
+      const shownSet = new Set(index.shown);
+      index.flat = changes.filter((entry) => shownSet.has(entry));
+    }
   }
 
   function recountPicks() {
@@ -120,188 +137,64 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     for (let n = index.nodes.get(dirOf(entry)); n; n = n.parent) n.picked += delta;
   }
 
-  function numbersOf(entry) {
-    if (entry.binary) return "binary";
-    if (entry.added || entry.removed) return `+${entry.added || 0} −${entry.removed || 0}`;
-    return "";
+  // pickFile moves one file's pick from its checkbox: the mark goes there,
+  // and every folder above carries this file in its subtree, so each of their
+  // rows may have to move to or from the mixed state.
+  function pickFile(entry, on) {
+    activeKey = `f:${entry.path}`;
+    mark();
+    setPick(entry, on);
+    for (let n = index.nodes.get(dirOf(entry)); n; n = n.parent) paintGroupRow(n);
+    onPick();
   }
 
-  function fileRow(entry, nested, depth) {
-    const kind = kindOf(entry);
-    const info = GIT_MARKS[kind];
-    const key = `f:${entry.path}`;
-    const row = document.createElement("div");
-    row.className = "editor-commit-row";
-    row.tabIndex = -1;
-    if (nested) {
-      row.classList.add("editor-commit-nested");
-      row.style.paddingLeft = `${0.5 + (depth || 1) * 1.1}rem`;
-    }
-    row.dataset.path = entry.path;
-    if (picks) {
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.tabIndex = -1;
-      check.className = "form-check-input m-0 flex-shrink-0";
-      check.setAttribute("aria-label", `Include ${entry.path}`);
-      if (kind === "conflict") {
-        check.disabled = true;
-        check.title = "Resolve the conflict first.";
-      } else {
-        check.checked = picked.has(entry.path);
-        check.addEventListener("change", () => {
-          activeKey = key;
-          mark();
-          setPick(entry, check.checked);
-          // Every folder above carries this file in its subtree, so each of
-          // their rows may have to move to or from the mixed state.
-          for (let n = index.nodes.get(dirOf(entry)); n; n = n.parent) paintGroupRow(n);
-          onPick();
-        });
+  // pickGroup picks or drops everything below a folder from its checkbox.
+  function pickGroup(node, on) {
+    activeKey = `g:${node.dir}`;
+    mark();
+    const before = node.picked;
+    const stack = [node];
+    while (stack.length > 0) {
+      const n = stack.pop();
+      for (const entry of n.files) {
+        if (!selectable(entry)) continue;
+        if (on) picked.add(entry.path);
+        else picked.delete(entry.path);
+        const input = inputs.get(`f:${entry.path}`);
+        if (input && !input.disabled) input.checked = on;
       }
-      inputs.set(key, check);
-      row.appendChild(check);
+      n.picked = on ? n.selectable : 0;
+      paintGroupRow(n);
+      for (const child of n.dirs.values()) stack.push(child);
     }
-    const openBtn = document.createElement("button");
-    openBtn.type = "button";
-    openBtn.tabIndex = -1;
-    openBtn.className = "editor-commit-open";
-    const isDirEntry = entry.path.endsWith("/");
-    const shownPath = isDirEntry ? entry.path.slice(0, -1) : entry.path;
-    const line = document.createElement("div");
-    line.className = "editor-commit-line";
-    const markEl = document.createElement("span");
-    markEl.className = `small fw-bold flex-shrink-0 ${info.cls}`;
-    markEl.textContent = info.mark;
-    const nameEl = document.createElement("span");
-    nameEl.className = `text-truncate ${info.cls}`;
-    nameEl.textContent = baseName(shownPath) + (isDirEntry ? "/" : "");
-    line.append(markEl, nameEl);
-    const numbers = numbersOf(entry);
-    if (numbers) {
-      const counts = document.createElement("span");
-      counts.className = "small ms-auto ps-2 flex-shrink-0";
-      if (entry.binary) {
-        counts.classList.add("text-secondary");
-        counts.textContent = numbers;
-      } else {
-        const plus = document.createElement("span");
-        plus.className = "text-green";
-        plus.textContent = `+${entry.added || 0}`;
-        const minus = document.createElement("span");
-        minus.className = "text-red ms-1";
-        minus.textContent = `−${entry.removed || 0}`;
-        counts.append(plus, minus);
-      }
-      line.append(counts);
+    // The whole list's number moves with the subtree, see setPick.
+    index.pickedAll += node.picked - before;
+    // A subtree toggle moves rows in both directions, the groups inside
+    // it and the ones this folder sits in.
+    for (let n = node.parent; n; n = n.parent) {
+      n.picked += node.picked - before;
+      paintGroupRow(n);
     }
-    openBtn.append(line);
-    // The full path on a line of its own, wrapping instead of being cut: a
-    // name alone does not tell two same named files apart. A file at the
-    // root would only repeat its name, and under a group row the folder
-    // already stands above the file.
-    const renamed = !!entry.from && entry.from !== entry.path;
-    if (renamed || (!nested && parentDir(shownPath))) {
-      const pathEl = document.createElement("div");
-      pathEl.className = "editor-commit-path";
-      pathEl.textContent = renamed ? `${entry.from} → ${entry.path}` : entry.path;
-      openBtn.append(pathEl);
-    }
-    openBtn.title = [renamed ? `${entry.from} → ${entry.path}` : entry.path, info.label, numbers].filter(Boolean).join(" · ");
-    if (!canOpen(entry)) {
-      openBtn.disabled = true;
-    } else {
-      openBtn.addEventListener("click", () => {
-        activeKey = key;
-        mark();
-        void open(entry);
-      });
-    }
-    row.append(openBtn);
-    rowEls.set(key, row);
-    return row;
+    onPick();
   }
 
-  // A group row is one folder's line over its whole subtree: the checkbox
-  // picks and drops everything below it, a mixed pick reads as
-  // indeterminate, and the rest of the row is the button that folds it. The
-  // two are siblings with a gap between them, so a tap meant for one never
-  // lands on the other. The folder is only a grouping, what is committed are
-  // always the files.
-  function groupRow(node, label, depth, isFolded) {
-    const key = `g:${node.dir}`;
-    const row = document.createElement("div");
-    row.className = "editor-commit-row editor-commit-grouprow";
-    row.tabIndex = -1;
-    row.dataset.dir = node.dir;
-    if (depth) row.style.paddingLeft = `${0.5 + depth * 1.1}rem`;
-    if (picks) {
-      const check = document.createElement("input");
-      check.type = "checkbox";
-      check.tabIndex = -1;
-      check.className = "form-check-input m-0 flex-shrink-0";
-      check.setAttribute("aria-label", `Include everything in ${node.dir}`);
-      check.addEventListener("change", () => {
-        activeKey = key;
-        mark();
-        const on = check.checked;
-        const before = node.picked;
-        const stack = [node];
-        while (stack.length > 0) {
-          const n = stack.pop();
-          for (const entry of n.files) {
-            if (!selectable(entry)) continue;
-            if (on) picked.add(entry.path);
-            else picked.delete(entry.path);
-            const input = inputs.get(`f:${entry.path}`);
-            if (input && !input.disabled) input.checked = on;
-          }
-          n.picked = on ? n.selectable : 0;
-          paintGroupRow(n);
-          for (const child of n.dirs.values()) stack.push(child);
-        }
-        // The whole list's number moves with the subtree, see setPick.
-        index.pickedAll += node.picked - before;
-        // A subtree toggle moves rows in both directions, the groups inside
-        // it and the ones this folder sits in.
-        for (let n = node.parent; n; n = n.parent) {
-          n.picked += node.picked - before;
-          paintGroupRow(n);
-        }
-        onPick();
-      });
-      inputs.set(key, check);
-      row.appendChild(check);
-    }
-    const foldBtn = document.createElement("button");
-    foldBtn.type = "button";
-    foldBtn.tabIndex = -1;
-    foldBtn.className = "editor-commit-open";
-    foldBtn.dataset.editorCommitFold = "";
-    foldBtn.setAttribute("aria-expanded", String(!isFolded));
-    foldBtn.addEventListener("click", () => toggleFold(node.dir));
-    const line = document.createElement("div");
-    line.className = "editor-commit-line";
-    const chevron = document.createElement("i");
-    chevron.className = `ti ${isFolded ? "ti-chevron-right" : "ti-chevron-down"} flex-shrink-0 text-secondary`;
-    chevron.setAttribute("aria-hidden", "true");
-    const icon = document.createElement("i");
-    icon.className = "ti ti-folder flex-shrink-0 text-secondary";
-    icon.setAttribute("aria-hidden", "true");
-    const nameEl = document.createElement("span");
-    nameEl.className = "text-truncate small fw-medium";
-    nameEl.textContent = label;
-    const count = document.createElement("span");
-    count.className = "small text-secondary ms-auto ps-2 flex-shrink-0";
-    count.textContent = String(node.count);
-    line.append(chevron, icon, nameEl, count);
-    row.title = node.dir;
-    foldBtn.append(line);
-    row.append(foldBtn);
-    rowEls.set(key, row);
-    paintGroupRow(node);
-    return row;
-  }
+  // A row refresh kept over new changes holds the entry and the folder it was
+  // built for, its moves act on what the list holds now.
+  const current = (entry) => index.byPath.get(entry.path) || entry;
+  const rowCtx = {
+    picks,
+    kindOf,
+    canOpen,
+    picked: (entry) => picked.has(entry.path),
+    pick: (entry, on) => pickFile(current(entry), on),
+    pickGroup: (node, on) => pickGroup(index.nodes.get(node.dir) || node, on),
+    fold: (dir) => toggleFold(dir),
+    open: (entry) => {
+      activeKey = `f:${entry.path}`;
+      mark();
+      void open(current(entry));
+    },
+  };
 
   // paintGroupRow reads a folder's counted pick state back onto its row, so
   // a single file's checkbox never costs a rebuild of the list. A folder
@@ -323,48 +216,41 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     const set = folds();
     if (!set.delete(dir)) set.add(dir);
     activeKey = `g:${dir}`;
-    render();
+    refresh();
     if (set === folded) scheduleState();
   }
 
+  const keyOf = (spec) => (spec.entry ? `f:${spec.entry.path}` : `g:${spec.node.dir}`);
+  const sigOf = (spec) => (spec.entry
+    ? `${entrySigs.get(spec.entry)}\n${spec.depth}\n${picks && picked.has(spec.entry.path)}`
+    : `${spec.label}\n${spec.depth}\n${spec.folded}\n${spec.node.count}`);
+
   function buildRow(spec) {
-    return spec.entry
-      ? fileRow(spec.entry, spec.nested, spec.depth)
-      : groupRow(spec.node, spec.label, spec.depth, spec.folded);
+    const row = spec.entry ? (ownFileRow || fileRow)(spec.entry, spec, rowCtx) : groupRow(spec.node, spec, rowCtx);
+    rowSigs.set(row, sigOf(spec));
+    return standRow(keyOf(spec), row, spec);
   }
 
-  // moreRow is the end of a list that is longer than the panel builds at
-  // once. Its number is counted in the file rows still to come, changes
-  // plainly and matches under a filter, never in tree rows: the folder
-  // rows are grouping and adding them in made three thousand hits read as
-  // five thousand missing. A folded folder's files are not counted, its row
-  // stands for them. The waiting ones are picked and committed with the rest
-  // regardless, because a row nobody can see must not read as a change
-  // nobody can commit.
-  function moreRow(rest) {
-    const row = document.createElement("div");
-    row.className = "px-2 py-2 border-top";
-    row.dataset.editorCommitRest = String(rest);
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.tabIndex = -1;
-    btn.className = "btn btn-sm btn-ghost-secondary w-100";
-    btn.dataset.editorCommitShowMore = "";
-    btn.textContent = `Show ${Math.min(rest, COMMIT_ROWS_STEP)} more`;
-    btn.addEventListener("click", () => extend(), { signal });
-    const kind = query === "" ? ["change", "changes"] : ["match", "matches"];
-    const note = document.createElement("div");
-    note.className = "small text-secondary mt-1";
-    const tail = picks ? (rest === 1 ? " The box above picks it with the rest." : " The box above picks them with the rest.") : "";
-    note.textContent = (rest === 1
-      ? `One more ${kind[0]} is not listed here.`
-      : `${rest} more ${kind[1]} are not listed here.`) + tail;
-    row.append(btn, note);
+  function standRow(key, row, spec) {
+    rowEls.set(key, row);
+    rowKeys.set(row, key);
+    const input = picks ? row.querySelector(":scope > input[type=checkbox]") : null;
+    if (input) inputs.set(key, input);
+    if (!spec.entry) paintGroupRow(spec.node);
     return row;
   }
 
-  function render() {
-    const scrollTop = listEl.scrollTop;
+  function moreEnd(rest) {
+    return moreRow(rest, { step: COMMIT_ROWS_STEP, filtered: query !== "", picks, more: () => extend(), signal });
+  }
+
+  // paint builds the rows the list shows. With keep a row built for the same
+  // spec stays where it stands, so new changes or a fold cost the rows they
+  // touch: moving or building again thousands of rows froze the page for
+  // seconds, and a kept row keeps its focus and what a caller put in it.
+  function paint(keep) {
+    const was = keep ? new Map(rowEls) : null;
+    const scrollTop = keep ? 0 : listEl.scrollTop;
     rowEls.clear();
     inputs.clear();
     if (index.shown.length === 0) {
@@ -385,33 +271,98 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     orderIndex.clear();
     for (let i = 0; i < list.length; i += 1) {
       if (list[i].entry) specFiles += 1;
-      const key = list[i].entry ? `f:${list[i].entry.path}` : `g:${list[i].node.dir}`;
+      const key = keyOf(list[i]);
       orderIndex.set(key, i);
       order.push(key);
     }
     const quota = Math.max(shown, COMMIT_ROWS_STEP);
     const rows = [];
+    let kept = 0;
     built = 0;
     builtFiles = 0;
     while (built < list.length && builtFiles < quota) {
       const spec = list[built];
       if (spec.entry) builtFiles += 1;
-      rows.push(buildRow(spec));
+      const key = keyOf(spec);
+      const row = was?.get(key);
+      if (row && rowSigs.get(row) === sigOf(spec)) {
+        rows.push(standRow(key, row, spec));
+        kept += 1;
+      } else {
+        rows.push(buildRow(spec));
+      }
       built += 1;
     }
-    moreEl = built < list.length ? moreRow(specFiles - builtFiles) : null;
-    if (moreEl) rows.push(moreEl);
+    moreEl = built < list.length ? moreEnd(specFiles - builtFiles) : null;
     const listHadFocus = listEl.contains(document.activeElement);
-    listEl.replaceChildren(...rows);
+    if (kept) place(rows);
+    else listEl.replaceChildren(...blocksOf(rows));
+    if (moreEl) listEl.append(moreEl);
     if (pendingScroll != null && listEl.clientHeight > 0) {
       listEl.scrollTop = pendingScroll;
       pendingScroll = null;
-    } else {
+    } else if (!keep) {
       listEl.scrollTop = scrollTop;
     }
-    mark();
-    if (listHadFocus && !focusRow()) filterEl.focus();
+    mark(false);
+    if (listHadFocus && (!keep || !listEl.contains(document.activeElement)) && !focusRow()) filterEl.focus();
+    onRender?.();
   }
+
+  function newBlock(rows) {
+    const block = document.createElement("div");
+    block.dataset.editorCommitBlock = "";
+    blocks.add(block);
+    block.append(...rows);
+    return block;
+  }
+
+  function blocksOf(rows) {
+    const made = [];
+    for (let i = 0; i < rows.length; i += BLOCK_ROWS) made.push(newBlock(rows.slice(i, i + BLOCK_ROWS)));
+    return made;
+  }
+
+  // place puts rows into the list in their order and moves none that stands
+  // in it already. A row goes into the block of the row standing before it,
+  // rows past the last block into new ones at the end, and a block that runs
+  // empty stays: taking it out of the middle costs every row.
+  function place(rows) {
+    const wanted = new Set(rows);
+    const homes = [];
+    for (const child of [...listEl.children]) {
+      if (!blocks.has(child)) {
+        child.remove();
+        continue;
+      }
+      homes.push(child);
+      for (const row of [...child.children]) if (!wanted.has(row)) row.remove();
+    }
+    const at = new Map(homes.map((block, i) => [block, i]));
+    const plan = homes.map(() => []);
+    let into = 0;
+    for (const row of rows) {
+      const home = at.get(row.parentElement);
+      if (home !== undefined && home > into) into = home;
+      if (!homes.length || (home === undefined && into === homes.length - 1 && plan[into].length >= BLOCK_ROWS)) {
+        homes.push(newBlock([]));
+        plan.push([]);
+        into = homes.length - 1;
+      }
+      plan[into].push(row);
+    }
+    homes.forEach((block, i) => {
+      let next = block.firstElementChild;
+      for (const row of plan[i]) {
+        if (row === next) next = next.nextElementSibling;
+        else block.insertBefore(row, next);
+      }
+      if (!block.isConnected) listEl.append(block);
+    });
+  }
+
+  const render = () => paint(false);
+  const refresh = () => paint(true);
 
   // extend builds the next batch behind the rows that already stand,
   // appended and never rebuilt: a full rebuild grows with everything built
@@ -419,28 +370,31 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
   // thousand rows to gain one, and that once per edge. A batch is
   // COMMIT_ROWS_STEP more changes, the folder rows over them ride along
   // uncounted, and minSpec forces the walk to cover a row the arrows are
-  // about to stand on.
+  // about to stand on. It answers whether rows still wait behind it.
   function extend(minSpec = -1) {
     const list = specList;
-    if (built >= list.length) return;
+    if (built >= list.length) return false;
     if (moreEl) {
       moreEl.remove();
       moreEl = null;
     }
     const goal = builtFiles + COMMIT_ROWS_STEP;
-    const batch = document.createDocumentFragment();
+    const batch = [];
     while (built < list.length && (builtFiles < goal || built <= minSpec)) {
       const spec = list[built];
       if (spec.entry) builtFiles += 1;
-      batch.append(buildRow(spec));
+      batch.push(buildRow(spec));
       built += 1;
     }
     shown = Math.max(shown, builtFiles);
+    const tail = blocksOf(batch);
     if (built < list.length) {
-      moreEl = moreRow(specFiles - builtFiles);
-      batch.append(moreEl);
+      moreEl = moreEnd(specFiles - builtFiles);
+      tail.push(moreEl);
     }
-    listEl.append(batch);
+    listEl.append(...tail);
+    onRender?.();
+    return built < list.length;
   }
 
   // ---- the filter and the keyboard walk over its hits ----------------------
@@ -471,19 +425,24 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
   // map lookup, and the scroll runs once per frame in a rAF rather than
   // once per press, because reading geometry after every press is a forced
   // layout of the whole list and was the freeze itself. The mark moves at
-  // once; only following it with the scroller waits for the next frame.
-  function mark() {
+  // once; only following it with the scroller waits for the next frame. A
+  // rebuild only puts the mark back, the rows stand where they stood.
+  function mark(follow = true) {
     if (activeRowEl) activeRowEl.classList.remove("active");
     activeRowEl = null;
     const row = activeRow();
     if (!row) return;
     row.classList.add("active");
     activeRowEl = row;
-    if (scrollRaf) return;
+    if (!follow || scrollRaf) return;
     scrollRaf = requestAnimationFrame(() => {
       scrollRaf = 0;
       const marked = activeRowEl;
       if (!marked || !marked.isConnected) return;
+      if (listEl.scrollHeight <= listEl.clientHeight) {
+        marked.scrollIntoView({ block: "nearest" });
+        return;
+      }
       const box = listEl.getBoundingClientRect();
       const rect = marked.getBoundingClientRect();
       if (rect.top < box.top) listEl.scrollTop -= box.top - rect.top;
@@ -627,22 +586,31 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     }, LAYOUT_SAVE_MS);
   }
 
+  // restore puts a kept state back before the list renders: the filter,
+  // the folders folded without one, the list's own scroll and how many
+  // changes have rows. restoreState reads it from stateKey, a caller that
+  // keeps it elsewhere hands it over and reads it back with snapshot.
+  function restore(saved) {
+    const filter = saved && typeof saved.filter === "string" ? saved.filter.trim() : "";
+    if (filter) {
+      filterEl.value = filter;
+      query = filter;
+      buildIndex();
+    }
+    if (Array.isArray(saved?.folded)) {
+      for (const dir of saved.folded) if (typeof dir === "string" && dir) folded.add(dir);
+    }
+    lastScroll = Math.max(0, Math.round(Number(saved && saved.scroll) || 0));
+    if (lastScroll > 0) pendingScroll = lastScroll;
+    shown = Math.max(shown, Math.round(Number(saved && saved.shown) || 0));
+  }
+
   function restoreState() {
     if (!stateKey) return;
     if (!restored) {
       restored = true;
       const saved = store.getJSON(stateKey, null);
-      const filter = saved && typeof saved.filter === "string" ? saved.filter.trim() : "";
-      if (filter) {
-        filterEl.value = filter;
-        query = filter;
-        buildIndex();
-      }
-      if (Array.isArray(saved?.folded)) {
-        for (const dir of saved.folded) if (typeof dir === "string" && dir) folded.add(dir);
-      }
-      lastScroll = Math.max(0, Math.round(Number(saved && saved.scroll) || 0));
-      if (lastScroll > 0) pendingScroll = lastScroll;
+      restore(saved && { filter: saved.filter, folded: saved.folded, scroll: saved.scroll });
     }
     persistState();
   }
@@ -703,13 +671,18 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     }
   }, { signal });
   // In the list the keys are the row's: the arrows move the focus itself,
-  // so Space is the checkbox convention every browser taught, Enter is the
+  // so Space is the checkbox convention every browser taught, in a list
+  // without picks a focused button's own press, Enter is the
   // row's diff or the folder's fold, left and right fold the way a tree
   // does, and Escape steps back out into the field. The walk
   // moves the real focus so every key acts on the element that visibly
-  // holds it.
+  // holds it. A row may hold more than its own controls, a diff with a
+  // field, whose keys are their own.
+  const isRow = (node) => rowKeys.has(node) || node?.parentElement === listEl;
+  const rowOfFocus = (target) => (isRow(target) ? target : isRow(target.parentElement) ? target.parentElement : null);
   listEl.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.target !== listEl && !rowOfFocus(e.target)) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       move(e.key === "ArrowDown" ? 1 : -1);
@@ -719,7 +692,7 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     } else if (e.key === "Enter") {
       e.preventDefault();
       void openActive();
-    } else if (e.key === " " && !(e.target instanceof HTMLInputElement)) {
+    } else if (e.key === " " && !(e.target instanceof HTMLInputElement) && (picks || !(e.target instanceof HTMLButtonElement))) {
       e.preventDefault();
       pickActive();
     } else if (e.key === "Escape") {
@@ -727,6 +700,14 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
       e.stopPropagation();
       filterEl.focus();
     }
+  }, { signal });
+  // A row focused by a tap or a click is where the keys go on from. It
+  // stands under the pointer, so nothing scrolls to it.
+  listEl.addEventListener("focusin", (e) => {
+    const key = rowKeys.get(rowOfFocus(e.target));
+    if (!key || key === activeKey) return;
+    activeKey = key;
+    mark(false);
   }, { signal });
   clearBtn.addEventListener("click", () => {
     clear();
@@ -744,12 +725,15 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
     prunePicks,
     setPick,
     render,
+    refresh,
     extend,
     reset() {
       shown = COMMIT_ROWS_STEP;
     },
     restoreState,
     forgetState,
+    restore,
+    snapshot: () => ({ filter: query, scroll: lastScroll, folded: [...folded].slice(-MAX_SAVED_FOLDS), shown }),
     focusRow,
     focusFilter() {
       filterEl.focus();

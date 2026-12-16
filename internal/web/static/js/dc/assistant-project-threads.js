@@ -82,14 +82,16 @@ export function projectThreads(host) {
   }, { signal });
   signal.addEventListener("abort", () => dropDiffs());
 
-  // draw answers once every unfolded diff is drawn or says why not, so a
-  // place put back in the view lands on what stands.
+  // draw answers once every unfolded diff is drawn or says why not, a first
+  // read already out included, so a place put back in the view lands on what
+  // stands.
   function draw() {
     const loads = [];
     for (const box of root.querySelectorAll("[data-assistant-diff]")) {
       const fold = box.closest("[data-assistant-fold]");
       if (!fold.classList.contains("show") || fold.parentElement.closest("[data-assistant-fold]:not(.show)")) continue;
-      if (diffs.get(fold.id)?.box !== box) loads.push(loadDiff(fold.id, box));
+      const record = diffs.get(fold.id);
+      loads.push(record?.box === box ? record.first : loadDiff(fold.id, box));
     }
     return Promise.all(loads);
   }
@@ -101,7 +103,7 @@ export function projectThreads(host) {
         dropDiff(id, false);
         continue;
       }
-      next.replaceWith(record.box);
+      if (next !== record.box) next.replaceWith(record.box);
       void pullDiff(id, record);
     }
   }
@@ -111,7 +113,8 @@ export function projectThreads(host) {
     const record = { box, handle: null, text: null, loading: false, again: false, open: new Set(), waiting: new Set(), fields: new Map(), wraps: new Map() };
     diffs.set(id, record);
     showDiff(box, "wait");
-    return pullDiff(id, record);
+    record.first = pullDiff(id, record);
+    return record.first;
   }
 
   function dropDiff(id, reset) {
@@ -562,7 +565,7 @@ export function projectThreads(host) {
     dropDiffs();
   }
 
-  return { draw, carry: carryDiffs, drop: dropDiff, reset, sync, recordOf, land: showLanding };
+  return { draw, carry: carryDiffs, reset, sync, recordOf, land: showLanding };
 }
 
 function showDiff(box, part, note = "") {

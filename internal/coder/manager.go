@@ -30,6 +30,7 @@ const (
 	coderNameOption = "@dc_coder_name"
 	coderDirOption  = "@dc_coder_dir"
 	coderAtOption   = "@dc_coder_at"
+	coderIDsOption  = "@dc_coder_ids"
 )
 
 // Manager orchestrates the session lifecycle.
@@ -134,11 +135,22 @@ func (s *Manager) visibleSessions() []Session {
 // Snapshot returns the cached view of running/resumable sessions, recomputing
 // it after the TTL or an Invalidate.
 func (s *Manager) Snapshot() Snapshot {
-	if snap, ok := s.snapshots.get(); ok {
+	snap, gen, ok := s.snapshots.get()
+	if ok {
 		return snap
 	}
+	snap = s.compute()
+	s.snapshots.putIf(snap, gen)
+	return snap
+}
+
+// FreshSnapshot recomputes the session view right now, bypassing the cache so
+// a caller checking a session whose record just appeared or moved never reads
+// a stale snapshot.
+func (s *Manager) FreshSnapshot() Snapshot {
+	gen := s.snapshots.advance()
 	snap := s.compute()
-	s.snapshots.put(snap)
+	s.snapshots.putIf(snap, gen)
 	return snap
 }
 
@@ -174,12 +186,25 @@ func (s *Manager) compute() Snapshot {
 	resumable := s.visibleSessions()
 	running, inactive := scanRunning(panes, resumable, s.coder)
 	s.nameLateSessions(panes, running)
-	s.announceMoves(running)
+	s.carry(s.announceMoves(running), resumable)
 	return Snapshot{Running: running, Inactive: inactive, Resumable: resumable}
 }
 
-// ResolveRunning validates the identifier and returns the matching Running entry.
+// ResolveRunning validates the identifier and returns the running coder it
+// names, also under an address the coder had before, see Addressed. It is
+// the lookup of everything that reaches the coder's terminal.
 func (s *Manager) ResolveRunning(rawID string) (Running, error) {
+	return s.resolveRunning(rawID, addressed)
+}
+
+// ResolveRunningSession is ResolveRunning for an action on a session, a stop,
+// a rename, a delete or its files: an address that names a stored session of
+// its own is that session, never the coder that once carried it, see KeyedAs.
+func (s *Manager) ResolveRunningSession(rawID string) (Running, error) {
+	return s.resolveRunning(rawID, keyed)
+}
+
+func (s *Manager) resolveRunning(rawID string, address func(Snapshot, string) (Running, bool)) (Running, error) {
 	id, err := terminal.ValidateIdentifier(rawID)
 	if err != nil {
 		return Running{}, err
@@ -190,12 +215,14 @@ func (s *Manager) ResolveRunning(rawID string) (Running, error) {
 			return r, nil
 		}
 	}
-	if r, ok := startedAs(snap.Running, id); ok {
+	if r, ok := address(snap, id); ok {
 		return r, nil
 	}
 	// Distinguish "no tmux session" from "tmux session is not a coder session".
+	// A coder's pane whose process left the session it is named after is a
+	// coder all the same, that session just does not run.
 	for _, p := range s.listPanesBestEffort() {
-		if p.Name == id {
+		if p.Name == id && p.Coder == "" {
 			return Running{}, errors.New("Refusing to interact with a tmux session that is not associated with a coder.")
 		}
 	}
@@ -388,7 +415,7 @@ func (s *Manager) DeleteResumable(rawID string) (Session, error) {
 
 // Stop kills the running tmux session and closes its control client.
 func (s *Manager) Stop(rawID string) (string, error) {
-	r, err := s.ResolveRunning(rawID)
+	r, err := s.ResolveRunningSession(rawID)
 	if err != nil {
 		return "", err
 	}

@@ -9,24 +9,27 @@ import (
 	"testing"
 )
 
-// The project tags and their colors are keyed by project name and tag, so
-// they travel with the projects they name, under a source of their own.
-func TestTheProjectTagsTravelWithTheProjects(t *testing.T) {
+// The project tags with their colors and the bases picked for the
+// projects' branches are keyed by project name, so they travel with the
+// projects they name, each under a source of its own.
+func TestTheProjectTagsAndPickedBasesTravelWithTheProjects(t *testing.T) {
 	src, dirs := testService(t)
 	seedSource(t, dirs)
-	const tags = `{"projects":{"demo":["backend"]},"colors":{"backend":"teal"}}`
-	if err := os.WriteFile(filepath.Join(dirs.state, "project-tags.json"), []byte(tags), 0o644); err != nil {
-		t.Fatal(err)
+	files := map[string]string{
+		"project-tags.json":  `{"projects":{"demo":["backend"]},"colors":{"backend":"teal"}}`,
+		"compare-bases.json": `{"projects":{"demo":{"feature":{"base":"develop","at":"2026-12-08T08:00:00Z"}}}}`,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dirs.state, name), []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	var buf bytes.Buffer
 	if err := src.Export(&buf, []string{"projects"}); err != nil {
 		t.Fatalf("export: %v", err)
 	}
-	if names := archiveNames(t, buf.Bytes()); !slices.Contains(names, "data/projects/project-tags.json") {
-		t.Fatalf("the tags did not travel: %v", names)
-	}
-
+	names := archiveNames(t, buf.Bytes())
 	dst, dstDirs := testService(t)
 	id, err := dst.SavePending(encrypted(t, buf.Bytes()), "test-pw")
 	if err != nil {
@@ -35,8 +38,13 @@ func TestTheProjectTagsTravelWithTheProjects(t *testing.T) {
 	if _, err := dst.Apply(id, []string{"projects"}); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	if data, err := os.ReadFile(filepath.Join(dstDirs.state, "project-tags.json")); err != nil || string(data) != tags {
-		t.Fatalf("the tags were not restored: %q, %v", data, err)
+	for name, want := range files {
+		if !slices.Contains(names, "data/projects/"+name) {
+			t.Fatalf("%s did not travel: %v", name, names)
+		}
+		if data, err := os.ReadFile(filepath.Join(dstDirs.state, name)); err != nil || string(data) != want {
+			t.Fatalf("%s was not restored: %q, %v", name, data, err)
+		}
 	}
 }
 
@@ -180,5 +188,133 @@ func TestTheForgeTokensTravelInASectionOfTheirOwn(t *testing.T) {
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the restored tokens are %v, %v", info, err)
+	}
+}
+
+// The message templates are the user's own texts, so they travel with the
+// assistant section, byte for byte, and so does when each was last picked,
+// which orders a picker.
+func TestTheMessageTemplatesTravelWithTheAssistants(t *testing.T) {
+	src, dirs := testService(t)
+	seedAssistant(t, dirs)
+	const template = "---\ntitle: Release ritual\n---\nOwn worktree, until releasable.\n\n```sh\ngo test ./...\n```\n"
+	const used = `{"0123456789abcdef": "2026-12-10T19:00:00Z"}`
+	file := filepath.Join("assistant", "templates", "0123456789abcdef.md")
+	marks := filepath.Join("assistant", "templates", "used.json")
+	if err := os.MkdirAll(filepath.Join(dirs.state, filepath.Dir(file)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs.state, file), []byte(template), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs.state, marks), []byte(used), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := src.Export(&buf, []string{"assistant"}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	if names := archiveNames(t, buf.Bytes()); !slices.Contains(names, "data/assistant/templates/0123456789abcdef.md") {
+		t.Fatalf("the templates did not travel: %v", names)
+	}
+	dst, dstDirs := testService(t)
+	id, err := dst.SavePending(encrypted(t, buf.Bytes()), "test-pw")
+	if err != nil {
+		t.Fatalf("save pending: %v", err)
+	}
+	if _, err := dst.Apply(id, []string{"assistant"}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dstDirs.state, file)); err != nil || string(data) != template {
+		t.Fatalf("the template was not restored: %q, %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dstDirs.state, marks)); err != nil || string(data) != used {
+		t.Fatalf("the picks were not restored: %q, %v", data, err)
+	}
+}
+
+// agy's conversations travel as agy keeps them, every database with its -wal
+// and -shm, and with them the map that says which one each assistant
+// continues. Restored terminals and assistants resume them, so both sections
+// need it the way they need claude's and copilot's sessions.
+func TestTheAntigravitySessionsCarryTheConversationsAndTheAssistantsMap(t *testing.T) {
+	sections := buildSections("/state", "/projects", "/home/user")
+	i := slices.IndexFunc(sections, func(sec Section) bool { return sec.ID == "antigravity-sessions" })
+	if i < 0 {
+		t.Fatal("there is no antigravity-sessions section")
+	}
+	if sec := sections[i]; sec.Group != "Coders" || sec.Label != "Antigravity sessions" || sec.Description == "" {
+		t.Fatalf("the section reads %q %q %q", sec.Group, sec.Label, sec.Description)
+	}
+	var got []string
+	for _, src := range sections[i].Sources {
+		got = append(got, src.Name+"="+src.Path)
+	}
+	app := "/home/user/.gemini/antigravity-cli/"
+	want := []string{
+		"conversations=" + app + "conversations",
+		"brain=" + app + "brain",
+		"conversation_summaries.db=" + app + "conversation_summaries.db",
+		"conversation_summaries.db-wal=" + app + "conversation_summaries.db-wal",
+		"conversation_summaries.db-shm=" + app + "conversation_summaries.db-shm",
+		"assistant-sessions.json=/state/antigravity/assistant-sessions.json",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the section carries %v, want %v", got, want)
+	}
+	for _, id := range []string{"terminals", "assistant"} {
+		j := slices.IndexFunc(sections, func(sec Section) bool { return sec.ID == id })
+		if j < 0 || !slices.Contains(sections[j].Requires, "antigravity-sessions") {
+			t.Fatalf("the %s section does not need the Antigravity sessions", id)
+		}
+	}
+
+	src, dirs := testService(t)
+	files := map[string]string{
+		"conversations/c1.db":                              "DB",
+		"conversations/c1.db-wal":                          "WAL",
+		"conversations/c1.db-shm":                          "SHM",
+		"brain/c1/.system_generated/logs/transcript.jsonl": `{"type":"user"}`,
+		"conversation_summaries.db":                        "SUMMARIES",
+		"conversation_summaries.db-wal":                    "SUMMARIES-WAL",
+		"conversation_summaries.db-shm":                    "SUMMARIES-SHM",
+	}
+	root := filepath.Join(dirs.home, ".gemini", "antigravity-cli")
+	for name, data := range files {
+		target := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const mapped = `{"a1":{"name":"assistant a1","native":"c1"}}`
+	if err := os.MkdirAll(filepath.Join(dirs.state, "antigravity"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dirs.state, "antigravity", "assistant-sessions.json"), []byte(mapped), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := src.Export(&buf, []string{"antigravity-sessions"}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	dst, dstDirs := testService(t)
+	id, err := dst.SavePending(encrypted(t, buf.Bytes()), "test-pw")
+	if err != nil {
+		t.Fatalf("save pending: %v", err)
+	}
+	if _, err := dst.Apply(id, []string{"antigravity-sessions"}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	for name, want := range files {
+		target := filepath.Join(dstDirs.home, ".gemini", "antigravity-cli", filepath.FromSlash(name))
+		if data, err := os.ReadFile(target); err != nil || string(data) != want {
+			t.Fatalf("%s was not restored: %q, %v", name, data, err)
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(dstDirs.state, "antigravity", "assistant-sessions.json")); err != nil || string(data) != mapped {
+		t.Fatalf("the assistants' map was not restored: %q, %v", data, err)
 	}
 }

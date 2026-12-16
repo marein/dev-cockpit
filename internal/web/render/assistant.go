@@ -51,6 +51,9 @@ type AssistantAttachmentView struct {
 	// they arrive.
 	Width  int
 	Height int
+	// Lazy loads a picture only as it nears the screen and a clip or a
+	// recording only once it plays, in the box the size reserves.
+	Lazy bool
 }
 
 // AssistantJobView is one steered job on the assistant page: what an assistant
@@ -164,23 +167,29 @@ type AssistantData struct {
 	// counts: the aside shows the coders this assistant holds, not everybody's.
 	JobsURL     string
 	JobsListURL string
-	// EarlierCount is how many messages are held back above the rendered
-	// window, and AllURL renders the whole transcript, anchored at the oldest
-	// message that was already on the page.
-	EarlierCount int
-	AllURL       string
-	StreamURL    string
-	PostURL      string
-	MessageURL   string
-	UploadURL    string
+	// Earlier names the batch of messages before the first one shown, which
+	// the page loads as its reader moves up, Later the one after the last one
+	// shown. PullFrom is the first message of the window, the one the next
+	// pull renders from: what the reader holds before it stays.
+	Earlier    AssistantEarlier
+	Later      AssistantLater
+	PullFrom   string
+	StreamURL  string
+	PostURL    string
+	MessageURL string
+	UploadURL  string
 	// SttURL takes a recorded clip and answers its transcript. Empty while
 	// speech to text is off, which is what takes the talk button away.
-	SttURL string
+	SttURL     string
+	AutoSubmit bool
 	// TTS says the spoken answers are on: the messages carry their audio
 	// routes and the composer offers the voice mode toggle.
 	TTS            bool
 	MaxPromptBytes int
 	MaxUploadBytes int64
+	// PasteFileChars is the length in characters above which a paste becomes a
+	// file, zero while off.
+	PasteFileChars int
 	// Draft is the unsent message this assistant holds, rendered straight into
 	// the message box, and DraftFiles are the files that were uploaded for it,
 	// as the JSON the composer rebuilds its chips from. Both come from the
@@ -494,6 +503,7 @@ type AssistantMessageView = ChatMessageView
 // headline, never in the thread.
 type AssistantNoteView struct {
 	Source   string
+	Kind     string
 	Headline string
 	Verdict  string
 	Terminal string
@@ -519,8 +529,37 @@ type AssistantNoteView struct {
 	// unfolds under the preview on a tap.
 	Preview string
 	Rest    bool
+	// Unfolded is the start of a note whose Rest folds: its kind's switch
+	// says it arrives unfolded.
+	Unfolded bool
 }
 
 // AssistantMessageData is the model for the single-message fragment the browser
 // pulls when a streamed answer finished.
 type AssistantMessageData = ChatMessageData
+
+// AssistantEarlier names the messages before the first one a thread shows:
+// Count of them stand before it, URL answers the batch right before it as a
+// fragment, PageURL is the page that shows that batch, for a browser without
+// scripts. Without a URL the thread holds no message.
+type AssistantEarlier struct {
+	Count   int
+	URL     string
+	PageURL string
+}
+
+// AssistantLater names the messages after the last one a thread shows, the
+// way AssistantEarlier names those before its first.
+type AssistantLater struct {
+	Count   int
+	URL     string
+	PageURL string
+}
+
+// AssistantEarlierData is one batch of messages, with the lines that name
+// the batch before it and the one after it.
+type AssistantEarlierData struct {
+	Earlier  AssistantEarlier
+	Later    AssistantLater
+	Messages []AssistantMessageView
+}

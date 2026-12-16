@@ -62,12 +62,13 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				// nothing on the new host. So it travels here and not with
 				// the projects.
 				{Name: "recent-terminals.json", Path: st("recent-terminals.json")}},
-			Requires: []string{"projects", "claude-sessions", "copilot-sessions"}},
+			Requires: []string{"projects", "claude-sessions", "copilot-sessions", "antigravity-sessions"}},
 		{ID: "assistant", Group: "Cockpit", Label: "Assistants",
-			Description: "The shared memory and every assistant's thread with the jobs it steers, its workspace and the files a message carried. The generated instruction files stay out, the next turn writes them from the memory again.",
+			Description: "The shared memory, your message templates and every assistant's thread with the jobs it steers, its workspace and the files a message carried. The generated instruction files stay out, the next turn writes them from the memory again.",
 			Sources: []Source{
 				{Name: "assistant.json", Path: st("assistant/assistant.json")},
 				{Name: "memory", Path: st("assistant/memory")},
+				{Name: "templates", Path: st("assistant/templates")},
 				// One directory per assistant, holding its transcript, its
 				// jobs and its workspace, so what belongs together travels
 				// together. CLAUDE.md, AGENTS.md and the cockpit wrapper at
@@ -88,7 +89,7 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				{Name: "conversations", Path: st("assistant/conversations")},
 				{Name: "jobs.json", Path: st("assistant/jobs.json")},
 				{Name: "workspace", Path: st("assistant/workspace"), Skip: []string{"CLAUDE.md", "AGENTS.md"}}},
-			Requires: []string{"projects", "claude-sessions", "copilot-sessions"}},
+			Requires: []string{"projects", "claude-sessions", "copilot-sessions", "antigravity-sessions"}},
 
 		{ID: "claude", Group: "Coders", Label: "Claude config",
 			Description: "Instructions, agents, skills, settings and the login credentials.",
@@ -134,18 +135,41 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				{Name: "config.toml", Path: hm(".codex/config.toml")},
 				{Name: "agents", Path: hm(".codex/agents")},
 				{Name: "skills", Path: hm(".codex/skills")}}},
+		// agy keeps its login in the keyring or a secret file of its own, never
+		// in these files, so the section carries no login.
+		{ID: "antigravity", Group: "Coders", Label: "Antigravity config",
+			Description: "Instructions, agents, skills and settings.json. The login stays out, agy asks for it again on the new host.",
+			Sources: []Source{
+				{Name: "AGENTS.md", Path: hm(".gemini/config/AGENTS.md")},
+				{Name: "settings.json", Path: hm(".gemini/antigravity-cli/settings.json")},
+				{Name: "agents", Path: hm(".gemini/config/agents")},
+				{Name: "skills", Path: hm(".gemini/config/skills")}}},
+		// agy writes its conversation databases in WAL mode, so each travels
+		// with its -wal and -shm like copilot's session store: the database
+		// alone would lack what agy has not checkpointed yet. The assistants'
+		// map names the conversations below and is worth nothing without them.
+		{ID: "antigravity-sessions", Group: "Coders", Label: "Antigravity sessions",
+			Description: "Conversations with their transcripts and summaries, and which conversation each assistant continues. Can be large.",
+			Sources: []Source{
+				{Name: "conversations", Path: hm(".gemini/antigravity-cli/conversations")},
+				{Name: "brain", Path: hm(".gemini/antigravity-cli/brain")},
+				{Name: "conversation_summaries.db", Path: hm(".gemini/antigravity-cli/conversation_summaries.db")},
+				{Name: "conversation_summaries.db-wal", Path: hm(".gemini/antigravity-cli/conversation_summaries.db-wal")},
+				{Name: "conversation_summaries.db-shm", Path: hm(".gemini/antigravity-cli/conversation_summaries.db-shm")},
+				{Name: "assistant-sessions.json", Path: st("antigravity/assistant-sessions.json")}}},
 		{ID: "ollama", Group: "Coders", Label: "Ollama",
 			Description: "The launcher's config.json, what ollama launch writes for the coders it wraps.",
 			Sources:     []Source{{Name: "config.json", Path: hm(".ollama/config.json")}}},
 
 		{ID: "projects", Group: "Host", Label: "Projects",
-			Description: "The complete projects directory, every working copy as it sits on disk. Imports into the current projects dir. Can be large. The recent projects order, the projects the editor was last opened on, the editor's line and project comments and the project tags with their colors travel along.",
+			Description: "The complete projects directory, every working copy as it sits on disk. Imports into the current projects dir. Can be large. The recent projects order, the projects the editor was last opened on, the editor's line and project comments, the project tags with their colors and the bases picked for branches travel along.",
 			Sources: []Source{
 				{Name: "projects", Path: projectsDir},
 				{Name: "recent-projects.json", Path: st("recent-projects.json")},
 				{Name: "recent-editor-projects.json", Path: st("recent-editor-projects.json")},
 				{Name: "line-comments", Path: st("line-comments")},
-				{Name: "project-tags.json", Path: st("project-tags.json")}}},
+				{Name: "project-tags.json", Path: st("project-tags.json")},
+				{Name: "compare-bases.json", Path: st("compare-bases.json")}}},
 		{ID: "ssh", Group: "Host", Label: "SSH keys",
 			Description: "The complete ~/.ssh, keys, config, known_hosts, authorized_keys. File modes are preserved.",
 			Sources:     []Source{{Name: "ssh", Path: hm(".ssh")}}},

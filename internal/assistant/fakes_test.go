@@ -46,8 +46,10 @@ type fakeRunner struct {
 	deleted  []string
 	deleteFn func(string) error
 	requests []TurnRequest
-	// compactions are the requests the service handed CompactCommand.
+	// compactions are the requests the service handed CompactCommand, and
+	// compactErr what CompactCommand answers instead of a process.
 	compactions []TurnRequest
+	compactErr  error
 	commandErr  error
 	// commandGate makes Command wait, the way opencode's first turn does
 	// while it boots a server to create its provider session: a test holds
@@ -197,7 +199,11 @@ func (r *fakeRunner) Command(req TurnRequest) (Command, error) {
 func (r *fakeRunner) CompactCommand(req TurnRequest) (Command, error) {
 	r.mu.Lock()
 	r.compactions = append(r.compactions, req)
+	refused := r.compactErr
 	r.mu.Unlock()
+	if refused != nil {
+		return Command{}, refused
+	}
 	req.Prompt = fakeCompactPrompt
 	return r.Command(req)
 }

@@ -1,43 +1,17 @@
 import { getJSON, getText } from "@dc/http";
 import { onServerEvent } from "@dc/events";
-import { hitRanges } from "@dc/filter";
 import { paletteGroups } from "@dc/project-palette";
 import * as projectSort from "@dc/project-sort";
 import { fileIcon } from "@dc/editor-filetypes";
 import { baseName, parentDir } from "@dc/editor-format";
+import { markText, placePopup } from "@dc/composer-popup";
 
 const WORD_BREAK = /[\s([{"'`]/;
 const QUERY_DELAY_MS = 40;
 const BUSY_DELAY_MS = 150;
-const MIN_ROOM_PX = 168;
-const WIDE_PX = 320;
-const MAX_WIDTH_PX = 640;
-const GAP_PX = 8;
 
 function plural(n, one, many) {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`;
-}
-
-function markText(root, query) {
-  if (!root || !query.trim()) return;
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  const nodes = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node);
-  for (const node of nodes) {
-    const ranges = hitRanges(node.data, query);
-    if (!ranges.length) continue;
-    const parts = [];
-    let at = 0;
-    for (const [start, end] of ranges) {
-      if (start > at) parts.push(document.createTextNode(node.data.slice(at, start)));
-      const mark = document.createElement("mark");
-      mark.textContent = node.data.slice(start, end);
-      parts.push(mark);
-      at = end;
-    }
-    if (at < node.data.length) parts.push(document.createTextNode(node.data.slice(at)));
-    node.replaceWith(...parts);
-  }
 }
 
 class FileMention extends HTMLElement {
@@ -497,16 +471,8 @@ class FileMention extends HTMLElement {
 
   place() {
     if (this.anchor < 0) return;
-    const form = this.form.getBoundingClientRect();
-    const field = this.input.getBoundingClientRect();
-    const view = window.visualViewport;
     const bound = this.getAttribute("bound") ? this.closest(this.getAttribute("bound")) : null;
-    const top = Math.max(view ? view.offsetTop : 0, bound ? bound.getBoundingClientRect().top : 0);
-    const pad = parseFloat(window.getComputedStyle(this.form).paddingLeft) || 0;
-    const wide = form.right - pad - field.left;
-    this.panel.style.setProperty("--dc-mention-room", `${Math.max(MIN_ROOM_PX, Math.floor(form.top - top - GAP_PX))}px`);
-    this.panel.style.setProperty("--dc-mention-left", `${wide >= WIDE_PX ? field.left - form.left : pad}px`);
-    this.panel.style.setProperty("--dc-mention-width", `${wide >= WIDE_PX ? Math.min(MAX_WIDTH_PX, wide) : form.width - 2 * pad}px`);
+    placePopup(this.panel, { form: this.form, input: this.input, bound });
   }
 
   loadProjects() {

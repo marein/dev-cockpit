@@ -67,6 +67,13 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			"off for every assistant", "Compose actions approval", "Settings › Assistants › Approvals; you cannot",
 			"With the question off the command starts like any other and prints its run id",
 			"compose-done", "compose-failed", "compose-declined", "compose-ended", "refuses a second one"}},
+		{"project-new", []string{"tag"}, []string{"assigns tags in the same call", "reused case insensitively", "before any directory is made"}},
+		{"project-tag-set", []string{"add", "remove", "clear"}, []string{"replace the project's whole tag list", "`--clear` to remove every tag", "A linked git worktree carries no tags"}},
+		{"project-tag-list", nil, []string{"alphabetical order", "Reads only, changes nothing"}},
+		{"project-tag-new", []string{"color"}, []string{"next free color", "must not already exist in any case"}},
+		{"project-tag-edit", []string{"name", "color"}, []string{"Only the flags you pass change anything", "Changing only the casing of the same tag works", "`project-tag-merge`"}},
+		{"project-tag-merge", []string{"into"}, []string{"project-tag-merge <from> <into>", "project-tag-merge <from>... --into <into>", "waits for the user's approval", "Tag merge approval", "Settings › Assistants › Approvals; you cannot", "With the question off the merge runs at once"}},
+		{"project-tag-delete", nil, []string{"waits for the user's approval", "Tag delete approval", "Settings › Assistants › Approvals; you cannot", "With the question off the delete runs at once", "Several tags in one call are one question, one approval and one note"}},
 		{"project-worktree-new", []string{"from", "name", "fast-forward"}, []string{"named <project>-<branch>", "origin/feature", "A failed script fails the command, the worktree stands"}},
 		{"project-worktree-list", nil, []string{"lists the worktrees of its main project", "Reads only, changes nothing"}},
 		{"project-worktree-script-show", nil, []string{"or say there is none", "time bound and environment", "Reads only, changes nothing"}},
@@ -213,6 +220,9 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			"names what went and each failure with its reason", "With the question off each one prints its own outcome"}},
 		{"coder-new", []string{"prompt", "model", "done-when", "then"},
 			[]string{"--then is the sequel", "wired in this call", "self contained", "It needs --done-when",
+				// A sequel's coder is steered only by a criterion of its own.
+				"A sequel that starts a coder passes it its own --done-when",
+				"without --done-when that coder runs unsteered", "the chain ends there",
 				// The sequel's expiry is the job's, so a chain cannot die of
 				// two defaults drifting apart in two files.
 				"it expires with that job"}},

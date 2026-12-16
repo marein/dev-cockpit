@@ -1,6 +1,6 @@
 import { getJSON, postJSON, ensureOk } from "@dc/http";
 import { notifyError, notifyInfo } from "@dc/toast";
-import { relativeTime } from "dc-time";
+import "dc-time";
 import { openFormModal } from "dc-form-modal";
 
 const slug = (raw) => String(raw).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
@@ -320,9 +320,14 @@ function branchPicker(root, { signal, onPick }) {
 
   const paintFetched = (at) => {
     if (!fetchedEl) return;
-    const age = at ? relativeTime(at) : "";
-    fetchedEl.textContent = age ? `fetched ${age}` : "never fetched";
-    fetchedEl.title = at ? new Date(at).toLocaleString() : "";
+    if (!at) {
+      fetchedEl.replaceChildren("never fetched");
+      return;
+    }
+    const age = document.createElement("dc-time");
+    age.setAttribute("datetime", at);
+    age.setAttribute("relative", "");
+    fetchedEl.replaceChildren("fetched ", age);
   };
   const working = (on) => {
     if (!resync) return;

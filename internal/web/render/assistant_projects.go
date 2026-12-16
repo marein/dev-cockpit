@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"html/template"
 	"net/url"
 	"strings"
 	"time"
@@ -48,9 +49,11 @@ type AssistantProjectCard struct {
 	// Owner is the assistant whose aside shows the card.
 	Owner string
 	Name  string
-	// URL leads to the project, empty for a guest whose link does not grant it.
-	URL  string
-	Open bool
+	// URL leads to the project, EditorURL into its editor, both empty for a
+	// guest whose link does not grant it.
+	URL       string
+	EditorURL string
+	Open      bool
 	// Needs are the reasons the project needs the user, none when it does not.
 	Needs []string
 	Git   AssistantProjectGit
@@ -110,7 +113,9 @@ type AssistantProjectGit struct {
 // card's changes line and the Changes section count: the commits HEAD has on
 // top of the split, and the files and lines of the comparison. Read false is
 // a comparison that did not answer, Error says why. Split is the short hash
-// of the merge base where it is not From's own commit.
+// of the merge base where it is not From's own commit. Picked says From is the
+// base picked for the branch, Gone names one picked that git does not resolve
+// or that shares no history with HEAD any more, the suggestion standing in.
 type AssistantProjectSince struct {
 	Read    bool
 	Error   string
@@ -120,6 +125,8 @@ type AssistantProjectSince struct {
 	Changed int
 	Added   int
 	Removed int
+	Picked  bool
+	Gone    string
 }
 
 // To is the editor's name of the right side of the pair.
@@ -129,10 +136,14 @@ func (s AssistantProjectSince) To() string {
 
 // Base names the pair the counts are of.
 func (s AssistantProjectSince) Base() string {
+	base := s.To() + " since " + s.From
 	if s.Split != "" {
-		return s.To() + " since the split from " + s.From + " at " + s.Split
+		base = s.To() + " since the split from " + s.From + " at " + s.Split
 	}
-	return s.To() + " since " + s.From
+	if s.Picked {
+		return base + ", the picked base"
+	}
+	return base
 }
 
 // CommitsLine counts the commits since the base, FilesLine the files.
@@ -163,7 +174,7 @@ func (c AssistantProjectCard) FoldID() string {
 	return "assistant-project-" + asideKey(c.Owner, c.Name) + "-older"
 }
 
-// asideKey stands for a project, a list or a file in the ids of one
+// asideKey stands for a project in the ids of one
 // assistant's aside. A name may hold what an id selector cannot, so it is
 // hashed, and the assistant goes in with it: several assistants stand side by
 // side as editor tabs, each with its aside, and Bootstrap finds a fold or a
@@ -343,13 +354,18 @@ func (v AssistantProjectView) Segmented() bool {
 // AssistantProjectChanges is the Changes section of a project opened in the
 // aside: on top what the working copy holds uncommitted, nil where it holds
 // nothing, UncommittedUnread where git did not answer that, then the pair it
-// compares and its counts, the files of that comparison with the largest
-// change first and the commits since the split newest first, each list cut to
-// its first rows. CompareURL opens the editor's compare on the pair, empty for
-// a guest whose link does not grant the project.
+// compares and its counts, the files of that comparison and the commits since
+// the split newest first, cut to their first rows. CompareURL opens the
+// editor's compare on the pair, empty for a guest whose link does not grant
+// the project. BaseURL is where a pick of the base posts for Branch, "" on a
+// detached HEAD, and RefsURL lists the branches to pick from, both empty for
+// a guest, who sees the base alone.
 type AssistantProjectChanges struct {
 	Owner             string
 	Project           string
+	Branch            string
+	BaseURL           string
+	RefsURL           string
 	Since             AssistantProjectSince
 	Uncommitted       *AssistantFileList
 	UncommittedUnread bool
@@ -359,9 +375,8 @@ type AssistantProjectChanges struct {
 	CompareURL        string
 }
 
-// The lists of the Changes section whose rest a fold unfolds, a value of the
-// view's more parameter each. A file's row names the first two, its diff
-// reads the comparison of that list.
+// The lists of the Changes section. A file's diff names the first two, the
+// view's more parameter the commits, whose rest a fold unfolds.
 const (
 	ChangesUncommitted = "uncommitted"
 	ChangesFiles       = "files"
@@ -370,12 +385,7 @@ const (
 
 // CommitsFold names the fold of the commits past the first ones.
 func (c AssistantProjectChanges) CommitsFold() string {
-	return changesFold(c.Owner, c.Project, ChangesCommits)
-}
-
-// changesFold names the fold of a list's rows past the first ones.
-func changesFold(owner, project, list string) string {
-	return "assistant-project-" + asideKey(owner, project) + "-" + list
+	return "assistant-project-" + asideKey(c.Owner, c.Project) + "-" + ChangesCommits
 }
 
 // OlderCommitsLabel is what the fold of the commits past the first ones
@@ -385,32 +395,32 @@ func (c AssistantProjectChanges) OlderCommitsLabel() FoldLabel {
 }
 
 // AssistantFileList is a list of changed files of the Changes section, List
-// its name, cut to its first rows. URL opens the editor on the whole list
-// where git cut it, empty for a guest whose link does not grant the project.
+// its name, Count how many it holds. The page builds its rows from Data, the
+// files the way the editor's compare answers them with the largest change
+// first, see @dc/assistant-changes. Version names those files, Data is empty
+// where the page holds that version already. FileURL opens the editor on a
+// file of the list once the page set the file, URL on the whole list where
+// git's output cap cut it (Truncated), both empty for a guest whose link does
+// not grant the project.
 type AssistantFileList struct {
-	Owner   string
-	Project string
-	List    string
-	AssistantRows[AssistantChangedFile]
-	URL string
+	Owner     string
+	Project   string
+	List      string
+	Count     int
+	Truncated bool
+	Version   string
+	Data      template.JS
+	FileURL   string
+	URL       string
 }
 
-// Fold names the fold of the rows past the first ones.
-func (l AssistantFileList) Fold() string {
-	return changesFold(l.Owner, l.Project, l.List)
+// FoldPrefix starts the ids of the folds of the list's diffs, the page adds
+// the file.
+func (l AssistantFileList) FoldPrefix() string {
+	return "assistant-diff-" + l.List + "-" + asideKey(l.Owner, l.Project)
 }
 
-// Count is how many files the list holds, MoreLabel is what the fold of
-// those past the first ones says.
-func (l AssistantFileList) Count() int {
-	return len(l.Shown) + l.More
-}
-
-func (l AssistantFileList) MoreLabel() FoldLabel {
-	return FoldLabel{Shut: "Show " + plural(l.More, "more file"), Open: "Show fewer files"}
-}
-
-// AssistantRows is a list of the Changes section cut to its first rows. More
+// AssistantRows is the commits of Changes cut to their first rows. More
 // counts the rows past them, Rest holds those once the reader unfolded them,
 // they are rendered only then. Truncated says git's output cap cut the list
 // itself.
@@ -436,22 +446,6 @@ func NewAssistantRows[T any](rows []T, total, shown int, unfolded, truncated boo
 	return l
 }
 
-// NewAssistantFileList is the list of project named list, files cut to the
-// first shown, each row's bar scaled to the largest change among them all.
-func NewAssistantFileList(owner, project, list string, files []AssistantChangedFile, shown int, unfolded, truncated bool, url string) AssistantFileList {
-	largest := 0
-	for _, f := range files {
-		largest = max(largest, f.Added+f.Removed)
-	}
-	if largest > 0 {
-		for i := range files {
-			files[i].AddedBar = files[i].Added * 100 / largest
-			files[i].RemovedBar = files[i].Removed * 100 / largest
-		}
-	}
-	return AssistantFileList{Owner: owner, Project: project, List: list, AssistantRows: NewAssistantRows(files, len(files), shown, unfolded, truncated), URL: url}
-}
-
 // The lines a file shows in place of a diff it does not draw.
 const (
 	DiffNoteBinary    = "A binary file, no diff."
@@ -469,97 +463,16 @@ func DiffNoteBytes(kib int) string {
 	return fmt.Sprintf("Larger than %d KiB, not shown here.", kib)
 }
 
-// AssistantChangedFile is one changed path of a list of Changes, List its
-// name: git's status letter, "?" for a file git does not track, the path a
-// rename came from, the lines that came and went and the share of the largest
-// change in the list they take. URL opens the editor on the file as its list
-// compares it, empty for a guest whose link does not grant the project.
-type AssistantChangedFile struct {
-	Owner      string
-	List       string
-	Path       string
-	From       string
-	Status     string
-	Added      int
-	Removed    int
-	Binary     bool
-	URL        string
-	AddedBar   int
-	RemovedBar int
-}
-
-// The editor's marks of a changed path (GIT_MARKS in @dc/editor-marks), keyed
-// the way it reads a comparison's letter (revdiffKind).
-var changedMarks = map[string]struct{ mark, class, label string }{
-	"added":     {"A", "text-green", "Added"},
-	"deleted":   {"D", "text-red", "Deleted"},
-	"modified":  {"M", "text-yellow", "Modified"},
-	"renamed":   {"R", "text-azure", "Renamed"},
-	"untracked": {"U", "text-cyan", "Untracked"},
-}
-
-func (f AssistantChangedFile) kind() string {
-	switch f.Status {
-	case "A", "C":
-		return "added"
-	case "D":
-		return "deleted"
-	case "R":
-		return "renamed"
-	case "?":
-		return "untracked"
-	}
-	return "modified"
-}
-
-// Mark is the letter the editor marks the file with, MarkClass its colour and
-// MarkLabel what it says.
-func (f AssistantChangedFile) Mark() string      { return changedMarks[f.kind()].mark }
-func (f AssistantChangedFile) MarkClass() string { return changedMarks[f.kind()].class }
-func (f AssistantChangedFile) MarkLabel() string { return changedMarks[f.kind()].label }
-
-// Name is the file's own name, Dir the folder it stands in, empty at the root.
-func (f AssistantChangedFile) Name() string {
-	return f.Path[strings.LastIndex(f.Path, "/")+1:]
-}
-
-func (f AssistantChangedFile) Dir() string {
-	if i := strings.LastIndex(f.Path, "/"); i >= 0 {
-		return f.Path[:i]
-	}
-	return ""
-}
-
-// Renamed says the file came from another path.
-func (f AssistantChangedFile) Renamed() bool {
-	return f.From != "" && f.From != f.Path
-}
-
-// Fold names the fold of the file's diff, the same over a refresh of the
-// list and apart from the same file's in the other list.
-func (f AssistantChangedFile) Fold() string {
-	return "assistant-diff-" + f.List + "-" + asideKey(f.Owner, f.Path)
-}
-
-// DiffNote is the line the file shows in place of its diff where its row
-// already tells, empty where the diff route reads the file.
-func (f AssistantChangedFile) DiffNote() string {
-	switch {
-	case f.Binary:
-		return DiffNoteBinary
-	case f.kind() == "deleted":
-		return DiffNoteDeleted
-	}
-	return ""
-}
-
 // AssistantCommit is one commit since the base: its short hash, subject,
-// author and when it was made.
+// author and when it was made. URL opens the editor's compare of the commit
+// with its parent, empty for a root commit and where the reader may not go
+// there.
 type AssistantCommit struct {
 	Short   string
 	Subject string
 	Author  string
 	At      time.Time
+	URL     string
 }
 
 // When is the commit's time for the time element, empty where none is known.
