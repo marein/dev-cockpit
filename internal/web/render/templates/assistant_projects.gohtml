@@ -11,10 +11,14 @@
     <div class="card{{if .Needs}} border-danger{{end}}" data-assistant-project="{{.Name}}">
       {{template "assistant_project_head.gohtml" .}}
       {{if .Forge}}{{template "assistant_project_forge.gohtml" (dict "Name" .Name "Forge" .Forge)}}{{end}}
-      {{if or .ReviewLine .Git.Read .EditorURL}}
+      {{if or .ReviewLine .Git.Read .Git.Pending .EditorURL}}
       <div class="list-group list-group-flush border-top border-bottom-0">
         {{template "assistant_project_review_line.gohtml" .}}
-        {{if .Git.Read}}{{template "assistant_project_changes_line.gohtml" .}}{{end}}
+        {{if .Git.Read}}{{template "assistant_project_changes_line.gohtml" .}}{{else if .Git.Pending}}
+        <button type="button" class="list-group-item list-group-item-action d-flex align-items-center gap-2 px-3 py-2 small" data-assistant-project-changes-pending data-assistant-project-open="{{.Name}}" data-assistant-project-section="changes">
+          <i class="ti ti-file-diff text-secondary flex-shrink-0" aria-hidden="true"></i><span class="text-truncate min-w-0 text-start">Changes</span><i class="ti ti-chevron-right text-secondary ms-auto flex-shrink-0" aria-hidden="true"></i>
+        </button>
+        {{end}}
         {{template "assistant_project_editor_line.gohtml" .}}
       </div>
       {{end}}
@@ -69,6 +73,7 @@
 {{define "assistant_project_git.gohtml"}}
 <div class="d-flex align-items-center gap-1 text-secondary small font-monospace" data-assistant-project-git>
   {{- if not .Repo}}<span class="text-truncate" data-assistant-project-norepo>no git repository</span>
+  {{- else if .Pending}}<span class="text-truncate" data-assistant-project-pending>reading git…</span>
   {{- else if not .Read}}<span class="text-truncate" data-assistant-project-unread>git did not answer</span>
   {{- else}}
   <i class="ti {{if .Detached}}ti-git-commit{{else}}ti-git-branch{{end}} flex-shrink-0" aria-hidden="true"></i>

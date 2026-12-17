@@ -23,7 +23,9 @@ const { randomUUID } = require("crypto");
 // fold that are gone fall back to the cards and the plain tab without a
 // toast, and the next write drops them. A pull of a list,
 // a pull of the open project and a surface swapped in keep the place on the
-// screen and in the store. The phone's sheet comes back the same way. A place
+// screen and in the store. A held pull of the cards shows the aside at once,
+// Coders and Triggers with it, and git landing moves no card. The phone's
+// sheet comes back the same way. A place
 // leaves with its assistant: one deleted elsewhere goes on the next load of
 // the list column, one deleted in the editor's picker at once, a page without
 // the whole list (the projects page, a share page) removes none. A storage
@@ -302,6 +304,80 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       await sleep(300);
       assert((await stored(page, fx.a)).project === null, "Back left the project in the store");
       return `${REPO}/changes, diff drawn, view ${viewTop}, cards ${listTop}`;
+    });
+
+    await run("a held pull of the cards shows the aside at once, Coders and Triggers with it, git moves no card", async () => {
+      const LIST = new RegExp(`/assistants/projects\\?assistant=${fx.a}`);
+      const hold = () => {
+        const h = { pulls: 0, answer: () => {} };
+        const held = new Promise((resolve) => { h.answer = resolve; });
+        h.route = async (route) => {
+          h.pulls++;
+          await held;
+          await route.continue().catch(() => {});
+        };
+        return h;
+      };
+      const now = () => page.evaluate((body) => {
+        const el = document.querySelector(body);
+        const top = el.getBoundingClientRect().top;
+        const cards = [...el.querySelectorAll("#assistant-projects [data-assistant-project]")];
+        const first = cards.find((c) => c.getBoundingClientRect().bottom > top);
+        const seen = (sel) => [...el.querySelectorAll(sel)].filter((n) => n.checkVisibility({ opacityProperty: true, visibilityProperty: true })).length;
+        return {
+          seen: el.checkVisibility({ opacityProperty: true, visibilityProperty: true }),
+          pending: el.querySelectorAll("#assistant-projects [data-assistant-project-pending]").length,
+          deferred: el.querySelector("#assistant-projects").hasAttribute("deferred"),
+          coders: seen("#assistant-coders [data-assistant-job]"),
+          triggers: seen("#assistant-triggers [data-assistant-trigger]"),
+          heights: cards.map((c) => `${c.dataset.assistantProject}:${Math.round(c.getBoundingClientRect().height)}`).join(),
+          first: first ? `${first.dataset.assistantProject}:${Math.round(first.getBoundingClientRect().top - top)}` : "",
+        };
+      }, BODY);
+      const kept = await stored(page, fx.a);
+      assert(kept.tab === "projects" && kept.scroll > 0 && !kept.project && kept.folds.includes(fx.cardFold), `the store does not hold the scrolled cards: ${JSON.stringify(kept)}`);
+      let h = hold();
+      let held;
+      await page.route(LIST, h.route);
+      try {
+        await open(page, fx.a);
+        held = { ...(await aside(page)), ...(await now()) };
+        assert(h.pulls >= 1 && held.pending && held.deferred, `the cards' pull was not held: ${JSON.stringify(held)}`);
+        assert(held.seen && held.tab === "projects" && Math.abs(held.top - kept.scroll) <= 2 && held.folds.includes(fx.cardFold), `the aside did not show its place before git: ${JSON.stringify(held)}`);
+        h.answer();
+        await page.waitForSelector(`#assistant-projects [data-assistant-project="${REPO}"] [data-assistant-project-branch]`, { timeout: 10000 });
+        await page.waitForFunction(() => !document.querySelector("#assistant-projects").hasAttribute("deferred"), null, { timeout: 5000 });
+      } finally {
+        h.answer();
+        await page.unroute(LIST, h.route);
+      }
+      const read = { ...(await aside(page)), ...(await now()) };
+      assert(!read.pending && Math.abs(read.top - held.top) <= 1 && read.first === held.first && read.heights === held.heights,
+        `git moved the cards: ${JSON.stringify({ held: [held.top, held.first, held.heights], read: [read.top, read.first, read.heights] })}`);
+
+      h = hold();
+      await page.route(LIST, h.route);
+      let tabs;
+      try {
+        await open(page, fx.a);
+        await tab(page, "coders");
+        const coders = await now();
+        const fold = await page.evaluate((id) => document.getElementById(id)?.checkVisibility({ opacityProperty: true }), fx.jobFold);
+        await tab(page, "triggers");
+        const triggers = await now();
+        tabs = { coders: coders.coders, triggers: triggers.triggers };
+        assert(h.pulls >= 1 && triggers.deferred && triggers.pending, `the cards' pull was not held: ${JSON.stringify(triggers)}`);
+        assert(coders.seen && coders.coders >= 6 && fold, `Coders did not show before git: ${JSON.stringify({ coders, fold })}`);
+        assert(triggers.seen && triggers.triggers >= 3, `Triggers did not show before git: ${JSON.stringify(triggers)}`);
+      } finally {
+        h.answer();
+        await page.unroute(LIST, h.route);
+      }
+      await tab(page, "projects");
+      await page.waitForSelector(`#assistant-projects [data-assistant-project="${REPO}"] [data-assistant-project-branch]`, { timeout: 10000 });
+      const all = await frames(page);
+      const shownAt = all.find((f) => f.shown).t - all[0].t;
+      return `shown at ${held.top} before git, ${read.first} and heights kept when git landed, ${tabs.coders} coders and ${tabs.triggers} triggers meanwhile, shown after ${shownAt}ms`;
     });
 
     await run("a project open behind Coders keeps the scroll of Coders over a reload", async () => {

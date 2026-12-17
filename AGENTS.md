@@ -407,7 +407,7 @@ templates plus ES modules.
   templates), one follow of a conversation's end with its jump to end button
   (`@dc/chat-follow` over `chat_end.gohtml`), one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -466,6 +466,19 @@ templates plus ES modules.
   stands it asks `missedServerEvent(type)` and pulls once. A ping arrives
   every 15s, the client reconnects after 45s of silence. A pull that
   answers after the page moved on is dropped.
+- **Priority and Secondary Regions**: A page answers with its priority
+  content alone, what the page is for (the conversation, the file, the
+  form), and never waits for the rest. A region is secondary when the
+  page's task goes on without it and it costs more than the priority
+  content (git, a forge). The page renders it as a placeholder carrying
+  `deferred` and the address of its fragment, with what it can show
+  cheaply (cards without git). The fragment route renders the full region
+  and is the one the region refreshes from on its signals. Its element
+  hands its pull to `deferred` of `@dc/deferred` when it connects, which
+  pulls every region of a page side by side once the page stands, covers
+  the signals it missed and takes `deferred` off after the first pull. A
+  placeholder takes the room of what it stands for, so its pull moves
+  nothing on the screen. Nothing waits for that pull.
 - **Pointer and Touch**: Decide by input capability (`pointer: fine`,
   `any-pointer`), not by width. Autofocus only on a fine pointer. Keyboard
   opened menus mark their first row, pointer opened menus mark nothing.

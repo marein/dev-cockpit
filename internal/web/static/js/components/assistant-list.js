@@ -1,3 +1,4 @@
+import { deferred } from "@dc/deferred";
 import { flash, isModEnter, syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { getText, postForm, postJSON, ensureOk } from "@dc/http";
@@ -45,6 +46,7 @@ class AssistantList extends HTMLElement {
     const follows = (this.getAttribute("follow") || "").split(" ").filter(Boolean);
     for (const type of follows) onServerEvent(type, () => void this.refresh(), { signal: this.ac.signal });
     if (follows.some(missedServerEvent)) void this.refresh();
+    this.deferring = deferred(this, () => this.refresh());
     this.addEventListener("submit", (event) => void this.onAction(event), { signal: this.ac.signal });
     this.addEventListener("click", (event) => {
       const older = event.target.closest("[data-assistant-older]");
@@ -194,7 +196,7 @@ class AssistantList extends HTMLElement {
     document.addEventListener("dc:aside-fold", () => back(true), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
     if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
-      void this.refresh();
+      if (!this.deferring) void this.refresh();
       void this.refreshView();
     }
     void this.renewWatch();
