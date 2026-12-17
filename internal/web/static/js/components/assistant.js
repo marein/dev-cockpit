@@ -13,6 +13,7 @@ import { compactConversation, compactReady, setContext, syncCompact } from "@dc/
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
 import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile, watchTray } from "@dc/assistant-attach";
+import { watchPictures } from "@dc/image-viewer";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
@@ -69,6 +70,7 @@ class Assistant extends HTMLElement {
     this.pasteChars = Number(this.getAttribute("paste-file-chars")) || 0;
     this.log = this.querySelector("[data-assistant-log]");
     resolveHostlessLinks(this.log);
+    watchPictures(this.log, { signal });
     this.form = this.querySelector("[data-assistant-form]");
     this.footer = this.querySelector("[data-assistant-footer]");
     this.input = this.querySelector("[data-assistant-input]");

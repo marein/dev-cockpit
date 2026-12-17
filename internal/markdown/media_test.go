@@ -28,6 +28,27 @@ func TestMediaImageCarriesItsSize(t *testing.T) {
 	}
 }
 
+// A picture an answer shows stands in a link to its file, the one a keyboard
+// reaches and the chat's viewer opens from. A picture the answer already put
+// in a link keeps that link alone.
+func TestMediaImageStandsInALinkToItsFile(t *testing.T) {
+	resolve := sizedResolver(Media{URL: "/media/shot.png", Kind: "image"})
+	html, _, err := RenderGFMWithMediaAround("![the board](shot.png)\n", resolve, -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(html, `<a href="/media/shot.png" target="_blank" rel="noopener"><img src="/media/shot.png" alt="the board" class="dc-assistant-media"></a>`) {
+		t.Fatalf("the picture stands in no link to its file: %q", html)
+	}
+	linked, _, err := RenderGFMWithMediaAround("[![the board](shot.png)](https://example.com/board)\n", resolve, -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.Count(linked, "<a ") != 1 || !strings.Contains(linked, `href="https://example.com/board"`) || !strings.Contains(linked, `src="/media/shot.png"`) {
+		t.Fatalf("a linked picture lost its own link or got a second one: %q", linked)
+	}
+}
+
 // The same for the other way an answer points at a picture, a link the
 // resolver claims: that one this package renders itself.
 func TestMediaLinkToAnImageCarriesItsSize(t *testing.T) {

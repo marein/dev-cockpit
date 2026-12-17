@@ -1160,6 +1160,86 @@ pre.dc-picked-text { max-height: 20rem; overflow: auto; }
   width: 100%;
   max-width: 24rem;
 }
+img.dc-assistant-media { cursor: zoom-in; }
+.dc-image-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: var(--dc-safe-top, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+  border: 0;
+  color: var(--tblr-body-color);
+  background: color-mix(in srgb, var(--tblr-body-bg) calc(var(--dc-viewer-fade, 1) * 96%), transparent);
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.dc-image-viewer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.dc-image-viewer::backdrop { background: transparent; }
+.dc-image-viewer:focus { outline: 0; }
+.dc-image-viewer-bar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem;
+}
+.dc-image-viewer-top { justify-content: space-between; }
+.dc-image-viewer-foot { justify-content: center; }
+.dc-image-viewer-info {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  padding-left: 0.5rem;
+}
+.dc-image-viewer-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: none;
+}
+.dc-image-viewer-zoomed .dc-image-viewer-stage { cursor: grab; }
+.dc-image-viewer-zoomed .dc-image-viewer-stage:active { cursor: grabbing; }
+.dc-image-viewer-picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  max-height: none;
+  transform-origin: 0 0;
+  will-change: transform;
+  cursor: zoom-in;
+}
+.dc-image-viewer-zoomed .dc-image-viewer-picture { cursor: inherit; }
+.dc-image-viewer-waiting .dc-image-viewer-picture { visibility: hidden; }
+.dc-image-viewer-glide .dc-image-viewer-picture { transition: transform 0.2s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .dc-image-viewer-glide .dc-image-viewer-picture { transition: none; }
+}
+.dc-image-viewer-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  margin: -1rem 0 0 -1rem;
+}
+.dc-image-viewer-step {
+  position: absolute;
+  top: 50%;
+  z-index: 1;
+  transform: translateY(-50%);
+}
+.dc-image-viewer-prev { left: calc(env(safe-area-inset-left, 0px) + 0.5rem); }
+.dc-image-viewer-next { right: calc(env(safe-area-inset-right, 0px) + 0.5rem); }
 .dc-context-ring {
   position: absolute;
   top: 1px;

@@ -144,6 +144,12 @@ func TestMediaAddressServesItsOwnAssistantsWorkspace(t *testing.T) {
 	s := &Server{assistants: conversations, workspace: workspace}
 	r := gin.New()
 	r.GET("/assistants/:id/media/*path", s.handleAssistantMedia)
+	r.HEAD("/assistants/:id/media/*path", s.handleAssistantMedia)
+	head := httptest.NewRecorder()
+	r.ServeHTTP(head, httptest.NewRequest(http.MethodHead, "/assistants/"+mine+"/media/"+assistant.FilesDirName+"/mine.txt", nil))
+	if head.Code != http.StatusOK || head.Header().Get("Content-Length") != "4" || head.Body.Len() != 0 {
+		t.Fatalf("a HEAD answers %d with length %q and body %q", head.Code, head.Header().Get("Content-Length"), head.Body.String())
+	}
 	get := func(id, rel string) int {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assistants/"+id+"/media/"+rel, nil))

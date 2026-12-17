@@ -28,6 +28,7 @@ import (
 type sharedAssistant struct {
 	*sharingSession
 	guest     func(string) *httptest.ResponseRecorder
+	head      func(string) *httptest.ResponseRecorder
 	id, other string
 	missing   string
 }
@@ -85,12 +86,15 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	r.SetHTMLTemplate(render.HTMLTemplate(s.assets.assetPath, "test", "test", s.plugins, nil))
 	r.NoRoute(s.handleNotFound)
 	s.registerShareRoutes(r)
-	guest := func(target string) *httptest.ResponseRecorder {
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
-		return rec
+	serve := func(method string) func(string) *httptest.ResponseRecorder {
+		return func(target string) *httptest.ResponseRecorder {
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+			return rec
+		}
 	}
-	return &sharedAssistant{sharingSession: ss, guest: guest, id: inst.ID, other: other.ID, missing: guest("/no/such/address").Body.String()}
+	guest := serve(http.MethodGet)
+	return &sharedAssistant{sharingSession: ss, guest: guest, head: serve(http.MethodHead), id: inst.ID, other: other.ID, missing: guest("/no/such/address").Body.String()}
 }
 
 // link makes a link in Settings › Sharing and answers its address.
@@ -234,6 +238,12 @@ func TestAGuestReadsOnlyTheFilesTheMessagesLink(t *testing.T) {
 	}
 	for _, rel := range []string{"assistant-files/secret.txt", "CLAUDE.md", "../transcript.json", "assistant-files/../../transcript.json", "user-upload/x.png"} {
 		sa.notFound(t, rel, base+rel)
+	}
+	if rec := sa.head(base + "assistant-files/proof.txt"); rec.Code != http.StatusOK || rec.Header().Get("Content-Length") != "5" || rec.Body.Len() != 0 {
+		t.Fatalf("a HEAD of the linked file = %d %q %q", rec.Code, rec.Header().Get("Content-Length"), rec.Body.String())
+	}
+	if rec := sa.head(base + "assistant-files/secret.txt"); rec.Code != http.StatusNotFound {
+		t.Fatalf("a HEAD of a file no message links = %d", rec.Code)
 	}
 	inst, err := sa.s.assistants.Get(sa.id)
 	if err != nil {

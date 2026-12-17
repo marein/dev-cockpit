@@ -220,6 +220,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST("/assistants/:id/stt", s.handleAssistantSTT)
 	auth.GET("/assistants/:id/messages/:messageId/audio", s.handleAssistantMessageAudio)
 	auth.GET("/assistants/:id/media/*path", s.handleAssistantMedia)
+	auth.HEAD("/assistants/:id/media/*path", s.handleAssistantMedia)
 	// The @ of a message box: the projects as rows, then one project's files
 	// out of the quick open index, each with the text that names it.
 	auth.GET("/mention/projects", s.handleMentionProjects)

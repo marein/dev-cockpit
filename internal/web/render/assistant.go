@@ -43,6 +43,7 @@ type AssistantAttachmentView struct {
 	Name     string
 	URL      string
 	Media    string
+	Size     int64
 	SizeText string
 	// Width and Height are the size a picture or a clip is shown at, zero when
 	// it could not be read. They render as the element's attributes, so its

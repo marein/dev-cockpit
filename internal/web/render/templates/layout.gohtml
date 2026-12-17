@@ -59,6 +59,7 @@
       "@dc/assistant-attach": "{{asset "/js/dc/assistant-attach.js"}}",
       "@dc/paste-file": "{{asset "/js/dc/paste-file.js"}}",
       "@dc/picture": "{{asset "/js/dc/picture.js"}}",
+      "@dc/image-viewer": "{{asset "/js/dc/image-viewer.js"}}",
       "@dc/picture-marks": "{{asset "/js/dc/picture-marks.js"}}",
       "@dc/picture-crop": "{{asset "/js/dc/picture-crop.js"}}",
       "@dc/assistant-project-threads": "{{asset "/js/dc/assistant-project-threads.js"}}",
@@ -372,6 +373,7 @@
   </dc-form-modal>
   {{template "image_editor.gohtml"}}
   {{end}}
+  {{if or .User .Access.Guest}}{{template "image_viewer.gohtml"}}{{end}}
 </body>
 </html>{{end}}
 

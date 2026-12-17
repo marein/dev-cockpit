@@ -1,0 +1,26 @@
+{{define "image_viewer.gohtml"}}
+<dialog class="dc-image-viewer" tabindex="-1" aria-label="Picture viewer" data-image-viewer>
+  <div class="dc-image-viewer-bar dc-image-viewer-top">
+    <div class="dc-image-viewer-info small" aria-live="polite">
+      <span class="text-truncate fw-medium" data-viewer-name></span>
+      <span class="text-secondary flex-shrink-0" data-viewer-size></span>
+      <span class="text-secondary flex-shrink-0" data-viewer-count></span>
+    </div>
+    <button type="button" class="btn btn-icon" aria-label="Close" title="Close" data-viewer-close><i class="ti ti-x" aria-hidden="true"></i></button>
+  </div>
+  <div class="dc-image-viewer-stage" data-viewer-stage>
+    <img class="dc-image-viewer-picture" alt="" draggable="false" data-viewer-picture>
+    <div class="spinner-border text-secondary dc-image-viewer-loading" role="status" aria-label="Loading the picture" data-viewer-loading hidden></div>
+  </div>
+  <button type="button" class="btn btn-icon dc-image-viewer-step dc-image-viewer-prev" aria-label="Previous picture" title="Previous" data-viewer-prev><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+  <button type="button" class="btn btn-icon dc-image-viewer-step dc-image-viewer-next" aria-label="Next picture" title="Next" data-viewer-next><i class="ti ti-chevron-right" aria-hidden="true"></i></button>
+  <div class="dc-image-viewer-bar dc-image-viewer-foot">
+    <div class="btn-group" role="group" aria-label="Zoom">
+      <button type="button" class="btn btn-icon" aria-label="Zoom out" title="Zoom out" data-viewer-zoom-out><i class="ti ti-zoom-out" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-icon" aria-label="Fit to the screen" title="Fit" data-viewer-fit><i class="ti ti-zoom-reset" aria-hidden="true"></i></button>
+      <button type="button" class="btn btn-icon" aria-label="Zoom in" title="Zoom in" data-viewer-zoom-in><i class="ti ti-zoom-in" aria-hidden="true"></i></button>
+    </div>
+    <a class="btn btn-icon" download aria-label="Download the original file" title="Download" data-viewer-download><i class="ti ti-download" aria-hidden="true"></i></a>
+  </div>
+</dialog>
+{{end}}

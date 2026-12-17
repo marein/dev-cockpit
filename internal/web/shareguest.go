@@ -312,7 +312,7 @@ var (
 // guestMayRead answers whether a guest route may mirror an owner's route.
 func guestMayRead(method, path string) bool {
 	return !neverForGuest(path) ||
-		(method == http.MethodGet && slices.Contains(guestAssistantReads, path)) ||
+		((method == http.MethodGet || method == http.MethodHead) && slices.Contains(guestAssistantReads, path)) ||
 		(method == http.MethodPost && slices.Contains(guestAssistantPolls, path))
 }
 
@@ -416,6 +416,7 @@ func (s *Server) registerShareRoutes(r *gin.Engine) {
 	g.read(http.MethodGet, "/assistants/:id/messages", s.guestAssistant, s.handleShareAssistantEarlier)
 	g.read(http.MethodGet, "/assistants/:id/stream", s.guestAssistant, s.handleShareAssistantStream)
 	g.read(http.MethodGet, "/assistants/:id/media/*path", s.guestAssistant, s.handleShareAssistantMedia)
+	g.read(http.MethodHead, "/assistants/:id/media/*path", s.guestAssistant, s.handleShareAssistantMedia)
 
 	shell := s.guestTerminal("shell")
 	g.read(http.MethodGet, "/shells/:id", shell, s.handleShellAttach)

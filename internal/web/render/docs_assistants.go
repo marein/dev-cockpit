@@ -53,6 +53,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `A paste into the message box longer than Settings &rarr; General sets, 7500 characters by default, lands in the tray as a file named <code>pasted-text-</code> with date and time. So does one that would push the message over its limit. The box stays as it was. Switched off, a paste stays text.`,
 			},
 			{
+				Title:    "View a picture",
+				Tag:      "Files",
+				TagClass: "bg-blue-lt",
+				Desc:     `Tap or click a picture in the thread to open it full screen. Two fingers or the mouse wheel zoom, a double tap or double click zooms in and back, and a zoomed picture pans with a drag. The buttons <i class="ti ti-zoom-out align-text-bottom" aria-hidden="true"></i> <i class="ti ti-zoom-reset align-text-bottom" aria-hidden="true"></i> <i class="ti ti-zoom-in align-text-bottom" aria-hidden="true"></i> zoom out, fit and zoom in, also <kbd>-</kbd>, <kbd>0</kbd> and <kbd>+</kbd>. Swipe sideways, use the arrows or <kbd>&larr;</kbd> and <kbd>&rarr;</kbd> for the other pictures of the thread. The download button <i class="ti ti-download align-text-bottom" aria-hidden="true"></i> saves the original file. Close <i class="ti ti-x align-text-bottom" aria-hidden="true"></i>, <kbd>Esc</kbd>, a swipe down or a click beside the picture closes it. <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> plus click opens the file in a new tab.`,
+			},
+			{
 				Title:    "Point at a file",
 				Tag:      "Mention",
 				TagClass: "bg-blue-lt",

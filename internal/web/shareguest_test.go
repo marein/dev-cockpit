@@ -70,7 +70,7 @@ func TestGuestRoutesNeverReachWhatNoLinkMay(t *testing.T) {
 		if guestOnly[path] {
 			continue
 		}
-		if route.Method != http.MethodGet && !strings.HasSuffix(path, "/watch") && !strings.HasSuffix(path, "/preview") &&
+		if route.Method != http.MethodGet && route.Method != http.MethodHead && !strings.HasSuffix(path, "/watch") && !strings.HasSuffix(path, "/preview") &&
 			!strings.HasSuffix(path, "/headings") && !strings.HasSuffix(path, "/file-links") && !strings.Contains(path, "/lsp/") {
 			t.Fatalf("%s %s is a POST that is no read", route.Method, route.Path)
 		}

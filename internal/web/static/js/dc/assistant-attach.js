@@ -49,6 +49,7 @@ export function renderAttachment(file) {
     link.target = "_blank";
     link.rel = "noopener";
     link.setAttribute("data-assistant-file", file.name);
+    if (file.size) link.dataset.size = file.size;
     const image = document.createElement("img");
     image.src = file.url;
     image.alt = file.name;

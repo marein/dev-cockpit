@@ -106,9 +106,11 @@ func (n *mediaNode) Dump(source []byte, level int) {
 	ast.DumpHelper(n, source, level, map[string]string{"url": n.media.URL, "kind": n.media.Kind}, nil)
 }
 
-// mediaTransformer rewrites the claimed destinations. A still image only needs
-// its destination and its size set, goldmark's own image renderer then does
-// the right thing; the other kinds are replaced by a media node.
+// mediaTransformer rewrites the claimed destinations. Every claimed picture
+// becomes a media node, which wraps it in a link to the file: the link is what
+// a keyboard reaches and what the chat's picture viewer opens from. A picture
+// already inside a link of the answer keeps that link and only gets its
+// destination and its size, a link inside a link is no valid HTML.
 type mediaTransformer struct{ resolve MediaResolver }
 
 func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
@@ -140,14 +142,18 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 		}
 		if media.Kind == "image" {
 			if image, isImage := n.(*ast.Image); isImage {
-				image.Destination = []byte(media.URL)
-				image.SetAttributeString("class", mediaClass)
-				setSize(image, media)
-				if media.Lazy {
-					image.SetAttributeString("loading", "lazy")
-					image.SetAttributeString("decoding", "async")
+				if _, linked := n.Parent().(*ast.Link); linked {
+					image.Destination = []byte(media.URL)
+					image.SetAttributeString("class", mediaClass)
+					setSize(image, media)
+					if media.Lazy {
+						image.SetAttributeString("loading", "lazy")
+						image.SetAttributeString("decoding", "async")
+					}
+					return ast.WalkContinue, nil
 				}
-				return ast.WalkContinue, nil
+				pending = append(pending, replacement{parent: n.Parent(), node: n, with: &mediaNode{media: media, label: label}})
+				return ast.WalkSkipChildren, nil
 			}
 		}
 		if label == "" {
@@ -219,7 +225,7 @@ func (r *mediaRenderer) render(w util.BufWriter, _ []byte, node ast.Node, enteri
 	}
 	switch n.media.Kind {
 	case "image":
-		fmt.Fprintf(w, `<a href="%s" target="_blank" rel="noopener"><img src="%s" alt="%s" class="%s"%s%s></a>`, url, url, label, mediaClass, loading, sizeAttributes(n.media))
+		fmt.Fprintf(w, `<a href="%s" target="_blank" rel="noopener"><img src="%s" alt="%s" class="%s"%s%s></a>`, url, url, label, mediaClass, sizeAttributes(n.media), loading)
 	case "video":
 		fmt.Fprintf(w, `<video src="%s" class="%s"%s controls playsinline preload="%s"></video>`, url, mediaClass, sizeAttributes(n.media), preload)
 	case "audio":
