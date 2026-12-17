@@ -1,0 +1,27 @@
+.pswp {
+  --pswp-bg: var(--tblr-body-bg);
+  --pswp-placeholder-bg: var(--tblr-bg-surface-secondary);
+  --pswp-icon-color: var(--tblr-body-color);
+  --pswp-icon-color-secondary: var(--tblr-body-bg);
+  --pswp-icon-stroke-color: var(--tblr-body-bg);
+  --pswp-error-text-color: var(--tblr-body-color);
+}
+.pswp__top-bar {
+  height: calc(60px + var(--dc-safe-top, env(safe-area-inset-top, 0px)));
+  padding: var(--dc-safe-top, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
+  background: color-mix(in srgb, var(--tblr-body-bg) 80%, transparent);
+}
+.pswp__img { box-shadow: 0 0 0 1px var(--tblr-border-color); }
+.pswp__counter { white-space: nowrap; }
+.pswp__name {
+  min-width: 0;
+  margin-top: 15px;
+  margin-inline-start: 20px;
+  font-size: 14px;
+  line-height: 30px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--pswp-icon-color);
+  text-shadow: 1px 1px 3px var(--pswp-icon-color-secondary);
+}

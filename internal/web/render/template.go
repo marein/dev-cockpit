@@ -11,6 +11,7 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/clirun"
 	"github.com/marein/dev-cockpit/internal/hostinfo"
+	"github.com/marein/dev-cockpit/internal/markdown"
 	"github.com/marein/dev-cockpit/internal/pluginhost"
 )
 
@@ -53,6 +54,7 @@ func HTMLTemplate(assetPath func(string) string, version, assetBuild string, plu
 			}
 			return rename(coder)
 		},
+		"clipView":       func() template.HTML { return template.HTML(markdown.ClipViewControl) },
 		"join":           strings.Join,
 		"shellWord":      clirun.ShellWord,
 		"visible":        VisibleLine,

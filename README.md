@@ -90,7 +90,8 @@ Each area of the cockpit is described below.
     where configured.
   * **Media**: Attach pictures and files, draw and write on a picture or crop it before you send it, paste
     a long text as a file, speak by holding the microphone to send or insert the transcript, and have
-    answers read aloud. Speech runs locally in Docker.
+    answers read aloud. Speech runs locally in Docker. A picture or a clip in the thread opens in a
+    viewer that zooms pictures, plays clips and swipes through both.
   * **Models**: The model is set per assistant for chat, checks and triggers.
 </details>
 

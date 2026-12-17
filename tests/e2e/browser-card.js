@@ -7,8 +7,10 @@ const { assert, BASE, sleep } = L;
 // thread (chat_picked.gohtml, internal/assistant picked.go). The message and
 // card are built by @dc/browser-context in the cockpit's page from a pick on
 // localhost:PAGE_PORT/card, where no page runs, and sent with a token of the
-// runner's own. Instance with tests/e2e/fakes first on PATH and a scratch
-// HOME, so the assistant is the fake.
+// runner's own. The drawing links its own file, the way every picture of a
+// thread opens in the viewer, and nothing else in the card links. Instance
+// with tests/e2e/fakes first on PATH and a scratch HOME, so the assistant is
+// the fake.
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const PAGE_PORT = Number(process.env.PAGE_PORT || 3304);
@@ -172,7 +174,7 @@ function card(page, root = "") {
       chips: [...el.querySelectorAll("[data-picked-chip]")].map((chip) => ({ kind: chip.dataset.pickedChip, text: chip.textContent.trim(), seen: seen(chip) })),
       sections: [...el.querySelectorAll("[data-picked-section]")].map((s) => ({ kind: s.dataset.pickedSection, text: s.textContent.replace(/\s+/g, " "), lines: [...s.querySelectorAll("[data-picked-line]")].map((l) => l.dataset.pickedLine) })),
       pictures: [...el.querySelectorAll("img")].map((img) => ({ src: img.getAttribute("src"), width: img.naturalWidth, seen: seen(img) })),
-      links: el.querySelectorAll("a, [href]").length,
+      links: [...el.querySelectorAll("a, [href]")].filter((a) => a.getAttribute("href") !== a.querySelector(":scope > img")?.getAttribute("src")).length,
       luma: (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255,
       wide,
       bubbleRight: bubble.getBoundingClientRect().right,
@@ -308,7 +310,7 @@ async function desktop({ page, run, fx, engine }) {
     const chat = fx.chat;
     await tapHead(chat);
     const seen = await waitCard(chat, (c) => c.open, "the card did not unfold");
-    assert(seen.links === 0 && seen.pictures.length === 1, `the card holds ${seen.links} links and ${seen.pictures.length} pictures`);
+    assert(seen.links === 0 && seen.pictures.length === 1, `the card holds ${seen.links} links besides the picture's own and ${seen.pictures.length} pictures`);
     assert(seen.sections[0].text.includes('<img src=/card-pwned onerror="window.__pwned=1">') && seen.sections[0].text.includes("[a link](http://evil.invalid/md)"), seen.sections[0].text.slice(0, 300));
     const pwned = await chat.evaluate(() => window.__pwned);
     const strays = fx.chatRequests.filter((u) => /card-pwned|evil\.invalid/.test(u) || u.includes(`:${PAGE_PORT}`));
@@ -386,7 +388,7 @@ async function desktop({ page, run, fx, engine }) {
       assert(folded.note.startsWith("The button") && folded.body === 0 && folded.chips.length === 3, JSON.stringify(folded));
       await guest.mouse.click(head.x + 60, head.y + 14);
       await guest.waitForFunction((i) => { const b = [...document.querySelectorAll("dc-share-chat [data-picked]")][i].querySelector("[data-picked-body]"); return b.getBoundingClientRect().height > 100; }, first, { timeout: 5000 });
-      const open = await bubble.evaluate((n) => ({ img: n.querySelector("[data-picked] img")?.getAttribute("src") || "", loaded: n.querySelector("[data-picked] img")?.naturalWidth || 0, links: n.querySelectorAll("[data-picked] a").length, forms: n.querySelectorAll("[data-picked] form, [data-picked] input, [data-picked] textarea").length }));
+      const open = await bubble.evaluate((n) => ({ img: n.querySelector("[data-picked] img")?.getAttribute("src") || "", loaded: n.querySelector("[data-picked] img")?.naturalWidth || 0, links: [...n.querySelectorAll("[data-picked] a")].filter((a) => a.getAttribute("href") !== a.querySelector(":scope > img")?.getAttribute("src")).length, forms: n.querySelectorAll("[data-picked] form, [data-picked] input, [data-picked] textarea").length }));
       for (let i = 0; i < 30 && !open.loaded; i++) { await sleep(150); open.loaded = await bubble.evaluate((n) => n.querySelector("[data-picked] img")?.naturalWidth || 0); }
       assert(/^\/share\/[^/]+\/assistants\//.test(open.img) && open.loaded > 0 && open.links === 0 && open.forms === 0, JSON.stringify(open));
       const text = await guest.evaluate(async (i) => {

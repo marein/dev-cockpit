@@ -46,11 +46,11 @@
   <div class="dc-work-body dc-work-fill">
     <div class="dc-assistant-body">
       <div class="dc-assistant-main">
-        <div class="dc-assistant-scroll" data-share-scroll>
+        <dc-lightbox class="dc-assistant-scroll" data-share-scroll>
           {{template "chat_land.gohtml"}}
           <div data-share-thread>{{template "share_thread.gohtml" .}}</div>
           <div class="mt-3" data-share-ended hidden>{{template "notice.gohtml" (dict "Level" "info" "Message" "This conversation is no longer shared." "Class" "m-0")}}</div>
-        </div>
+        </dc-lightbox>
         {{template "chat_end.gohtml"}}
       </div>
       {{template "assistant_aside.gohtml" .}}

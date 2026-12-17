@@ -41,6 +41,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Drop files onto the assistant or paste them into the message box; the paperclip <i class="ti ti-paperclip align-text-bottom" aria-hidden="true"></i> does the same. In the thread a picture loads as it comes into view, a recording or a clip once you play it.`,
 			},
 			{
+				Title:    "View a picture or a clip",
+				Tag:      "Files",
+				TagClass: "bg-blue-lt",
+				Desc:     `Tap or click a picture in the thread to open it over the page in full size. View <i class="ti ti-arrows-maximize align-text-bottom" aria-hidden="true"></i> under a clip opens the clip there and plays it. The clip in the thread still plays on its own controls. Next and previous go through the pictures and clips the thread shows, top to bottom. A clip pauses when you move on or close the viewer. On a phone, pinch or double tap to zoom, drag to pan and swipe sideways to the next one. A swipe down closes the viewer, a tap on a picture or beside a clip too. A tap on a clip and its bar belong to its player. With a mouse, the wheel or a click zooms, a drag pans and the arrow keys go to the next or previous one. A click on a clip belongs to its player, <kbd>Space</kbd> plays and pauses it. <kbd>Esc</kbd>, the close button <i class="ti ti-x align-text-bottom" aria-hidden="true"></i> or a click beside the picture or clip closes it. Back closes it too and leaves the thread where it was. The file name stands at the top, the download button <i class="ti ti-download align-text-bottom" aria-hidden="true"></i> saves the original. <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> with a click on a picture opens the file in a new tab.`,
+			},
+			{
 				Title:    "Edit a picture",
 				Tag:      "Files",
 				TagClass: "bg-blue-lt",

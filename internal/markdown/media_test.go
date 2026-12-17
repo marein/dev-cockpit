@@ -113,3 +113,64 @@ func TestLazyMediaLoadsOnlyOnceNeeded(t *testing.T) {
 		}
 	}
 }
+
+// A picture an answer shows stands in a link to its own file, the way a
+// linked picture does, so every picture of a thread takes the focus and opens
+// the same way. One that already stands in a link keeps that link alone.
+func TestMediaImageLinksItsOwnFile(t *testing.T) {
+	picture := sizedResolver(Media{URL: "/media/shot.png", Kind: "image", Width: 640, Height: 400})
+	for _, c := range []struct {
+		src  string
+		want string
+	}{
+		{"![the board](shot.png)\n", `<a href="/media/shot.png" target="_blank" rel="noopener"><img src="/media/shot.png" alt="the board"`},
+		{"| a |\n| - |\n| ![the board](shot.png) |\n", `<td><a href="/media/shot.png" target="_blank" rel="noopener"><img src="/media/shot.png"`},
+		{"[the board](shot.png)\n", `<a href="/media/shot.png" target="_blank" rel="noopener"><img src="/media/shot.png" alt="the board"`},
+		{"[![the board](shot.png)](https://example.test/)\n", `<a href="https://example.test/" target="_blank" rel="noopener noreferrer"><img src="/media/shot.png"`},
+	} {
+		html, _, err := RenderGFMWithMediaAround(c.src, picture, -1)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		if !strings.Contains(html, c.want) || strings.Count(html, "<a ") != 1 {
+			t.Fatalf("want one link %s in %q", c.want, html)
+		}
+	}
+	foreign, _, err := RenderGFMWithMediaAround("![out there](https://example.test/a.png)\n", picture, -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.Contains(foreign, "<a ") {
+		t.Fatalf("a foreign image got a link: %q", foreign)
+	}
+}
+
+// A clip an answer shows has the control that opens it in the viewer right
+// after it, the same markup a clip attached to a message has. One in a link
+// elsewhere gets none, a button inside a link would follow the link.
+func TestMediaVideoHasItsViewControl(t *testing.T) {
+	clip := sizedResolver(Media{URL: "/media/shot.mp4", Kind: "video", Width: 640, Height: 360})
+	for _, src := range []string{"![the run](shot.mp4)\n", "- ![the run](shot.mp4)\n", "| a |\n| - |\n| ![the run](shot.mp4) |\n", "[the run](shot.mp4)\n"} {
+		html, _, err := RenderGFMWithMediaAround(src, clip, -1)
+		if err != nil {
+			t.Fatalf("render: %v", err)
+		}
+		if !strings.Contains(html, `preload="metadata"></video>`+ClipViewControl) || strings.Count(html, "data-lightbox-clip") != 1 {
+			t.Fatalf("want the clip followed by its control in %q", html)
+		}
+	}
+	linked, _, err := RenderGFMWithMediaAround("[![the run](shot.mp4)](https://example.test/)\n", clip, -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if !strings.Contains(linked, "<video ") || strings.Contains(linked, "data-lightbox-clip") {
+		t.Fatalf("a clip in a link got a control: %q", linked)
+	}
+	audio, _, err := RenderGFMWithMediaAround("![the tune](shot.mp3)\n", sizedResolver(Media{URL: "/media/shot.mp3", Kind: "audio"}), -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.Contains(audio, "data-lightbox-clip") {
+		t.Fatalf("a recording got a control: %q", audio)
+	}
+}

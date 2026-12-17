@@ -166,7 +166,11 @@ window.pe = {
     selectTarget: d => d.body
 };
 
-window.addEventListener('popstate', () => navigate(top.location.href, false));
+window.addEventListener('popstate', e => {
+    if (!window.dispatchEvent(new CustomEvent('pe:popstate', {detail: {state: e.state}, cancelable: true}))) return;
+
+    navigate(top.location.href, false);
+});
 document.addEventListener('click', e => {
     if (e.metaKey || e.altKey || e.shiftKey) return;
     const a = e.target.closest('a');

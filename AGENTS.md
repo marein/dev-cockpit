@@ -366,7 +366,9 @@ templates plus ES modules.
   holds the loading bar, the lazy element loader, `data-confirm`, a
   build check that reloads after a deploy and the global `dc:navigated`
   event. The head is never swapped, so head
-  values go stale in an open tab. `data-no-pe` opts out. A link marked
+  values go stale in an open tab. `data-no-pe` opts out. On back it
+  fires a cancelable `pe:popstate` before it loads the page again, the
+  picture viewer cancels it for its own history entry. A link marked
   `data-file-link` opens through `openFileLink` (`@dc/termlinks`) on
   every surface, `data-no-pe` included.
 - **Forms**: The POST path equals the GET path that renders the form
@@ -405,7 +407,7 @@ templates plus ES modules.
   templates), one follow of a conversation's end with its jump to end button
   (`@dc/chat-follow` over `chat_end.gohtml`), one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -435,11 +437,12 @@ templates plus ES modules.
 - **Assets**: Reference static files through the manifest,
   `{{ asset "/css/style.css" }}`, never by raw path
   (`internal/web/static_assets.go`). The import map in `layout.gohtml`
-  maps every `@dc/*` module, every component tag and the CodeMirror
-  packages to hashed URLs. The element loader imports an undefined tag
+  maps every `@dc/*` module, every component tag, the CodeMirror
+  packages and PhotoSwipe to hashed URLs. The element loader imports an undefined tag
   by its name, so add the tag there when adding a component. Never
   import by raw path. Third party code (Tabler 1.5.1, Bootstrap JS,
-  SweetAlert, CodeMirror, xterm) comes from jsDelivr, nothing is vendored.
+  SweetAlert, CodeMirror, xterm, PhotoSwipe) comes from jsDelivr, nothing
+  is vendored.
 - **Styling**: Tabler and Bootstrap utilities first, custom CSS only where
   they cannot do it. Colors go through `--tblr-*` variables, work in both
   themes and never use hardcoded palette values. `[hidden]` always wins
