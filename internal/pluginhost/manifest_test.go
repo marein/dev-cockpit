@@ -138,3 +138,11 @@ func TestAnExternalMountHoldsTheMarkup(t *testing.T) {
 		t.Fatal("a plugin that does not answer still shows its markup")
 	}
 }
+
+// An external plugin names the report slot in its manifest like any other.
+func TestTheManifestTakesTheReportSlot(t *testing.T) {
+	m, err := ParseManifest(strings.NewReader(strings.Replace(goodManifest, `"slot": "projects-actions"`, `"slot": "assistant-report"`, 1)))
+	if err != nil || len(m.Slots) != 1 || m.Slots[0].Slot != plugin.SlotAssistantReport || !SlotDefined(plugin.SlotAssistantReport) {
+		t.Fatalf("the report slot is refused: %v", err)
+	}
+}

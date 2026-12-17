@@ -3,15 +3,17 @@
   "id": "hello",
   "name": "Hello",
   "version": "1.0.0",
-  "description": "Notes and assistants on a page of its own and a button that creates a project, written in Python.",
+  "description": "Notes and assistants on a page of its own, a button that creates a project and a line under each job report, written in Python.",
   "run": "hello.py",
   "assets": "assets",
   "elements": [
     {"name": "button", "module": "button.js"},
-    {"name": "board", "module": "board.js"}
+    {"name": "board", "module": "board.js"},
+    {"name": "report", "module": "report.js"}
   ],
   "slots": [
-    {"slot": "projects-actions", "html": "slot.html"}
+    {"slot": "projects-actions", "html": "slot.html"},
+    {"slot": "assistant-report", "html": "report.html"}
   ],
   "page": {
     "title": "Hello notes",

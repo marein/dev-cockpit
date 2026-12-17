@@ -12,6 +12,7 @@ func pluginEvent(ev assistant.CockpitEvent) plugin.Event {
 	return plugin.Event{
 		Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time,
 		Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Branch: ev.Branch,
+		Assistant: ev.Owner, Message: ev.Message,
 	}
 }
 

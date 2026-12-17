@@ -352,7 +352,15 @@ The switches live in `<state-dir>/external-plugins.json` (`on`), beside those of
   compiled plugin's id. Elements are named `<id>-<name>`.
 * `run`: an executable file in the directory, started with the directory as working directory.
 * Paths are relative and stay inside the directory, symlinks included, else the plugin is broken.
-* `slots`: `projects-actions` and `projects-empty-actions`, a slot may appear more than once.
+* `slots`: `projects-actions`, `projects-empty-actions` and `assistant-report`, a slot may appear more than
+  once.
+* `assistant-report` renders under every report a job closed with, done, blocked or expired, in the owner's
+  assistant chat: on the first render, after a reload, live and in earlier messages loaded later, in the
+  editor's assistant tab too. Never on a shared link, and under no other message. The markup stands once per
+  report in a wrapper with escaped data attributes: `data-report-assistant` (the assistant's id),
+  `data-report-message` (the message's id, `message` of the job event), `data-report-terminal`,
+  `data-report-project` and `data-report-verdict` (`done`, `blocked` or `expired`). An element reads them with
+  `this.closest("[data-report-message]").dataset`. A plugin that is off or not running leaves nothing there.
 * `html`: a markup file of at most 64 KiB UTF-8, what a compiled plugin passes to `AddSlotHTML` and
   `Page.HTML`. Every `{{base}}` becomes `/plugins/<id>`, like `Routes.Path`:
   `<hello-board data-notes-url="{{base}}/notes">`. It is read when the plugin loads, again on restart, and
@@ -414,12 +422,21 @@ HTTP on `DEV_COCKPIT_SOCKET` with `Authorization: Bearer <DEV_COCKPIT_TOKEN>`, J
 * The JSON names are the Go fields of `plugin.Assistants`' inputs and outputs, and fields only get added. A
   field or query parameter these calls do not know answers `400`, so a plugin notices a cockpit older than
   the field.
-* `GET /v1/events`: server sent events of the sources in `events`, `job` (a steered job closed), `coder` (a
-  coder ended its turn or asks), `compose` (a compose run ended) and `forge` (the pipeline of a project's
-  checked out branch ended or a review comment came on its change request). One JSON object per `data:` line
-  with `source`, `kind`, `target`, `time`, `headline`, `body`, `project`, `branch`, `id` and `seq`, behind an
-  `id:` line with its `seq`, and a comment line every 15 seconds. `id` names the event and stays the same
-  however often it comes, `seq` is its place in the cockpit's outbox, one more for every event.
+* `GET /v1/events`: server sent events of the sources in `events`, `job` (an assistant steered a coder, or
+  its job closed), `coder` (a coder ended its turn or asks), `compose` (a compose run ended) and `forge` (the
+  pipeline of a project's checked out branch ended or a review comment came on its change request). One JSON
+  object per `data:` line with `source`, `kind`, `target`, `time`, `headline`, `body`, `project`, `branch`,
+  `assistant`, `message`, `id` and `seq`, behind an `id:` line with its `seq`, and a comment line every 15
+  seconds. `id` names the event and stays the same however often it comes, `seq` is its place in the
+  cockpit's outbox, one more for every event.
+* A `job` event names the assistant that steers the job in `assistant`, the terminal in `target` and the
+  project in `project`. The kind `steered` comes once per job when it starts. A coder steered again is a new
+  job with a `steered` of its own. No trigger fires on `steered`, and no thread, bell or prompt hears of it.
+  The kinds `done`, `blocked` and `expired` come when the job closes, with the id of the report its check
+  wrote into the assistant's thread in `message`, the `data-message-id` of that message in the chat. A
+  report written again after a restart keeps both ids. A job closed by a release before has no `message`.
+* `assistant` of a `compose` event is the assistant that started the run. `project` is a directory of that
+  name right in `projects_dir`, a worktree project too.
 * A stream begins at the newest event. One sent with `Last-Event-ID: <seq>` or `?after=<seq>` begins right
   after that event, the header before the query, and anything else answers `400`. At the newest event the
   stream sends an `id:` line without data with the `seq` it read up to, past events of other sources too,
