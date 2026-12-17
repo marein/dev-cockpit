@@ -158,7 +158,7 @@ class ShareChat extends HTMLElement {
   // a message so far back that it ends before the thread does says nothing of
   // the end, the next one asks for the window.
   apply(html) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
+    const doc = window.pe.parse(html);
     const fresh = doc.querySelector("[data-share-log]");
     if (!fresh) return;
     const head = doc.querySelector("[data-share-head-icon]");

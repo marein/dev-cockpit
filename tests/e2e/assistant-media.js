@@ -12,8 +12,11 @@ const zlib = require("zlib");
 // changed size when the metadata arrived and that each box has the shape of
 // the clip the browser decoded. On the desktop and on a phone, for a loaded
 // thread and for a clip just sent, whose box the page builds from the upload's
-// answer. A picture far up the thread, attached and pointed at by the answer,
-// loads only as it nears the screen (loading lazy), in the box of its size.
+// answer. A clip of a thread opened through pe.js, as a click opens it, is
+// made by the page's own document as pe.js parses it: Safari draws no
+// picture for a video another document made. A picture far up the thread,
+// attached and pointed at by the answer, loads only as it nears the screen
+// (loading lazy), in the box of its size.
 // A WebP and an SVG sized in points stand in their box while their bytes are
 // held and keep it once drawn. An SVG that names only its viewBox and one
 // that is no XML stand without a box, as every picture whose size nobody can
@@ -341,6 +344,17 @@ L.runFeature("assistant-media", async ({ engine, browser, page, run, bag }) => {
       }
     });
   }
+
+  await run("a clip of a thread opened through pe.js is made by the page's own document as pe.js parses it", async () => {
+    await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+    await page.evaluate(() => window.addEventListener("pe:navigate", (event) => event.detail.parsed.push((dom) => {
+      window.__made = [...dom.querySelectorAll("video")].map((v) => v.ownerDocument === document);
+    }), { once: true }));
+    await page.evaluate((href) => window.pe.navigate(href), `/assistants/${fx.id}`);
+    await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+    const made = await page.evaluate(() => window.__made);
+    assert(made?.length && made.every(Boolean), `clips pe.js parsed, true where the page made them: ${JSON.stringify(made)}`);
+  });
 
   for (const [form, options] of [["desktop", DESKTOP], ["phone", PHONE]]) {
     await run(`${form}: a picture far up the thread loads only as it nears the screen, in the box of its size`, async () => {

@@ -321,7 +321,7 @@ class Assistant extends HTMLElement {
     let next = null;
     try {
       const html = await getText(this.pullUrl(), { headers: { "X-DC-Pull": "1" } });
-      const doc = new DOMParser().parseFromString(html, "text/html");
+      const doc = window.pe.parse(html);
       const fresh = doc.querySelector("dc-assistant");
       if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id")) return;
       // A batch on its way lands first, so the swap carries it along.

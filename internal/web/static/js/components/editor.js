@@ -10717,9 +10717,9 @@ async function init(root) {
     // The elements load before the surface goes in, so it upgrades as it
     // connects and lands before its first paint: a surface that waits for its
     // module paints its thread at the top first.
-    const parsed = new DOMParser().parseFromString(html, "text/html");
+    const parsed = window.pe.parse(html);
     const fresh = parsed.querySelector("dc-assistant");
-    if (fresh) await window.app?.loadElements?.(parsed.body);
+    if (fresh) await window.app?.loadElements?.(parsed);
     a.loading = false;
     if (!fresh || !tabs.includes(tab)) return;
     a.box.replaceChildren(document.adoptNode(fresh));
