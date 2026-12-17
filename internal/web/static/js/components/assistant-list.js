@@ -191,6 +191,7 @@ class AssistantList extends HTMLElement {
     document.addEventListener("shown.bs.tab", () => back(true), { signal });
     this.sheet?.addEventListener("shown.bs.offcanvas", () => back(false), { signal });
     this.closest(".offcanvas-xl")?.addEventListener("shown.bs.offcanvas", () => back(true), { signal });
+    document.addEventListener("dc:aside-fold", () => back(true), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
     if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
       void this.refresh();

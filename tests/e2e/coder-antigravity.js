@@ -287,7 +287,13 @@ const AGY_HOME = process.env.AGY_HOME || "";
       assert(rows.includes("/settings/coders/antigravity/agents"), `the settings rows are ${rows}`);
     });
 
-    await run("stop keeps the conversation resumable with its title, resume brings it back without a model", async () => {
+    await run("stop keeps the conversation resumable with its title, resume keeps its last model", async () => {
+      await open(taskID);
+      await page.click("#terminal");
+      await typeLine(page, "/model gemini-fake-flash");
+      await shows(page, "MODEL gemini-fake-flash");
+      await typeLine(page, "after switch");
+      await shows(page, 'PROMPT "after switch"');
       fs.writeFileSync(path.join(dir, "keep.txt"), "x");
       const upload = await page.evaluate(async (id) => {
         const body = new FormData();
@@ -309,8 +315,9 @@ const AGY_HOME = process.env.AGY_HOME || "";
       await shows(page, `RESUMED ${taskID}`);
       await shows(page, "HISTORY");
       await shows(page, "TRUST session");
+      await shows(page, "MODEL gemini-fake-flash");
       const { rest } = await startArgs(page);
-      assert(JSON.stringify(rest) === JSON.stringify(["--dangerously-skip-permissions", `--conversation=${taskID}`]), `the resume carries ${JSON.stringify(rest)}`);
+      assert(JSON.stringify(rest) === JSON.stringify(["--dangerously-skip-permissions", `--conversation=${taskID}`, "--model=gemini-fake-flash"]), `the resume carries ${JSON.stringify(rest)}`);
       assert(!globalTrust().includes(dir), "a resume wrote the trust into settings.json");
     });
 

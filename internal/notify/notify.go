@@ -229,6 +229,9 @@ type Service struct {
 	// event hears a signal together with the raw hook name it arrived under
 	// and the inbox entry it came in, see SetEvent.
 	event func(targetID, kind, entry string)
+	// gate decides whether an inbox event lands now, waits for the next pass,
+	// or is dropped, see SetInboxGate.
+	gate func(coderID, targetID string, ev HookEvent, superseded bool) InboxAction
 
 	mu   sync.Mutex
 	subs map[chan Event]struct{}
@@ -260,6 +263,13 @@ func (s *Service) SetSignal(listen func(targetID string)) { s.signal = listen }
 // through here: what a hook means is the coder's rule, this service still
 // classifies nothing. Set it before the pollers start.
 func (s *Service) SetHook(listen func(targetID string, ev HookEvent)) { s.hook = listen }
+
+// SetInboxGate installs the callback that weighs an inbox event before it
+// lands. superseded is true when a newer file for the same target is already
+// in the inbox. Set it before the pollers start.
+func (s *Service) SetInboxGate(gate func(coderID, targetID string, ev HookEvent, superseded bool) InboxAction) {
+	s.gate = gate
+}
 
 // SetEvent installs a listener that hears every signal together with the hook
 // name it arrived under, "Stop" for a turn that ended and "Notification" for a

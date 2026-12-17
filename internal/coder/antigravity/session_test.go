@@ -27,6 +27,7 @@ const summariesSchema = "CREATE TABLE `conversation_summaries` (`conversation_id
 
 type summaryFixture struct {
 	id, title, preview, workspaces, parent, status string
+	pending                                        bool
 }
 
 func testRepository(t *testing.T) (*sessionRepository, string, string) {
@@ -62,8 +63,8 @@ func writeSummaries(t *testing.T, root string, rows ...summaryFixture) {
 		t.Fatal(err)
 	}
 	for _, row := range rows {
-		_, err := db.Exec("INSERT OR REPLACE INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, parent_conversation_id, last_user_input_time, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-			row.id, row.title, row.preview, time.Now(), row.workspaces, row.parent, time.Now(), row.status)
+		_, err := db.Exec("INSERT OR REPLACE INTO conversation_summaries (conversation_id, title, preview, last_modified_time, workspace_uris, parent_conversation_id, last_user_input_time, status, not_fully_idle) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			row.id, row.title, row.preview, time.Now(), row.workspaces, row.parent, time.Now(), row.status, row.pending)
 		if err != nil {
 			t.Fatal(err)
 		}

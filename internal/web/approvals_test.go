@@ -62,6 +62,8 @@ func TestTheApprovalsAreKinds(t *testing.T) {
 		approvalForgeChange:        "Change request approval",
 		approvalForgePublish:       "Review comment approval",
 		approvalForgeThread:        "Review thread approval",
+		approvalTagDelete:          "Tag delete approval",
+		approvalTagMerge:           "Tag merge approval",
 	}
 	for _, kind := range approvalKinds {
 		if want[kind.ID] != kind.Label {
@@ -71,7 +73,8 @@ func TestTheApprovalsAreKinds(t *testing.T) {
 	}
 	if len(want) != 0 || approvalKey(approvalComposeActions) != "assistant-approval-compose-actions" || approvalKey(approvalProjectDelete) != "assistant-approval-project-delete" ||
 		approvalKey(approvalCoderDelete) != "assistant-approval-coder-delete" || approvalKey(approvalAssistantDelete) != "assistant-approval-assistant-delete" ||
-		approvalKey(approvalForgeRetry) != "assistant-approval-forge-retry" || approvalKey(approvalForgeThread) != "assistant-approval-forge-thread" {
+		approvalKey(approvalForgeRetry) != "assistant-approval-forge-retry" || approvalKey(approvalForgeThread) != "assistant-approval-forge-thread" ||
+		approvalKey(approvalTagDelete) != "assistant-approval-tag-delete" || approvalKey(approvalTagMerge) != "assistant-approval-tag-merge" {
 		t.Fatalf("the kinds read %+v", approvalKinds)
 	}
 }

@@ -1,0 +1,1 @@
+{{if eq (len .Sources) 1}}Tag {{md (index .Sources 0)}} is{{else}}Tags {{range $i, $s := .Sources}}{{if $i}}, {{end}}{{md $s}}{{end}} are{{end}} merged into {{md .Into}} ({{.Color}}){{if .Projects}} on {{range $i, $p := .Projects}}{{if $i}}, {{end}}{{md $p}}{{end}}{{end}}.

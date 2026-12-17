@@ -445,7 +445,7 @@ module.exports.guestChecks = async function guestChecks({ browser, page, run, ba
       await gp.waitForSelector(`${view} terminal-attach`, { timeout: 8000 });
       const attrs = await gp.$eval(`${view} terminal-attach`, (el) => ({ resize: el.hasAttribute("resize-url"), readOnly: el.hasAttribute("read-only") }));
       assert(!attrs.resize && attrs.readOnly, `the guest's terminal tab is ${JSON.stringify(attrs)}`);
-      assert(!(await gp.$(`${view} terminal-input, ${view} [data-terminal-control]`)), "the guest's terminal tab offers input");
+      assert(!(await gp.$(`${view} terminal-input, ${view} [data-terminal-control], ${view} [data-shell-ctrl], ${view} [data-shell-alt]`)), "the guest's terminal tab offers input");
       await type(page, "shell", fx.shell, `echo picked-live-${fx.tag}`);
       await waitText(() => mirror(gp, view), `picked-live-${fx.tag}`, "the guest's terminal tab");
       await gp.click(`.editor-tab[data-path="//terminal/${fx.shell}"] .editor-tab-state`);
@@ -461,7 +461,7 @@ module.exports.guestChecks = async function guestChecks({ browser, page, run, ba
       assert(!hrefs.some((h) => h.endsWith(fx.otherShell)), "the strip lists another project's shell");
       await gp.goto(at(`/shells/${fx.shell}`), { waitUntil: "domcontentloaded" });
       await gp.waitForSelector("#terminal .xterm-screen", { timeout: 10000 });
-      assert(!(await gp.$("[data-tab-close], [data-tab-menu], terminal-input, [data-terminal-control], [data-terminal-paste], dc-inline-rename, [data-tabs-new-menu]")), "the shell's page offers a write");
+      assert(!(await gp.$("[data-tab-close], [data-tab-menu], terminal-input, [data-terminal-control], [data-shell-ctrl], [data-shell-alt], [data-terminal-paste], dc-inline-rename, [data-tabs-new-menu]")), "the shell's page offers a write");
       await type(page, "shell", fx.shell, `echo page-live-${fx.tag}`);
       await waitText(() => mirror(gp, "#terminal"), `page-live-${fx.tag}`, "the guest's shell page");
       await gp.click("#terminal .xterm-screen");
@@ -570,7 +570,7 @@ module.exports.guestChecks = async function guestChecks({ browser, page, run, ba
         await type(page, "shell", fx.shell, `echo phone-live-${fx.tag}`);
         await waitText(() => mirror(mp, "#terminal"), `phone-live-${fx.tag}`, "the phone guest's shell");
         assert(await fits(), "the shell page scrolls sideways");
-        assert(!(await mp.$("[data-terminal-control], terminal-input")) && await mp.isVisible("[data-terminal-copy]:visible"), "the phone footer is not the watching one");
+        assert(!(await mp.$("[data-terminal-control], [data-shell-ctrl], [data-shell-alt], terminal-input")) && await mp.isVisible("[data-terminal-copy]:visible"), "the phone footer is not the watching one");
       } finally {
         await phone.ctx.close();
       }

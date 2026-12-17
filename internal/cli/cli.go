@@ -547,6 +547,7 @@ func runServe(opts serveOptions) error {
 	conversations.SetRenderer(markdown.RenderGFM)
 	notifier.SetSignal(watcher.Handle)
 	wireWorkingMark(notifier, tracker, turnReaders(coders))
+	notifier.SetInboxGate(inboxGate(coders))
 	// The same signal, with the hook name it arrived under, is a coder event the
 	// assistants may react to: a Notification hook is a coder that asks a
 	// question or wants a permission, every other name is a turn that ended. The

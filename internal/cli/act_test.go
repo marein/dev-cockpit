@@ -296,7 +296,7 @@ func TestProjectCommandsPostTheBrowserForms(t *testing.T) {
 	})
 
 	var out strings.Builder
-	if err := runNewProject(&out, inspectOptions{stateDir: dir}, "demo"); err != nil {
+	if err := runNewProject(&out, inspectOptions{stateDir: dir}, "demo", nil); err != nil {
 		t.Fatalf("project-new: %v", err)
 	}
 	if err := runDeleteProject(&out, inspectOptions{stateDir: dir}, "demo"); err != nil {

@@ -23,8 +23,9 @@ import (
 // ask_question and shows nothing beyond tool_use, its call stands last in the
 // transcript by then. agy also runs the command when anything else of the
 // state moves, the quota or the context, so the same state comes several
-// times. All verified on 1.5.30. The command lives only in the session's
-// --settings, so an agy started elsewhere never runs it.
+// times, and it starts a run before the one before ended, so a run must not
+// wait on anything. All verified on 1.5.30. The command lives only in the
+// session's --settings, so an agy started elsewhere never runs it.
 //
 // The command keeps the word of the last run per life of the session, so
 // only a change is handed on: a turn opened, ended, or waiting on its person.

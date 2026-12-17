@@ -151,6 +151,7 @@
     <button type="button" class="btn btn-sm" data-assistant-discard="{{.ID}}"><i class="ti ti-x me-1"></i>Don't send</button>
   </div>
   {{end}}
+  {{with .Report}}{{template "plugin_report_slot" .}}{{end}}
 </div>
 {{end}}
 {{end}}

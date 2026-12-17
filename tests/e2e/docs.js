@@ -144,4 +144,14 @@ L.runFeature("DOCS", async ({ page, run }) => {
     assert(JSON.stringify(seen.bold) === JSON.stringify(["The extension is not signed, signing can be added if it is wanted."]), `the bold text is ${JSON.stringify(seen.bold)}`);
     assert(!/Xcode|developer account|addons\.mozilla\.org/.test(await docsText(page)), "the docs still explain signing");
   });
+
+  await run("the assistants topic describes project tags and tag delete and merge approvals", async () => {
+    await page.goto(`${BASE}/docs#assistants`, { waitUntil: "domcontentloaded" });
+    const [jobs, approvals] = await page.evaluate(() => ["It hands work over and steers it", "Approvals"].map((title) => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.trim().startsWith(title));
+      return item ? item.textContent.replace(/\s+/g, " ") : "";
+    }));
+    assert(jobs.includes("manages project tags"), `jobs docs missing project tags: ${jobs}`);
+    assert(approvals.includes("project tags") && approvals.includes("a tag merge") && approvals.includes("the tags with their color and projects"), `approvals docs missing tag approvals: ${approvals}`);
+  });
 });

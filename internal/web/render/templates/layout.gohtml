@@ -18,7 +18,9 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.5.1/dist/css/tabler.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.44.0/dist/tabler-icons.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+  <link rel="stylesheet" href="{{asset "/css/dropdown.css"}}">
   <link rel="stylesheet" href="{{asset "/css/style.css"}}">
+  <link rel="stylesheet" href="{{asset "/css/list-fold.css"}}">
   <link rel="stylesheet" href="{{asset "/css/ink.css"}}">
   <link rel="stylesheet" href="{{asset "/css/editor-groups.css"}}">
   <link rel="stylesheet" href="{{asset "/css/tags.css"}}">
@@ -117,6 +119,7 @@
       "@dc/cost-chart": "{{asset "/js/dc/cost-chart.js"}}",
       "@dc/tags": "{{asset "/js/dc/tags.js"}}",
       "@dc/terminal": "{{asset "/js/dc/terminal.js"}}",
+      "@dc/terminal-keys": "{{asset "/js/dc/terminal-keys.js"}}",
       "@dc/terminal-new-menu": "{{asset "/js/dc/terminal-new-menu.js"}}",
       "@dc/terminal-switcher": "{{asset "/js/dc/terminal-switcher.js"}}",
       "@dc/chat-stream": "{{asset "/js/dc/chat-stream.js"}}",
@@ -171,6 +174,8 @@
       "dc-share-form": "{{asset "/js/components/share-form.js"}}",
       "dc-share-chat": "{{asset "/js/components/share-chat.js"}}",
       "dc-theme-cycle": "{{asset "/js/components/theme-cycle.js"}}",
+      "dc-list-fold": "{{asset "/js/components/list-fold.js"}}",
+      "dc-aside-fold": "{{asset "/js/components/aside-fold.js"}}",
       "dc-ctx-sheet": "{{asset "/js/components/ctx-sheet.js"}}",
       "dc-editor": "{{asset "/js/components/editor.js"}}",
       "dc-jingle-picker": "{{asset "/js/components/jingle-picker.js"}}",
@@ -312,12 +317,16 @@
      own list column (ctx_*.gohtml) and its work surface (work_*.gohtml), and
      app_end closes with the status line, the tab bar and the overlays that
      live next to the swapped region. The list column is optional, the grid
-     reads its presence from the DOM. */}}
+     reads its presence from the DOM. The script folds the column and the
+     aside where this device folded them in this area (@dc/ctx), before either
+     is parsed, so a folded one never paints open; pe.js runs it again on
+     every swap. */}}
 {{define "app_start.gohtml"}}{{template "html_head.gohtml" .}}
 <body class="dc-body">
   {{template "safe_top.gohtml"}}
   <div data-page-content>
   <div class="dc-app" data-area="{{.ActiveTab}}">
+  <script>{const a=document.currentScript.parentElement,g=document.querySelector('meta[name="dc-base"]')?.getAttribute("content")?"dc-guest:":"";for(const f of["list","aside"])try{localStorage.getItem(g+"dc-ctx-"+f+"-fold:"+a.dataset.area)==="1"&&a.setAttribute("data-"+f+"-folded","")}catch(e){}}</script>
   {{if .User}}{{template "shell_rail.gohtml" .}}{{else if .Access.Guest}}{{template "guest_rail.gohtml" .}}{{end}}
 {{end}}
 
@@ -529,14 +538,22 @@
 {{end}}
 
 {{/* The work surface. work_start opens it with the head and the button that
-     brings the list column up on a phone, the page fills the head, and one of
-     the work_body templates closes the head and opens the body: padded for
-     forms and boards, filling for the surfaces that size themselves (the
-     terminal, the editor). */}}
+     folds the list column, the page fills the head, and one of the work_body
+     templates closes the head and opens the body: padded for forms and boards,
+     filling for the surfaces that size themselves (the terminal, the editor). */}}
 {{define "work_start.gohtml"}}
 <main class="dc-work">
   <div class="dc-work-head">
+    {{template "list_fold.gohtml"}}
 {{end}}
+
+{{/* The first control of every work head: it folds the list column away and
+     brings it back. It shows only from lg up and only beside a list column,
+     the grid's own test (.dc-app:has(> .dc-ctx)), so a head without a column
+     beside it carries it unseen. Both icons stand in it and data-list-folded
+     on .dc-app picks one, so a reload that comes back folded shows the right
+     one before any module ran; dc-list-fold keeps the label and aria-expanded. */}}
+{{define "list_fold.gohtml"}}<dc-list-fold><button type="button" class="btn btn-icon btn-ghost-secondary" data-fold-list aria-expanded="true" aria-label="Hide the list" title="Hide the list"><i class="ti ti-layout-sidebar-left-collapse" aria-hidden="true"></i><i class="ti ti-layout-sidebar-left-expand" aria-hidden="true"></i></button></dc-list-fold>{{end}}
 
 {{define "work_body.gohtml"}}
   </div>

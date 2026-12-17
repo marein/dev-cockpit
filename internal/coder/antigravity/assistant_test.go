@@ -105,6 +105,49 @@ func TestATurnStartsAndResumesAgysConversation(t *testing.T) {
 	}
 }
 
+func TestAResumedTurnOmitsModelWhenDefaultEvenWithTranscript(t *testing.T) {
+	r, root := testRunner(t)
+	if _, err := r.sessions.assistant.minted(cockpitID, agyID); err != nil {
+		t.Fatal(err)
+	}
+	writeTranscript(t, root, agyID,
+		userDate,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-hydrogen-low","content":"first"}`,
+		`{"step_index":2,"type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-carbon-low","content":"second"}`,
+	)
+	hasModel := func(args []string) bool {
+		return slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--model") })
+	}
+	onDefault, err := r.Command(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: "/ws", Prompt: "next"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(onDefault.Args, "--conversation="+agyID) || hasModel(onDefault.Args) {
+		t.Fatalf("resumed turn without explicit model = %q", onDefault.Args)
+	}
+	picked, err := r.Command(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: "/ws", Prompt: "next", Model: "gemini-4-neon-high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(picked.Args, "--model=gemini-4-neon-high") || slices.Contains(picked.Args, "--model=gemini-4-carbon-low") {
+		t.Fatalf("resumed turn with explicit model = %q", picked.Args)
+	}
+	compactDefault, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: "/ws"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(compactDefault.Args, "--conversation="+agyID) || hasModel(compactDefault.Args) {
+		t.Fatalf("compact without explicit model = %q", compactDefault.Args)
+	}
+	compactPicked, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: "/ws", Model: "gemini-4-neon-high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(compactPicked.Args, "--model=gemini-4-neon-high") || slices.Contains(compactPicked.Args, "--model=gemini-4-carbon-low") {
+		t.Fatalf("compact with explicit model = %q", compactPicked.Args)
+	}
+}
+
 func TestATurnWithoutALoginFailsAtOnce(t *testing.T) {
 	r, _ := testRunner(t)
 	r.signedOut = func() bool { return true }

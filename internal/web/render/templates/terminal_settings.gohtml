@@ -17,4 +17,14 @@
   label="Theme"
   title="Terminal theme"
 ></terminal-setting-select>
+{{if .Can "terminal-input"}}<terminal-setting-select
+  setting="option-alt"
+  storage-key="dc-terminal-option-alt"
+  default-value="off"
+  options="off:Off,left:Left key,both:Both keys"
+  icon="option"
+  label="Option as Alt"
+  title="Option as Alt"
+  mac-only
+></terminal-setting-select>{{end}}
 {{end}}

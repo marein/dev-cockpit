@@ -35,3 +35,12 @@
 .dc-changes-file.active > [data-assistant-changed-toggle] {
   background: var(--tblr-active-bg);
 }
+/* The icon and the badge follow the attribute the layout's first script sets,
+   so a reload paints the fold at once. */
+dc-aside-fold { display: contents; }
+.dc-app[data-aside-folded] [data-fold-aside] .ti-layout-sidebar-right-collapse,
+.dc-app:not([data-aside-folded]) [data-fold-aside] .ti-layout-sidebar-right-expand,
+.dc-app:not([data-aside-folded]) [data-fold-aside] .dc-steer-badge { display: none; }
+@media (min-width: 1200px) {
+  .dc-app[data-aside-folded] .dc-assistant-body > .dc-assistant-aside { display: none; }
+}

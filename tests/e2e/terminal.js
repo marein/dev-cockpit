@@ -1,4 +1,5 @@
 const L = require("./lib");
+const altChecks = require("./terminal-alt");
 const { assert, sleep } = L;
 
 // Terminal: the shared attach interaction for sessions and shells. Both attach pages
@@ -21,7 +22,7 @@ const { assert, sleep } = L;
 // read text from the .attach-selection mirror. Uses a throwaway shell (safe target).
 // Routes: /shells/:id, /shells/:id/input, /shells/:id/resize, /shells/:id/stream.
 
-L.runFeature("TERMINAL", async ({ engine, page, run, mobilePage, bag }) => {
+L.runFeature("TERMINAL", async ({ engine, browser, page, run, mobilePage, bag }) => {
   const tag = `term-${engine}-${Date.now().toString(36)}`;
   const project = `zztc-${tag}`;
   let shellUrl = null;
@@ -594,6 +595,8 @@ L.runFeature("TERMINAL", async ({ engine, page, run, mobilePage, bag }) => {
       await mp.locator("[data-terminal-paste]").first().click();
       await mp.waitForFunction(() => /not available|clipboard/i.test(document.body.innerText), null, { timeout: 5000 });
     }, { soft: true });
+
+    await altChecks({ engine, browser, page, run, project, tag, bag });
   } finally {
     if (shellUrl3) await L.deleteShell(page, shellUrl3).catch(() => {});
     if (shellUrl2) await L.deleteShell(page, shellUrl2).catch(() => {});

@@ -19,6 +19,7 @@ import (
 var definedSlots = map[string]bool{
 	plugin.SlotProjectsActions:      true,
 	plugin.SlotProjectsEmptyActions: true,
+	plugin.SlotAssistantReport:      true,
 }
 
 // SlotDefined answers whether a template renders the named slot.

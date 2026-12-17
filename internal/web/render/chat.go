@@ -64,6 +64,18 @@ type ChatMessageView struct {
 	// as recorded; empty renders no button.
 	Copy   string
 	Picked *ChatPickedView
+	// Report is set on a job's report in the owner's chat alone, the plugins'
+	// report slot renders under it.
+	Report *ChatReportView
+}
+
+// ChatReportView is a job's report as the report slot hands it to plugins.
+type ChatReportView struct {
+	Assistant string
+	Message   string
+	Terminal  string
+	Project   string
+	Verdict   string
 }
 
 type ChatPickedView struct {

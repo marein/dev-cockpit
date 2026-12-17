@@ -2,6 +2,7 @@ package cli
 
 import (
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/activity"
@@ -66,6 +67,72 @@ func turnReaders(coders []*coder.Manager) map[string]coder.TurnSignaler {
 		}
 	}
 	return readers
+}
+
+type turnWaiter struct {
+	waiter  coder.TurnWaiter
+	running func(id string) bool
+}
+
+// inboxGate holds a Stop from a coder whose index still marks work running,
+// drops a held Stop once a newer signal arrives or the session stopped, and
+// leaves every other coder untouched.
+func inboxGate(coders []*coder.Manager) func(coderID, targetID string, ev notify.HookEvent, superseded bool) notify.InboxAction {
+	waiters := map[string]turnWaiter{}
+	for _, m := range coders {
+		w, ok := m.Coder().(coder.TurnWaiter)
+		if !ok {
+			continue
+		}
+		mgr := m
+		waiters[m.ID()] = turnWaiter{
+			waiter: w,
+			running: func(id string) bool {
+				return sessionRunning(mgr, id)
+			},
+		}
+	}
+	return inboxGateWith(waiters)
+}
+
+// sessionRunning checks the cached snapshot first and takes a fresh one on a
+// miss, so a new or switched conversation that ends inside the cache window
+// is never mistaken for a stopped session.
+func sessionRunning(m *coder.Manager, id string) bool {
+	if hasRunningSession(m.Snapshot().Running, id) {
+		return true
+	}
+	return hasRunningSession(m.FreshSnapshot().Running, id)
+}
+
+func hasRunningSession(running []coder.Running, id string) bool {
+	return slices.ContainsFunc(running, func(r coder.Running) bool { return r.Identifier == id })
+}
+
+func inboxGateWith(waiters map[string]turnWaiter) func(coderID, targetID string, ev notify.HookEvent, superseded bool) notify.InboxAction {
+	if len(waiters) == 0 {
+		return nil
+	}
+	return func(coderID, targetID string, ev notify.HookEvent, superseded bool) notify.InboxAction {
+		w, ok := waiters[coderID]
+		if !ok || ev.Name != "Stop" {
+			return notify.InboxDeliver
+		}
+		if superseded {
+			return notify.InboxDrop
+		}
+		session := ev.Session
+		if session == "" {
+			session = targetID
+		}
+		if !w.waiter.TurnWaiting(session) {
+			return notify.InboxDeliver
+		}
+		if w.running != nil && !w.running(targetID) {
+			return notify.InboxDrop
+		}
+		return notify.InboxHold
+	}
 }
 
 // watchWorkingMarks starts the watches one coder feeds the working marks

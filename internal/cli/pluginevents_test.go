@@ -24,11 +24,29 @@ func TestAForgeEventReachesThePluginsWithItsBranch(t *testing.T) {
 	at := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
 	got := pluginEvent(assistant.CockpitEvent{
 		ID: "pipeline forge-pipeline-failed #7 github.com/team/shop shop", Source: assistant.EventForge, Kind: assistant.PipelineKindFailed,
-		Time: at, Headline: "Pipeline failed: main in shop", Body: "the log", Owner: "someone", Project: "shop", Branch: "main",
+		Time: at, Headline: "Pipeline failed: main in shop", Body: "the log", Project: "shop", Branch: "main",
 	})
 	want := plugin.Event{Source: plugin.EventForge, Kind: "forge-pipeline-failed", Time: at, Headline: "Pipeline failed: main in shop", Body: "the log", Project: "shop", Branch: "main"}
 	if got != want {
 		t.Fatalf("the plugins get %+v, want %+v", got, want)
+	}
+}
+
+// A job event reaches the plugins with the assistant that steers the job,
+// a closing one with the report it wrote into that assistant's thread, and a
+// compose event with the assistant that started the run.
+func TestAJobEventReachesThePluginsWithItsAssistantAndReport(t *testing.T) {
+	at := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
+	for _, ev := range []assistant.CockpitEvent{
+		{Source: assistant.EventJob, Kind: assistant.JobKindSteered, Target: "term-1", Owner: "4c1d2a9e0b7f3e65", Project: "demo", Time: at, Headline: "Job steered: readme in demo"},
+		{Source: assistant.EventJob, Kind: "done", Target: "term-1", Owner: "4c1d2a9e0b7f3e65", Project: "demo", Time: at, Headline: "Job done: readme in demo", Body: "The README is there.", Message: "9b0e5f1c2d3a4e67"},
+		{Source: assistant.EventCompose, Kind: assistant.ComposeKindDone, Target: "run-1", Owner: "4c1d2a9e0b7f3e65", Time: at, Headline: "Compose done: up on shop"},
+	} {
+		got := pluginEvent(ev)
+		want := plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: at, Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Assistant: "4c1d2a9e0b7f3e65", Message: ev.Message}
+		if got != want {
+			t.Fatalf("the plugins get %+v, want %+v", got, want)
+		}
 	}
 }
 

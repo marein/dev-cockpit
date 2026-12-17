@@ -359,7 +359,12 @@ func (s *Server) handleProjectCreate(c *gin.Context) {
 	if !s.decodeForm(c, &form, back) {
 		return
 	}
+	tags := c.PostFormArray("tag")
 	if render.WorktreeSource(form.Create) != "" {
+		if len(tags) > 0 {
+			s.formRefused(c, newProjectPath(form), "A worktree carries no tags.")
+			return
+		}
 		s.createWorktree(c, form)
 		return
 	}
@@ -371,14 +376,38 @@ func (s *Server) handleProjectCreate(c *gin.Context) {
 		s.createClone(c, form)
 		return
 	}
+	if len(tags) > 0 {
+		if _, err := s.projects.ValidateTagNames(tags); err != nil {
+			s.formRefused(c, newProjectPath(form), err.Error())
+			return
+		}
+	}
 	path, err := s.createProject(c.Request.Context(), form.Name.String())
 	if err != nil {
 		s.formRefused(c, newProjectPath(form), err.Error())
 		return
 	}
 	name := filepath.Base(path)
+	var assigned []project.Tag
+	if len(tags) > 0 {
+		p, err := s.projects.FindByName(name)
+		if err != nil {
+			s.formRefused(c, newProjectPath(form), err.Error())
+			return
+		}
+		assigned, err = s.projects.ReplaceProjectTags(p, tags)
+		if err != nil {
+			s.formRefused(c, newProjectPath(form), err.Error())
+			return
+		}
+		s.publishProjects()
+	}
 	if wantsJSON(c.Request) && !inFormModal(c) {
-		c.JSON(http.StatusOK, gin.H{"name": name, "path": path})
+		answer := gin.H{"name": name, "path": path}
+		if len(assigned) > 0 {
+			answer["tags"] = tagViews(assigned)
+		}
+		c.JSON(http.StatusOK, answer)
 		return
 	}
 	s.createLanded(c, "/projects#project-"+name, "", "")

@@ -622,7 +622,7 @@ func (s *stress) outboxed(w *stressWorld, ev CockpitEvent, stored bool) bool {
 	if w.dead.Load() {
 		return false
 	}
-	added, ok := w.outbox.Add(plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time, Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Branch: ev.Branch}, ev.Names(), stored)
+	added, ok := w.outbox.Add(plugin.Event{Source: ev.Source, Kind: ev.Kind, Target: ev.Target, Time: ev.Time, Headline: ev.Headline, Body: ev.Body, Project: ev.Project, Branch: ev.Branch, Assistant: ev.Owner, Message: ev.Message}, ev.Names(), stored)
 	s.boxed(ev, added, ok, stored)
 	return true
 }

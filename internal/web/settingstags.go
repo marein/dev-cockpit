@@ -18,13 +18,22 @@ const settingsTagsPath = "/settings/projects/tags"
 // handleSettingsProjectsTags lists every tag for its name and its color on
 // every project at once.
 func (s *Server) handleSettingsProjectsTags(c *gin.Context) {
+	if s.localCall(c) || strings.Contains(c.GetHeader("Accept"), "application/json") {
+		s.handleTagsListJSON(c)
+		return
+	}
 	s.renderSettingsTags(c, nil, nil)
 }
 
 // handleSettingsProjectsTagsSave applies what the page staged in one write.
 // A refusal renders the page again rather than redirecting, which would lose
-// what was sent.
+// what was sent. Local callers are refused so assistants cannot bypass tag
+// merge or delete guards through the settings form.
 func (s *Server) handleSettingsProjectsTagsSave(c *gin.Context) {
+	if s.localCall(c) {
+		c.JSON(http.StatusForbidden, gin.H{"error": settingsTagsLocalRefusal})
+		return
+	}
 	if err := readForm(c); err != nil {
 		s.renderSettingsTags(c, nil, err)
 		return

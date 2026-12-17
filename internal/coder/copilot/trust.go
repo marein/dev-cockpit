@@ -8,9 +8,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/marein/dev-cockpit/internal/filesystem"
 )
+
+var trustMu sync.Mutex
 
 // trustedFoldersKey is where the copilot CLI keeps the folders it may work in,
 // the counterpart to claude's per project trust flag: one list in its own
@@ -26,6 +29,9 @@ func (runtime) TrustWorkdir(dir string) error {
 	if err != nil {
 		return err
 	}
+	trustMu.Lock()
+	defer trustMu.Unlock()
+
 	path, err := configPath()
 	if err != nil {
 		return err
@@ -115,20 +121,42 @@ func splitHeader(data []byte) (string, []byte) {
 }
 
 func writeConfig(path, header string, config map[string]any, mode os.FileMode) error {
+	if mode == 0 {
+		mode = 0o600
+	}
 	out, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".dc.tmp"
-	if err := os.WriteFile(tmp, append([]byte(header), append(out, '\n')...), mode); err != nil {
+	tmp, err := os.CreateTemp(dir, ".dc-trust-*.tmp")
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if _, err := tmp.Write(append([]byte(header), append(out, '\n')...)); err != nil {
+		_ = tmp.Close()
 		return err
 	}
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
 	return nil
 }

@@ -25,7 +25,6 @@ class TerminalDirectionPad extends HTMLElement {
     this.abortController = new AbortController();
     this.repeater = this.startRepeater(() => this.fireControl());
     this.style.display = "inline-flex";
-    this.style.flex = "0 0 auto";
 
     const button = document.createElement("button");
     button.type = "button";

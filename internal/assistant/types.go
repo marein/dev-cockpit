@@ -289,6 +289,20 @@ func (n Note) Occasion() string {
 // IsNote reports whether the cockpit wrote this message.
 func (m Message) IsNote() bool { return m.Role == RoleCockpit && m.Note != nil }
 
+// JobReport reports whether this message is the report a job closed with. A
+// check writes to the thread only when its job closes, a check of another
+// verdict is a report stored before that.
+func (m Message) JobReport() bool {
+	if !m.IsNote() || m.Note.Source != NoteCheck {
+		return false
+	}
+	switch Verdict(m.Note.Verdict) {
+	case VerdictDone, VerdictBlocked, VerdictExpired:
+		return true
+	}
+	return false
+}
+
 // Speakable reports whether this message can be read aloud: the user did not
 // write it, it holds words, and it is finished. A note is one of them, a
 // check's report is spoken like every other message the reader did not ask
