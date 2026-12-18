@@ -42,7 +42,7 @@ class Costs extends HTMLElement {
     event.detail.render = (doc, dom) => {
       const fresh = dom.querySelector("dc-costs");
       if (!fresh) return render(doc, dom);
-      doc.title = dom.title || doc.title;
+      doc.title = dom.querySelector("title")?.textContent || doc.title;
       this.swap(fresh);
     };
     this.classList.add("dc-cost-loading");

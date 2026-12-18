@@ -108,7 +108,9 @@ func (n *mediaNode) Dump(source []byte, level int) {
 
 // mediaTransformer rewrites the claimed destinations. A still image only needs
 // its destination and its size set, goldmark's own image renderer then does
-// the right thing; the other kinds are replaced by a media node.
+// the right thing; the other kinds are replaced by a media node. A still image
+// that stands in no link gets the link to its own file a linked picture has,
+// so every picture of a thread is one thing to focus and to open.
 type mediaTransformer struct{ resolve MediaResolver }
 
 func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ parser.Context) {
@@ -119,6 +121,7 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 		with   *mediaNode
 	}
 	var pending []replacement
+	var unlinked []*ast.Image
 
 	_ = ast.Walk(doc, func(n ast.Node, entering bool) (ast.WalkStatus, error) {
 		if !entering {
@@ -147,6 +150,9 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 					image.SetAttributeString("loading", "lazy")
 					image.SetAttributeString("decoding", "async")
 				}
+				if !inLink(image) {
+					unlinked = append(unlinked, image)
+				}
 				return ast.WalkContinue, nil
 			}
 		}
@@ -162,6 +168,27 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 			r.parent.ReplaceChild(r.parent, r.node, r.with)
 		}
 	}
+	for _, image := range unlinked {
+		parent := image.Parent()
+		if parent == nil {
+			continue
+		}
+		link := ast.NewLink()
+		link.Destination = image.Destination
+		link.SetAttributeString("target", "_blank")
+		link.SetAttributeString("rel", "noopener")
+		parent.ReplaceChild(parent, image, link)
+		link.AppendChild(link, image)
+	}
+}
+
+func inLink(n ast.Node) bool {
+	for p := n.Parent(); p != nil; p = p.Parent() {
+		if _, ok := p.(*ast.Link); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // setSize puts the pixel size on an image node. goldmark's own image renderer
@@ -197,6 +224,12 @@ func mediaRatioStyle(media Media) string {
 	return fmt.Sprintf("--dc-media-ratio:%d/%d", media.Width, media.Height)
 }
 
+// ClipViewControl follows every clip of a thread and opens the clip in the
+// viewer. It stands under the clip rather than over it, where the players of
+// some browsers draw buttons of their own. The server renders it with the
+// clip, so the thread has its height before any script runs.
+const ClipViewControl = `<button type="button" class="btn btn-sm align-self-start mt-1" data-lightbox-clip><i class="ti ti-arrows-maximize me-1" aria-hidden="true"></i>View</button>`
+
 // mediaRenderer renders the media node. preload is metadata at most and none
 // for lazy media: a phone opening a long transcript must not start pulling
 // every video in it.
@@ -222,6 +255,9 @@ func (r *mediaRenderer) render(w util.BufWriter, _ []byte, node ast.Node, enteri
 		fmt.Fprintf(w, `<a href="%s" target="_blank" rel="noopener"><img src="%s" alt="%s" class="%s"%s%s></a>`, url, url, label, mediaClass, loading, sizeAttributes(n.media))
 	case "video":
 		fmt.Fprintf(w, `<video src="%s" class="%s"%s controls playsinline preload="%s"></video>`, url, mediaClass, sizeAttributes(n.media), preload)
+		if !inLink(n) {
+			_, _ = w.WriteString(ClipViewControl)
+		}
 	case "audio":
 		fmt.Fprintf(w, `<audio src="%s" class="dc-assistant-audio" controls preload="%s"></audio>`, url, preload)
 	default:

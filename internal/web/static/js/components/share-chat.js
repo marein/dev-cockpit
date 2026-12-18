@@ -3,6 +3,7 @@ import { ChatFollow } from "@dc/chat-follow";
 import { ChatEarlier, placeLine, pullPath } from "@dc/chat-earlier";
 import { resolveHostlessLinks } from "@dc/docker";
 import { markWorking } from "@dc/dom";
+import { ChatPins } from "@dc/chat-pins";
 
 // A bubble that stands keeps what the guest unfolded in it until it moves:
 // its state, or the questions it asks, which end while its state holds.
@@ -23,6 +24,7 @@ class ShareChat extends HTMLElement {
     this.live = null;
     this.follow = new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), signal });
     this.earlier = new ChatEarlier(this.thread, this.log, this.follow, signal, () => void this.pull());
+    this.pins = new ChatPins(this, this.log, "", signal, this.earlier);
     resolveHostlessLinks(this.thread);
     // A microtask later, like the owner's: a boosted navigation pushes the
     // address it lands on after the element connected.
@@ -89,6 +91,9 @@ class ShareChat extends HTMLElement {
       case "message":
       case "gone":
         void this.pull();
+        break;
+      case "pins":
+        this.pins.apply(frame.pins);
         break;
     }
   }
@@ -158,7 +163,7 @@ class ShareChat extends HTMLElement {
   // a message so far back that it ends before the thread does says nothing of
   // the end, the next one asks for the window.
   apply(html) {
-    const doc = new DOMParser().parseFromString(html, "text/html");
+    const doc = window.pe.parse(html);
     const fresh = doc.querySelector("[data-share-log]");
     if (!fresh) return;
     const head = doc.querySelector("[data-share-head-icon]");

@@ -110,8 +110,8 @@ cannot show stays at that function, within the comment rule below.
   tree only the reads of `guestAssistantReads`), and bind each request to
   one resource of the link: a project with its terminals and what the link
   grants there, or an assistant with its conversation, the files its
-  messages link, its jobs, its triggers and the running coders of its
-  jobs, read only. A guest's POST carries a CSRF token derived from the
+  messages link, its jobs, its triggers, its pins and the running coders of
+  its jobs, read only. A guest's POST carries a CSRF token derived from the
   link's token. A write stands under the permission that grants it
   (`guestRoutes.write`), read from the link on every request, refuses the
   local socket and changes only what was made under the same link. The
@@ -366,7 +366,9 @@ templates plus ES modules.
   holds the loading bar, the lazy element loader, `data-confirm`, a
   build check that reloads after a deploy and the global `dc:navigated`
   event. The head is never swapped, so head
-  values go stale in an open tab. `data-no-pe` opts out. A link marked
+  values go stale in an open tab. `data-no-pe` opts out. On back it
+  fires a cancelable `pe:popstate` before it loads the page again, the
+  picture viewer cancels it for its own history entry. A link marked
   `data-file-link` opens through `openFileLink` (`@dc/termlinks`) on
   every surface, `data-no-pe` included.
 - **Forms**: The POST path equals the GET path that renders the form
@@ -403,9 +405,14 @@ templates plus ES modules.
   (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
-  (`@dc/chat-follow` over `chat_end.gohtml`), one bounded window of a long
+  (`@dc/chat-follow` over `chat_end.gohtml`), one pin mark and control of a
+  thread's messages with the pins frame they follow, whether the thread
+  shows one and the landing on one (`@dc/chat-pins` over `chat_pin` in
+  `chat_message.gohtml`), one pin bar
+  over a thread with its list (`dc-pin-bar` over `assistant_pins.gohtml`),
+  one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -435,11 +442,12 @@ templates plus ES modules.
 - **Assets**: Reference static files through the manifest,
   `{{ asset "/css/style.css" }}`, never by raw path
   (`internal/web/static_assets.go`). The import map in `layout.gohtml`
-  maps every `@dc/*` module, every component tag and the CodeMirror
-  packages to hashed URLs. The element loader imports an undefined tag
+  maps every `@dc/*` module, every component tag, the CodeMirror
+  packages and PhotoSwipe to hashed URLs. The element loader imports an undefined tag
   by its name, so add the tag there when adding a component. Never
   import by raw path. Third party code (Tabler 1.5.1, Bootstrap JS,
-  SweetAlert, CodeMirror, xterm) comes from jsDelivr, nothing is vendored.
+  SweetAlert, CodeMirror, xterm, PhotoSwipe) comes from jsDelivr, nothing
+  is vendored.
 - **Styling**: Tabler and Bootstrap utilities first, custom CSS only where
   they cannot do it. Colors go through `--tblr-*` variables, work in both
   themes and never use hardcoded palette values. `[hidden]` always wins
@@ -463,6 +471,19 @@ templates plus ES modules.
   stands it asks `missedServerEvent(type)` and pulls once. A ping arrives
   every 15s, the client reconnects after 45s of silence. A pull that
   answers after the page moved on is dropped.
+- **Priority and Secondary Regions**: A page answers with its priority
+  content alone, what the page is for (the conversation, the file, the
+  form), and never waits for the rest. A region is secondary when the
+  page's task goes on without it and it costs more than the priority
+  content (git, a forge). The page renders it as a placeholder carrying
+  `deferred` and the address of its fragment, with what it can show
+  cheaply (cards without git). The fragment route renders the full region
+  and is the one the region refreshes from on its signals. Its element
+  hands its pull to `deferred` of `@dc/deferred` when it connects, which
+  pulls every region of a page side by side once the page stands, covers
+  the signals it missed and takes `deferred` off after the first pull. A
+  placeholder takes the room of what it stands for, so its pull moves
+  nothing on the screen. Nothing waits for that pull.
 - **Pointer and Touch**: Decide by input capability (`pointer: fine`,
   `any-pointer`), not by width. Autofocus only on a fine pointer. Keyboard
   opened menus mark their first row, pointer opened menus mark nothing.

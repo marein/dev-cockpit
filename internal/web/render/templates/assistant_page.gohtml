@@ -82,10 +82,11 @@
     {{template "flash.gohtml" .}}
     <div class="dc-assistant-body">
       <div class="dc-assistant-main">
-        <div class="dc-assistant-scroll" data-assistant-scroll>
+        {{template "assistant_pin_bar.gohtml" .}}
+        <dc-lightbox class="dc-assistant-scroll" data-assistant-scroll>
           {{template "chat_land.gohtml"}}
           {{template "assistant_thread.gohtml" .}}
-        </div>
+        </dc-lightbox>
         {{template "chat_end.gohtml"}}
         {{/* Quote, over the thread while text inside one message is selected
              (@dc/chat-quote). The owner's alone: a guest sends nothing. */}}

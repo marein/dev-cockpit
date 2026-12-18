@@ -28,7 +28,7 @@
         <div class="text-secondary small fw-medium mt-2">{{.Label}}</div>
         <pre class="dc-picked-text small mt-1 mb-2"><code>{{.Text}}</code></pre>
         {{end}}
-        {{with .Picture}}{{with index $card.Pictures .}}{{if .URL}}<img src="{{.URL}}" alt="{{.Name}}" class="dc-assistant-media d-block border rounded mt-2" loading="lazy" decoding="async"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}} data-picked-picture>{{end}}{{end}}{{end}}
+        {{with .Picture}}{{with index $card.Pictures .}}{{if .URL}}<a href="{{.URL}}" target="_blank" rel="noopener"><img src="{{.URL}}" alt="{{.Name}}" class="dc-assistant-media d-block border rounded mt-2" loading="lazy" decoding="async"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}} data-picked-picture></a>{{end}}{{end}}{{end}}
       </div>
       {{end}}
       <dc-copy-field class="d-block">

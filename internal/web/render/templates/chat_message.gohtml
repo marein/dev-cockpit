@@ -17,7 +17,43 @@
      moves; px-2 widens it a little, and the absolutely positioned overlay is
      the touch target, 8px past the box on every side without any layout
      impact. */}}
-{{define "assistant_speaker"}}{{if .}}<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary px-2 position-relative flex-shrink-0" aria-label="Read this answer aloud" title="Read aloud" data-assistant-speak="{{.}}"><span class="position-absolute" style="inset:-.5rem" aria-hidden="true"></span><i class="ti ti-volume"></i></button>{{end}}{{end}}
+{{define "assistant_speaker"}}{{if .}}<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary px-2 position-relative flex-shrink-0" aria-label="Speak" title="Speak" data-assistant-speak="{{.}}"><span class="position-absolute" style="inset:-.5rem" aria-hidden="true"></span><i class="ti ti-volume"></i></button>{{end}}{{end}}
+
+{{/* The owner's pin is a toggle the size of the speaker and before it, so
+     the speaker's touch target stays on top where the two meet. Its negative
+     margins keep a head without the speaker at its height, so the bubble the
+     page writes while sending swaps for the server's without a move. Pinned
+     it is the orange button itself, with that button's own hover and focus,
+     in the box it had, so a second quick tap lands where the first did. A
+     guest's bubble carries the same orange box as a mark without the
+     control, hidden while the message is not pinned, so a pin set while the
+     guest reads shows without new markup. */}}
+{{define "chat_pin"}}{{with .}}{{if .Owner}}<button type="button" class="btn btn-icon btn-sm {{if .Pinned}}btn-orange{{else}}btn-ghost-secondary{{end}} px-2 my-n2 position-relative flex-shrink-0" aria-pressed="{{.Pinned}}" aria-label="Pin this message" title="Pin" data-assistant-pin><span class="position-absolute" style="inset:-.5rem" aria-hidden="true"></span><i class="ti ti-pin"{{if .Pinned}} hidden{{end}} data-pin-off></i><i class="ti ti-pinned"{{if not .Pinned}} hidden{{end}} data-pin-on></i></button>{{else}}<span class="btn btn-icon btn-sm btn-orange px-2 my-n2 flex-shrink-0 pe-none" role="img" aria-label="Pinned" title="Pinned"{{if not .Pinned}} hidden{{end}} data-pin-on><i class="ti ti-pinned" aria-hidden="true"></i></span>{{end}}{{end}}{{end}}
+
+{{/* The badge of a note or a pushed answer is the icon alone, coloured by
+     what it says: the headline beside it already carries the word, "DONE:
+     readme-task", and a phone has no room for it twice. The word stays for a
+     reader that hears the page, as the badge's own label and never as a
+     visually hidden span: that span is absolutely positioned and the
+     thread's scroller is not, so it stands outside the scroller and grows the
+     app grid to the transcript's height, which a hash scroll then moves. A
+     check is the one source a note has, so the word an event carries is the
+     one a pushed answer reads by. The pin bar and its list name a pinned
+     note by it. */}}
+{{define "chat_note_badge"}}{{$word := "Started by an event"}}{{if .Approval}}{{$word = "Approved"}}{{if .Failed}}{{$word = "Approved, failed"}}{{else if .Declined}}{{$word = "Declined"}}{{end}}{{else if .Compose}}{{$word = "Compose done"}}{{if .Failed}}{{$word = "Compose failed"}}{{end}}{{else if .Done}}{{$word = "Done"}}{{else if .Blocked}}{{$word = "Blocked"}}{{else if .Expired}}{{$word = "Stopped"}}{{else if eq .Source "check"}}{{$word = "Checked"}}{{end}}
+<span class="badge flex-shrink-0 {{if .Done}}bg-green-lt{{else if .Failed}}bg-red-lt{{else if .Blocked}}bg-orange-lt{{else if or .Declined (eq .Source "check")}}bg-secondary-lt{{else}}bg-purple-lt{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}">
+  <i class="ti {{if .Approval}}ti-shield-check{{else if .Compose}}ti-brand-docker{{else if .Expired}}ti-steering-wheel-off{{else if eq .Source "check"}}ti-steering-wheel{{else}}ti-bolt{{end}}" aria-hidden="true"></i>
+</span>{{end}}
+
+{{/* The controls of a message's head: its pin and its speaker, or the mark
+     of an answer being written. Where the thread is too narrow for both
+     beside who, when and the model, the head holds the dots alone, a copy of
+     the "..." of a row in the Assistants list, and they open the cockpit's
+     row menu with the same controls by name (dc-head-fold, chat-head.css);
+     the thread's width decides, not the screen's. A pinned message wears an
+     orange dot on them. A head with one control, and a guest's, which has no
+     speaker, has nothing to fold. */}}
+{{define "chat_head_tools"}}{{if and .Pin .AudioURL}}<span class="dc-head-tools">{{template "chat_pin" .Pin}}{{template "assistant_speaker" .AudioURL}}</span><dc-head-fold class="terminal-tab-menu" role="button" tabindex="0" aria-haspopup="menu" aria-label="Message actions" title="Actions"><span class="dc-news-anchor"><i class="ti ti-dots" aria-hidden="true"></i><span class="status-dot status-orange dc-news-dot"{{if not .Pin.Pinned}} hidden{{end}} aria-hidden="true" data-pin-on></span></span></dc-head-fold>{{else}}{{template "chat_pin" .Pin}}{{if .Streaming}}{{template "assistant_streaming"}}{{else}}{{template "assistant_speaker" .AudioURL}}{{end}}{{end}}{{end}}
 
 {{define "assistant_streaming"}}<span class="btn btn-icon btn-sm btn-ghost-secondary px-2 flex-shrink-0 pe-none" role="status" aria-label="Answering" data-assistant-streaming><i class="ti ti-volume dc-icon-spinner"></i></span>{{end}}
 
@@ -25,7 +61,7 @@
 
 {{define "chat_message.gohtml"}}
 {{with .Message}}
-<div id="message-{{.ID}}" class="dc-msg{{if .User}} dc-msg-user{{else if or .Note .Auto .Compact}} dc-msg-info{{else if .Coder}} dc-msg-coder{{else}} dc-msg-assistant{{end}}" data-assistant-message data-no-pe data-role="{{if .User}}user{{else if or .Note .Compact}}cockpit{{else if .Coder}}coder{{else}}assistant{{end}}" data-message-id="{{.ID}}" data-run-id="{{.RunID}}" data-state="{{.State}}"{{if .Auto}} data-assistant-auto{{end}}{{with .Compact}} data-assistant-compaction="{{.Mark}}"{{end}}>
+<div id="message-{{.ID}}" class="dc-msg{{if .User}} dc-msg-user{{else if or .Note .Auto .Compact}} dc-msg-info{{else if .Coder}} dc-msg-coder{{else}} dc-msg-assistant{{end}}" data-assistant-message data-no-pe data-role="{{if .User}}user{{else if or .Note .Compact}}cockpit{{else if .Coder}}coder{{else}}assistant{{end}}" data-message-id="{{.ID}}" data-run-id="{{.RunID}}" data-state="{{.State}}"{{with .Pin}} data-pin-rev="{{.Rev}}"{{if .Pinned}} data-pinned{{end}}{{end}}{{if .Auto}} data-assistant-auto{{end}}{{with .Compact}} data-assistant-compaction="{{.Mark}}"{{end}}>
   {{/* A note and a pushed answer are the two things the cockpit puts into a
        thread without being asked, and they read the same way. The header says
        who spoke and carries no switch: a badge that says where it came from,
@@ -57,29 +93,18 @@
     <span aria-hidden="true">·</span>
     <span class="fw-medium text-body text-nowrap"><i class="ti ti-check me-1" aria-hidden="true"></i>answered</span>
     {{if .Queued}}<span class="badge bg-secondary-lt flex-shrink-0 ms-auto" data-assistant-queued>{{if .CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
+    {{with .Pin}}<span class="d-flex align-self-center{{if not $.Message.Queued}} ms-auto{{end}}">{{template "chat_pin" .}}</span>{{end}}
   </div>
   {{else}}{{with $note}}
   <div class="d-flex align-items-center gap-2 mb-1" data-assistant-note-kind="{{.Kind}}"{{if $.Message.Note}} data-assistant-note="{{.Source}}"{{if eq .Source "check"}} data-assistant-wake="{{.Verdict}}"{{end}}{{if .Compose}} data-assistant-compose="{{.Verdict}}"{{end}}{{if .Approval}} data-assistant-approval-note="{{.Verdict}}"{{end}}{{else}} data-assistant-origin{{end}}>
-    {{/* The badge is the icon alone, coloured by what it says: the headline
-         beside it already carries the word, "DONE: readme-task", and a
-         phone has no room for it twice. The word stays for a reader that
-         hears the page, as the badge's own label and never as a visually
-         hidden span: that span is absolutely positioned and the thread's
-         scroller is not, so it stands outside the scroller and grows the
-         app grid to the transcript's height, which a hash scroll then
-         moves. A check is the one source a note has, so the word an event
-         carries is the one a pushed answer reads by. */}}
-    {{$word := "Started by an event"}}{{if .Approval}}{{$word = "Approved"}}{{if .Failed}}{{$word = "Approved, failed"}}{{else if .Declined}}{{$word = "Declined"}}{{end}}{{else if .Compose}}{{$word = "Compose done"}}{{if .Failed}}{{$word = "Compose failed"}}{{end}}{{else if .Done}}{{$word = "Done"}}{{else if .Blocked}}{{$word = "Blocked"}}{{else if .Expired}}{{$word = "Stopped"}}{{else if eq .Source "check"}}{{$word = "Checked"}}{{end}}
-    <span class="badge flex-shrink-0 {{if .Done}}bg-green-lt{{else if .Failed}}bg-red-lt{{else if .Blocked}}bg-orange-lt{{else if or .Declined (eq .Source "check")}}bg-secondary-lt{{else}}bg-purple-lt{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}">
-      <i class="ti {{if .Approval}}ti-shield-check{{else if .Compose}}ti-brand-docker{{else if .Expired}}ti-steering-wheel-off{{else if eq .Source "check"}}ti-steering-wheel{{else}}ti-bolt{{end}}" aria-hidden="true"></i>
-    </span>
+    {{template "chat_note_badge" .}}
     <span class="fw-medium text-truncate min-w-0 flex-fill" data-assistant-note-headline>{{.Headline}}</span>
     {{if $.Message.Queued}}<span class="badge bg-secondary-lt flex-shrink-0" data-assistant-queued>{{if $.Message.CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
     {{/* Relative, the full stamp in its title: a note is read by its
          headline, and on a phone the headline needs the room. */}}
     {{if $.Message.Time}}<dc-time datetime="{{$.Message.Time}}" relative class="text-secondary small flex-shrink-0"></dc-time>{{end}}
     {{template "chat_model" (dict "Model" $.Message.Model "Name" $.Message.ModelName "Class" "d-none d-md-block")}}
-    {{template "assistant_speaker" $.Message.AudioURL}}
+    {{template "chat_head_tools" (dict "Pin" $.Message.Pin "AudioURL" $.Message.AudioURL)}}
   </div>
   {{if .Rest}}
   {{/* A plain button, not a .btn: Tabler fills an expanded ghost button,
@@ -101,7 +126,7 @@
     <span class="ms-auto d-flex align-items-center gap-2 min-w-0">
       {{template "chat_model" (dict "Model" .Model "Name" .ModelName)}}
       {{if .Queued}}<span class="badge bg-secondary-lt flex-shrink-0" data-assistant-queued>{{if .CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
-      {{if .Streaming}}{{template "assistant_streaming"}}{{else}}{{template "assistant_speaker" .AudioURL}}{{end}}
+      {{template "chat_head_tools" (dict "Pin" .Pin "AudioURL" .AudioURL "Streaming" .Streaming)}}
       {{if .Copy}}<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary flex-shrink-0" aria-label="Copy this message" title="Copy this message" data-copy-message><i class="ti ti-copy"></i></button><template data-copy-source>{{.Copy}}</template>{{end}}
     </span>
   </div>
@@ -128,7 +153,7 @@
     {{if eq .Media "image"}}
     <a href="{{.URL}}" target="_blank" rel="noopener" data-assistant-file="{{.Name}}"><img src="{{.URL}}" alt="{{.Name}}" class="dc-assistant-media"{{if .Lazy}} loading="lazy" decoding="async"{{end}}{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}}></a>
     {{else if eq .Media "video"}}
-    <video src="{{.URL}}" class="dc-assistant-media"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}} controls playsinline preload="{{if .Lazy}}none{{else}}metadata{{end}}" data-assistant-file="{{.Name}}"></video>
+    <video src="{{.URL}}" class="dc-assistant-media"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio:{{.Width}}/{{.Height}}"{{end}} controls playsinline preload="{{if .Lazy}}none{{else}}metadata{{end}}" data-assistant-file="{{.Name}}"></video>{{clipView}}
     {{else if eq .Media "audio"}}
     <audio src="{{.URL}}" class="dc-assistant-audio" controls preload="{{if .Lazy}}none{{else}}metadata{{end}}" data-assistant-file="{{.Name}}"></audio>
     {{else}}

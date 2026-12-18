@@ -277,6 +277,18 @@ func (s *Server) assistantProjectsData(ctx context.Context, owner string, all bo
 	return data
 }
 
+// assistantProjectsPending is the tab as a page renders it: the cards with
+// their review counts and every repository marked as not read yet, so the page
+// never waits for git. The tab's first pull reads it.
+func (s *Server) assistantProjectsPending(owner string) render.AssistantProjectsData {
+	data, _ := s.assistantProjectCards(owner, false)
+	for i := range data.Projects {
+		data.Projects[i].Git.Pending = data.Projects[i].Git.Repo
+	}
+	s.countProjectReviews(data.Projects)
+	return data
+}
+
 // assistantProjectCards builds the cards without git: every project a job of
 // owner names that still exists, the ones that need the user first, then the
 // ones with an open job, each group by its newest job activity. It answers the
@@ -487,8 +499,7 @@ func (s *Server) watchAssistantProjects(owner string, all bool) gin.H {
 // guestProjectsData is the tab as a guest of the link reads it: every card,
 // a project leading into the share where the link grants it and a coder
 // where the link shows it.
-func (s *Server) guestProjectsData(ctx context.Context, g *guest, id string, all bool) render.AssistantProjectsData {
-	data := s.assistantProjectsData(ctx, id, all)
+func (s *Server) guestProjectsData(g *guest, data render.AssistantProjectsData) render.AssistantProjectsData {
 	data.Access = g.access
 	lead := s.guestLead(g)
 	for i := range data.Projects {
@@ -516,7 +527,7 @@ func guestCard(card *render.AssistantProjectCard, lead func(string) string) {
 // owner's fragment read only.
 func (s *Server) handleShareAssistantProjects(c *gin.Context) {
 	g, _ := guestOf(c)
-	c.HTML(http.StatusOK, "assistant_projects_list.gohtml", s.guestProjectsData(c.Request.Context(), g, g.assistant.ID, listsAll(c)))
+	c.HTML(http.StatusOK, "assistant_projects_list.gohtml", s.guestProjectsData(g, s.assistantProjectsData(c.Request.Context(), g.assistant.ID, listsAll(c))))
 }
 
 // handleShareAssistantProjectsWatch is the owner's watch for the link's

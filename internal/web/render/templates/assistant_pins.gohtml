@@ -1,0 +1,76 @@
+{{/* The pin bar over an assistant's thread, the owner's page, its editor tab
+     and a guest's page alike (dc-pin-bar). It stands between the head and
+     the thread while the assistant has pins and takes no room without one.
+     The bar shows one pin, the newest first: which of them it is, who wrote
+     the message and its first words, the mark at its start says where it
+     stands among all of them, also among many. A tap lands on that message
+     where the thread does not show it, else on the next older pin, so taps
+     walk all of them. The
+     list at its end holds every pin with Unpin for the owner, one dropdown on
+     every width, its button the size of the template picker's gear. The rows
+     and the list are what the bar pulls again (assistant_pins.gohtml), the
+     frame around them stays, so an open list stays open. */}}
+{{define "assistant_pin_bar.gohtml"}}
+<dc-pin-bar class="d-flex align-items-center gap-1 flex-shrink-0 px-3 border-bottom bg-surface" assistant-id="{{.ID}}" list-url="{{.PinsListURL}}"{{if not .Pins.Pins}} hidden{{end}}>
+  <button type="button" class="bg-transparent border-0 p-0 py-1 flex-fill min-w-0 d-flex align-items-stretch gap-2 text-start" data-pin-bar-next>
+    <span class="position-relative flex-shrink-0 rounded bg-secondary-lt" style="width:3px" aria-hidden="true"><span class="position-absolute start-0 w-100 rounded bg-orange" data-pin-bar-thumb></span></span>
+    {{template "assistant_pin_bar_rows.gohtml" .Pins}}
+  </button>
+  <div class="dropdown flex-shrink-0">
+    <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="All pins" title="All pins" data-pin-list-open><i class="ti ti-list" aria-hidden="true"></i></button>
+    <div class="dropdown-menu dropdown-menu-end p-0 overflow-auto" style="width:min(26rem,calc(100vw - 2rem));max-height:60vh" data-pin-menu>
+      {{template "assistant_pins_list.gohtml" .Pins}}
+    </div>
+  </div>
+</dc-pin-bar>
+{{end}}
+
+{{/* What the bar pulls: its rows and its list. */}}
+{{define "assistant_pins.gohtml"}}{{template "assistant_pin_bar_rows.gohtml" .}}{{template "assistant_pins_list.gohtml" .}}{{end}}
+
+{{/* One row per pin, the bar shows the one it points at. The body carries the
+     revision it was rendered from. */}}
+{{define "assistant_pin_bar_rows.gohtml"}}
+<span class="d-block flex-fill min-w-0" data-pin-bar-rows data-pins-rev="{{.Rev}}">
+  {{range $i, $pin := .Pins}}
+  <span class="d-block min-w-0 small" data-pin-bar-row="{{.ID}}"{{if $i}} hidden{{end}}>
+    <span class="d-flex align-items-center gap-1 min-w-0 text-orange"><span class="fw-medium text-nowrap">Pin {{.Number}} of {{len $.Pins}}</span><span aria-hidden="true">·</span>{{with .Note}}{{template "chat_note_badge" .}}<span class="text-truncate">{{.Headline}}</span>{{else}}<span class="text-truncate">{{.Author}}</span>{{end}}</span>
+    <span class="d-block text-truncate text-body">{{if .Text}}{{.Text}}{{else}}<i class="ti ti-paperclip me-1" aria-hidden="true"></i>{{range $f, $name := .Files}}{{if $f}}, {{end}}{{$name}}{{end}}{{end}}</span>
+  </span>
+  {{end}}
+</span>
+{{end}}
+
+{{/* Every pin, the newest first, a row built like a message's head in the
+     thread: who wrote it, a note and a trigger's answer by their badge and
+     headline, when, and the owner's Unpin the size and look of the pin
+     there, on one line, its first words under it. Who is the way to the
+     message and covers the row, without a script its address lands there. */}}
+{{define "assistant_pins_list.gohtml"}}
+<div data-pins-list>
+  {{if .Pins}}
+  <div class="list-group list-group-flush dc-rows">
+    {{range $pin := .Pins}}
+    <div class="list-group-item list-group-item-action position-relative flex-column align-items-stretch gap-1" data-assistant-pin-entry="{{.ID}}">
+      <div class="d-flex align-items-center gap-2 min-w-0">
+        {{with .Note}}{{template "chat_note_badge" .}}<a class="fw-medium text-truncate min-w-0 flex-fill text-reset text-decoration-none stretched-link" href="{{$pin.URL}}" data-no-pe data-assistant-pin-jump="{{$pin.ID}}">{{.Headline}}</a>
+        {{else}}<a class="text-secondary small fw-medium text-truncate min-w-0 text-decoration-none stretched-link" href="{{.URL}}" data-no-pe data-assistant-pin-jump="{{.ID}}">{{.Author}}</a>{{end}}
+        {{if .Time}}<dc-time datetime="{{.Time}}"{{if .Note}} relative{{end}} class="text-secondary small flex-shrink-0"></dc-time>{{end}}
+        {{if $.URL}}
+        <form method="post" action="{{$.URL}}" class="ms-auto d-flex flex-shrink-0">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="form" value="pin">
+          <input type="hidden" name="message" value="{{.ID}}">
+          <input type="hidden" name="pinned" value="false">
+          <button type="submit" class="btn btn-icon btn-sm btn-ghost-secondary px-2 my-n2 position-relative z-2 flex-shrink-0" aria-label="Unpin" title="Unpin" data-assistant-unpin><span class="position-absolute" style="inset:-.5rem" aria-hidden="true"></span><i class="ti ti-pinned-off"></i></button>
+        </form>
+        {{end}}
+      </div>
+      {{if .Text}}<div class="text-break" data-assistant-pin-text>{{.Text}}</div>{{end}}
+      {{range .Files}}<div class="text-secondary small text-truncate"><i class="ti ti-paperclip me-1" aria-hidden="true"></i>{{.}}</div>{{end}}
+    </div>
+    {{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}

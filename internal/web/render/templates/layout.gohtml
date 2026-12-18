@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/core@1.5.1/dist/css/tabler.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@3.44.0/dist/tabler-icons.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe.css">
   <link rel="stylesheet" href="{{asset "/css/dropdown.css"}}">
   <link rel="stylesheet" href="{{asset "/css/style.css"}}">
   <link rel="stylesheet" href="{{asset "/css/list-fold.css"}}">
@@ -34,7 +35,10 @@
   <link rel="stylesheet" href="{{asset "/css/assistant-aside.css"}}">
   <link rel="stylesheet" href="{{asset "/css/assistant-search.css"}}">
   <link rel="stylesheet" href="{{asset "/css/chat-end.css"}}">
+  <link rel="stylesheet" href="{{asset "/css/chat-pins.css"}}">
+  <link rel="stylesheet" href="{{asset "/css/chat-head.css"}}">
   <link rel="stylesheet" href="{{asset "/css/image-editor.css"}}">
+  <link rel="stylesheet" href="{{asset "/css/lightbox.css"}}">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.min.js"></script>
@@ -47,6 +51,7 @@
       "@dc/clock": "{{asset "/js/dc/clock.js"}}",
       "@dc/cockpit": "{{asset "/js/dc/cockpit.js"}}",
       "@dc/events": "{{asset "/js/dc/events.js"}}",
+      "@dc/deferred": "{{asset "/js/dc/deferred.js"}}",
       "@dc/store": "{{asset "/js/dc/store.js"}}",
       "@dc/theme": "{{asset "/js/dc/theme.js"}}",
       "@dc/repeater": "{{asset "/js/dc/repeater.js"}}",
@@ -126,6 +131,7 @@
       "@dc/chat-follow": "{{asset "/js/dc/chat-follow.js"}}",
       "@dc/chat-earlier": "{{asset "/js/dc/chat-earlier.js"}}",
       "@dc/chat-quote": "{{asset "/js/dc/chat-quote.js"}}",
+      "@dc/chat-pins": "{{asset "/js/dc/chat-pins.js"}}",
       "@dc/single-flight": "{{asset "/js/dc/single-flight.js"}}",
       "dc-notifications": "{{asset "/js/components/notifications.js"}}",
       "dc-update-check": "{{asset "/js/components/update-check.js"}}",
@@ -156,6 +162,8 @@
       "dc-assistant": "{{asset "/js/components/assistant.js"}}",
       "dc-assistant-list": "{{asset "/js/components/assistant-list.js"}}",
       "dc-assistant-search": "{{asset "/js/components/assistant-search.js"}}",
+      "dc-pin-bar": "{{asset "/js/components/pin-bar.js"}}",
+      "dc-head-fold": "{{asset "/js/components/head-fold.js"}}",
       "dc-image-editor": "{{asset "/js/components/image-editor.js"}}",
       "dc-assistant-trigger": "{{asset "/js/components/assistant-trigger.js"}}",
       "dc-assistant-choices": "{{asset "/js/components/assistant-choices.js"}}",
@@ -173,6 +181,7 @@
       "dc-browser-extension-tokens": "{{asset "/js/components/browser-extension-tokens.js"}}",
       "dc-share-form": "{{asset "/js/components/share-form.js"}}",
       "dc-share-chat": "{{asset "/js/components/share-chat.js"}}",
+      "dc-lightbox": "{{asset "/js/components/lightbox.js"}}",
       "dc-theme-cycle": "{{asset "/js/components/theme-cycle.js"}}",
       "dc-list-fold": "{{asset "/js/components/list-fold.js"}}",
       "dc-aside-fold": "{{asset "/js/components/aside-fold.js"}}",
@@ -199,6 +208,7 @@
       "terminal-split": "{{asset "/js/components/terminal-split.js"}}",
       "terminal-direction-pad": "{{asset "/js/components/terminal-direction-pad.js"}}",
       "@marein/js-scriptune": "https://cdn.jsdelivr.net/npm/@marein/js-scriptune@0.0.2/src/scriptune.min.js",
+      "photoswipe": "https://cdn.jsdelivr.net/npm/photoswipe@5.4.4/dist/photoswipe.esm.min.js",
       "@codemirror/autocomplete": "https://cdn.jsdelivr.net/npm/@codemirror/autocomplete@6.17.0/dist/index.js",
       "@codemirror/commands": "https://cdn.jsdelivr.net/npm/@codemirror/commands@6.6.0/dist/index.js",
       "@codemirror/lang-cpp": "https://cdn.jsdelivr.net/npm/@codemirror/lang-cpp@6.0.2/dist/index.js",

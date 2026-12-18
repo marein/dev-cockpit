@@ -216,7 +216,7 @@ window.addEventListener("pe:navigate", (e) => {
   let stale = false;
   closeOpenModals();
   e.detail.succeed.push(dropModalOverlay);
-  e.detail.parsed.push((dom) => { stale = buildChanged(dom); syncJingle(dom); if (!stale) window.app.loadElements(dom.body); });
+  e.detail.parsed.push((dom) => { stale = buildChanged(dom); syncJingle(dom); if (!stale) window.app.loadElements(dom); });
   e.detail.succeed.push(() => { if (stale) location.reload(); });
   e.detail.succeed.push(() => window.dispatchEvent(new CustomEvent("dc:navigated")));
   e.detail.catch.push((err) => err?.name !== "AbortError" && notifyError("Could not load the page."));
@@ -224,7 +224,7 @@ window.addEventListener("pe:navigate", (e) => {
 });
 
 window.addEventListener("pe:include", (e) => {
-  e.detail.parsed.push((dom) => window.app.loadElements(dom.body));
+  e.detail.parsed.push((dom) => window.app.loadElements(dom));
 });
 
 window.addEventListener("pe:form", (e) => {
@@ -238,7 +238,7 @@ window.addEventListener("pe:form", (e) => {
   let stale = false;
   closeOpenModals();
   e.detail.succeed.push(dropModalOverlay);
-  e.detail.parsed.push((dom) => { stale = buildChanged(dom); syncJingle(dom); if (!stale) window.app.loadElements(dom.body); });
+  e.detail.parsed.push((dom) => { stale = buildChanged(dom); syncJingle(dom); if (!stale) window.app.loadElements(dom); });
   e.detail.succeed.push(() => { if (stale) location.reload(); });
   e.detail.succeed.push(() => window.dispatchEvent(new CustomEvent("dc:navigated")));
   e.detail.catch.push((err) => err?.name !== "AbortError" && notifyError("Could not submit, the connection failed or was cut off."));

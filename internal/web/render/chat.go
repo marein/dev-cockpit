@@ -67,6 +67,17 @@ type ChatMessageView struct {
 	// Report is set on a job's report in the owner's chat alone, the plugins'
 	// report slot renders under it.
 	Report *ChatReportView
+	// Pin is set on a message of an assistant's thread that can be pinned.
+	Pin *ChatPinView
+}
+
+// ChatPinView is the pin of one bubble. Rev is the revision of the pins the
+// render read, the page keeps it or the newer reading its stream brought.
+// Owner renders the control, a guest's bubble the mark alone.
+type ChatPinView struct {
+	Pinned bool
+	Rev    int64
+	Owner  bool
 }
 
 // ChatReportView is a job's report as the report slot hands it to plugins.

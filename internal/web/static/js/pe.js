@@ -4,8 +4,14 @@
 // https://github.com/marein/php-gaming-website (assets/js/pe.js).
 // Do not modify this file without permission.
 
+function parse(html) {
+    const page = document.createElement('html');
+    page.innerHTML = html;
+    return page;
+}
+
 function render(oldDocument, newDocument) {
-    oldDocument.title = newDocument.title || oldDocument.title;
+    oldDocument.title = newDocument.querySelector('title')?.textContent || oldDocument.title;
     const sourceNode = window.pe.selectSource(newDocument);
     window.pe.selectTarget(oldDocument).replaceWith(sourceNode);
     [...sourceNode.getElementsByTagName('script')].forEach(n => {
@@ -46,7 +52,7 @@ async function navigate(url, changeHistory) {
             ...event.detail.fetchOptions
         });
 
-        const dom = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const dom = parse(await response.text());
         await Promise.all(event.detail.parsed.map(f => f(dom)));
 
         abortController.signal.throwIfAborted();
@@ -85,7 +91,7 @@ async function submit(form) {
             ...event.detail.fetchOptions
         });
 
-        const dom = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const dom = parse(await response.text());
         await Promise.all(event.detail.parsed.map(f => f(dom)));
 
         abortController.signal.throwIfAborted();
@@ -143,10 +149,10 @@ customElements.define('pe-include', class extends HTMLElement {
         try {
             const response = await fetch(url, event.detail.fetchOptions);
 
-            const dom = new DOMParser().parseFromString(await response.text(), 'text/html');
+            const dom = parse(await response.text());
             await Promise.all(event.detail.parsed.map(f => f(dom)));
 
-            this.replaceWith(...dom.body.childNodes);
+            this.replaceWith(...dom.querySelector('body').childNodes);
 
             await Promise.all(event.detail.succeed.map(f => f()));
         } catch (e) {
@@ -161,12 +167,17 @@ customElements.define('pe-include', class extends HTMLElement {
 window.pe = {
     navigate: url => navigate(url, true),
     submit,
+    parse,
     abortController: new AbortController(),
-    selectSource: d => d.body,
+    selectSource: d => d.querySelector('body'),
     selectTarget: d => d.body
 };
 
-window.addEventListener('popstate', () => navigate(top.location.href, false));
+window.addEventListener('popstate', e => {
+    if (!window.dispatchEvent(new CustomEvent('pe:popstate', {detail: {state: e.state}, cancelable: true}))) return;
+
+    navigate(top.location.href, false);
+});
 document.addEventListener('click', e => {
     if (e.metaKey || e.altKey || e.shiftKey) return;
     const a = e.target.closest('a');

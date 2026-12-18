@@ -47,6 +47,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Drop files onto the assistant or paste them into the message box; the paperclip <i class="ti ti-paperclip align-text-bottom" aria-hidden="true"></i> does the same. In the thread a picture loads as it comes into view, a recording or a clip once you play it.`,
 			},
 			{
+				Title:    "View a picture or a clip",
+				Tag:      "Files",
+				TagClass: "bg-blue-lt",
+				Desc:     `Tap or click a picture in the thread to open it over the page in full size. View <i class="ti ti-arrows-maximize align-text-bottom" aria-hidden="true"></i> under a clip opens the clip there and plays it. The clip in the thread still plays on its own controls. Next and previous go through the pictures and clips the thread shows, top to bottom. A clip pauses when you move on or close the viewer. On a phone, pinch or double tap to zoom, drag to pan and swipe sideways to the next one. A swipe down closes the viewer, a tap on a picture or beside a clip too. A tap on a clip and its bar belong to its player. With a mouse, the wheel or a click zooms, a drag pans and the arrow keys go to the next or previous one. A click on a clip belongs to its player, <kbd>Space</kbd> plays and pauses it. <kbd>Esc</kbd>, the close button <i class="ti ti-x align-text-bottom" aria-hidden="true"></i> or a click beside the picture or clip closes it. Back closes it too and leaves the thread where it was. The file name stands at the top, the download button <i class="ti ti-download align-text-bottom" aria-hidden="true"></i> saves the original. <kbd>Ctrl</kbd> or <kbd>Cmd</kbd> with a click on a picture opens the file in a new tab.`,
+			},
+			{
 				Title:    "Edit a picture",
 				Tag:      "Files",
 				TagClass: "bg-blue-lt",
@@ -69,6 +75,24 @@ func docsAssistantsTopic() DocsTopic {
 				Tag:      "Quote",
 				TagClass: "bg-blue-lt",
 				Desc:     `Selecting text inside one message shows Quote <i class="ti ti-quote align-text-bottom" aria-hidden="true"></i>, beside the selection with a mouse, above the message box on touch. Quote inserts the selection as plain text in <code>&gt;</code> lines at the end of the message box, a list with its bullets and numbers, followed by an empty line and the cursor. The sent message shows it as a quote. A selection across two messages or outside them shows no Quote.`,
+			},
+			{
+				Title:    "Pin a message",
+				Tag:      "Pins",
+				TagClass: "bg-blue-lt",
+				Desc:     `Tap or click the pin <i class="ti ti-pin align-text-bottom" aria-hidden="true"></i> in a message's head to pin the message. Pinned, it turns orange <i class="ti ti-pinned align-text-bottom" aria-hidden="true"></i>. Tap or click it again to unpin. An answer still being written, or one that failed or stopped without text, has no pin. Pins are stored per assistant on the server and show on every device and tab at once. A shared link shows the pins and cannot change them.`,
+			},
+			{
+				Title:    "Find a pinned message",
+				Tag:      "Pins",
+				TagClass: "bg-blue-lt",
+				Desc:     `While an assistant has pins, a bar over its thread shows one of them. It starts at the newest, <em>Pin 1</em>. Tap or click the bar to scroll to its message. Earlier messages load as needed. When that message is already in view, a tap scrolls to the next older pin instead. After the oldest it starts again at the newest. The list <i class="ti ti-list align-text-bottom" aria-hidden="true"></i> at the bar's end shows every pin. Tap or click one to scroll to it. The bar then shows that pin. Unpin <i class="ti ti-pinned-off align-text-bottom" aria-hidden="true"></i> beside a pin removes it. A new pin shows in the bar at once. Unpinning the shown pin moves the bar to the next older one. A shared link shows the bar and the list without Unpin.`,
+			},
+			{
+				Title:    "A narrow thread",
+				Tag:      "Narrow",
+				TagClass: "bg-secondary-lt",
+				Desc:     `In a thread narrower than 30rem, a message head with both the pin and Speak <i class="ti ti-volume align-text-bottom" aria-hidden="true"></i> folds them into <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>. Tap or click the dots to open them as a menu. An orange dot on them marks a pinned message. In the menu, Speak turns into Stop while the message plays.`,
 			},
 			{
 				Title:    "Talk to it",
@@ -167,7 +191,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Projects: where its jobs work",
 				Tag:      "Aside",
 				TagClass: "bg-blue-lt",
-				Desc:     `<em>Projects</em> is the first tab, with a card per project a job of the assistant names, open or closed. A card stands first with a red edge, <em>Needs you</em> and the reason when the pipeline of its branch failed or the assistant's newest job there is blocked or expired, then come the cards with an open job. A card shows the branch with the commits ahead and behind, what <em>Changes</em> counts and the uncommitted files, the forge's change request and pipeline with a retry where the forge allows one, the open review threads and the assistant's coders there; a stopped coder's row resumes it. The name leads to the project's row on the projects page, <em>Open in the editor</em> <i class="ti ti-code align-text-bottom" aria-hidden="true"></i> to its editor, on the card and over an opened project. The change request and the pipeline open on the forge in a new tab. Jobs, the forge and line comments update the cards and an open project at once, git at the interval of <em>Look for changes every</em> in the editor's Git settings.`,
+				Desc:     `<em>Projects</em> is the first tab, with a card per project a job of the assistant names, open or closed. A card stands first with a red edge, <em>Needs you</em> and the reason when the pipeline of its branch failed or the assistant's newest job there is blocked or expired, then come the cards with an open job. A card shows the branch with the commits ahead and behind, what <em>Changes</em> counts and the uncommitted files, the forge's change request and pipeline with a retry where the forge allows one, the open review threads and the assistant's coders there; a stopped coder's row resumes it. The name leads to the project's row on the projects page, <em>Open in the editor</em> <i class="ti ti-code align-text-bottom" aria-hidden="true"></i> to its editor, on the card and over an opened project. The change request and the pipeline open on the forge in a new tab. The page opens without waiting for git, a card reads <em>reading git…</em> until its working copy is read. Jobs, the forge and line comments update the cards and an open project at once, git at the interval of <em>Look for changes every</em> in the editor's Git settings.`,
 			},
 			{
 				Title:    "A project's reviews",

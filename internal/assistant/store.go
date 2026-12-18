@@ -30,6 +30,7 @@ const transcriptFileName = "transcript.json"
 //	<index-path>                                          index, no messages
 //	<dir>/<instance-id>/transcript.json                   one transcript
 //	<dir>/<instance-id>/jobs.json                         the jobs it steers
+//	<dir>/<instance-id>/pins.json                         the messages pinned in it
 //	<dir>/<instance-id>/workspace                         where its turns run
 //	<dir>/<instance-id>/workspace/user-upload/<name>      what a prompt carried
 //	<dir>/<instance-id>/workspace/assistant-files/<name>  what the instance wrote

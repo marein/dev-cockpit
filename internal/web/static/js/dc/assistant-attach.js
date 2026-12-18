@@ -42,6 +42,17 @@ function sizeMedia(node, file) {
   node.style.setProperty("--dc-media-ratio", `${file.width}/${file.height}`);
 }
 
+// The server renders the same control after a clip (markdown.ClipViewControl),
+// so a message just sent stands as tall as it does after a load.
+function clipView() {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-sm align-self-start mt-1";
+  button.setAttribute("data-lightbox-clip", "");
+  button.innerHTML = '<i class="ti ti-arrows-maximize me-1" aria-hidden="true"></i>View';
+  return button;
+}
+
 export function renderAttachment(file) {
   if (file.media === "image") {
     const link = document.createElement("a");
@@ -66,7 +77,10 @@ export function renderAttachment(file) {
     player.className = file.media === "video" ? "dc-assistant-media" : "dc-assistant-audio";
     if (file.media === "video") player.playsInline = true;
     sizeMedia(player, file);
-    return player;
+    if (file.media === "audio") return player;
+    const clip = document.createDocumentFragment();
+    clip.append(player, clipView());
+    return clip;
   }
   const link = document.createElement("a");
   link.href = `${file.url}?download=1`;

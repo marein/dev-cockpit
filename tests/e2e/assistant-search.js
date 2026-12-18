@@ -10,7 +10,7 @@ const { assert, BASE, sleep } = L;
 // the field through the rows and back, Escape closes the sheet; Enter in the
 // field opens the first hit on its message, a click on a hit older than the
 // window opens the thread from that message on (`?from=`), and the sheet is
-// gone both times; a hit in the open thread lands on it and back returns to the
+// gone both times; a pinned hit lands on its message under the pin bar; a hit in the open thread lands on it and back returns to the
 // page before; typing fast ends on the last word, odd characters answer
 // without markup or error, and the word stays for the next opening; a word
 // nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
@@ -195,6 +195,31 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     assert(at.messages === 22, `the thread from the hit on shows ${at.messages} messages, want 22`);
     await sheetGone(page);
     return `${at.messages} messages`;
+  });
+
+  await run("a pinned hit older than the window lands on its message under the pin bar", async () => {
+    const message = page.url().split("#message-")[1];
+    const res = await page.request.post(`${BASE}/assistants/${fx.old}`, { form: { csrf_token: await csrfOf(page), form: "pin", message, pinned: "true" }, headers: { Accept: "application/json" } });
+    assert(res.ok(), `pin: ${res.status()}`);
+    await open(page, fx.recent);
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    await search(page, TAG, 2);
+    await page.click(`${HIT} >> nth=1`);
+    const at = await waitLanded(page, new RegExp(`/assistants/${fx.old}\\?from=${message}#message-${message}`));
+    assert(at.found && at.inView, `the pinned hit is not in view: ${JSON.stringify(at)}`);
+    await sheetGone(page);
+    const look = await page.evaluate((id) => {
+      const bar = document.querySelector("dc-assistant dc-pin-bar");
+      const node = document.getElementById(`message-${id}`);
+      const barBox = bar?.getBoundingClientRect();
+      return {
+        bar: !!bar && getComputedStyle(bar).display !== "none" && barBox.height > 0,
+        below: !!bar && node.getBoundingClientRect().bottom > barBox.bottom,
+        pinned: node.hasAttribute("data-pinned"),
+      };
+    }, message);
+    assert(look.bar && look.below && look.pinned, `the pinned hit under the bar reads ${JSON.stringify(look)}`);
   });
 
   await run("a hit in the open thread lands on it, back returns to where the reader was", async () => {

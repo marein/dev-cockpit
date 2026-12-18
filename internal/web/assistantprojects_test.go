@@ -485,3 +485,100 @@ func TestAProjectCardShowsWhatTheForgePollerRead(t *testing.T) {
 		}
 	}
 }
+
+// gitCalls puts a git in front of the real one that logs every call, and
+// answers the calls made since its last read.
+func gitCalls(t *testing.T) func() []string {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	shim := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + log + "\nexec " + real + " \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "git"), []byte(shim), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	seen := 0
+	return func() []string {
+		t.Helper()
+		data, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSuffix(string(data), "\n"), "\n")
+		if len(data) == 0 {
+			lines = nil
+		}
+		calls := lines[seen:]
+		seen = len(lines)
+		return calls
+	}
+}
+
+// projectCard cuts the card of name out of a rendered tab.
+func projectCard(t *testing.T, html, name string) string {
+	t.Helper()
+	_, card, ok := strings.Cut(html, `data-assistant-project="`+name+`"`)
+	if !ok {
+		t.Fatalf("no card of %s in:\n%s", name, html)
+	}
+	card, _, _ = strings.Cut(card, `data-assistant-project="`)
+	return card
+}
+
+// The page of an assistant, its editor tab and a guest's page run no git: a
+// repository's card reads as not read yet and the cards are a region the page
+// pulls once it stands, the coders come with the page. The pulls read git.
+func TestTheAssistantPageRunsNoGit(t *testing.T) {
+	path := os.Getenv("PATH")
+	sa := newSharedAssistant(t)
+	t.Setenv("PATH", path)
+	repo := filepath.Join(sa.s.projects.Root, "shop")
+	worktreeGit(t, repo, "init", "-q", "-b", "work")
+	jobs := assistant.NewJobs(assistant.NewStore(sa.s.cfg.StateDir)).Of(sa.id)
+	now := time.Now().UTC()
+	for _, job := range []assistant.Job{
+		{Terminal: "coder-shop", Project: "shop", State: assistant.JobSteering, CreatedAt: now},
+		{Terminal: "coder-blog", Project: "blog", State: assistant.JobDone, CreatedAt: now},
+	} {
+		job.CoderID, job.DoneWhen = "claude", "x"
+		jobs.Save(job)
+	}
+	base := sa.link(t, []string{"shop"}, sa.id)
+	calls := gitCalls(t)
+
+	pending := func(where, page string) {
+		t.Helper()
+		if got := calls(); len(got) > 0 {
+			t.Fatalf("%s ran git: %v", where, got)
+		}
+		if !strings.Contains(page, "data-assistant-projects-list deferred>") {
+			t.Fatalf("%s does not leave its cards to their pull", where)
+		}
+		if !strings.Contains(page, `data-assistant-job="coder-shop"`) {
+			t.Fatalf("%s does not render its coders", where)
+		}
+		shop, blog := projectCard(t, page, "shop"), projectCard(t, page, "blog")
+		if !strings.Contains(shop, "data-assistant-project-pending>reading git…") || !strings.Contains(shop, "data-assistant-project-changes-pending") || strings.Contains(shop, "data-assistant-project-branch") || strings.Contains(shop, "data-assistant-project-changes ") {
+			t.Fatalf("%s renders the repository's card as:\n%s", where, shop)
+		}
+		if !strings.Contains(blog, "data-assistant-project-norepo") || strings.Contains(blog, "data-assistant-project-pending") {
+			t.Fatalf("%s renders the plain directory's card as:\n%s", where, blog)
+		}
+	}
+	pending("the page", sa.get("/assistants/"+sa.id))
+	pending("the editor's tab", sa.get("/assistants/"+sa.id+"/tab"))
+	pending("the guest's page", sa.guest(base+"/assistants/"+sa.id).Body.String())
+
+	read := func(where, list string) {
+		t.Helper()
+		if len(calls()) == 0 || strings.Contains(list, "data-assistant-project-pending") || strings.Contains(list, "data-assistant-project-changes-pending") || !strings.Contains(projectCard(t, list, "shop"), `data-assistant-project-branch>work</span>`) {
+			t.Fatalf("%s did not read git:\n%s", where, list)
+		}
+	}
+	read("the cards' pull", sa.get(assistantProjectsPath+"?assistant="+sa.id))
+	read("the guest's cards' pull", sa.guest(base+assistantProjectsPath+"?assistant="+sa.id).Body.String())
+}

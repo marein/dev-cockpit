@@ -57,8 +57,8 @@ func (s *Server) ownerFrame(inst assistant.Instance, ev assistant.StreamEvent) (
 }
 
 // streamConversation writes one assistant's stream for every reader of it:
-// the picks it opens with, the answer running at connect, every frame of the
-// hub after that, and the ping. What a reader gets of each frame is its
+// the picks and pins it opens with, the answer running at connect, every
+// frame of the hub after that, and the ping. What a reader gets of each frame is its
 // frame's answer, the loop knows no reader.
 func (s *Server) streamConversation(c *gin.Context, id string, frame conversationFrame) {
 	w := c.Writer
@@ -97,6 +97,10 @@ func (s *Server) streamConversation(c *gin.Context, id string, frame conversatio
 	}
 	picks := inst.ModelPicks()
 	if err := write(assistant.StreamEvent{Kind: assistant.FrameModels, Models: &picks}); err != nil {
+		return
+	}
+	pins := s.assistants.Pins(inst)
+	if err := write(assistant.StreamEvent{Kind: assistant.FramePins, Pins: &pins}); err != nil {
 		return
 	}
 	if running {

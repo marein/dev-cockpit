@@ -12,6 +12,7 @@ import { ChatEarlier, pullPath, threadMoved } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
+import { ChatPins } from "@dc/chat-pins";
 import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile, watchTray } from "@dc/assistant-attach";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -91,6 +92,7 @@ class Assistant extends HTMLElement {
     this.pending = null;
     this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), shown: () => this.pullHeld(), signal }) : null;
     this.earlier = this.follow ? new ChatEarlier(this, this.log, this.follow, signal, () => this.onThreadEnd()) : null;
+    this.pins = new ChatPins(this, this.log, this.postUrl, signal, this.earlier);
 
     this.form?.addEventListener("submit", (event) => {
       event.preventDefault();
@@ -321,7 +323,7 @@ class Assistant extends HTMLElement {
     let next = null;
     try {
       const html = await getText(this.pullUrl(), { headers: { "X-DC-Pull": "1" } });
-      const doc = new DOMParser().parseFromString(html, "text/html");
+      const doc = window.pe.parse(html);
       const fresh = doc.querySelector("dc-assistant");
       if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id")) return;
       // A batch on its way lands first, so the swap carries it along.
@@ -445,10 +447,6 @@ class Assistant extends HTMLElement {
     this.toggleTalk();
   }
 
-  viewportHeight() {
-    return this.scroller ? this.scroller.clientHeight : window.innerHeight;
-  }
-
   // A tab moved into another group of the editor leaves the document for a
   // moment, and it keeps its stream and what it holds across that: the
   // teardown waits a microtask and runs only when the element stayed away.
@@ -493,7 +491,7 @@ class Assistant extends HTMLElement {
 
   autoGrow() {
     if (!this.input) return;
-    const grow = () => growTextarea(this.input, () => this.viewportHeight());
+    const grow = () => growTextarea(this.input, () => (this.scroller ? this.scroller.clientHeight : window.innerHeight));
     if (this.follow) this.follow.keep(grow);
     else grow();
   }
@@ -676,6 +674,7 @@ class Assistant extends HTMLElement {
       this.applyModels(frame.models, false);
       return;
     }
+    if (frame.kind === "pins") return this.pins.apply(frame.pins);
     if (!frame.messageId) return;
     const away = this.earlier?.ended() === false;
     switch (frame.kind) {
@@ -1853,9 +1852,9 @@ class Assistant extends HTMLElement {
       const url = button.getAttribute("data-assistant-speak");
       const icon = button.querySelector("i");
       if (!icon) continue;
-      if (this.speechLoading && url === this.speechLoading) icon.className = "ti ti-volume dc-icon-spinner";
-      else if (this.speech && url === this.speechUrl && !this.speech.paused) icon.className = "ti ti-player-stop";
-      else icon.className = "ti ti-volume";
+      const playing = url !== this.speechLoading && this.speech && url === this.speechUrl && !this.speech.paused;
+      icon.className = url === this.speechLoading ? "ti ti-volume dc-icon-spinner" : playing ? "ti ti-player-stop" : "ti ti-volume";
+      for (const name of ["title", "aria-label"]) button.setAttribute(name, playing ? "Stop" : "Speak");
     }
   }
 

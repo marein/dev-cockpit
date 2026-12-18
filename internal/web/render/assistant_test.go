@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
 // renderAssistantCtx executes the real assistant list column.
@@ -130,6 +131,21 @@ func TestAssistantVideoCarriesItsSizeAndItsRatio(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Fatalf("want %s in %q", want, out)
 		}
+	}
+}
+
+// An attached clip has the control that opens it in the viewer right after
+// it, the markup an answer's clip has. A recording has none.
+func TestAssistantVideoHasItsViewControl(t *testing.T) {
+	out := renderAssistantMessage(t, AssistantMessageView{
+		ID: "m1", User: true, Author: "You",
+		Attachments: []AssistantAttachmentView{
+			{Name: "clip.mov", URL: "/media/clip.mov", Media: "video", Width: 1080, Height: 1920},
+			{Name: "tune.mp3", URL: "/media/tune.mp3", Media: "audio"},
+		},
+	})
+	if !strings.Contains(out, `data-assistant-file="clip.mov"></video>`+markdown.ClipViewControl) || strings.Count(out, "data-lightbox-clip") != 1 {
+		t.Fatalf("want the clip, and it alone, followed by its control in %q", out)
 	}
 }
 
@@ -442,8 +458,8 @@ func TestAPickedMessageCardRendersItsTextsAsText(t *testing.T) {
 	if n := strings.Count(out, "<img "); n != 1 || !strings.Contains(out, `<img src="/assistants/a/media/user-upload/drawing.png"`) {
 		t.Fatalf("the card shows %d pictures: %s", n, out)
 	}
-	if strings.Contains(out, "<a ") {
-		t.Fatalf("the card links somewhere: %s", out)
+	if strings.Count(out, "<a ") != 1 || !strings.Contains(out, `<a href="/assistants/a/media/user-upload/drawing.png" target="_blank" rel="noopener"><img src="/assistants/a/media/user-upload/drawing.png"`) {
+		t.Fatalf("the card links more than its own picture: %s", out)
 	}
 	for _, want := range []string{
 		`data-picked-fold`, `aria-expanded="false"`, `class="collapse" id="picked-m1"`,

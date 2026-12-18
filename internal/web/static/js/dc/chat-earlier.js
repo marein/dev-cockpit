@@ -96,6 +96,18 @@ export class ChatEarlier {
     return !this.line("later");
   }
 
+  // shows says whether the thread shows a message now. A sliver at an edge
+  // is no message read: half of it, or half the screen where it is taller,
+  // has to stand inside the scroller.
+  shows(messageId) {
+    const node = this.bubble(messageId);
+    if (!node) return false;
+    const view = this.follow.scroller.getBoundingClientRect();
+    const box = node.getBoundingClientRect();
+    const seen = Math.min(box.bottom, view.bottom) - Math.max(box.top, view.top);
+    return seen > 0 && seen >= Math.min(box.height, view.height) / 2;
+  }
+
   readingPlace() {
     const scroller = this.follow.scroller;
     const top = scroller.getBoundingClientRect().top;

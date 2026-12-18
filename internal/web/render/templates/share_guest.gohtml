@@ -26,7 +26,8 @@
 {{/* A guest's page of an assistant on a link: the owner's list column of
      the link's assistants, the owner's bubbles of the conversation's window
      under the owner's line for the batch before it, in the owner's layout,
-     and the owner's aside of its jobs and triggers, without the composer.
+     the owner's pin bar over it and the owner's aside of its jobs and
+     triggers, without the composer.
      dc-share-chat follows the conversation's stream, writes the answer being
      written into its bubble, puts the working ring on the phone's head icon
      while a turn runs, brings the earlier batches in place as the guest
@@ -46,11 +47,12 @@
   <div class="dc-work-body dc-work-fill">
     <div class="dc-assistant-body">
       <div class="dc-assistant-main">
-        <div class="dc-assistant-scroll" data-share-scroll>
+        {{template "assistant_pin_bar.gohtml" .}}
+        <dc-lightbox class="dc-assistant-scroll" data-share-scroll>
           {{template "chat_land.gohtml"}}
           <div data-share-thread>{{template "share_thread.gohtml" .}}</div>
           <div class="mt-3" data-share-ended hidden>{{template "notice.gohtml" (dict "Level" "info" "Message" "This conversation is no longer shared." "Class" "m-0")}}</div>
-        </div>
+        </dc-lightbox>
         {{template "chat_end.gohtml"}}
       </div>
       {{template "assistant_aside.gohtml" .}}

@@ -116,7 +116,7 @@
       {{/* A card opens in place of the cards, in the view under them, so
            the cards keep their place while it stands and Back finds them
            as they were. */}}
-      <dc-assistant-list class="tab-pane active dc-assistant-projects" id="{{.DOMID}}-projects" pane="projects" role="tabpanel" aria-labelledby="{{.DOMID}}-projects-tab" list-url="{{.ProjectsListURL}}" watch-url="{{.ProjectsWatchURL}}" view-url="{{.ProjectViewURL}}" diff-url="{{.ProjectDiffURL}}" data-assistant-projects-list>
+      <dc-assistant-list class="tab-pane active dc-assistant-projects" id="{{.DOMID}}-projects" pane="projects" role="tabpanel" aria-labelledby="{{.DOMID}}-projects-tab" list-url="{{.ProjectsListURL}}" watch-url="{{.ProjectsWatchURL}}" view-url="{{.ProjectViewURL}}" diff-url="{{.ProjectDiffURL}}" data-assistant-projects-list{{if .Projects.Pending}} deferred{{end}}>
         {{template "assistant_projects_list.gohtml" .Projects}}
         <div hidden data-assistant-project-view></div>
       </dc-assistant-list>

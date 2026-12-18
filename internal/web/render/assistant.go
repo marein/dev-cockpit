@@ -141,6 +141,10 @@ type AssistantData struct {
 	Triggers        AssistantTriggersData
 	TriggersListURL string
 	TriggersNewURL  string
+	// Pins is the pin bar over the thread, PinsListURL what the bar pulls when
+	// a pin or the thread moved.
+	Pins        AssistantPinsData
+	PinsListURL string
 	// Projects is the aside's Projects tab, ProjectsListURL what the tab pulls
 	// when something on it moved, ProjectsWatchURL what keeps the git of its
 	// projects polled while it is on screen, ProjectViewURL what a card
