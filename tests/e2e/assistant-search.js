@@ -9,14 +9,14 @@ const { assert, BASE, sleep } = L;
 // and who spoke with the match marked as it was written; the arrows walk from
 // the field through the rows and back, Escape closes the sheet; Enter in the
 // field opens the first hit on its message, a click on a hit older than the
-// window opens the thread from that message on (`?from=`), and the sheet is
-// gone both times; a pinned hit lands on its message under the pin bar; a hit in the open thread lands on it and back returns to the
+// window opens the thread from that message on (`?from=`), the message landed
+// on flashes, and the sheet is gone both times; a pinned hit lands on its message under the pin bar; a hit in the open thread lands on it and back returns to the
 // page before; typing fast ends on the last word, odd characters answer
 // without markup or error, and the word stays for the next opening; a word
 // nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
 // search over it, and a tap on a hit lands on its message. A renamed
 // assistant is found by its name, a row marked Name that opens the thread
-// plainly.
+// plainly, nothing in it flashing.
 //
 // Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
 // claude, a scratch HOME). The run makes two assistants and deletes them. It
@@ -100,7 +100,7 @@ async function search(page, word, count) {
 }
 
 // landed reads whether the message the address names stands in the thread's
-// view, not just in the page.
+// view, not just in the page, and whether it flashes.
 function landed(page) {
   return page.evaluate(() => {
     const id = decodeURIComponent(window.location.hash.slice("#message-".length));
@@ -109,7 +109,7 @@ function landed(page) {
     if (!node || !scroller) return { found: false };
     const box = node.getBoundingClientRect();
     const view = scroller.getBoundingClientRect();
-    return { found: true, inView: box.bottom > view.top && box.top < view.bottom, messages: document.querySelectorAll("[data-assistant-message]").length };
+    return { found: true, inView: box.bottom > view.top && box.top < view.bottom, flashed: node.classList.contains("dc-flash"), messages: document.querySelectorAll("[data-assistant-message]").length };
   });
 }
 
@@ -192,7 +192,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await page.focus(FIELD);
     await page.keyboard.press("Enter");
     const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}\\?from=[^#]+#message-`));
-    assert(at.found && at.inView, `the hit is not in view: ${JSON.stringify(at)}`);
+    assert(at.found && at.inView && at.flashed, `the hit is not in view and flashing: ${JSON.stringify(at)}`);
     await sheetGone(page);
   });
 
@@ -202,7 +202,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await search(page, TAG, 2);
     await page.click(`${HIT} >> nth=1`);
     const at = await waitLanded(page, new RegExp(`/assistants/${fx.old}\\?from=[^#]+#message-`));
-    assert(at.found && at.inView, `the old hit is not in view: ${JSON.stringify(at)}`);
+    assert(at.found && at.inView && at.flashed, `the old hit is not in view and flashing: ${JSON.stringify(at)}`);
     assert(at.messages === 22, `the thread from the hit on shows ${at.messages} messages, want 22`);
     await sheetGone(page);
     return `${at.messages} messages`;
@@ -327,6 +327,9 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await page.waitForURL(`${BASE}/assistants/${fx.old}`, { timeout: 15000 });
     await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
     await sheetGone(page);
+    await sleep(300);
+    const flashed = await page.locator("dc-assistant [data-assistant-log] .dc-flash").count();
+    assert(flashed === 0, `the name's hit flashes ${flashed} messages`);
     return hits[0].text;
   });
 

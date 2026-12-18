@@ -1,6 +1,7 @@
 import { getText } from "@dc/http";
 import { notifyError } from "@dc/toast";
 import { resolveHostlessLinks } from "@dc/docker";
+import { flash } from "@dc/dom";
 
 // A reader moving within this many screens of the first or the last message
 // the thread holds brings the batch beyond it in: a fling covers a screen in
@@ -43,6 +44,7 @@ export class ChatEarlier {
     this.log = log;
     this.follow = follow;
     this.onEnded = ended;
+    this.signal = signal;
     this.loading = null;
     this.jumping = null;
     this.live = false;
@@ -119,14 +121,15 @@ export class ChatEarlier {
   }
 
   // focus brings one message to the top of the transcript, the way a
-  // notification's link lands on the answer it announced, and lets go of the
-  // end so the settling page does not drag the reader away from it.
+  // notification's link lands on the answer it announced, marks it, and lets
+  // go of the end so the settling page does not drag the reader away from it.
   focus(messageId) {
     const node = this.bubble(messageId);
     if (!node) return false;
     this.follow.release();
     this.drawScreen(node);
     this.follow.place(() => node.scrollIntoView({ block: "start", behavior: "instant" }));
+    flash(node, this.signal);
     return true;
   }
 
