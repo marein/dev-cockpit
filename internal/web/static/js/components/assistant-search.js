@@ -5,12 +5,6 @@ const finePointer = window.matchMedia("(pointer: fine)");
 const PAUSE_MS = 200;
 const WORD_KEY = "dc-assistant-search";
 
-// The search across every assistant's thread in its sheet. The server answers
-// the rows for the word in the field; a row is a link that opens the thread
-// on its message, the sheet closes as it goes. The arrows walk from the field
-// through the rows, Enter in the field opens the first, Escape closes the
-// sheet like any other. The word outlives a navigation for the tab's life,
-// so the sheet reopens on it after a hit was opened.
 class AssistantSearch extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;

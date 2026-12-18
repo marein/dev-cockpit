@@ -121,8 +121,8 @@ export class ChatEarlier {
   }
 
   // focus brings one message to the top of the transcript, the way a
-  // notification's link lands on the answer it announced, marks it, and lets
-  // go of the end so the settling page does not drag the reader away from it.
+  // notification's link lands on the answer it announced, and lets go of the
+  // end so the settling page does not drag the reader away from it.
   focus(messageId) {
     const node = this.bubble(messageId);
     if (!node) return false;

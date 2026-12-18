@@ -1,7 +1,3 @@
-{{/* The search across every assistant's thread as a sheet from the right, on
-     every page beside the memory: the magnifier in the conversation list's
-     head opens it, from the page's column and from the phone's sheet alike.
-     It renders empty and asks the server as the word is typed. */}}
 {{define "assistant_search_sheet.gohtml"}}
 <div class="offcanvas offcanvas-end dc-assistant-search d-print-none" tabindex="-1" id="assistant-search" aria-label="Search" data-assistant-search-sheet>
   <div class="dc-ctx-head">
@@ -23,9 +19,6 @@
 </div>
 {{end}}
 
-{{/* The rows a search answers, newest first: whose thread, who spoke or
-     Name for the thread's name, when, and the words around the match with the
-     match marked. A row opens the thread on that message. */}}
 {{define "assistant_search_hits.gohtml"}}
 {{if not .Query}}
 <div class="p-3 text-secondary small">Every message of every assistant, the oldest too.</div>

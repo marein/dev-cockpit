@@ -329,8 +329,7 @@ func (m Message) carries(word string) bool {
 	return ok
 }
 
-// find answers the first searched field that carries the word and the rune
-// where the word starts in it, by the rule carries describes.
+// ToLower keeps every rune in place, so the offset holds in the field as written.
 func (m Message) find(word string) (string, int, bool) {
 	fields := []string{m.Content}
 	for _, note := range []*Note{m.Note, m.Origin} {

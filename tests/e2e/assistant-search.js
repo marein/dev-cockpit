@@ -99,8 +99,6 @@ async function search(page, word, count) {
   return rows(page);
 }
 
-// landed reads whether the message the address names stands in the thread's
-// view, not just in the page, and whether it flashes.
 function landed(page) {
   return page.evaluate(() => {
     const id = decodeURIComponent(window.location.hash.slice("#message-".length));

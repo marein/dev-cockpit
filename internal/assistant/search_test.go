@@ -8,11 +8,6 @@ import (
 	"time"
 )
 
-// The search across the assistants reads every message of every thread by
-// the rule `assistant-show --contains` reads one thread by: the body and the
-// headline of a note, case insensitively, a match older than any window
-// included. Each hit names its thread, who spoke and the
-// words around the match, the match apart, newest first.
 func TestHitsSearchEveryThreadNewestFirst(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
 	at := func(i int) time.Time { return time.Date(2026, 3, 4, 9, i, 0, 0, time.UTC) }
@@ -61,8 +56,6 @@ func TestHitsSearchEveryThreadNewestFirst(t *testing.T) {
 	}
 }
 
-// A word in a thousand messages answers the newest MaxSearchHits of them and
-// says how many there are, the search stays bounded however much it finds.
 func TestHitsAreBounded(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
 	c := Instance{Summary: Summary{ID: "33333333-3333-4333-8333-333333333333", Title: "Busy", CoderID: "claude"}}
@@ -83,10 +76,6 @@ func TestHitsAreBounded(t *testing.T) {
 	}
 }
 
-// Case is folded rune by rune, whatever the script: a word in capitals finds
-// the same messages as in lower case, and the match is cut where it stands
-// behind multi byte text, as it was written. No input panics, not even bytes
-// that are no UTF-8.
 func TestHitsFoldCaseAndCutBehindMultiByteText(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
 	c := Instance{Summary: Summary{ID: "44444444-4444-4444-8444-444444444444", Title: "Umlaut", CoderID: "claude"}}
@@ -114,10 +103,6 @@ func TestHitsFoldCaseAndCutBehindMultiByteText(t *testing.T) {
 	}
 }
 
-// A snippet reads what the Markdown says: stars, backticks and link addresses
-// stay out of it where the word stands in the rendered words, a word only the
-// markup holds is cut from the source as written. A deleted assistant is
-// searched no more.
 func TestHitsReadMarkdownAsItsWordsAndSkipDeletedAssistants(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
 	c := Instance{Summary: Summary{ID: "55555555-5555-4555-8555-555555555555", Title: "Markup", CoderID: "claude"}}
@@ -144,9 +129,6 @@ func TestHitsReadMarkdownAsItsWordsAndSkipDeletedAssistants(t *testing.T) {
 	}
 }
 
-// An assistant's name is searched by the same rule: a name no message holds
-// is found once, with no message and the time of the last message, and a name
-// and a message that both carry the word give both hits.
 func TestHitsFindAnAssistantByItsName(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
 	last := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
@@ -174,9 +156,6 @@ func TestHitsFindAnAssistantByItsName(t *testing.T) {
 	}
 }
 
-// BenchmarkHits searches 45 threads of 300 messages of about 600 runes each,
-// a store larger than a busy install holds, for a word in none of them, one
-// in most and a single letter.
 func BenchmarkHits(b *testing.B) {
 	dir := b.TempDir()
 	store := NewStore(dir)

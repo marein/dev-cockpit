@@ -14,11 +14,6 @@ import (
 
 const assistantSearchPath = "/assistants/search"
 
-// handleAssistantSearch answers the rows of the search sheet: every name and
-// message of every assistant that carries the word, newest first. A message's
-// hit links its thread from that message on, the way a notification links an
-// answer, so the page lands on it without a second load however far back it
-// lies. A name's hit opens the thread the way the list does.
 func (s *Server) handleAssistantSearch(c *gin.Context) {
 	query := strings.TrimSpace(c.Query("q"))
 	if utf8.RuneCountInString(query) > assistant.MaxSearchRunes {
@@ -41,6 +36,7 @@ func (s *Server) handleAssistantSearch(c *gin.Context) {
 	c.HTML(http.StatusOK, "assistant_search_hits.gohtml", data)
 }
 
+// From the hit on, so the page lands on it without a second load however far back it lies.
 func assistantHitURL(hit assistant.Hit) string {
 	thread := "/assistants/" + url.PathEscape(hit.AssistantID)
 	if hit.MessageID == "" {

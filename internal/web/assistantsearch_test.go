@@ -13,11 +13,6 @@ import (
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-// The search sheet's rows: a hit links its thread from that message on with
-// the message as its fragment, so the page lands on it at once, a hit on the
-// assistant's name links the thread alone. What a message says is escaped, a
-// word nobody types is refused with a sentence, and the route answers the
-// owner alone: no link reaches it.
 func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	stateDir := t.TempDir()
