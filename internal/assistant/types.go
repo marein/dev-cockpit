@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -345,13 +344,6 @@ func (m Message) find(word string) (string, int, bool) {
 		}
 	}
 	return "", 0, false
-}
-
-// MessageURL names the message in the query as well as in the fragment: the
-// fragment never reaches the server, the query has the page rendered from that
-// message on, however far above the last messages it lies.
-func MessageURL(assistantID, messageID string) string {
-	return "/assistants/" + assistantID + "?from=" + url.QueryEscape(messageID) + "#message-" + url.PathEscape(messageID)
 }
 
 // noteFromWake turns a report stored before notes existed into the note it

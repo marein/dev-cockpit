@@ -2,22 +2,28 @@ const L = require("./lib");
 const { assert, BASE, sleep } = L;
 
 // The search across every assistant's thread (`GET /assistants/search`,
-// `internal/assistant` `Hits`, `assistant_search.gohtml`, `dc-assistant-search`):
-// the magnifier in the list column's head beside the brain opens the sheet
-// titled Search with the field taking the keys on a fine pointer; a word lists
-// one row per message that carries it, newest first, each naming the assistant
-// and who spoke with the match marked as it was written; the arrows walk from
-// the field through the rows and back, Escape closes the sheet; Enter in the
-// field opens the first hit on its message, a click on a hit older than the
-// window opens the thread from that message on (`?from=`), the message landed
-// on flashes (recorded from before the click, so a slow run cannot miss the
-// brief mark), and the sheet is gone both times; a pinned hit lands on its message under the pin bar; a hit in the open thread lands on it and back returns to the
-// page before; typing fast ends on the last word, odd characters answer
-// without markup or error; a word
-// nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
-// search over it, and a tap on a hit lands on its message. A renamed
-// assistant is found by its name, a row marked Name without a time that opens
-// the thread plainly, nothing in it flashing.
+// `Hits` in internal/assistant, assistant_search.gohtml,
+// `dc-assistant-search`).
+//
+// The magnifier beside the brain in the list column's head opens the sheet
+// titled Search. Its field takes the keys on a fine pointer. A word lists one
+// row per message that carries it, newest first. Each row names the
+// assistant and who spoke, and marks the match as it was written. The arrows
+// walk from the field through the rows and back. Escape closes the sheet.
+//
+// Enter in the field opens the first hit on its message. A click on a hit
+// older than the window opens the thread from that message on (`?from=`).
+// The message landed on flashes; the flash is recorded from before the
+// click, so a slow run cannot miss it. The sheet is gone both times. A
+// pinned hit lands on its message under the pin bar. A hit in the open
+// thread lands on it, and back returns to the page before.
+//
+// Typing fast ends on the last word. Odd characters answer without markup
+// or error. A word nobody wrote answers no row. The clear button empties
+// the field. On a 390px phone the magnifier in the assistants sheet opens
+// the search over it, and a tap on a hit lands on its message. A renamed
+// assistant is found by its name: a row marked Name without a time, which
+// opens the thread plainly with nothing flashing.
 //
 // Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
 // claude, a scratch HOME). The run makes two assistants and deletes them. It

@@ -3,6 +3,7 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -57,23 +58,24 @@ func (s *Server) handleShareAssistantPins(c *gin.Context) {
 }
 
 func (s *Server) ownerPins(c *gin.Context, current assistant.Instance) render.AssistantPinsData {
-	data := s.pinsData(current, "")
+	base := "/assistants/" + current.ID
+	data := s.pinsData(current, base)
 	data.CSRFToken = s.csrfToken(c)
-	data.URL = "/assistants/" + current.ID
+	data.URL = base
 	return data
 }
 
 func (s *Server) guestPins(g *guest) render.AssistantPinsData {
-	data := s.pinsData(g.assistant, g.base)
+	data := s.pinsData(g.assistant, guestAssistantURL(g, g.assistant.ID))
 	data.Access = g.access
 	return data
 }
 
 // pinsData is the pin bar of an assistant, each pin with the message it
-// points at as the thread holds it, landing on it under prefix, empty for the
-// owner and a guest's link for a guest. The reading of the pins holds no message that
+// points at as the thread holds it, landing on it under base, the page of the
+// owner or of a guest's link. The reading of the pins holds no message that
 // left the thread.
-func (s *Server) pinsData(inst assistant.Instance, prefix string) render.AssistantPinsData {
+func (s *Server) pinsData(inst assistant.Instance, base string) render.AssistantPinsData {
 	pins := s.assistants.Pins(inst)
 	at := make(map[string]int, len(inst.Messages))
 	for i, m := range inst.Messages {
@@ -82,7 +84,7 @@ func (s *Server) pinsData(inst assistant.Instance, prefix string) render.Assista
 	data := render.AssistantPinsData{Rev: pins.Rev}
 	for _, pin := range pins.Pins {
 		if i, ok := at[pin.Message]; ok {
-			entry := s.pinEntry(inst, inst.Messages[i], prefix)
+			entry := s.pinEntry(inst.CoderID, inst.Messages[i], base)
 			entry.Number = len(data.Pins) + 1
 			data.Pins = append(data.Pins, entry)
 		}
@@ -93,13 +95,13 @@ func (s *Server) pinsData(inst assistant.Instance, prefix string) render.Assista
 // pinEntry is one pinned message as the bar and its list read it, its text
 // as long as a note's preview. A user's words are plain text and stay as typed, the
 // Markdown of an answer or a note is reduced to its words.
-func (s *Server) pinEntry(inst assistant.Instance, m assistant.Message, prefix string) render.AssistantPinView {
+func (s *Server) pinEntry(coderID string, m assistant.Message, base string) render.AssistantPinView {
 	entry := render.AssistantPinView{
 		ID:     m.ID,
-		Author: render.CoderLabel(inst.CoderID),
+		Author: render.CoderLabel(coderID),
 		Note:   s.assistantNoteView(m.Note, m.Content),
 		Time:   machineTime(m.CreatedAt),
-		URL:    prefix + assistant.MessageURL(inst.ID, m.ID),
+		URL:    base + "?from=" + url.QueryEscape(m.ID) + "#message-" + url.PathEscape(m.ID),
 	}
 	if entry.Note == nil {
 		entry.Note = s.assistantNoteView(m.Origin, m.Content)

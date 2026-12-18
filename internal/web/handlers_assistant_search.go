@@ -3,6 +3,7 @@ package web
 import (
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -29,7 +30,7 @@ func (s *Server) handleAssistantSearch(c *gin.Context) {
 			After:  hit.After,
 		}
 		if hit.MessageID != "" {
-			view.URL = assistant.MessageURL(hit.AssistantID, hit.MessageID)
+			view.URL = "/assistants/" + hit.AssistantID + "?from=" + url.QueryEscape(hit.MessageID) + "#message-" + url.PathEscape(hit.MessageID)
 			view.Created = machineTime(hit.CreatedAt)
 		}
 		data.Hits = append(data.Hits, view)

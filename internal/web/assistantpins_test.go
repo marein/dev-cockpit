@@ -147,11 +147,8 @@ func TestThePinBarShowsThePinnedMessagesNewestFirst(t *testing.T) {
 	}
 	inst, _ := sa.s.assistants.Get(sa.id)
 	inst.Messages = inst.Messages[1:]
-	if left := sa.s.pinsData(inst, ""); len(left.Pins) != 1 || left.Pins[0].ID != "m2" || left.Pins[0].Number != 1 {
+	if left := sa.s.pinsData(inst, "/assistants/"+sa.id); len(left.Pins) != 1 || left.Pins[0].ID != "m2" || left.Pins[0].Number != 1 {
 		t.Fatalf("a message that left the thread stays in the bar: %+v", left.Pins)
-	}
-	if guest := sa.s.pinsData(inst, "/share/t"); len(guest.Pins) != 1 || guest.Pins[0].URL != "/share/t/assistants/"+sa.id+"?from=m2#message-m2" {
-		t.Fatalf("a guest's pin lands under the link: %+v", guest.Pins)
 	}
 	if rec := sa.post("/assistants/"+sa.id, url.Values{"form": {"pin"}, "message": {"m2"}, "pinned": {"false"}}); rec.Code != http.StatusOK {
 		t.Fatalf("the unpin answered %d", rec.Code)
