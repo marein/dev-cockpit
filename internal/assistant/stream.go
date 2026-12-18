@@ -49,6 +49,10 @@ const (
 	// so a page whose socket was down while a pick moved catches up with the
 	// reconnect.
 	FrameModels = "models"
+	// FramePins carries an assistant's pins after a write, and the stream
+	// handler writes one on every connect, so a page whose socket was down
+	// while a pin moved catches up with the reconnect.
+	FramePins = "pins"
 )
 
 // RenderMark is the one character the streaming prefix is rendered with, at
@@ -81,6 +85,7 @@ type StreamEvent struct {
 	// Models rides the models frame: the picks as stored and the moment they
 	// were written.
 	Models *ModelPicks `json:"models,omitempty"`
+	Pins   *Pins       `json:"pins,omitempty"`
 	// Since rides the start frame and is the unix millisecond the turn
 	// started, the moment the page pins the assistant's working mark to.
 	Since int64 `json:"since,omitempty"`

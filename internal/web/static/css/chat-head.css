@@ -1,0 +1,16 @@
+/* The thread is the container its messages' heads measure: a phone, a window
+   drawn small, an editor tab and a wide column beside it fold the head's
+   controls alike (chat_head_tools, dc-head-fold). Narrow, the head holds the
+   dots alone and the controls stand in their menu. The controls' own box is
+   no flex item, so a hidden one leaves no gap behind. */
+.dc-assistant-scroll { container-type: inline-size; }
+.dc-head-tools { display: contents; }
+/* Keyboard focus wears the hover of the row's "..." it copies, never the
+   browser's ring. */
+dc-head-fold:focus-visible { outline: 0; background: rgba(var(--tblr-secondary-rgb), 0.12); color: var(--tblr-body-color); }
+@container (width >= 30rem) {
+  .dc-head-tools + dc-head-fold { display: none; }
+}
+@container (width < 30rem) {
+  .dc-head-tools > [data-assistant-pin], .dc-head-tools > [data-assistant-speak] { display: none; }
+}

@@ -1,0 +1,11 @@
+/* A pinned message's pin is Tabler's orange button, whose focus draws a ring
+   of the primary color around it. Focused it wears the look of its hover and
+   keeps its own shadow instead, the way the cockpit's ghost buttons show
+   their focus. */
+[data-assistant-pin].btn-orange:focus-visible {
+  --tblr-btn-focus-box-shadow: 0 0 0 0 transparent;
+  color: var(--tblr-btn-hover-color);
+  background-color: var(--tblr-btn-hover-bg);
+  border-color: var(--tblr-btn-hover-border-color);
+  outline: 0;
+}

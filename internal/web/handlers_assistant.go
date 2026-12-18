@@ -152,6 +152,8 @@ func (s *Server) assistantSurface(c *gin.Context, current assistant.Instance) re
 	data.Page = s.page(c, title, "assistants")
 	data.Triggers = s.assistantTriggersData(render.Page{CSRFToken: s.csrfToken(c)}, current.ID, false)
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs("", current.ID)
+	data.PinsListURL = data.Path + "/pins"
+	data.Pins = s.ownerPins(c, current)
 	// A pull keeps the aside it stands beside, so it renders no cards.
 	if c.GetHeader(pullHeader) == "" {
 		data.Projects = s.assistantProjectsPending(current.ID)
@@ -358,6 +360,8 @@ func (s *Server) handleAssistantAction(c *gin.Context) {
 		s.assistantRename(c, id)
 	case "model":
 		s.assistantModels(c, id)
+	case "pin":
+		s.assistantPin(c, id)
 	case "delete":
 		s.assistantDelete(c, id)
 	default:

@@ -75,6 +75,8 @@ Each area of the cockpit is described below.
 
   * **Conversations**: Any number of assistants, each with its own thread, running on a supported and installed coder CLI.
     They share one memory of what they were told. Text selected in a message is quoted into the next one.
+  * **Pins**: Pin a message from its head. A bar over the thread steps through the pins. Its list shows all of them.
+    Pins are stored per assistant and show on every device.
   * **Templates**: Messages you send again and again, kept once in a sheet beside the memory and inserted from the message box with a tap or Ctrl+Alt+P. A `{{name}}` placeholder asks for its value before the text goes in.
   * **Awareness**: They see running coders, shells, projects and notifications.
   * **Jobs**: They start coders for a task and steer them as jobs, with a criterion that says when the task is
@@ -90,7 +92,7 @@ Each area of the cockpit is described below.
     where configured.
   * **Media**: Attach pictures and files, draw and write on a picture or crop it before you send it, paste
     a long text as a file, speak by holding the microphone to send or insert the transcript, and have
-    answers read aloud. Speech runs locally in Docker. A picture or a clip in the thread opens in a
+    answers spoken. Speech runs locally in Docker. A picture or a clip in the thread opens in a
     viewer that zooms pictures, plays clips and swipes through both.
   * **Models**: The model is set per assistant for chat, checks and triggers.
 </details>
@@ -116,7 +118,8 @@ Each area of the cockpit is described below.
     that needs no login.
   * **Projects**: A guest sees the files, git history, line comments, coders and shells live, and the
     containers with their logs. A link can allow comments, written under its name.
-  * **Assistants**: A guest sees the conversation live, the jobs and triggers, and the coders the assistant steers.
+  * **Assistants**: A guest sees the conversation live with its pins, the jobs and triggers, and the coders the
+    assistant steers.
 </details>
 
 <details>

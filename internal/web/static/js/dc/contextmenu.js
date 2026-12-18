@@ -157,8 +157,8 @@ export function openMenu({ x, y, items, signal }) {
         event.preventDefault();
         event.stopPropagation();
       }
-      closeMenu();
-      item.action?.();
+      if (!item.keep) closeMenu();
+      item.action?.(row);
     });
     const chip = item.chip && !item.disabled ? menuChip(item.chip) : null;
     node.appendChild(chip ? el("div", { class: "dc-menu-split d-flex align-items-center", role: "none" }, row, chip) : row);

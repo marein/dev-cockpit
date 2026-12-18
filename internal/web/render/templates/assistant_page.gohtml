@@ -82,6 +82,7 @@
     {{template "flash.gohtml" .}}
     <div class="dc-assistant-body">
       <div class="dc-assistant-main">
+        {{template "assistant_pin_bar.gohtml" .}}
         <dc-lightbox class="dc-assistant-scroll" data-assistant-scroll>
           {{template "chat_land.gohtml"}}
           {{template "assistant_thread.gohtml" .}}

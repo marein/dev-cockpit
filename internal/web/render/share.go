@@ -197,6 +197,8 @@ type GuestAssistantData struct {
 	JobsListURL      string
 	Triggers         AssistantTriggersData
 	TriggersListURL  string
+	Pins             AssistantPinsData
+	PinsListURL      string
 	Projects         AssistantProjectsData
 	ProjectsListURL  string
 	ProjectsWatchURL string

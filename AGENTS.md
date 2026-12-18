@@ -110,8 +110,8 @@ cannot show stays at that function, within the comment rule below.
   tree only the reads of `guestAssistantReads`), and bind each request to
   one resource of the link: a project with its terminals and what the link
   grants there, or an assistant with its conversation, the files its
-  messages link, its jobs, its triggers and the running coders of its
-  jobs, read only. A guest's POST carries a CSRF token derived from the
+  messages link, its jobs, its triggers, its pins and the running coders of
+  its jobs, read only. A guest's POST carries a CSRF token derived from the
   link's token. A write stands under the permission that grants it
   (`guestRoutes.write`), read from the link on every request, refuses the
   local socket and changes only what was made under the same link. The
@@ -405,7 +405,12 @@ templates plus ES modules.
   (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
   one project palette (`@dc/project-palette` over the `project_palette_*`
   templates), one follow of a conversation's end with its jump to end button
-  (`@dc/chat-follow` over `chat_end.gohtml`), one bounded window of a long
+  (`@dc/chat-follow` over `chat_end.gohtml`), one pin mark and control of a
+  thread's messages with the pins frame they follow, whether the thread
+  shows one and the landing on one (`@dc/chat-pins` over `chat_pin` in
+  `chat_message.gohtml`), one pin bar
+  over a thread with its list (`dc-pin-bar` over `assistant_pins.gohtml`),
+  one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
   over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door

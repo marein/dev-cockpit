@@ -28,6 +28,7 @@ import (
 type sharedAssistant struct {
 	*sharingSession
 	guest     func(string) *httptest.ResponseRecorder
+	guestSend func(*http.Request) *httptest.ResponseRecorder
 	id, other string
 	missing   string
 }
@@ -85,12 +86,15 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	r.SetHTMLTemplate(render.HTMLTemplate(s.assets.assetPath, "test", "test", s.plugins, nil))
 	r.NoRoute(s.handleNotFound)
 	s.registerShareRoutes(r)
-	guest := func(target string) *httptest.ResponseRecorder {
+	send := func(req *http.Request) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, nil))
+		r.ServeHTTP(rec, req)
 		return rec
 	}
-	return &sharedAssistant{sharingSession: ss, guest: guest, id: inst.ID, other: other.ID, missing: guest("/no/such/address").Body.String()}
+	guest := func(target string) *httptest.ResponseRecorder {
+		return send(httptest.NewRequest(http.MethodGet, target, nil))
+	}
+	return &sharedAssistant{sharingSession: ss, guest: guest, guestSend: send, id: inst.ID, other: other.ID, missing: guest("/no/such/address").Body.String()}
 }
 
 // link makes a link in Settings › Sharing and answers its address.

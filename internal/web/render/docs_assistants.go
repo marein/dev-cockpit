@@ -71,6 +71,24 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `Selecting text inside one message shows Quote <i class="ti ti-quote align-text-bottom" aria-hidden="true"></i>, beside the selection with a mouse, above the message box on touch. Quote inserts the selection as plain text in <code>&gt;</code> lines at the end of the message box, a list with its bullets and numbers, followed by an empty line and the cursor. The sent message shows it as a quote. A selection across two messages or outside them shows no Quote.`,
 			},
 			{
+				Title:    "Pin a message",
+				Tag:      "Pins",
+				TagClass: "bg-blue-lt",
+				Desc:     `Tap or click the pin <i class="ti ti-pin align-text-bottom" aria-hidden="true"></i> in a message's head to pin the message. Pinned, it turns orange <i class="ti ti-pinned align-text-bottom" aria-hidden="true"></i>. Tap or click it again to unpin. An answer still being written, or one that failed or stopped without text, has no pin. Pins are stored per assistant on the server and show on every device and tab at once. A shared link shows the pins and cannot change them.`,
+			},
+			{
+				Title:    "Find a pinned message",
+				Tag:      "Pins",
+				TagClass: "bg-blue-lt",
+				Desc:     `While an assistant has pins, a bar over its thread shows one of them. It starts at the newest, <em>Pin 1</em>. Tap or click the bar to scroll to its message. Earlier messages load as needed. When that message is already in view, a tap scrolls to the next older pin instead. After the oldest it starts again at the newest. The list <i class="ti ti-list align-text-bottom" aria-hidden="true"></i> at the bar's end shows every pin. Tap or click one to scroll to it. The bar then shows that pin. Unpin <i class="ti ti-pinned-off align-text-bottom" aria-hidden="true"></i> beside a pin removes it. A new pin shows in the bar at once. Unpinning the shown pin moves the bar to the next older one. A shared link shows the bar and the list without Unpin.`,
+			},
+			{
+				Title:    "A narrow thread",
+				Tag:      "Narrow",
+				TagClass: "bg-secondary-lt",
+				Desc:     `In a thread narrower than 30rem, a message head with both the pin and Speak <i class="ti ti-volume align-text-bottom" aria-hidden="true"></i> folds them into <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>. Tap or click the dots to open them as a menu. An orange dot on them marks a pinned message. In the menu, Speak turns into Stop while the message plays.`,
+			},
+			{
 				Title:    "Talk to it",
 				Tag:      "Voice",
 				TagClass: "bg-blue-lt",

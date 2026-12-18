@@ -26,9 +26,11 @@ import (
 func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool, from, to int) []render.AssistantMessageView {
 	out := make([]render.AssistantMessageView, 0, to-from)
 	answering := s.ownerChoices(current.ID, !blocked)
+	pins := s.assistants.Pins(current)
 	for i := from; i < to; i++ {
 		last := i == len(current.Messages)-1 && !blocked
 		view := s.assistantMessageView(current.ID, current.Messages[i], last, !blocked, current.CoderID)
+		view.Pin = pinView(current.Messages[i], pins, true)
 		answerChoices(&view, current.Messages, i, answering)
 		out = append(out, view)
 	}
@@ -251,6 +253,7 @@ func (s *Server) handleAssistantMessage(c *gin.Context) {
 		}
 		last := i == len(current.Messages)-1 && !blocked
 		views := []render.AssistantMessageView{s.assistantMessageView(current.ID, m, last, !blocked, current.CoderID)}
+		views[0].Pin = pinView(m, s.assistants.Pins(current), true)
 		answerChoices(&views[0], current.Messages, i, s.ownerChoices(current.ID, !blocked))
 		s.linkOwnerChat(views, current.ID)
 		c.HTML(http.StatusOK, "assistant_message.gohtml", render.AssistantMessageData{Message: views[0]})

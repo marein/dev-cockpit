@@ -138,6 +138,8 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		TriggersListURL: g.base + assistantTriggersPath + "?assistant=" + url.QueryEscape(inst.ID),
 	}
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs(g.base, inst.ID)
+	data.PinsListURL = base + "/pins"
+	data.Pins = s.guestPins(g)
 	if c.GetHeader(pullHeader) == "" {
 		data.Projects = s.guestProjectsData(g, s.assistantProjectsPending(inst.ID))
 	}
@@ -259,7 +261,7 @@ func (s *Server) handleShareAssistantStream(c *gin.Context) {
 // by kind and by field: the answer being written, with every link into the
 // cockpit taken out until the finished message brings the ones the share
 // opens, since when the turn runs, the name of a tool at work, the signals
-// that the thread moved, and the ping. The picks and any kind the owner's
+// that the thread moved, the pins, and the ping. The picks and any kind the owner's
 // stream gains later stay with the owner.
 func guestFrame(_ assistant.Instance, ev assistant.StreamEvent) (assistant.StreamEvent, bool) {
 	switch ev.Kind {
@@ -269,6 +271,8 @@ func guestFrame(_ assistant.Instance, ev assistant.StreamEvent) (assistant.Strea
 		return assistant.StreamEvent{Kind: ev.Kind, MessageID: ev.MessageID, Text: ev.Text}, true
 	case assistant.FrameEnd, assistant.FrameMessage, assistant.FrameGone, assistant.FramePing:
 		return assistant.StreamEvent{Kind: ev.Kind, MessageID: ev.MessageID}, true
+	case assistant.FramePins:
+		return assistant.StreamEvent{Kind: ev.Kind, Pins: ev.Pins}, true
 	}
 	return assistant.StreamEvent{}, false
 }
@@ -379,7 +383,7 @@ func messagePrint(m assistant.Message) uint64 {
 
 // guestChatViews renders the messages of the conversation from the one at
 // from up to the one at to for a guest, each at its place in the whole
-// thread: no retry, no discard and no speaker, the files the messages link
+// thread: no retry, no discard, no speaker and pins without their control, the files the messages link
 // served under the link's address, loaded only once they are needed, and
 // every path of the cockpit a message links leading inside the share where
 // the link opens its target and plain text where it does not. A project's
@@ -388,12 +392,14 @@ func messagePrint(m assistant.Message) uint64 {
 // for guestLinksFile.
 func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int) []render.AssistantMessageView {
 	views := make([]render.AssistantMessageView, 0, to-from)
+	pins := s.assistants.Pins(inst)
 	for i := from; i < to; i++ {
 		m := inst.Messages[i]
 		set := chatFileSet{sum: messagePrint(m), files: map[string]bool{}}
 		view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{base: guestAssistantURL(g, inst.ID) + "/media/", linked: set.files, lazy: true})
 		s.guestFiles.put(inst.ID, m.ID, set)
 		view.AudioURL = ""
+		view.Pin = pinView(m, pins, false)
 		answerChoices(&view, inst.Messages, i, choicesAnswering{})
 		views = append(views, view)
 	}
