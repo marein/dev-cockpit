@@ -56,7 +56,9 @@ period:
   * Another sentence.
 ```
 
-The top bullet text = the commit subject verbatim. `<author>` is the commit's own
+The top bullet text = the commit subject verbatim. A subject ending in a PR number
+like `(#8)` keeps it as a link, `([#8](https://github.com/marein/dev-cockpit/pull/8))`,
+before ` by`. `<author>` is the commit's own
 author, not a fixed handle, resolve it per commit. It is usually marein because they
 author master, but do not hardcode it, a commit can come from someone else. Get the
 GitHub login per commit:
