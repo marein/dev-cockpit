@@ -14,10 +14,14 @@ const { assert, BASE, sleep } = L;
 // page before; typing fast ends on the last word, odd characters answer
 // without markup or error, and the word stays for the next opening; a word
 // nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
-// search over it, and a tap on a hit lands on its message.
+// search over it, and a tap on a hit lands on its message. A renamed
+// assistant is found by its name, a row marked Name that opens the thread
+// plainly.
 //
 // Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
-// claude, a scratch HOME). The run makes two assistants and deletes them.
+// claude, a scratch HOME). The run makes two assistants and deletes them. It
+// names them first, so no name taken from a message carries the words it
+// searches.
 
 const TAG = `needle${Date.now().toString(36).slice(-5)}`;
 const SHEET = "#assistant-search";
@@ -34,6 +38,11 @@ async function newAssistant(page) {
   const id = (await created.json().catch(() => ({}))).id || "";
   assert(id, `no assistant: ${created.status()}`);
   return id;
+}
+
+async function rename(page, id, title) {
+  const res = await page.request.post(`${BASE}/assistants/${id}`, { form: { csrf_token: await csrfOf(page), form: "rename", title }, headers: { Accept: "application/json" } });
+  assert(res.ok(), `rename: ${res.status()}`);
 }
 
 async function idle(page) {
@@ -120,10 +129,12 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
 
   await run("setup: one assistant with the word older than the window, one with it in its last message", async () => {
     fx.old = await newAssistant(page);
+    await rename(page, fx.old, "Search old");
     await open(page, fx.old);
     await send(page, `MAGIC the ${TAG.toUpperCase()} stands at the start`);
     for (let i = 0; i < 10; i += 1) await send(page, `MAGIC filler ${i}`);
     fx.recent = await newAssistant(page);
+    await rename(page, fx.recent, "Search recent");
     await open(page, fx.recent);
     await send(page, `MAGIC a ${TAG} again`);
     return `${fx.old.slice(0, 8)} with 22 messages, ${fx.recent.slice(0, 8)}`;
@@ -302,6 +313,21 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     const at = await waitLanded(mp, new RegExp(`/assistants/${fx.old}\\?from=[^#]+#message-`));
     assert(at.found && at.inView, `the old hit is not in view on the phone: ${JSON.stringify(at)}`);
     await sheetGone(mp);
+  });
+
+  await run("a renamed assistant is found by its name, a click opens the conversation", async () => {
+    const name = `named${Date.now().toString(36)}${engine}`;
+    await open(page, fx.recent);
+    await rename(page, fx.old, name);
+    await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
+    await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
+    const hits = await search(page, name.toUpperCase(), 1);
+    assert(hits[0].href === `/assistants/${fx.old}` && hits[0].mark === name && hits[0].text.includes("Name"), `the name's hit reads ${JSON.stringify(hits[0])}`);
+    await page.click(HIT);
+    await page.waitForURL(`${BASE}/assistants/${fx.old}`, { timeout: 15000 });
+    await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+    await sheetGone(page);
+    return hits[0].text;
   });
 
   if (engine === L.engineList().slice(-1)[0]) {

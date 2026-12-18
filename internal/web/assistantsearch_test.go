@@ -14,7 +14,8 @@ import (
 )
 
 // The search sheet's rows: a hit links its thread from that message on with
-// the message as its fragment, so the page lands on it at once. What a message says is escaped, a
+// the message as its fragment, so the page lands on it at once, a hit on the
+// assistant's name links the thread alone. What a message says is escaped, a
 // word nobody types is refused with a sentence, and the route answers the
 // owner alone: no link reaches it.
 func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
@@ -56,6 +57,9 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 		t.Fatalf("a row names the assistant and who spoke and marks the escaped match:\n%s", body)
 	}
 
+	if code, body := get("haysta"); code != http.StatusOK || !strings.Contains(body, `href="/assistants/`+id+`"`) || !strings.Contains(body, "<mark>Haysta</mark>ck") || !strings.Contains(body, "Name") {
+		t.Fatalf("a name's hit opens the thread plainly, no from and no fragment:\n%s", body)
+	}
 	if code, body := get("straw"); code != http.StatusOK || !strings.Contains(body, "No message carries this.") || strings.Contains(body, "data-assistant-hit") {
 		t.Fatalf("a word nobody wrote answers no row: %d\n%s", code, body)
 	}
@@ -64,7 +68,7 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 			t.Fatalf("%s answers %d:\n%s", query, code, body)
 		}
 	}
-	if code, body := get("hay"); code != http.StatusOK || strings.Count(body, "data-assistant-hit") != assistant.MaxSearchHits || !strings.Contains(body, "5 older hits not shown") {
+	if code, body := get("hay"); code != http.StatusOK || strings.Count(body, "data-assistant-hit") != assistant.MaxSearchHits || !strings.Contains(body, "6 older hits not shown") {
 		t.Fatalf("past the bound the rest is counted: %d\n%s", code, body)
 	}
 	if code, body := get(strings.Repeat("x", assistant.MaxSearchRunes+1)); code != http.StatusBadRequest || !strings.Contains(body, "at most") {

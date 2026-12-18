@@ -14,10 +14,11 @@ import (
 
 const assistantSearchPath = "/assistants/search"
 
-// handleAssistantSearch answers the rows of the search sheet: every message
-// of every assistant that carries the word, newest first. A hit links its
-// thread from that message on, the way a notification links an answer, so
-// the page lands on it without a second load however far back it lies.
+// handleAssistantSearch answers the rows of the search sheet: every name and
+// message of every assistant that carries the word, newest first. A message's
+// hit links its thread from that message on, the way a notification links an
+// answer, so the page lands on it without a second load however far back it
+// lies. A name's hit opens the thread the way the list does.
 func (s *Server) handleAssistantSearch(c *gin.Context) {
 	query := strings.TrimSpace(c.Query("q"))
 	if utf8.RuneCountInString(query) > assistant.MaxSearchRunes {
@@ -41,11 +42,17 @@ func (s *Server) handleAssistantSearch(c *gin.Context) {
 }
 
 func assistantHitURL(hit assistant.Hit) string {
-	return "/assistants/" + url.PathEscape(hit.AssistantID) + "?from=" + url.QueryEscape(hit.MessageID) + "#message-" + url.PathEscape(hit.MessageID)
+	thread := "/assistants/" + url.PathEscape(hit.AssistantID)
+	if hit.MessageID == "" {
+		return thread
+	}
+	return thread + "?from=" + url.QueryEscape(hit.MessageID) + "#message-" + url.PathEscape(hit.MessageID)
 }
 
 func assistantHitWho(hit assistant.Hit) string {
 	switch {
+	case hit.MessageID == "":
+		return "Name"
 	case hit.Role == assistant.RoleUser:
 		return "You"
 	case hit.Note || hit.Role == assistant.RoleCockpit:

@@ -23,9 +23,9 @@
 </div>
 {{end}}
 
-{{/* The rows a search answers, newest first: whose thread, who spoke and
-     when, and the words around the match with the match marked. A row opens
-     the thread on that message. */}}
+{{/* The rows a search answers, newest first: whose thread, who spoke or
+     Name for the thread's name, when, and the words around the match with the
+     match marked. A row opens the thread on that message. */}}
 {{define "assistant_search_hits.gohtml"}}
 {{if not .Query}}
 <div class="p-3 text-secondary small">Every message of every assistant, the oldest too.</div>

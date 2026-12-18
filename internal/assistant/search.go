@@ -24,9 +24,10 @@ const (
 	hitRunesAfter  = 120
 )
 
-// Hit is one message that carries a searched word: whose thread it stands
-// in and the words around the first match, the match apart so a surface can
-// mark it.
+// Hit is one message or one assistant's name that carries a searched word:
+// whose thread it stands in and the words around the first match, the match
+// apart so a surface can mark it. A name's hit carries no MessageID and takes
+// the time of the thread's last message.
 type Hit struct {
 	AssistantID string
 	Title       string
@@ -39,10 +40,11 @@ type Hit struct {
 	After       string
 }
 
-// Hits searches every message of every assistant for a word, compared case
-// insensitively by Message.carries, the rule `assistant-show --contains`
-// narrows a thread by. It answers the newest hits up to MaxSearchHits and how
-// many there are in all. An empty word finds nothing. It only reads.
+// Hits searches every assistant's name and every message for a word,
+// compared case insensitively by Message.carries, the rule
+// `assistant-show --contains` narrows a thread by. A name read as the user's
+// own message is cut as written. It answers the newest hits up to
+// MaxSearchHits and how many there are in all. An empty word finds nothing. It only reads.
 func (s *Service) Hits(word string) ([]Hit, int) {
 	word = strings.ToLower(strings.TrimSpace(word))
 	if word == "" {
@@ -57,6 +59,9 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 		c, ok := s.store.Load(entry.ID)
 		if !ok {
 			continue
+		}
+		if name := (Message{Role: RoleUser, Content: c.Title}); name.carries(word) {
+			all = append(all, found{message: name, hit: Hit{AssistantID: c.ID, Title: c.Title, CreatedAt: entry.LastMessageAt}})
 		}
 		for _, m := range c.Messages {
 			if !m.carries(word) {

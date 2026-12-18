@@ -144,6 +144,36 @@ func TestHitsReadMarkdownAsItsWordsAndSkipDeletedAssistants(t *testing.T) {
 	}
 }
 
+// An assistant's name is searched by the same rule: a name no message holds
+// is found once, with no message and the time of the last message, and a name
+// and a message that both carry the word give both hits.
+func TestHitsFindAnAssistantByItsName(t *testing.T) {
+	svc, store, _ := newTestService(t, nil)
+	last := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
+	renamed := Instance{Summary: Summary{ID: "66666666-6666-4666-8666-666666666666", Title: "Release Plan", CoderID: "claude", LastMessageAt: last}}
+	renamed.Messages = []Message{{ID: "m", Role: RoleUser, State: StateComplete, CreatedAt: last, Content: "nothing here"}}
+	both := Instance{Summary: Summary{ID: "77777777-7777-4777-8777-777777777777", Title: "Deploy", CoderID: "claude", LastMessageAt: last.Add(time.Hour)}}
+	both.Messages = []Message{{ID: "d", Role: RoleAssistant, State: StateComplete, CreatedAt: last.Add(time.Hour), Content: "deploy is done"}}
+	store.Save(renamed)
+	store.Save(both)
+
+	hits, total := svc.Hits("PLAN")
+	if total != 1 || len(hits) != 1 {
+		t.Fatalf("want the renamed assistant once, got %d: %+v", total, hits)
+	}
+	if h := hits[0]; h.AssistantID != renamed.ID || h.MessageID != "" || h.Before != "Release " || h.Match != "Plan" || h.After != "" || !h.CreatedAt.Equal(last) {
+		t.Fatalf("a name's hit carries no message, the name cut as written, the last message's time, got %+v", h)
+	}
+
+	hits, total = svc.Hits("deploy")
+	if total != 2 || hits[0].AssistantID != both.ID || hits[1].AssistantID != both.ID {
+		t.Fatalf("want the name and the message of one assistant, got %d: %+v", total, hits)
+	}
+	if hits[0].MessageID != "" || hits[1].MessageID != "d" {
+		t.Fatalf("want one name hit and one message hit, got %q and %q", hits[0].MessageID, hits[1].MessageID)
+	}
+}
+
 // BenchmarkHits searches 45 threads of 300 messages of about 600 runes each,
 // a store larger than a busy install holds, for a word in none of them, one
 // in most and a single letter.

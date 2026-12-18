@@ -9,8 +9,8 @@ type AssistantSearchData struct {
 	More int
 }
 
-// AssistantSearchHit is one message that carries the word. URL opens its
-// thread on it.
+// AssistantSearchHit is one message or assistant name that carries the word.
+// URL opens its thread on it.
 type AssistantSearchHit struct {
 	Title   string
 	URL     string
