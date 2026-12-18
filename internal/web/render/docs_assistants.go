@@ -38,7 +38,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Find what was said",
 				Tag:      "Search",
 				TagClass: "bg-blue-lt",
-				Desc:     `The magnifier <i class="ti ti-search align-text-bottom" aria-hidden="true"></i> in the list's head searches every assistant's name and message for the words you type, the oldest too, upper and lower case alike, no model involved. Each hit names the assistant, who spoke and when, with the words around the match marked, an answer's without its Markdown, newest first. A hit opens that conversation on its message and marks it briefly, the earlier messages loaded when it lies further back, a name's hit opens it as the list does. The arrows walk the hits, <kbd>Enter</kbd> in the field opens the first, <kbd>Esc</kbd> closes. The words stay in the field while the tab is open, so the search reopens on them after a hit.`,
+				Desc:     `The magnifier <i class="ti ti-search align-text-bottom" aria-hidden="true"></i> in the list's head searches every assistant's name and message for the text you type, the oldest too, no model involved. It finds the text as one phrase, upper and lower case alike, not each word on its own. Each hit names the assistant, who spoke and when, with the words around the match marked, an answer's without its Markdown, newest first. A hit opens that conversation on its message, the earlier messages loaded when it lies further back, a name's hit opens it as the list does. Every landing on a message, from a hit, a notification or a pin, marks it briefly. The arrows walk the hits, <kbd>Enter</kbd> in the field opens the first, <kbd>Esc</kbd> closes.`,
 			},
 			{
 				Title:    "Pictures, recordings and clips",

@@ -3,7 +3,6 @@ import { singleFlight } from "@dc/single-flight";
 
 const finePointer = window.matchMedia("(pointer: fine)");
 const PAUSE_MS = 200;
-const WORD_KEY = "dc-assistant-search";
 
 class AssistantSearch extends HTMLElement {
   connectedCallback() {
@@ -19,12 +18,9 @@ class AssistantSearch extends HTMLElement {
     this.shown = null;
     this.pull = singleFlight(() => this.fetchHits());
     this.sheet = this.closest(".offcanvas");
-    this.input.value = readWord();
-    this.clear?.classList.toggle("d-none", !this.input.value);
 
     this.input.addEventListener("input", () => {
       this.clear?.classList.toggle("d-none", !this.input.value);
-      keepWord(this.input.value);
       window.clearTimeout(this.timer);
       this.timer = window.setTimeout(() => void this.pull(), PAUSE_MS);
     }, { signal });
@@ -73,6 +69,7 @@ class AssistantSearch extends HTMLElement {
     this.hits.innerHTML = html;
     this.hits.scrollTop = 0;
     this.shown = query;
+    this.hits.dataset.query = query;
     await window.app?.loadElements?.(this.hits);
   }
 
@@ -106,23 +103,6 @@ class AssistantSearch extends HTMLElement {
 
   closeSheet() {
     if (this.sheet) window.bootstrap?.Offcanvas.getInstance(this.sheet)?.hide();
-  }
-}
-
-function readWord() {
-  try {
-    return window.sessionStorage.getItem(WORD_KEY) || "";
-  } catch {
-    return "";
-  }
-}
-
-function keepWord(word) {
-  try {
-    if (word) window.sessionStorage.setItem(WORD_KEY, word);
-    else window.sessionStorage.removeItem(WORD_KEY);
-  } catch {
-    void 0;
   }
 }
 

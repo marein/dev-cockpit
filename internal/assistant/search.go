@@ -41,6 +41,7 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 	type found struct {
 		hit     Hit
 		message Message
+		nameAt  int
 	}
 	var all []found
 	for _, entry := range s.store.List() {
@@ -48,9 +49,10 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 		if !ok {
 			continue
 		}
-		// As the user's message, so the name is cut as written, not as Markdown.
-		if name := (Message{Role: RoleUser, Content: c.Title}); name.carries(word) {
-			all = append(all, found{message: name, hit: Hit{AssistantID: c.ID, Title: c.Title, CreatedAt: entry.LastMessageAt}})
+		// A name has no time of its own, it sorts where its thread last spoke.
+		lower := strings.ToLower(c.Title)
+		if i := strings.Index(lower, word); i >= 0 {
+			all = append(all, found{nameAt: utf8.RuneCountInString(lower[:i]), hit: Hit{AssistantID: c.ID, Title: c.Title, CreatedAt: entry.LastMessageAt}})
 		}
 		for _, m := range c.Messages {
 			if !m.carries(word) {
@@ -70,7 +72,11 @@ func (s *Service) Hits(word string) ([]Hit, int) {
 	total := len(all)
 	hits := make([]Hit, 0, min(total, MaxSearchHits))
 	for _, f := range all[:min(total, MaxSearchHits)] {
-		f.hit.Before, f.hit.Match, f.hit.After = snippet(f.message, word)
+		if f.hit.MessageID == "" {
+			f.hit.Before, f.hit.Match, f.hit.After = around(f.hit.Title, f.nameAt, utf8.RuneCountInString(word))
+		} else {
+			f.hit.Before, f.hit.Match, f.hit.After = snippet(f.message, word)
+		}
 		hits = append(hits, f.hit)
 	}
 	return hits, total

@@ -3,7 +3,6 @@ package web
 import (
 	"fmt"
 	"net/http"
-	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -11,8 +10,6 @@ import (
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
-
-const assistantSearchPath = "/assistants/search"
 
 func (s *Server) handleAssistantSearch(c *gin.Context) {
 	query := strings.TrimSpace(c.Query("q"))
@@ -23,26 +20,21 @@ func (s *Server) handleAssistantSearch(c *gin.Context) {
 	hits, total := s.assistants.Hits(query)
 	data := render.AssistantSearchData{Query: query, More: total - len(hits)}
 	for _, hit := range hits {
-		data.Hits = append(data.Hits, render.AssistantSearchHit{
-			Title:   hit.Title,
-			URL:     assistantHitURL(hit),
-			Who:     assistantHitWho(hit),
-			Created: machineTime(hit.CreatedAt),
-			Before:  hit.Before,
-			Match:   hit.Match,
-			After:   hit.After,
-		})
+		view := render.AssistantSearchHit{
+			Title:  hit.Title,
+			URL:    "/assistants/" + hit.AssistantID,
+			Who:    assistantHitWho(hit),
+			Before: hit.Before,
+			Match:  hit.Match,
+			After:  hit.After,
+		}
+		if hit.MessageID != "" {
+			view.URL = assistant.MessageURL(hit.AssistantID, hit.MessageID)
+			view.Created = machineTime(hit.CreatedAt)
+		}
+		data.Hits = append(data.Hits, view)
 	}
 	c.HTML(http.StatusOK, "assistant_search_hits.gohtml", data)
-}
-
-// From the hit on, so the page lands on it without a second load however far back it lies.
-func assistantHitURL(hit assistant.Hit) string {
-	thread := "/assistants/" + url.PathEscape(hit.AssistantID)
-	if hit.MessageID == "" {
-		return thread
-	}
-	return thread + "?from=" + url.QueryEscape(hit.MessageID) + "#message-" + url.PathEscape(hit.MessageID)
 }
 
 func assistantHitWho(hit assistant.Hit) string {

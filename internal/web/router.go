@@ -172,7 +172,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST("/assistants/memory", s.handleAssistantMemorySave)
 	auth.GET("/assistants/templates", s.handleAssistantTemplates)
 	auth.POST("/assistants/templates", s.handleAssistantTemplatesSave)
-	auth.GET(assistantSearchPath, s.handleAssistantSearch)
+	auth.GET("/assistants/search", s.handleAssistantSearch)
 	// The steered jobs sit on a path of their own, one path for every
 	// assistant's: a terminal carries at most one job, so who may steer it is a
 	// question about all of them at once. Which assistant a job belongs to

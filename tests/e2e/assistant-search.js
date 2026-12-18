@@ -10,13 +10,14 @@ const { assert, BASE, sleep } = L;
 // the field through the rows and back, Escape closes the sheet; Enter in the
 // field opens the first hit on its message, a click on a hit older than the
 // window opens the thread from that message on (`?from=`), the message landed
-// on flashes, and the sheet is gone both times; a pinned hit lands on its message under the pin bar; a hit in the open thread lands on it and back returns to the
+// on flashes (recorded from before the click, so a slow run cannot miss the
+// brief mark), and the sheet is gone both times; a pinned hit lands on its message under the pin bar; a hit in the open thread lands on it and back returns to the
 // page before; typing fast ends on the last word, odd characters answer
-// without markup or error, and the word stays for the next opening; a word
+// without markup or error; a word
 // nobody wrote answers no row and the clear button empties the field. On a 390px phone the magnifier in the assistants sheet opens the
 // search over it, and a tap on a hit lands on its message. A renamed
-// assistant is found by its name, a row marked Name that opens the thread
-// plainly, nothing in it flashing.
+// assistant is found by its name, a row marked Name without a time that opens
+// the thread plainly, nothing in it flashing.
 //
 // Instance: like assistant.js's (tests/e2e/fakes first on PATH for the fake
 // claude, a scratch HOME). The run makes two assistants and deletes them. It
@@ -90,6 +91,7 @@ function rows(page) {
     href: a.getAttribute("href"),
     text: a.textContent.replace(/\s+/g, " ").trim(),
     mark: a.querySelector("mark")?.textContent || "",
+    time: !!a.querySelector("dc-time"),
   })));
 }
 
@@ -97,6 +99,25 @@ async function search(page, word, count) {
   await page.fill(FIELD, word);
   await page.waitForFunction(({ sel, count }) => document.querySelectorAll(sel).length === count, { sel: HIT, count }, { timeout: 8000 });
   return rows(page);
+}
+
+// From the document's start on, so a landing that loads the page anew is
+// recorded too.
+function recordFlashes() {
+  if (window.dcFlashed) return;
+  window.dcFlashed = [];
+  new MutationObserver((records) => {
+    for (const r of records) if (r.target.classList?.contains("dc-flash") && r.target.id) window.dcFlashed.push(r.target.id);
+  }).observe(document, { attributes: true, attributeFilter: ["class"], subtree: true });
+}
+
+async function watchFlashes(page) {
+  await page.addInitScript(recordFlashes);
+  await page.evaluate(recordFlashes);
+}
+
+function forgetFlashes(page) {
+  return page.evaluate(() => { window.dcFlashed.length = 0; });
 }
 
 function landed(page) {
@@ -107,7 +128,7 @@ function landed(page) {
     if (!node || !scroller) return { found: false };
     const box = node.getBoundingClientRect();
     const view = scroller.getBoundingClientRect();
-    return { found: true, inView: box.bottom > view.top && box.top < view.bottom, flashed: node.classList.contains("dc-flash"), messages: document.querySelectorAll("[data-assistant-message]").length };
+    return { found: true, inView: box.bottom > view.top && box.top < view.bottom, flashed: (window.dcFlashed || []).includes(node.id), messages: document.querySelectorAll("[data-assistant-message]").length };
   });
 }
 
@@ -135,6 +156,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await rename(page, fx.recent, "Search recent");
     await open(page, fx.recent);
     await send(page, `MAGIC a ${TAG} again`);
+    await watchFlashes(page);
     return `${fx.old.slice(0, 8)} with 22 messages, ${fx.recent.slice(0, 8)}`;
   });
 
@@ -158,7 +180,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     assert(fromItself(hits[0].href, fx.recent), `the recent hit links ${hits[0].href}`);
     assert(fromItself(hits[1].href, fx.old), `the old hit links ${hits[1].href}`);
     assert(hits[0].mark === TAG && hits[1].mark === TAG.toUpperCase(), `marks read ${hits[0].mark} and ${hits[1].mark}`);
-    assert(hits.every((h) => h.text.includes("You")), `a row names who spoke: ${JSON.stringify(hits)}`);
+    assert(hits.every((h) => h.text.includes("You") && h.time), `a row names who spoke and when: ${JSON.stringify(hits)}`);
     return hits.map((h) => h.text).join(" | ");
   });
 
@@ -187,6 +209,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
     await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
     await search(page, TAG, 2);
+    await forgetFlashes(page);
     await page.focus(FIELD);
     await page.keyboard.press("Enter");
     const at = await waitLanded(page, new RegExp(`/assistants/${fx.recent}\\?from=[^#]+#message-`));
@@ -198,6 +221,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
     await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
     await search(page, TAG, 2);
+    await forgetFlashes(page);
     await page.click(`${HIT} >> nth=1`);
     const at = await waitLanded(page, new RegExp(`/assistants/${fx.old}\\?from=[^#]+#message-`));
     assert(at.found && at.inView && at.flashed, `the old hit is not in view and flashing: ${JSON.stringify(at)}`);
@@ -247,10 +271,9 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await sheetGone(page);
   });
 
-  await run("typing fast ends on the last word, odd characters answer rows without markup, reopening keeps the word", async () => {
+  await run("typing fast ends on the last word, odd characters answer rows without markup", async () => {
     await page.click(".dc-app > .dc-ctx [data-assistant-search-button]");
     await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
-    assert(await page.inputValue(FIELD) === TAG, "reopening lost the word");
     await page.fill(FIELD, "");
     await page.type(FIELD, `${TAG}zz`, { delay: 15 });
     for (let i = 0; i < TAG.length + 2; i += 1) await page.keyboard.press("Backspace", { delay: 5 });
@@ -264,8 +287,7 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     assert(last.length === 1 && last[0].mark === "MAGIC filler 7", `the list ended on an older word: ${JSON.stringify(last)}`);
     for (const word of ["<script>alert(1)</script>", "%", "#", `"'`, "x", "   "]) {
       await page.fill(FIELD, word);
-      await page.waitForFunction(() => /No message carries this|Every message of every assistant|data-assistant-hit/.test(document.querySelector("#assistant-search [data-assistant-search-hits]").innerHTML), null, { timeout: 8000 });
-      await sleep(400);
+      await page.waitForFunction((query) => document.querySelector("#assistant-search [data-assistant-search-hits]").dataset.query === query, word.trim(), { timeout: 8000 });
       const state = await page.evaluate(() => {
         const box = document.querySelector("#assistant-search [data-assistant-search-hits]");
         return { scripts: box.querySelectorAll("script").length, alert: !!box.querySelector("[role=alert]") };
@@ -321,12 +343,14 @@ L.runFeature("assistant-search", async ({ engine, page, run, mobilePage }) => {
     await page.waitForSelector(`${SHEET}.show`, { timeout: 8000 });
     const hits = await search(page, name.toUpperCase(), 1);
     assert(hits[0].href === `/assistants/${fx.old}` && hits[0].mark === name && hits[0].text.includes("Name"), `the name's hit reads ${JSON.stringify(hits[0])}`);
+    assert(!hits[0].time, `the name's hit shows a time: ${hits[0].text}`);
+    await forgetFlashes(page);
     await page.click(HIT);
     await page.waitForURL(`${BASE}/assistants/${fx.old}`, { timeout: 15000 });
     await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
     await sheetGone(page);
     await sleep(300);
-    const flashed = await page.locator("dc-assistant [data-assistant-log] .dc-flash").count();
+    const flashed = await page.evaluate(() => window.dcFlashed.length);
     assert(flashed === 0, `the name's hit flashes ${flashed} messages`);
     return hits[0].text;
   });

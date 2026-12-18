@@ -32,10 +32,10 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 	s := &Server{assistants: conversations}
 	r := gin.New()
 	r.SetHTMLTemplate(render.HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil))
-	r.GET(assistantSearchPath, s.handleAssistantSearch)
+	r.GET("/assistants/search", s.handleAssistantSearch)
 	get := func(query string) (int, string) {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, assistantSearchPath+"?q="+query, nil))
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assistants/search?q="+query, nil))
 		return rec.Code, rec.Body.String()
 	}
 
@@ -52,8 +52,8 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 		t.Fatalf("a row names the assistant and who spoke and marks the escaped match:\n%s", body)
 	}
 
-	if code, body := get("haysta"); code != http.StatusOK || !strings.Contains(body, `href="/assistants/`+id+`"`) || !strings.Contains(body, "<mark>Haysta</mark>ck") || !strings.Contains(body, "Name") {
-		t.Fatalf("a name's hit opens the thread plainly, no from and no fragment:\n%s", body)
+	if code, body := get("haysta"); code != http.StatusOK || !strings.Contains(body, `href="/assistants/`+id+`"`) || !strings.Contains(body, "<mark>Haysta</mark>ck") || !strings.Contains(body, "Name<") || strings.Contains(body, "<dc-time") {
+		t.Fatalf("a name's hit opens the thread plainly, no from, no fragment and no time:\n%s", body)
 	}
 	if code, body := get("straw"); code != http.StatusOK || !strings.Contains(body, "No message carries this.") || strings.Contains(body, "data-assistant-hit") {
 		t.Fatalf("a word nobody wrote answers no row: %d\n%s", code, body)
@@ -69,7 +69,7 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 	if code, body := get(strings.Repeat("x", assistant.MaxSearchRunes+1)); code != http.StatusBadRequest || !strings.Contains(body, "at most") {
 		t.Fatalf("a word past the bound is refused with a sentence: %d %s", code, body)
 	}
-	if !neverForGuest(assistantSearchPath) || guestMayRead(http.MethodGet, assistantSearchPath) {
+	if !neverForGuest("/assistants/search") || guestMayRead(http.MethodGet, "/assistants/search") {
 		t.Fatal("no link may reach the search across the owner's assistants")
 	}
 }
