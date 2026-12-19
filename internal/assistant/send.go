@@ -36,9 +36,13 @@ func (s *Service) Send(id, prompt string, attachments []Attachment) (Run, error)
 // next message, the same way Send does. Whether the questions are still open
 // is decided under the lock that appends the message, so two pages answering
 // at once send one answer. The composer is not what sent it, its words stay.
-func (s *Service) Answer(id, messageID string, picks []Pick) (Run, error) {
+// from is where and by whom it was answered off the page, see Message.From.
+func (s *Service) Answer(id, messageID string, picks []Pick, from *From) (Run, error) {
+	from = fitFrom(from)
 	return s.send(id, false, func(c Instance) (Message, error) {
-		return answerMessage(c, messageID, picks)
+		m, err := answerMessage(c, messageID, picks)
+		m.From = from
+		return m, err
 	})
 }
 
@@ -90,7 +94,7 @@ func (s *Service) send(id string, composer bool, compose func(Instance) (Message
 		c.Title = deriveTitle(user)
 	}
 	ended := Ends(c.Messages, len(c.Messages)-1)
-	r, err := s.startLocked(&c, co, withNotes(since, withAttachments(user.Content, user.Attachments)), append(ended, user.ID)...)
+	r, err := s.startLocked(&c, co, withNotes(since, promptOf(user)), append(ended, user.ID)...)
 	s.mu.Unlock()
 	if err != nil {
 		return Run{}, err
@@ -127,7 +131,7 @@ func (s *Service) Retry(id string) (Run, error) {
 	c.Messages = c.Messages[:len(c.Messages)-1]
 	prompt := ""
 	if prev, ok := c.Last(); ok && prev.Role == RoleUser {
-		prompt = withAttachments(prev.Content, prev.Attachments)
+		prompt = promptOf(prev)
 	}
 	if prompt == "" {
 		s.mu.Unlock()
@@ -392,12 +396,12 @@ func queuedMessages(c Instance) []Message {
 // in the order they were sent.
 func queuedPrompt(msgs []Message) string {
 	if len(msgs) == 1 {
-		return withAttachments(msgs[0].Content, msgs[0].Attachments)
+		return promptOf(msgs[0])
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "The user sent %d messages while the previous answer was still on its way. They follow in order, answer them all.\n", len(msgs))
 	for i, m := range msgs {
-		fmt.Fprintf(&b, "\n--- Message %d ---\n%s\n", i+1, withAttachments(m.Content, m.Attachments))
+		fmt.Fprintf(&b, "\n--- Message %d ---\n%s\n", i+1, promptOf(m))
 	}
 	return b.String()
 }

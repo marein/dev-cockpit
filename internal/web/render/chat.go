@@ -69,6 +69,19 @@ type ChatMessageView struct {
 	Report *ChatReportView
 	// Pin is set on a message of an assistant's thread that can be pinned.
 	Pin *ChatPinView
+	// From is set on a user message written off the page, in Slack: its
+	// head names the sender in place of You.
+	From *ChatFromView
+}
+
+// ChatFromView is where a message was written and by whom: Label names the
+// place it came from, Line is the whole of it, Icon the mark of that place.
+type ChatFromView struct {
+	Label  string
+	Place  string
+	Author string
+	Line   string
+	Icon   string
 }
 
 // ChatPinView is the pin of one bubble. Rev is the revision of the pins the

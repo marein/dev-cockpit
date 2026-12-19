@@ -3,6 +3,9 @@ package web
 import (
 	"errors"
 	"net/http"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/browserextension"
@@ -22,8 +25,13 @@ func (s *Server) refuseLocalBrowserExtensionTokens(c *gin.Context) bool {
 
 func (s *Server) browserExtensionTokenRows() []render.BrowserExtensionToken {
 	var rows []render.BrowserExtensionToken
+	now := time.Now()
 	for _, t := range s.browserExtensionTokens.List() {
-		rows = append(rows, render.BrowserExtensionToken{ID: t.ID, Name: t.Name, Created: machineTime(t.CreatedAt), Used: machineTime(t.UsedAt)})
+		row := render.BrowserExtensionToken{ID: t.ID, Name: t.Name, Created: machineTime(t.CreatedAt), Used: machineTime(t.UsedAt)}
+		if t.KindOf() == browserextension.KindControl {
+			row.Control, row.Expires, row.Expired = true, machineTime(t.ExpiresAt), t.Expired(now)
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -40,8 +48,20 @@ func (s *Server) createBrowserExtensionToken(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"name": created.Name, "token": token})
 }
 
+func (s *Server) createBrowserExtensionControlToken(c *gin.Context) {
+	days, _ := strconv.Atoi(strings.TrimSpace(c.PostForm("days")))
+	created, token, err := s.browserExtensionTokens.CreateControl(c.PostForm("name"), days)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	c.JSON(http.StatusOK, gin.H{"name": created.Name, "token": token, "expires": machineTime(created.ExpiresAt)})
+}
+
 func (s *Server) revokeBrowserExtensionToken(c *gin.Context) {
-	if err := s.browserExtensionTokens.Revoke(c.PostForm("id")); err != nil {
+	id := c.PostForm("id")
+	if err := s.browserExtensionTokens.Revoke(id); err != nil {
 		code := http.StatusInternalServerError
 		message := "The token could not be revoked. Try again."
 		if errors.Is(err, browserextension.ErrNotFound) {
@@ -50,5 +70,6 @@ func (s *Server) revokeBrowserExtensionToken(c *gin.Context) {
 		s.renderSettingsBrowser(c, code, message)
 		return
 	}
+	s.browserExtensionControl.Off(id)
 	s.redirectWithAnchoredFlash(c, settingsBrowserPath, "settings-browser-tokens", "Token revoked.", "")
 }

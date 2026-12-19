@@ -7,9 +7,11 @@ const { assert, BASE, sleep } = L;
 // (internal/browserextension, Settings › Browser with its dialogs in
 // dc-browser-extension-tokens, internal/web browserextensionapi.go). The
 // message and the card are built by @dc/browser-context in the cockpit's page,
-// the format the extension sends. Instance with tests/e2e/fakes first on PATH
-// and a scratch HOME, so the assistant and the coder are the fakes, and the
-// local API socket mounted (APISOCK, default /apisock/s).
+// the format the extension sends. The card's picture links its own file, the
+// way every picture of a thread opens in the viewer, and nothing else in the
+// card links. Instance with tests/e2e/fakes first on PATH and a scratch HOME,
+// so the assistant and the coder are the fakes, and the local API socket
+// mounted (APISOCK, default /apisock/s).
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 const APISOCK = process.env.APISOCK || "/apisock/s";
@@ -240,7 +242,7 @@ function cardOf(page, note, root = "") {
       viaSeen: vis(via),
       open: vis(el.querySelector("[data-picked-body]")),
       pictures: [...el.querySelectorAll("img")].map((img) => ({ src: img.getAttribute("src"), width: img.naturalWidth, seen: vis(img) })),
-      links: el.querySelectorAll("a").length,
+      links: [...el.querySelectorAll("a")].filter((a) => a.getAttribute("href") !== a.querySelector(":scope > img")?.getAttribute("src")).length,
       text: el.textContent.replace(/\s+/g, " "),
     };
   }, { scope: root, note });
@@ -594,7 +596,7 @@ async function docs({ page, run }) {
   await run("the docs say what a token opens and how the extension's API answers", async () => {
     await page.goto(`${BASE}/docs#browser`, { waitUntil: "domcontentloaded" });
     const text = await page.evaluate(() => document.body.innerText);
-    for (const want of ["Tokens for the browser extension", "shows the token once with Copy", "Revoke asks first, the token's next request is refused", "Authorization: Bearer <token>", "A token lists the assistants and the running coders, starts new assistants and sends to them.", "GET /api/browser-extension/targets", "POST /api/browser-extension/assistants", "POST /api/browser-extension/send", "marked From the extension with the token's name"]) {
+    for (const want of ["Tokens for the browser extension", "shows the token once with Copy", "Revoke asks first, the token's next request is refused", "Authorization: Bearer <token>", "This send token lists the assistants and the running coders, starts new assistants and sends to them.", "GET /api/browser-extension/targets", "POST /api/browser-extension/assistants", "POST /api/browser-extension/send", "marked From the extension with the token's name"]) {
       assert(text.includes(want), `the docs lack ${want}`);
     }
   });

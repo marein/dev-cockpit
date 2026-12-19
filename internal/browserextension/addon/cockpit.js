@@ -34,10 +34,12 @@ async function inStore(mode, act) {
 export async function readSetup() {
   const kept = await inStore("readonly", (store) => store.get(KEY));
   if (!kept || typeof kept.origin !== "string" || typeof kept.token !== "string" || !kept.token) return null;
-  return { origin: kept.origin, token: kept.token };
+  return { origin: kept.origin, token: kept.token, control: typeof kept.control === "string" ? kept.control : "" };
 }
 
-export const saveSetup = (origin, token) => inStore("readwrite", (store) => store.put({ origin, token }, KEY));
+export const saveSetup = (origin, token, control = "") => inStore("readwrite", (store) => store.put({ origin, token, control }, KEY));
+
+export const controlSetup = (setup) => ({ origin: setup.origin, token: setup.control });
 
 export const dropSetup = () => inStore("readwrite", (store) => store.delete(KEY));
 
@@ -75,9 +77,10 @@ export function pattern(origin) {
 }
 
 export class CockpitError extends Error {
-  constructor(kind, message) {
+  constructor(kind, message, status = 0) {
     super(message);
     this.kind = kind;
+    this.status = status;
   }
 }
 
@@ -109,8 +112,9 @@ function watchErrors(origin) {
 }
 
 // No redirect is followed and no cookie goes along, so the token reaches the
-// cockpit's origin alone.
-export async function call(setup, method, path, form) {
+// cockpit's origin alone. With said, a refused token shows the cockpit's own
+// sentence, which tells an expired token or one of the other kind.
+export async function call(setup, method, path, form, { timeout = 0, said = false } = {}) {
   const url = new URL(path, setup.origin);
   if (url.origin !== setup.origin || !path.startsWith("/api/browser-extension/")) throw new CockpitError("address", "The extension calls only the cockpit's own address.");
   if (!(await api.permissions.contains({ origins: [pattern(setup.origin)] }))) {
@@ -127,6 +131,7 @@ export async function call(setup, method, path, form) {
       credentials: "omit",
       cache: "no-store",
       referrerPolicy: "no-referrer",
+      signal: timeout ? AbortSignal.timeout(timeout) : undefined,
     });
   } catch {
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -137,17 +142,15 @@ export async function call(setup, method, path, form) {
   if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
     throw new CockpitError("redirect", `${setup.origin} redirects to another address. Enter the address the cockpit's pages open on.`);
   }
-  if (response.status === 401) throw new CockpitError("token", TOKEN_REFUSED);
   let data = null;
   try {
     data = await response.json();
   } catch {
     data = null;
   }
-  if (!response.ok) {
-    const said = typeof data?.error === "string" && data.error ? data.error.slice(0, 300) : `The cockpit answers with status ${response.status}.`;
-    throw new CockpitError("refused", said);
-  }
+  const error = typeof data?.error === "string" && data.error ? data.error.slice(0, 300) : "";
+  if (response.status === 401) throw new CockpitError("token", said && error ? error : TOKEN_REFUSED, 401);
+  if (!response.ok) throw new CockpitError("refused", error || `The cockpit answers with status ${response.status}.`, response.status);
   if (!data || typeof data !== "object") throw new CockpitError("answer", `${setup.origin} answers, but not like a cockpit.`);
   return data;
 }
@@ -171,6 +174,13 @@ function older(mine, theirs) {
   return false;
 }
 
+// A cockpit takes what the extension it offers sends, so the version it
+// offers tells what it lacks.
+const NOTE_ALONE = "1.1.0";
+const CONTROL = "1.1.0";
+
+export const NO_CONTROL = "This cockpit has no Control, update it to use Control.";
+
 export function fit(answer) {
   const speaks = Array.isArray(answer?.api) ? answer.api.filter(Number.isInteger) : [];
   const offered = typeof answer?.extension === "string" && DOTTED.test(answer.extension) ? answer.extension : "";
@@ -179,6 +189,8 @@ export function fit(answer) {
     if (speaks.some((one) => one > API)) return { blocks: true, text: `This extension is too old for the cockpit, install ${get}.` };
     return { blocks: true, text: `This extension is too new for the cockpit, update the cockpit or install ${get}.` };
   }
-  if (offered && DOTTED.test(VERSION) && older(VERSION, offered)) return { blocks: false, text: `Version ${offered} is available.` };
-  return { blocks: false, text: "" };
+  const alone = Boolean(offered) && !older(offered, NOTE_ALONE);
+  const control = Boolean(offered) && !older(offered, CONTROL);
+  if (offered && DOTTED.test(VERSION) && older(VERSION, offered)) return { blocks: false, text: `Version ${offered} is available.`, alone, control };
+  return { blocks: false, text: "", alone, control };
 }

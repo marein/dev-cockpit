@@ -58,7 +58,7 @@ async function main() {
     const site = await ext.context.newPage();
     await site.goto(`${SITE_A}/plain`);
     await X.press(ext, site);
-    s.open.panel = await X.Panel.open(ext.session, `chrome-extension://${ext.id}/panel.html`);
+    s.open.panel = await X.panelOf(ext, site);
     await X.until(() => X.panelState(s.open.panel), (p) => p.picking, "the button did not pick");
     await X.pickAt(site, "#buy");
     await X.until(() => X.chips(s.open.panel), (c) => c.length === 1, "the pick made no chip");

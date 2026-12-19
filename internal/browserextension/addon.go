@@ -66,7 +66,8 @@ func manifest(browser string) ([]byte, error) {
 	case "chrome":
 		m["minimum_chrome_version"] = "116"
 		m["background"] = map[string]any{"service_worker": "background.js", "type": "module"}
-		m["side_panel"] = map[string]any{"default_path": "panel.html"}
+		// No side_panel: a panel the manifest names opens in every tab of
+		// the window, the button opens one per tab.
 		m["permissions"] = append(permissions, "sidePanel")
 	case "firefox":
 		m["background"] = map[string]any{"scripts": []string{"background.js"}, "type": "module"}
@@ -89,6 +90,7 @@ func manifest(browser string) ([]byte, error) {
 		commands, _ := m["commands"].(map[string]any)
 		key, _ := commands["_execute_action"].(map[string]any)
 		key["description"] = "Open the panel"
+		m["permissions"] = slices.DeleteFunc(permissions, func(p any) bool { return p == "tabGroups" })
 		m["browser_specific_settings"] = map[string]any{"safari": map[string]any{"strict_min_version": "26.0"}}
 	default:
 		return nil, ErrBrowser

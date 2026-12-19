@@ -110,7 +110,7 @@ async function main() {
 
     await run("the toolbar button opens the side panel and starts picking: outline and label under the pointer, a click picks and reaches no page", async () => {
       await X.press(s.ext, s.site);
-      s.panel = await X.Panel.open(s.ext.session, `chrome-extension://${s.ext.id}/panel.html`);
+      s.panel = await X.panelOf(s.ext, s.site);
       await X.until(() => X.panelState(s.panel), (p) => p.picking, "the panel never said it picks");
       const buy = await X.boxOf(s.site, "#buy");
       await s.site.mouse.move(buy.x + 10, buy.y + 10);
@@ -245,7 +245,7 @@ async function main() {
       }
     });
 
-    await run("the status line belongs to its tab: another tab shows its own, a send that ends after a switch speaks, ends picking and empties the tray only in the tab it left", async () => {
+    await run("the status line belongs to its tab's panel: another tab's panel shows its own, a send that ends after a switch speaks in its own panel and ends picking and empties the tray only in its tab", async () => {
       await s.site.goto(`${SITE_A}/plain`);
       await s.site.bringToFront();
       await sleep(300);
@@ -254,15 +254,17 @@ async function main() {
       await s.panel.click("[data-clear]").catch(() => {});
       await X.until(async () => ({ ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).length }), (p) => p.chips === 0 && p.note === "", "A keeps a tray");
       const other = await s.ext.context.newPage();
+      let otherPanel = null;
       try {
         await other.goto(`${SITE_A}/second`);
         await X.press(s.ext, other);
-        await X.until(() => X.panelState(s.panel), (p) => p.picking, "no picking in B");
+        otherPanel = await X.panelOf(s.ext, other);
+        await X.until(() => X.panelState(otherPanel), (p) => p.picking, "no picking in B");
         await X.pickAt(other, "#other");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "no pick in B");
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "no pick in B");
         await X.press(s.ext, s.site);
-        await X.until(() => X.chips(s.panel), (c) => c.length === 0, "the panel did not follow to A");
         await X.until(() => X.panelState(s.panel), (p) => p.picking, "no picking in A");
+        assert((await X.chips(s.panel)).length === 0, "A's panel shows B's tray");
         await X.pickAt(s.site, "#buy");
         await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("button#buy"), "no pick in A");
         await s.panel.click("[data-note]");
@@ -273,9 +275,8 @@ async function main() {
         await s.panel.click("[data-copy]");
         await X.until(() => X.panelState(s.panel), (p) => p.status === "Copied as Markdown.", "Copy said nothing in A");
         await other.bringToFront();
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "the panel did not follow to B");
-        const inB = await X.panelState(s.panel);
-        assert(inB.status === "" && inB.note === "" && inB.picking, `B shows ${JSON.stringify(inB)}`);
+        const inB = { ...(await X.panelState(otherPanel)), chips: (await X.chips(otherPanel)).map((c) => c.label).join("|") };
+        assert(inB.status === "" && inB.note === "" && inB.picking && inB.chips.startsWith("p#other"), `B shows ${JSON.stringify(inB)}`);
         await s.site.bringToFront();
         await X.until(() => X.panelState(s.panel), (p) => p.status === "Copied as Markdown." && p.note === `Status of A ${TAG}`, "A lost its status");
         await s.panel.eval(() => {
@@ -287,12 +288,11 @@ async function main() {
         await s.panel.clickText("[data-menu] [role=menuitem]", s.title);
         await X.until(() => X.panelState(s.panel), (p) => p.sending && p.status === "", "the send in A never started");
         await other.bringToFront();
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "the panel did not follow to B while A sends");
-        const during = await X.panelState(s.panel);
+        const during = await X.panelState(otherPanel);
         assert(!during.sending && during.status === "", `B shows A's send: ${JSON.stringify(during)}`);
         await X.until(() => page.evaluate(async ({ id, note }) => (await (await fetch(`/assistants/instances/${id}?full=true`, { headers: { Accept: "application/json" } })).json()).messages.some((m) => m.role === "user" && m.content.startsWith(note)), { id: s.assistant, note: `Status of A ${TAG}` }), (got) => got, "the send of A never arrived", 15000);
         await sleep(800);
-        const after = { ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).map((c) => c.label).join("|") };
+        const after = { ...(await X.panelState(otherPanel)), chips: (await X.chips(otherPanel)).map((c) => c.label).join("|") };
         assert(after.status === "" && !after.sending && after.picking && after.chips.startsWith("p#other") && after.note === "", `B after A's send: ${JSON.stringify(after)}`);
         await s.site.bringToFront();
         await X.until(() => X.panelState(s.panel), (p) => p.status.startsWith("Sent to"), "A does not say it sent");
@@ -303,11 +303,12 @@ async function main() {
         await s.panel.eval(() => { window.fetch = window.realFetch; });
         await other.bringToFront();
         await other.keyboard.press("Escape");
-        await X.until(() => X.panelState(s.panel), (p) => !p.picking, "Escape did not end picking in B");
-        await s.panel.click("[data-clear]");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 0, "Clear left chips in B");
+        await X.until(() => X.panelState(otherPanel), (p) => !p.picking, "Escape did not end picking in B");
+        await otherPanel.click("[data-clear]");
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 0, "Clear left chips in B");
       } finally {
         await s.panel.eval(() => { if (window.realFetch) window.fetch = window.realFetch; }).catch(() => {});
+        await otherPanel?.close();
         await other.close();
       }
       await s.site.bringToFront();
@@ -542,94 +543,100 @@ async function main() {
       await X.until(() => X.chips(s.panel), (c) => c.length === 0, "Clear left chips");
     });
 
-    await run("the note belongs to its tab: after a tab switch with the note in focus the panel shows that tab's note, typing and Copy keep to it", async () => {
+    await run("the note belongs to its tab's panel: after a tab switch with the note in focus each panel shows its tab's note, typing and Copy keep to it", async () => {
       const trays = () => s.ext.worker.evaluate(async () => Object.values(await chrome.storage.local.get(null)).filter((v) => v && Array.isArray(v.items)).map((v) => ({ urls: v.items.map((e) => e.item.url), note: v.note })));
       const noteOf = async (url) => (await trays()).find((one) => one.urls.includes(url))?.note;
-      const pickIn = async (tab, selector, label) => {
-        await X.press(s.ext, tab);
-        await X.until(() => X.panelState(s.panel), (p) => p.picking, "no picking");
+      const pickIn = async (tab, panel, selector, label) => {
+        await X.until(() => X.panelState(panel), (p) => p.picking, "no picking");
         await X.pickAt(tab, selector);
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith(label), `no pick of ${selector}`);
+        await X.until(() => X.chips(panel), (c) => c.length === 1 && c[0].label.startsWith(label), `no pick of ${selector}`);
         await tab.keyboard.press("Escape");
-        await X.until(() => X.panelState(s.panel), (p) => !p.picking, "Escape did not end picking");
+        await X.until(() => X.panelState(panel), (p) => !p.picking, "Escape did not end picking");
       };
       const other = await s.ext.context.newPage();
+      let otherPanel = null;
       try {
         await s.site.goto(`${SITE_A}/plain`);
-        await pickIn(s.site, "#buy", "button#buy");
+        await X.press(s.ext, s.site);
+        await pickIn(s.site, s.panel, "#buy", "button#buy");
         await other.goto(`${SITE_A}/second`);
-        await pickIn(other, "#other", "p#other");
-        await s.panel.click("[data-note]");
-        await s.panel.type(`note of B ${TAG}`);
+        await X.press(s.ext, other);
+        otherPanel = await X.panelOf(s.ext, other);
+        await pickIn(other, otherPanel, "#other", "p#other");
+        await otherPanel.click("[data-note]");
+        await otherPanel.type(`note of B ${TAG}`);
         await X.until(() => noteOf(`${SITE_A}/second`), (n) => n === `note of B ${TAG}`, "the note of B was not kept");
         await s.site.bringToFront();
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("button#buy"), "the panel did not follow to A");
+        assert((await X.chips(s.panel)).map((c) => c.label).join("|").startsWith("button#buy"), "A's panel lost its pick");
         await s.panel.click("[data-note]");
         await s.panel.type(`note of A ${TAG}`);
         await other.bringToFront();
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "the panel did not follow to B");
-        const shown = await s.panel.eval(() => ({ note: document.querySelector("[data-note]").value, focus: document.activeElement === document.querySelector("[data-note]") }));
+        const shown = await otherPanel.eval(() => ({ note: document.querySelector("[data-note]").value, focus: document.activeElement === document.querySelector("[data-note]") }));
         assert(shown.note === `note of B ${TAG}` && shown.focus, `B shows ${JSON.stringify(shown)}`);
-        await s.panel.type(" plus");
+        await otherPanel.type(" plus");
         await X.until(async () => [await noteOf(`${SITE_A}/second`), await noteOf(`${SITE_A}/plain`)], ([b, a]) => b === `note of B ${TAG} plus` && a === `note of A ${TAG}`, "a note went to the other tab");
-        await s.panel.eval(() => {
+        await otherPanel.eval(() => {
           window.copied = "";
           Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async (text) => { window.copied = text; } });
         });
-        await s.panel.click("[data-copy]");
-        const copied = await X.until(() => s.panel.eval(() => window.copied), (t) => t, "Copy wrote nothing");
+        await otherPanel.click("[data-copy]");
+        const copied = await X.until(() => otherPanel.eval(() => window.copied), (t) => t, "Copy wrote nothing");
         assert(copied.startsWith(`note of B ${TAG} plus\n\n`), copied.slice(0, 120));
-        await s.panel.click("[data-clear]");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 0, "Clear left chips in B");
+        await otherPanel.click("[data-clear]");
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 0, "Clear left chips in B");
       } finally {
+        await otherPanel?.close();
         await other.close();
       }
       await s.site.bringToFront();
-      await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("button#buy"), "the panel did not come back to A");
+      await X.until(async () => ({ chips: await X.chips(s.panel), note: (await X.panelState(s.panel)).note }), (p) => p.chips.length === 1 && p.chips[0].label.startsWith("button#buy") && p.note === `note of A ${TAG}`, "A's panel lost its pick or its note");
       await s.panel.click("[data-clear]");
       await X.until(async () => ({ chips: (await X.chips(s.panel)).length, note: (await X.panelState(s.panel)).note }), (p) => p.chips === 0 && p.note === "", "Clear left the tray of A");
     });
 
-    await run("with access to every page, Pick in the panel picks in a tab never clicked, picking goes on through a reload and another site, and each tab keeps its own tray", async () => {
+    await run("with access to every page, Pick in the panel picks on a site the button was never pressed on, picking goes on through a reload and another site, and each tab keeps its own tray and panel", async () => {
       const home = { ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).map((c) => c.label).join("|") };
       assert(home.access === "", "the panel says it lacks access to every page");
       const other = await s.ext.context.newPage();
+      let otherPanel = null;
       try {
+        await other.goto(`${SITE_A}/second?every=1`);
+        otherPanel = await X.openPanel(s.ext, other);
+        await X.until(async () => ({ ...(await X.panelState(otherPanel)), chips: (await X.chips(otherPanel)).length }), (p) => p.chips === 0 && !p.picking, "the new tab's panel shows another tray");
         await other.goto(`${X.SITE_A_AGAIN}/second`);
-        await other.bringToFront();
-        await X.until(async () => ({ ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).length }), (p) => p.chips === 0 && !p.picking, "the panel did not follow to the new tab");
-        await s.panel.click("[data-pick]");
-        await X.until(() => X.panelState(s.panel), (p) => p.picking && !p.alert, "Pick in the panel did not pick in a tab never clicked");
+        await otherPanel.click("[data-pick]");
+        await X.until(() => X.panelState(otherPanel), (p) => p.picking && !p.alert, "Pick in the panel did not pick on a site the button was never pressed on");
         await X.pickAt(other, "#other");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "no pick in a tab never clicked");
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "no pick on a site the button was never pressed on");
         await other.reload();
         await X.until(() => X.overlay(other), (o) => o.host && o.glass.shown, "no picker after the reload");
         await X.pickAt(other, "h1");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 2 && c[1].label.startsWith("h1"), "no pick after the reload");
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 2 && c[1].label.startsWith("h1"), "no pick after the reload");
         await other.goto(`${SITE_B}/login?back=none`);
         await X.until(() => X.overlay(other), (o) => o.host && o.glass.shown, "no picker on another site");
         await X.pickAt(other, "#sign-in");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 3 && c[2].label.startsWith("button#sign-in"), "no pick on another site");
-        assert(other.url().startsWith(`${SITE_B}/login`) && (await X.panelState(s.panel)).picking, `the pick reached the page or picking ended: ${other.url()}`);
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 3 && c[2].label.startsWith("button#sign-in"), "no pick on another site");
+        assert(other.url().startsWith(`${SITE_B}/login`) && (await X.panelState(otherPanel)).picking, `the pick reached the page or picking ended: ${other.url()}`);
         await s.site.bringToFront();
-        await X.until(async () => ({ ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).map((c) => c.label).join("|") }), (p) => p.chips === home.chips && p.picking === home.picking, "the panel kept the other tab's tray or picking");
+        await X.until(async () => ({ ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).map((c) => c.label).join("|") }), (p) => p.chips === home.chips && p.picking === home.picking, "the first tab's panel took the other tab's tray or picking");
         assert(home.picking || !(await X.overlay(s.site)).host, "the picker went into a tab nobody picks in");
         await other.bringToFront();
-        await X.until(async () => ({ ...(await X.panelState(s.panel)), chips: (await X.chips(s.panel)).length }), (p) => p.chips === 3 && p.picking, "the panel lost the other tab's tray");
+        await X.until(async () => ({ ...(await X.panelState(otherPanel)), chips: (await X.chips(otherPanel)).length }), (p) => p.chips === 3 && p.picking, "the other tab's panel lost its tray");
         await other.keyboard.press("Escape");
-        await X.until(() => X.panelState(s.panel), (p) => !p.picking, "Escape did not end picking");
+        await X.until(() => X.panelState(otherPanel), (p) => !p.picking, "Escape did not end picking");
         await other.reload();
         await sleep(600);
-        assert(!(await X.panelState(s.panel)).picking && !(await X.overlay(other)).host, "picking came back after Escape and a reload");
-        await s.panel.click("[data-clear]");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 0, "Clear left chips");
+        assert(!(await X.panelState(otherPanel)).picking && !(await X.overlay(other)).host, "picking came back after Escape and a reload");
+        await otherPanel.click("[data-clear]");
+        await X.until(() => X.chips(otherPanel), (c) => c.length === 0, "Clear left chips");
       } finally {
+        await otherPanel?.close();
         await other.close();
       }
       await s.site.bringToFront();
     });
 
-    await run("a fresh setup ticks Access to every page and its save asks for it; without that access the panel says so in one sentence, Pick refuses a tab never clicked, and picking ends when the clicked tab opens another site", async () => {
+    await run("a fresh setup ticks Access to every page and its save asks for it; without that access the panel says so in one sentence, picking ends when the clicked tab opens another site and Pick refuses there until the button is pressed", async () => {
       const dir = X.unpack(s.files, [ORIGIN]);
       const narrow = await X.launchWith(dir);
       let panel = null;
@@ -653,25 +660,18 @@ async function main() {
         const tab = await narrow.context.newPage();
         await tab.goto(`${SITE_A}/plain`);
         await X.press(narrow, tab);
-        panel = await X.Panel.open(narrow.session, `chrome-extension://${narrow.id}/panel.html`);
+        panel = await X.panelOf(narrow, tab);
         const said = await X.until(() => X.panelState(panel), (p) => p.picking && p.access, "the panel does not say it lacks access to every page");
         assert(said.access === "Without access to every page the extension picks and draws only after a click on its button in the tab, and lists no console. Setup gives the access.", said.access);
         await X.pickAt(tab, "#buy");
         await X.until(() => X.chips(panel), (c) => c.length === 1, "the button did not let the extension pick in its tab");
-        const other = await narrow.context.newPage();
-        await other.goto(`${SITE_A}/second`);
-        await other.bringToFront();
-        await X.until(() => X.chips(panel), (c) => c.length === 0, "the panel did not follow to the new tab");
-        await panel.click("[data-pick]");
-        const refused = await X.until(() => X.panelState(panel), (p) => p.alert.includes("cannot pick"), "Pick in a tab never clicked said nothing");
-        assert(!refused.picking && refused.alert.startsWith("The extension cannot pick or draw on this page. Browser pages and the extension stores stay closed to it, on other pages click its button in the toolbar or press its key.") && !(await X.overlay(other)).host, JSON.stringify(refused));
-        await other.close();
-        await tab.bringToFront();
-        await X.until(() => X.chips(panel), (c) => c.length === 1, "the panel did not come back to the clicked tab");
         await tab.goto(`${X.SITE_A_AGAIN}/plain`);
         await sleep(800);
         const away = await X.panelState(panel);
         assert(!away.picking && !(await X.overlay(tab)).host && away.access, `picking went on on another site: ${JSON.stringify(away)}`);
+        await panel.click("[data-pick]");
+        const refused = await X.until(() => X.panelState(panel), (p) => p.alert.includes("cannot pick"), "Pick on a site the button was not pressed on said nothing");
+        assert(!refused.picking && refused.alert.startsWith("The extension cannot pick or draw on this page. Browser pages and the extension stores stay closed to it, on other pages click its button in the toolbar or press its key.") && !(await X.overlay(tab)).host, JSON.stringify(refused));
         await X.press(narrow, tab);
         await X.until(() => X.panelState(panel), (p) => p.picking, "the button did not pick on the other site");
         await X.pickAt(tab, "#buy");

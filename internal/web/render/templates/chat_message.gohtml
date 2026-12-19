@@ -57,6 +57,13 @@
 
 {{define "assistant_streaming"}}<span class="btn btn-icon btn-sm btn-ghost-secondary px-2 flex-shrink-0 pe-none" role="status" aria-label="Answering" data-assistant-streaming><i class="ti ti-volume dc-icon-spinner"></i></span>{{end}}
 
+{{/* The sender of a message written off the page, in Slack, with the mark
+     of where, in place of You. The head keeps one line: the name gives way
+     first, the place beside the time shows only where the thread has room,
+     and a tap, Enter or the pointer resting on it shows both whole
+     (dc-message-from). */}}
+{{define "chat_from"}}<dc-message-from class="d-inline-flex align-items-baseline gap-1 min-w-0 fw-medium{{with .Class}} {{.}}{{end}}" role="button" tabindex="0" title="{{.From.Line}}" aria-label="{{.From.Line}}" data-assistant-from data-from-label="{{.From.Label}}" data-from-place="{{.From.Place}}" data-from-author="{{.From.Author}}"><i class="ti {{.From.Icon}} flex-shrink-0 align-self-center" aria-hidden="true"></i><span class="text-truncate">{{.From.Author}}</span></dc-message-from>{{end}}
+
 {{define "chat_model"}}{{if .Model}}<span class="text-secondary small text-truncate{{with .Class}} {{.}}{{end}}" title="{{.Name}}" data-assistant-model="{{.Model}}">{{.Name}}</span>{{end}}{{end}}
 
 {{define "chat_message.gohtml"}}
@@ -86,12 +93,13 @@
     {{template "chat_model" (dict "Model" .Model "Name" .ModelName "Class" "d-none d-md-block")}}
   </div>
   {{else if .Answered}}
-  <div class="d-flex flex-wrap align-items-baseline gap-1 text-secondary small" data-assistant-answered>
-    <span class="fw-medium">{{.Author}}</span>
+  <div class="d-flex{{if not .From}} flex-wrap{{end}} align-items-baseline gap-1 text-secondary small" data-assistant-answered>
+    {{with .From}}{{template "chat_from" (dict "From" .)}}{{else}}<span class="fw-medium">{{.Author}}</span>{{end}}
     {{with .Time}}<span aria-hidden="true">·</span>
     <dc-time datetime="{{.}}" class="flex-shrink-0"></dc-time>{{end}}
     <span aria-hidden="true">·</span>
     <span class="fw-medium text-body text-nowrap"><i class="ti ti-check me-1" aria-hidden="true"></i>answered</span>
+    {{with .From}}<span class="d-none d-md-block text-truncate min-w-0" data-assistant-from-place><span aria-hidden="true">· </span>{{.Place}}</span>{{end}}
     {{if .Queued}}<span class="badge bg-secondary-lt flex-shrink-0 ms-auto" data-assistant-queued>{{if .CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
     {{with .Pin}}<span class="d-flex align-self-center{{if not $.Message.Queued}} ms-auto{{end}}">{{template "chat_pin" .}}</span>{{end}}
   </div>
@@ -121,9 +129,10 @@
   </div>
   {{else}}
   <div class="d-flex align-items-baseline gap-2 mb-1">
-    <span class="text-secondary small fw-medium text-truncate">{{.Author}}</span>
+    {{with .From}}{{template "chat_from" (dict "From" . "Class" "text-secondary small")}}{{else}}<span class="text-secondary small fw-medium text-truncate">{{.Author}}</span>{{end}}
     {{if .Time}}<dc-time datetime="{{.Time}}" class="text-secondary small flex-shrink-0"></dc-time>{{end}}
-    <span class="ms-auto d-flex align-items-center gap-2 min-w-0">
+    {{with .From}}<span class="d-none d-md-block text-secondary small text-truncate min-w-0" data-assistant-from-place>{{.Place}}</span>{{end}}
+    <span class="ms-auto d-flex align-items-center gap-2 {{if .From}}flex-shrink-0{{else}}min-w-0{{end}}">
       {{template "chat_model" (dict "Model" .Model "Name" .ModelName)}}
       {{if .Queued}}<span class="badge bg-secondary-lt flex-shrink-0" data-assistant-queued>{{if .CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
       {{template "chat_head_tools" (dict "Pin" .Pin "AudioURL" .AudioURL "Streaming" .Streaming)}}

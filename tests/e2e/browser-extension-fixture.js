@@ -341,7 +341,10 @@ function unzip(buffer) {
 }
 
 // Playwright gets no handle on the side panel, so it is driven over the
-// DevTools session with real input events.
+// DevTools session with real input events. Chrome opens a panel per tab whose
+// address names the tab: an address with its query is taken exactly, one
+// without it only while a single panel stands, so no check reads another
+// tab's panel by chance.
 class Panel {
   constructor(session, sessionId) {
     this.session = session;
@@ -364,13 +367,17 @@ class Panel {
     const until = Date.now() + timeout;
     while (Date.now() < until) {
       const { targetInfos } = await session.send("Target.getTargets");
-      const target = targetInfos.find((one) => one.url.startsWith(url));
+      const found = targetInfos.filter((one) => (url.includes("?") ? one.url === url : one.url.startsWith(url)));
+      if (found.length > 1) throw new Error(`${found.length} panels stand at ${url}, name the tab`);
+      const [target] = found;
       if (target) {
         const { sessionId } = await session.send("Target.attachToTarget", { targetId: target.targetId, flatten: false });
         const panel = new Panel(session, sessionId);
         panel.targetId = target.targetId;
         await panel.send("Runtime.enable");
-        await panel.waitFor("document.readyState === 'complete' && !!document.querySelector('[data-pick]')");
+        // Chrome loads a side panel at a size of 0 by 0 and sizes it when it
+        // shows it. Before that no person sees the panel, so no check reads it.
+        await panel.waitFor("document.readyState === 'complete' && !!document.querySelector('[data-pick]') && innerWidth > 0 && innerHeight > 0");
         return panel;
       }
       await new Promise((resolve) => setTimeout(resolve, 150));
@@ -672,6 +679,38 @@ async function press(ext, page) {
   await ext.session.send("Extensions.triggerAction", { id: ext.id, targetId: tab.targetId });
 }
 
+// The page's tab as the extension names it, brought to the front: the one in
+// front of its window at the page's address.
+async function tabIdOf(ext, page) {
+  await page.bringToFront();
+  const url = page.url();
+  const tabs = await until(() => ext.worker.evaluate(async (u) => (await chrome.tabs.query({ active: true })).filter((tab) => tab.url === u).map((tab) => tab.id), url), (ids) => ids.length === 1, `no single tab in front at ${url}`);
+  return tabs[0];
+}
+
+const panelUrl = (ext, tabId) => `chrome-extension://${ext.id}/panel.html?tab=${tabId}`;
+
+// The tab's own panel, opened by the button before.
+async function panelOf(ext, page) {
+  return Panel.open(ext.session, panelUrl(ext, await tabIdOf(ext, page)));
+}
+
+// The panels that stand, by the tab their address names.
+async function panelTabs(ext) {
+  const { targetInfos } = await ext.session.send("Target.getTargets");
+  return targetInfos.filter((one) => one.url.startsWith(`chrome-extension://${ext.id}/panel.html`)).map((one) => Number(new URL(one.url).searchParams.get("tab") ?? -1)).sort((a, b) => a - b);
+}
+
+// The button opens the tab's panel and starts picking there, Escape ends it.
+async function openPanel(ext, page) {
+  await press(ext, page);
+  const panel = await panelOf(ext, page);
+  await until(() => panelState(panel), (p) => p.picking, "the button did not pick");
+  await page.keyboard.press("Escape");
+  await until(() => panelState(panel), (p) => !p.picking, "Escape did not end picking");
+  return panel;
+}
+
 async function setupPage(ext) {
   const page = await ext.context.newPage();
   await page.goto(`chrome-extension://${ext.id}/options.html`);
@@ -704,6 +743,44 @@ const panelState = (panel) => panel.eval(() => ({
   access: ((el) => { const st = getComputedStyle(el); const b = el.getBoundingClientRect(); return st.display !== "none" && st.visibility !== "hidden" && b.width > 0 && b.height > 0 ? el.textContent : ""; })(document.querySelector("[data-access]")),
 }));
 
+const drawBar = (panel) => panel.eval(() => {
+  const bar = document.querySelector("[data-draw-bar]");
+  const b = bar.getBoundingClientRect();
+  const pressed = (sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true";
+  return {
+    shown: getComputedStyle(bar).display !== "none" && b.height > 0,
+    on: pressed("[data-draw]"),
+    tool: bar.querySelector("[data-tool][aria-pressed=true]")?.dataset.tool || "",
+    color: bar.querySelector("[data-color][aria-pressed=true]")?.dataset.color || "",
+    undo: !bar.querySelector("[data-undo]").disabled,
+    redo: !bar.querySelector("[data-redo]").disabled,
+    clear: !bar.querySelector("[data-draw-clear]").disabled,
+  };
+});
+
+// The sheet's shadow root is closed, only the DevTools protocol reads it.
+async function sheet(page) {
+  return readClosed(page, "DC-EXTENSION-DRAW", async (host, { send, model }) => {
+    const shadow = host.shadowRoots[0];
+    const shown = async (node) => {
+      const { computedStyle } = await send("CSS.getComputedStyleForNode", { nodeId: node.nodeId });
+      const display = computedStyle.find((p) => p.name === "display")?.value;
+      const box = await model(node);
+      return display !== "none" && Boolean(box) && box.width > 0 && box.height > 0;
+    };
+    const [canvas, glass] = shadow.children;
+    return { host: true, mode: shadow.shadowRootType, canvas: await shown(canvas), glass: await shown(glass), parent: host.parentId };
+  });
+}
+
+async function stroke(page, from, to) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 8 });
+  await page.mouse.up();
+  await sleep(120);
+}
+
 async function boxOf(page, selector) {
   const box = await page.locator(selector).boundingBox();
   if (!box) throw new Error(`${selector} has no box`);
@@ -717,4 +794,4 @@ async function pickAt(page, selector) {
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 }
 
-module.exports = { PORT_A, PORT_B, SITE_A, SITE_A_AGAIN, SITE_B, EVERY_PAGE, TAG, PROJECT, ORIGIN, QUIET, SHOTS, NOTE, seen, start, unzip, Panel, overlay, readClosed, request, postAs, shown, until, makeToken, revokeToken, tokenUsed, download, unpack, launchWith, press, setupPage, setUp, chips, panelState, boxOf, pickAt };
+module.exports = { PORT_A, PORT_B, SITE_A, SITE_A_AGAIN, SITE_B, EVERY_PAGE, TAG, PROJECT, ORIGIN, QUIET, SHOTS, NOTE, seen, start, unzip, Panel, overlay, readClosed, request, postAs, shown, until, makeToken, revokeToken, tokenUsed, download, unpack, launchWith, press, tabIdOf, panelUrl, panelOf, panelTabs, openPanel, setupPage, setUp, chips, panelState, drawBar, sheet, stroke, boxOf, pickAt };

@@ -1,13 +1,14 @@
-import { api, el, everyPage, PANEL_CLOSED, POPUP } from "./api.js";
+import { api, el, everyPage, GROUPS, PANEL_CLOSED, POPUP } from "./api.js";
 import { contextCard, contextMarkdown, entryCount, label, logText, MAX_ASSISTANT_BYTES, MAX_CARD_BYTES, MAX_CODER_BYTES, MAX_ITEMS } from "./browser-context.js";
-import { call, CockpitError, DOWNLOAD_PATH, fit, HANDSHAKE, onSetupSaved, readSetup, VERSION } from "./cockpit.js";
+import { call, CockpitError, DOWNLOAD_PATH, fit, HANDSHAKE, NO_CONTROL, onSetupSaved, readSetup, VERSION } from "./cockpit.js";
 import { ConsoleList } from "./panel-console.js";
 import { DrawBar, pictureName } from "./panel-draw.js";
 import { SendMenu } from "./panel-menu.js";
 import { readPicture } from "./pictures.js";
+import { BROWSER } from "./version.js";
 
-// Only a click here takes a picture or sends. Nothing of a page reaches this
-// page.
+// Only a click here takes a picture, sends or switches Control. Nothing of a
+// page reaches this page.
 
 const ui = {
   version: document.querySelector("[data-version]"),
@@ -26,14 +27,24 @@ const ui = {
   clear: document.querySelector("[data-clear]"),
   menu: document.querySelector("[data-menu]"),
   status: document.querySelector("[data-status]"),
+  control: document.querySelector("[data-control]"),
+  controlSwitch: document.querySelector("[data-control-switch]"),
+  controlText: document.querySelector("[data-control-text]"),
 };
 
 const emptyTray = () => ({ note: "", items: [], current: "", full: false, problem: "" });
 const HEADING = "Picked with the browser extension";
 
+// Chrome opens a panel per tab and names the tab in its address. Firefox's
+// sidebar and Safari's popup show the tab in front.
+const ownTab = ((id) => (/^\d{1,15}$/.test(id || "") ? Number(id) : -1))(new URLSearchParams(location.search).get("tab"));
+
 let tabId = -1;
 let windowId = -1;
 let web = false;
+let readable = false;
+let addressed = false;
+let alone = true;
 let tray = emptyTray();
 let pick = { on: false, doc: "" };
 let setup = null;
@@ -43,15 +54,20 @@ let notice = { text: "", link: null };
 let blocked = false;
 let checkedAt = 0;
 let checks = 0;
+let asks = 0;
 const sending = new Set();
 const statuses = new Map();
 let shortcut = "";
 let noteTimer = 0;
 let noteSent = "";
+let control = { on: false, problem: "", expires: "" };
+let switching = false;
+let offersControl = true;
 
 // A popup ends on the first click into the page, so it hands the note on at
 // once, the side panel waits for a pause in typing.
 const NOTE_WAIT = POPUP ? 0 : 300;
+const CONTROLLED = GROUPS ? "in new tabs of the dev-cockpit group" : "in new tabs with an orange frame on the extension's button";
 
 function ask(op, extra = {}) {
   const message = { op, tabId, ...extra };
@@ -125,6 +141,7 @@ function chipTitle(one) {
 
 function alerts() {
   const lines = [];
+  if (control.problem && setup?.control) lines.push([control.problem]);
   if (tray.problem) lines.push([tray.problem]);
   if (!setup) lines.push(["Set up the cockpit's address and a token first, under Setup."]);
   if (checked.text) lines.push(checked.link ? [checked.text, " ", checked.link] : [checked.text]);
@@ -135,7 +152,32 @@ function current() {
   return tray.items.find((one) => one.key === tray.current) || null;
 }
 
+function until(stamp) {
+  const date = new Date(stamp);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+}
+
+function controlText() {
+  if (control.on) {
+    const end = until(control.expires);
+    return `On${end ? ` until ${end}` : ""}: the cockpit's assistants open pages ${CONTROLLED}, read them, click and type there, without asking you. Off hands those tabs back to you.`;
+  }
+  if (!offersControl) return NO_CONTROL;
+  if (!every) return "Control needs access to every page, Setup gives it.";
+  return `Lets the cockpit's assistants open pages ${CONTROLLED}, read them, click and type there, without asking you.`;
+}
+
+function renderControl() {
+  ui.control.hidden = !setup?.control;
+  ui.control.classList.toggle("on", control.on);
+  ui.controlSwitch.setAttribute("aria-pressed", control.on ? "true" : "false");
+  ui.controlSwitch.textContent = control.on ? "On" : "Off";
+  ui.controlSwitch.disabled = switching || (!control.on && (!every || !offersControl));
+  ui.controlText.textContent = controlText();
+}
+
 function render() {
+  renderControl();
   const lines = alerts();
   ui.alert.replaceChildren(...lines.map((line) => el("div", null, ...line)));
   ui.alert.hidden = !lines.length;
@@ -148,11 +190,6 @@ function render() {
   ui.parent.disabled = !live || !entry.parent;
   ui.child.disabled = !live || !entry.child;
   const count = tray.items.length;
-  const key = shortcut ? `, or press ${shortcut}` : "";
-  const start = POPUP ? "Click Pick" : `Click Pick or the extension's button in the toolbar${key}`;
-  ui.hint.textContent = count
-    ? `${counted()}${tray.full ? ", full. Remove one to pick another." : ""}`
-    : pick.on ? "Click an element in the page to pick it, Escape ends picking." : draw.state.on ? "Draw on the page, Escape ends drawing." : `${start}, then click an element in the page.`;
   ui.chips.replaceChildren(...tray.items.map((one) => {
     const text = label(one.item);
     const kind = one.item.kind === "log" ? ` log ${one.item.all ? "all" : one.item.entries[0].kind === "request" ? "error" : one.item.entries[0].level}` : "";
@@ -164,10 +201,47 @@ function render() {
   ui.chips.hidden = !count;
   ui.access.hidden = every;
   if (document.activeElement !== ui.note && ui.note.value !== tray.note) ui.note.value = tray.note;
-  ui.send.disabled = sending.has(tabId) || !count || !setup || blocked;
+  renderActions();
+}
+
+const noteAlone = () => !tray.items.length && Boolean(ui.note.value.trim());
+
+// The button shows the extension a browser page's address too, it still may
+// not enter the page.
+function readAddress(tab) {
+  const url = tab?.url || "";
+  addressed = Boolean(url);
+  readable = /^(?:https?|file):/i.test(url);
+}
+
+function aloneProblem() {
+  if (!alone) return "Update the cockpit to send a note without a pick.";
+  if (readable) return "";
+  if (BROWSER === "safari") return "The extension cannot read this page until you allow the website under Safari › Settings › Websites.";
+  return every || addressed ? "The extension cannot read this page, browser pages and the extension stores stay closed to it." : "The extension cannot read this page until you click its button in the toolbar or press its key.";
+}
+
+function renderActions() {
+  const count = tray.items.length;
+  const note = noteAlone();
+  const problem = note ? aloneProblem() : "";
+  const key = shortcut ? `, or press ${shortcut}` : "";
+  const start = POPUP ? "Click Pick" : `Click Pick or the extension's button in the toolbar${key}`;
+  ui.hint.textContent = count
+    ? `${counted()}${tray.full ? ", full. Remove one to pick another." : ""}`
+    : pick.on ? "Click an element in the page to pick it, Escape ends picking." : draw.state.on ? "Draw on the page, Escape ends drawing." : problem || `${start}, then click an element in the page.`;
+  ui.send.disabled = sending.has(tabId) || !setup || blocked || (!count && (!note || Boolean(problem)));
   ui.send.textContent = sending.has(tabId) ? "Sending…" : "Send";
-  ui.copy.disabled = !count;
+  ui.copy.disabled = !count && (!note || !readable);
   ui.clear.disabled = !count && !ui.note.value;
+}
+
+async function readShown() {
+  const shown = tabId;
+  const tab = shown < 0 ? null : await api.tabs.get(shown).catch(() => null);
+  if (shown !== tabId) return;
+  readAddress(tab);
+  renderActions();
 }
 
 // Session storage hands this page a change before the answer to a read that
@@ -181,10 +255,11 @@ api.storage.onChanged.addListener((changes, area) => {
 async function load() {
   const changed = new Set();
   loading = changed;
-  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  const tab = ownTab >= 0 ? await api.tabs.get(ownTab).catch(() => null) : (await api.tabs.query({ active: true, currentWindow: true }))[0];
   tabId = typeof tab?.id === "number" ? tab.id : -1;
   windowId = typeof tab?.windowId === "number" ? tab.windowId : -1;
   web = /^https?:/.test(tab?.url || "");
+  readAddress(tab);
   const kept = tabId < 0 ? {} : { ...(await api.storage.local.get([`tray:${tabId}`, `log:${tabId}`])), ...(await api.storage.session.get([`pick:${tabId}`, `draw:${tabId}`])) };
   tray = { ...emptyTray(), ...(kept[`tray:${tabId}`] || {}) };
   pick = { on: false, doc: "", ...(kept[`pick:${tabId}`] || {}) };
@@ -204,27 +279,34 @@ function fitted(answer) {
   const fits = fit(answer);
   const line = fits.text ? { text: fits.text, link: cockpitLink(DOWNLOAD_PATH, "Download") } : { text: "", link: null };
   blocked = fits.blocks;
+  alone = fits.alone !== false;
+  offersControl = fits.control !== false;
   checked = blocked ? line : { text: "", link: null };
   notice = blocked ? { text: "", link: null } : line;
 }
 
 function unchecked(text = "") {
   blocked = false;
+  alone = true;
+  offersControl = true;
   checked = { text, link: null };
   notice = { text: "", link: null };
 }
 
-async function check(force = false) {
+async function check() {
   const round = ++checks;
   const next = await readSetup().catch(() => null);
   if (round !== checks) return;
   const same = next?.origin === setup?.origin && next?.token === setup?.token;
   setup = next;
-  if (same && !force && Date.now() - checkedAt < 30000) {
+  if (same && Date.now() - checkedAt < 30000) {
     render();
     return;
   }
   checkedAt = Date.now();
+  // A check within the 30 seconds, as a click into the panel starts, asks
+  // nothing and keeps this answer. A later question or a setup gone drops it.
+  const asked = ++asks;
   if (!same) unchecked();
   render();
   if (!setup) return;
@@ -235,7 +317,7 @@ async function check(force = false) {
   } catch (error) {
     failed = error instanceof CockpitError ? error.message : "The cockpit could not be asked.";
   }
-  if (round !== checks) return;
+  if (asked !== asks) return;
   if (answer) fitted(answer);
   else unchecked(failed);
   render();
@@ -252,7 +334,7 @@ function flushNote() {
 ui.note.addEventListener("input", () => {
   clearTimeout(noteTimer);
   noteTimer = setTimeout(flushNote, NOTE_WAIT);
-  ui.clear.disabled = !tray.items.length && !ui.note.value;
+  renderActions();
 });
 ui.note.addEventListener("blur", flushNote);
 ui.note.addEventListener("keydown", (event) => {
@@ -267,6 +349,13 @@ ui.pick.addEventListener("click", async () => {
 ui.parent.addEventListener("click", () => void ask("adjust", { toward: "parent" }));
 ui.child.addEventListener("click", () => void ask("adjust", { toward: "child" }));
 ui.setup.addEventListener("click", () => void api.runtime.openOptionsPage());
+ui.controlSwitch.addEventListener("click", async () => {
+  switching = true;
+  render();
+  await api.runtime.sendMessage({ control: control.on ? "off" : "on" }).catch(() => null);
+  switching = false;
+  render();
+});
 
 ui.chips.addEventListener("click", (event) => {
   const chip = event.target instanceof Element ? event.target.closest("[data-key]") : null;
@@ -291,10 +380,20 @@ function onChipHover(event, over) {
   void ask("highlight", { key: over ? chip.dataset.key : pick.on ? tray.current : "" });
 }
 
+function pageRead(read) {
+  if (read?.page) return read.page;
+  readable = false;
+  renderActions();
+  return null;
+}
+
 ui.copy.addEventListener("click", async () => {
-  if (!tray.items.length) return;
+  const items = tray.items.map((one) => one.item);
+  if (!items.length && !noteAlone()) return;
+  const page = items.length ? null : pageRead(await ask("page"));
+  if (!items.length && !page) return;
   try {
-    await navigator.clipboard.writeText(contextMarkdown(ui.note.value, tray.items.map((one) => one.item), HEADING));
+    await navigator.clipboard.writeText(contextMarkdown(ui.note.value, items, HEADING, page));
     say("Copied as Markdown.");
   } catch {
     say("The clipboard is not available.", { error: true });
@@ -316,21 +415,23 @@ async function openMenu(byKeyboard) {
     return;
   }
   flushNote();
-  const shown = { note: ui.note.value, items: tray.items.map(({ key, rev, item }) => ({ key, rev, item })) };
-  if (!shown.items.length || !setup) return;
+  const shown = { note: ui.note.value, items: tray.items.map(({ key, rev, item }) => ({ key, rev, item })), page: null };
+  if ((!shown.items.length && !noteAlone()) || !setup) return;
   menu.show(byKeyboard);
   let targets;
   try {
-    fitted(await call(setup, "GET", HANDSHAKE));
+    const [answer, read] = await Promise.all([call(setup, "GET", HANDSHAKE), shown.items.length ? null : ask("page")]);
+    fitted(answer);
     checkedAt = Date.now();
-    if (!blocked) targets = await call(setup, "GET", "/api/browser-extension/targets");
+    if (!shown.items.length && alone) shown.page = pageRead(read);
+    if (!blocked && (shown.items.length || shown.page)) targets = await call(setup, "GET", "/api/browser-extension/targets");
   } catch (error) {
     menu.close();
     say(error instanceof CockpitError ? error.message : "The cockpit could not be asked.", { error: true });
     return;
   }
   render();
-  if (blocked) menu.close();
+  if (!targets) menu.close();
   if (!menu.open) return;
   const to = (target) => () => void send(target, shown);
   const listed = (list) => (Array.isArray(list) ? list.filter((one) => one && typeof one.id === "string") : []);
@@ -414,8 +515,8 @@ async function send(target, shown) {
   const coder = target.kind === "coder";
   const widest = new Map(shown.items.filter((one) => one.item.kind === "image").map((one) => [one.key, "x".repeat(MAX_FILE)]));
   const longest = withFiles(shown, widest);
-  const cardBytes = coder ? 0 : byteSize(JSON.stringify(contextCard(shown.note, longest)));
-  const [bytes, max] = cardBytes > MAX_CARD_BYTES ? [cardBytes, MAX_CARD_BYTES] : [byteSize(contextMarkdown(shown.note, longest, HEADING)), coder ? MAX_CODER_BYTES : MAX_ASSISTANT_BYTES];
+  const cardBytes = coder ? 0 : byteSize(JSON.stringify(contextCard(shown.note, longest, shown.page)));
+  const [bytes, max] = cardBytes > MAX_CARD_BYTES ? [cardBytes, MAX_CARD_BYTES] : [byteSize(contextMarkdown(shown.note, longest, HEADING, shown.page)), coder ? MAX_CODER_BYTES : MAX_ASSISTANT_BYTES];
   if (bytes > max) {
     say(`This is too long for ${coder ? "a coder" : "an assistant"}, ${Math.ceil(bytes / 1024)} KB of ${max >> 10} KB. Remove a chip or shorten the note.`, { error: true, tab: from });
     return;
@@ -432,10 +533,10 @@ async function send(target, shown) {
     }
     const files = await upload(shown, coder ? "coder" : "assistant", id);
     const items = withFiles(shown, files);
-    const message = contextMarkdown(shown.note, items, HEADING);
+    const message = contextMarkdown(shown.note, items, HEADING, shown.page);
     const form = new URLSearchParams({ to: coder ? "coder" : "assistant", id, message });
     if (!coder) {
-      form.set("card", JSON.stringify(contextCard(shown.note, items)));
+      form.set("card", JSON.stringify(contextCard(shown.note, items, shown.page)));
       for (const file of files.values()) form.append("picture", file);
     }
     const answer = await call(setup, "POST", "/api/browser-extension/send", form);
@@ -454,7 +555,13 @@ async function send(target, shown) {
   }
 }
 
+function readControl(kept) {
+  control = { on: false, problem: "", expires: "", ...(kept || {}) };
+  render();
+}
+
 api.storage.onChanged.addListener((changes, area) => {
+  if (area === "session" && changes.control) readControl(changes.control.newValue);
   if ((area !== "local" && area !== "session") || tabId < 0) return;
   const local = area === "local";
   const trayChange = local && changes[`tray:${tabId}`];
@@ -466,40 +573,61 @@ api.storage.onChanged.addListener((changes, area) => {
   if (drawChange) draw.setState(drawChange.newValue);
   if (logChange) consoleList.set(logChange.newValue, every, web);
   if (trayChange || pickChange) render();
+  if (pickChange) void readShown();
+});
+
+api.tabs.onUpdated.addListener((id, change, tab) => {
+  if (id !== tabId) return;
+  readAddress(tab);
+  renderActions();
 });
 
 api.tabs.onActivated.addListener((info) => {
   if (info.windowId !== windowId) return;
   flushNote();
-  void load();
+  if (ownTab < 0) void load();
+});
+
+api.tabs.onAttached.addListener((id, info) => {
+  if (ownTab >= 0 && id === tabId) windowId = info.newWindowId;
 });
 
 api.tabs.onRemoved.addListener((closed) => {
   statuses.delete(closed);
   consoleList.forget(closed);
-  if (closed === tabId) void load();
+  if (closed === tabId && ownTab < 0) void load();
 });
 
 async function readAccess() {
   every = await everyPage();
+  void readShown();
   const kept = tabId < 0 ? {} : await api.storage.local.get(`log:${tabId}`);
   consoleList.set(kept[`log:${tabId}`], every, web);
   render();
 }
 
-// The worker ends picking and drawing in the window once this port drops with
-// the panel. An idle worker drops it too and wakes with the next connect.
-function holdPort(current) {
+// The worker ends picking and drawing in the panel's tab, or in its window
+// for Firefox's sidebar, once this port drops with the panel. An idle worker
+// drops it too and wakes with the next connect.
+function holdPort(name) {
   try {
-    api.runtime.connect({ name: `panel:${current.id}` }).onDisconnect.addListener(() => holdPort(current));
+    api.runtime.connect({ name }).onDisconnect.addListener(() => holdPort(name));
   } catch {}
 }
 
 api.permissions.onAdded.addListener(() => void readAccess());
 api.permissions.onRemoved.addListener(() => void readAccess());
 
-window.addEventListener("focus", () => void check());
-onSetupSaved(() => void check(true));
+window.addEventListener("focus", () => {
+  void check();
+  void readShown();
+});
+// A saved setup ages the answer, not one round of check, so a focus or a click
+// that starts a newer round meanwhile still asks the cockpit.
+onSetupSaved(() => {
+  checkedAt = 0;
+  void check();
+});
 
 document.documentElement.classList.toggle("popup", POPUP);
 if (POPUP) ui.pick.title = "Pick elements in this tab, Escape or this button stops";
@@ -508,7 +636,9 @@ api.commands?.getAll?.().then((commands) => {
   shortcut = commands.find((one) => one.name === "_execute_action")?.shortcut || "";
   render();
 }).catch(() => {});
-if (!POPUP && !PANEL_CLOSED) api.windows.getCurrent().then(holdPort, () => {});
+if (!POPUP && !PANEL_CLOSED && ownTab >= 0) holdPort(`panel:tab:${ownTab}`);
+else if (!POPUP && !PANEL_CLOSED) api.windows.getCurrent().then((current) => holdPort(`panel:window:${current.id}`), () => {});
+api.storage.session.get("control").then((kept) => readControl(kept.control), () => {});
 void load();
 void check();
 void readAccess();

@@ -37,6 +37,7 @@ func newBrowserExtensionFixture(t *testing.T) *browserExtensionFixture {
 	t.Helper()
 	_, s := modelSettingsServer(t)
 	s.browserExtensionTokens = browserextension.NewStore(s.cfg.StateDir)
+	s.browserExtensionControl = browserextension.NewControl()
 	f := &browserExtensionFixture{s: s}
 	f.send, f.token = ownerSession(t, s)
 	dir, stateDir := t.TempDir(), t.TempDir()
@@ -173,7 +174,7 @@ func (s *Server) browserExtensionRouter() http.Handler {
 
 func TestATokenIsShownOnceAndListedByName(t *testing.T) {
 	f := newBrowserExtensionFixture(t)
-	if page := f.page(t); !strings.Contains(page, "data-browser-extension-tokens-empty>No token yet.") || !strings.Contains(page, `name-max="64"`) || !strings.Contains(page, `<button type="button" class="btn btn-sm ms-auto" data-browser-extension-token-new>`) {
+	if page := f.page(t); !strings.Contains(page, "data-browser-extension-tokens-empty>No token yet.") || !strings.Contains(page, `name-max="64"`) || !strings.Contains(page, `<button type="button" class="btn btn-sm" data-browser-extension-token-new>`) {
 		t.Fatalf("the page offers no token: %s", page)
 	}
 	rec := f.newToken("Laptop <b>")
@@ -185,7 +186,7 @@ func TestATokenIsShownOnceAndListedByName(t *testing.T) {
 	if strings.Contains(page, made.Token) {
 		t.Fatal("the page shows the token again")
 	}
-	if !strings.Contains(page, "data-browser-extension-token-name>Laptop &lt;b&gt;</div>") || !strings.Contains(page, "never used") {
+	if !strings.Contains(page, "data-browser-extension-token-name>Laptop &lt;b&gt;</span>") || !strings.Contains(page, "never used") {
 		t.Fatalf("the page does not list the token: %s", page)
 	}
 	data, _ := os.ReadFile(filepath.Join(f.s.cfg.StateDir, "browser-extension", "tokens.json"))
@@ -237,7 +238,7 @@ func TestTokensRefuseTheLocalSocketAndGuests(t *testing.T) {
 	if list := f.s.browserExtensionTokens.List(); len(list) != 1 || list[0].Name != "Laptop" {
 		t.Fatalf("the tokens are %+v", list)
 	}
-	if _, err := f.s.browserExtensionTokens.Lookup(token); err != nil {
+	if _, err := f.s.browserExtensionTokens.Lookup(token, browserextension.KindSend); err != nil {
 		t.Fatal("a refused revoke ended the token")
 	}
 	for _, path := range []string{settingsBrowserPath, browserExtensionAPIPath + "/send"} {
@@ -339,7 +340,7 @@ func TestOnlyATokenOpensTheAPI(t *testing.T) {
 			t.Errorf("the token changed %s %s: %d %q, without it %d %q", route.Method, route.Path, with.Code, with.Header().Get("Location"), without.Code, without.Header().Get("Location"))
 		}
 	}
-	if inAPI != 5 {
+	if inAPI != 11 {
 		t.Fatalf("%d routes stand under %s", inAPI, apiPathPrefix)
 	}
 	for _, path := range []string{`/extension/targets`, `/extension/send`, "/api/targets"} {

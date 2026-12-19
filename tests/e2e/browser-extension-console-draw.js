@@ -12,7 +12,7 @@ const { assert, BASE, sleep } = L;
 // browser-extension.js. EXT_SHOTS: screenshots.
 
 process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-const { TAG, PROJECT, ORIGIN, SHOTS, SITE_A } = X;
+const { TAG, PROJECT, ORIGIN, SHOTS, SITE_A, drawBar, sheet, stroke } = X;
 const TOKEN_NAME = `Draw ${TAG}`;
 const SPARE_NAME = `Draw again ${TAG}`;
 const NOTE = `The head script breaks ${TAG}.`;
@@ -35,48 +35,10 @@ const logRows = (panel) => panel.eval(() => {
   };
 });
 
-const drawBar = (panel) => panel.eval(() => {
-  const bar = document.querySelector("[data-draw-bar]");
-  const b = bar.getBoundingClientRect();
-  const pressed = (sel) => document.querySelector(sel)?.getAttribute("aria-pressed") === "true";
-  return {
-    shown: getComputedStyle(bar).display !== "none" && b.height > 0,
-    on: pressed("[data-draw]"),
-    tool: bar.querySelector("[data-tool][aria-pressed=true]")?.dataset.tool || "",
-    color: bar.querySelector("[data-color][aria-pressed=true]")?.dataset.color || "",
-    undo: !bar.querySelector("[data-undo]").disabled,
-    redo: !bar.querySelector("[data-redo]").disabled,
-    clear: !bar.querySelector("[data-draw-clear]").disabled,
-  };
-});
-
-// The sheet's shadow root is closed, only the DevTools protocol reads it.
-async function sheet(page) {
-  return X.readClosed(page, "DC-EXTENSION-DRAW", async (host, { send, model }) => {
-    const shadow = host.shadowRoots[0];
-    const shown = async (node) => {
-      const { computedStyle } = await send("CSS.getComputedStyleForNode", { nodeId: node.nodeId });
-      const display = computedStyle.find((p) => p.name === "display")?.value;
-      const box = await model(node);
-      return display !== "none" && Boolean(box) && box.width > 0 && box.height > 0;
-    };
-    const [canvas, glass] = shadow.children;
-    return { host: true, mode: shadow.shadowRootType, canvas: await shown(canvas), glass: await shown(glass), parent: host.parentId };
-  });
-}
-
 // The panel shows a choice once the page has it.
 async function choose(panel, what, value) {
   await panel.click(`[data-${what}="${value}"]`);
   await X.until(() => drawBar(panel), (d) => d[what] === value, `the ${what} ${value} was not taken`);
-}
-
-async function stroke(page, from, to) {
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.mouse.move(to.x, to.y, { steps: 8 });
-  await page.mouse.up();
-  await sleep(120);
 }
 
 // Points are CSS pixels of the page, the picture is at the pixel ratio.
@@ -146,7 +108,7 @@ async function main() {
     s.site = await s.ext.context.newPage();
     await s.site.goto(`${SITE_A}/errors`);
     await X.press(s.ext, s.site);
-    s.panel = await X.Panel.open(s.ext.session, `chrome-extension://${s.ext.id}/panel.html`);
+    s.panel = await X.panelOf(s.ext, s.site);
     await X.until(() => X.panelState(s.panel), (p) => p.picking, "the panel never said it picks");
     await s.site.keyboard.press("Escape");
     await X.until(() => X.panelState(s.panel), (p) => !p.picking, "Escape did not end picking");
@@ -220,27 +182,29 @@ async function main() {
       await s.panel.click(`[data-log-id="${unfolded}"] [data-log-toggle]`);
       await s.panel.waitFor(`document.querySelector('[data-log-id="${unfolded}"]').classList.contains("open")`, 3000, "the row unfolded");
       const flood = await s.ext.context.newPage();
+      let floodPanel = null;
       try {
         await flood.goto(`${SITE_A}/flood`);
-        await flood.bringToFront();
-        const got = await X.until(() => logRows(s.panel), (l) => l.rows.at(-1)?.text === "Flood 200", "the console did not list the flood");
-        const open = await s.panel.eval(() => [...document.querySelectorAll("[data-console-list] .log.open")].map((row) => row.dataset.logId));
+        floodPanel = await X.openPanel(s.ext, flood);
+        const got = await X.until(() => logRows(floodPanel), (l) => l.rows.at(-1)?.text === "Flood 200", "the console did not list the flood");
+        const open = await floodPanel.eval(() => [...document.querySelectorAll("[data-console-list] .log.open")].map((row) => row.dataset.logId));
         assert(Number(unfolded) <= 200 && open.length === 0, `the other tab shows rows unfolded: ${JSON.stringify(open)}`);
-        const left = await s.panel.eval(() => {
+        const left = await floodPanel.eval(() => {
           const row = document.querySelector("[data-console-list] .log-left");
           return row && getComputedStyle(row).display !== "none" && row.getBoundingClientRect().height > 0 ? row.textContent : "";
         });
         assert(left === "40 more entries were not listed." && got.rows.length === 200 && got.rows[0].text === "Flood 1", JSON.stringify({ left, rows: got.rows.length, first: got.rows[0] }));
-        await s.panel.click("[data-console-all]");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1, "Add all did not reach the tray");
-        await s.panel.eval(() => {
+        await floodPanel.click("[data-console-all]");
+        await X.until(() => X.chips(floodPanel), (c) => c.length === 1, "Add all did not reach the tray");
+        await floodPanel.eval(() => {
           window.copied = "";
           Object.defineProperty(navigator.clipboard, "writeText", { configurable: true, value: async (text) => { window.copied = text; } });
         });
-        await s.panel.click("[data-copy]");
-        const text = await X.until(() => s.panel.eval(() => window.copied), (t) => t, "Copy wrote nothing");
+        await floodPanel.click("[data-copy]");
+        const text = await X.until(() => floodPanel.eval(() => window.copied), (t) => t, "Copy wrote nothing");
         assert(/\n- \d+ more entries are not listed\.\n/.test(text) && !text.includes("earlier") && text.includes("Flood 200") && !text.includes("Flood 201"), text.slice(0, 600));
       } finally {
+        await floodPanel?.close();
         await flood.close();
       }
       await s.site.bringToFront();
@@ -269,17 +233,19 @@ async function main() {
 
     await run("the console lists the files a style sheet failed to load, a background and a font, beside a failed image", async () => {
       const styled = await s.ext.context.newPage();
+      let styledPanel = null;
       try {
         await styled.goto(`${SITE_A}/styled`);
-        await styled.bringToFront();
+        styledPanel = await X.openPanel(s.ext, styled);
         const want = [`request GET ${SITE_A}/missing.png 404 (img)`, `request GET ${SITE_A}/missing-bg.png 404 (css)`, `request GET ${SITE_A}/missing-font.woff2 404 (css)`];
         const line = (row) => `${row.kind} ${row.text}`;
-        await X.until(() => logRows(s.panel), (l) => want.every((one) => l.rows.some((row) => line(row) === one)), "the console missed a failed file");
+        await X.until(() => logRows(styledPanel), (l) => want.every((one) => l.rows.some((row) => line(row) === one)), "the console missed a failed file");
         await sleep(500);
-        const got = await logRows(s.panel);
+        const got = await logRows(styledPanel);
         const texts = got.rows.map(line);
         assert(want.every((one) => texts.includes(one)) && texts.length === 3 && got.summary === "3 errors", JSON.stringify({ texts, summary: got.summary }));
       } finally {
+        await styledPanel?.close();
         await styled.close();
       }
       await s.site.bringToFront();
@@ -287,24 +253,24 @@ async function main() {
 
     s.draw = await s.ext.context.newPage();
     await s.draw.goto(`${SITE_A}/draw`);
-    await s.draw.bringToFront();
+    s.drawPanel = await X.openPanel(s.ext, s.draw);
     s.drawTab = await tabOf(s.ext, `${SITE_A}/draw`);
-    await X.until(() => X.chips(s.panel), (c) => c.length === 0, "the panel did not follow to the draw tab");
+    await X.until(() => X.chips(s.drawPanel), (c) => c.length === 0, "the draw tab's own panel shows a tray");
 
     await run("Draw draws with pen, arrow, box and text in a color, and the page takes no click and no scroll while it draws", async () => {
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on && d.shown, "Draw did not start");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on && d.shown, "Draw did not start");
       const glass = await X.until(() => sheet(s.draw), (o) => o.host && o.glass, "no glass over the page");
       assert(glass.mode === "closed", JSON.stringify(glass));
       const fix = await X.boxOf(s.draw, "#fix");
       const spot = await X.boxOf(s.draw, "#spot");
       await stroke(s.draw, { x: fix.x - 10, y: fix.y + fix.height / 2 }, { x: fix.x + fix.width + 10, y: fix.y + fix.height / 2 });
-      await choose(s.panel, "tool", "arrow");
-      await choose(s.panel, "color", "blue");
+      await choose(s.drawPanel, "tool", "arrow");
+      await choose(s.drawPanel, "color", "blue");
       await stroke(s.draw, { x: spot.x + spot.width + 120, y: spot.y + 80 }, { x: spot.x + spot.width - 20, y: spot.y + 30 });
-      await choose(s.panel, "tool", "rect");
+      await choose(s.drawPanel, "tool", "rect");
       await stroke(s.draw, { x: spot.x - 8, y: spot.y - 8 }, { x: spot.x + spot.width + 8, y: spot.y + spot.height + 8 });
-      await choose(s.panel, "tool", "text");
+      await choose(s.drawPanel, "tool", "text");
       await s.draw.mouse.click(spot.x + 40, spot.y + spot.height + 60);
       await s.draw.keyboard.type("too green");
       await s.draw.keyboard.press("Enter");
@@ -320,69 +286,71 @@ async function main() {
     });
 
     await run("undo and redo step through the marks, Escape leaves drawing with the drawing kept and clicks reach the page again, Clear takes the marks off", async () => {
-      await s.panel.click("[data-undo]");
+      await s.drawPanel.click("[data-undo]");
       await X.until(() => stored(s.ext, `draw:${s.drawTab}`), (d) => d.count === 3 && d.redo, "Undo did not take the text off");
       await s.draw.keyboard.press("Control+Shift+Z");
       await X.until(() => stored(s.ext, `draw:${s.drawTab}`), (d) => d.count === 4 && !d.redo, "Redo did not bring it back");
       await s.draw.keyboard.press("Escape");
-      const off = await X.until(() => drawBar(s.panel), (d) => !d.on, "Escape did not end drawing");
+      const off = await X.until(() => drawBar(s.drawPanel), (d) => !d.on, "Escape did not end drawing");
       assert(off.shown && off.clear, `the drawing bar went with the drawing: ${JSON.stringify(off)}`);
       const kept = await sheet(s.draw);
       assert(kept.host && kept.canvas && !kept.glass, `the drawing did not stay: ${JSON.stringify(kept)}`);
       await s.draw.click("#fix");
       assert((await s.draw.evaluate(() => window.clicks)) === 2, "a click after drawing does not reach the page");
-      await s.panel.click("[data-draw-clear]");
+      await s.drawPanel.click("[data-draw-clear]");
       await X.until(() => stored(s.ext, `draw:${s.drawTab}`), (d) => d.count === 0, "Clear left marks");
-      assert(!(await sheet(s.draw)).host && !(await drawBar(s.panel)).shown, "the sheet or the bar stayed after Clear");
+      assert(!(await sheet(s.draw)).host && !(await drawBar(s.drawPanel)).shown, "the sheet or the bar stayed after Clear");
       await s.draw.evaluate(() => { window.clicks = 0; });
     });
 
     await run("Escape in the panel ends drawing as it does in the page", async () => {
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start");
-      await s.panel.key("Escape", "Escape", 27);
-      await X.until(() => drawBar(s.panel), (d) => !d.on, "Escape in the panel did not end drawing");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on, "Draw did not start");
+      await s.drawPanel.key("Escape", "Escape", 27);
+      await X.until(() => drawBar(s.drawPanel), (d) => !d.on, "Escape in the panel did not end drawing");
       assert(!(await sheet(s.draw)).glass, "the glass stayed over the page");
     });
 
     await run("marks move with the area of the page they were drawn on when it scrolls, in the page and in the picture", async () => {
       const inner = await s.ext.context.newPage();
+      let innerPanel = null;
       try {
         await inner.goto(`${SITE_A}/inner`);
-        await inner.bringToFront();
+        innerPanel = await X.openPanel(s.ext, inner);
         const innerTab = await tabOf(s.ext, `${SITE_A}/inner`);
-        await s.panel.click("[data-draw]");
-        await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start");
-        await choose(s.panel, "tool", "rect");
-        await choose(s.panel, "color", "red");
+        await innerPanel.click("[data-draw]");
+        await X.until(() => drawBar(innerPanel), (d) => d.on, "Draw did not start");
+        await choose(innerPanel, "tool", "rect");
+        await choose(innerPanel, "color", "red");
         const row = await X.boxOf(inner, "#row8");
         await stroke(inner, { x: row.x - 10, y: row.y - 10 }, { x: row.x + row.width + 10, y: row.y + row.height + 10 });
         await X.until(() => stored(s.ext, `draw:${innerTab}`), (d) => d && d.count === 1, "no mark");
         await inner.keyboard.press("Escape");
-        await X.until(() => drawBar(s.panel), (d) => !d.on, "drawing did not end");
+        await X.until(() => drawBar(innerPanel), (d) => !d.on, "drawing did not end");
         await inner.mouse.move(row.x + 20, row.y + 20);
         await inner.mouse.wheel(0, 240);
         const moved = await X.until(() => X.boxOf(inner, "#row8"), (b) => Math.abs(row.y - b.y - 240) < 1, "the main area did not scroll");
         await sleep(200);
-        await s.panel.click("[data-picture-add]");
-        await X.until(() => X.chips(s.panel), (c) => c.length === 1, "no drawing in the tray");
+        await innerPanel.click("[data-picture-add]");
+        await X.until(() => X.chips(innerPanel), (c) => c.length === 1, "no drawing in the tray");
         const tray = await stored(s.ext, `tray:${innerTab}`);
         const item = tray.items[0].item;
         const left = row.x - 10;
         const shot = await picture(s.ext, tray.items[0].key, [{ x: left, y: moved.y + moved.height / 2 }, { x: left, y: row.y + row.height / 2 }]);
         assert(near(shot.colors[0], RED) && !near(shot.colors[1], RED) && item.marks[0].target?.selector === "#row8" && item.marks[0].seen, JSON.stringify({ colors: shot.colors, mark: item.marks[0] }));
       } finally {
+        await innerPanel?.close();
         await inner.close();
       }
       await s.draw.bringToFront();
-      await X.until(() => X.chips(s.panel), (c) => c.length === 0, "the panel did not come back to the draw tab");
+      await X.until(() => X.chips(s.drawPanel), (c) => c.length === 0, "the draw tab's panel shows another tab's tray");
     });
 
     await run("the picture shows the page's own pixels with the drawing over it at the screen's pixel ratio, downloads as a PNG and goes into the tray as a drawing", async () => {
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start");
-      await choose(s.panel, "tool", "pen");
-      await choose(s.panel, "color", "red");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on, "Draw did not start");
+      await choose(s.drawPanel, "tool", "pen");
+      await choose(s.drawPanel, "color", "red");
       const fix = await X.boxOf(s.draw, "#fix");
       const spot = await X.boxOf(s.draw, "#spot");
       const y = fix.y + fix.height / 2;
@@ -394,26 +362,26 @@ async function main() {
         const on = (event) => { if (event.state === "completed") { s.ext.session.off("Browser.downloadProgress", on); resolve(event); } };
         s.ext.session.on("Browser.downloadProgress", on);
       });
-      await s.panel.click("[data-picture-save]");
+      await s.drawPanel.click("[data-picture-save]");
       const started = await Promise.race([began, sleep(10000).then(() => null)]);
       assert(started && /^drawing-localhost-\d+-\d{8}-\d{6}\.png$/.test(started.suggestedFilename), `the download: ${JSON.stringify(started)}`);
       const finished = await Promise.race([done, sleep(10000).then(() => null)]);
       const file = finished && fs.readFileSync(path.join(s.downloads, finished.guid));
       const view = await s.draw.evaluate(() => ({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio }));
       assert(view.dpr === 2 && file && file.readUInt32BE(0) === 0x89504e47 && file.readUInt32BE(16) === view.w * 2 && file.readUInt32BE(20) === view.h * 2, `the PNG: ${file ? `${file.readUInt32BE(16)}x${file.readUInt32BE(20)}` : "none"} for ${JSON.stringify(view)}`);
-      assert((await X.panelState(s.panel)).status === "Downloaded the picture.", (await X.panelState(s.panel)).status);
-      await s.panel.click("[data-picture-add]");
-      const chips = await X.until(() => X.chips(s.panel), (c) => c.length === 1, "no drawing in the tray");
+      assert((await X.panelState(s.drawPanel)).status === "Downloaded the picture.", (await X.panelState(s.drawPanel)).status);
+      await s.drawPanel.click("[data-picture-add]");
+      const chips = await X.until(() => X.chips(s.drawPanel), (c) => c.length === 1, "no drawing in the tray");
       assert(chips[0].label === "Drawing, one mark", JSON.stringify(chips));
       const tray = await stored(s.ext, `tray:${s.drawTab}`);
       const item = tray.items[0].item;
       assert(item.kind === "image" && item.pixels && item.width === view.w && item.height === view.h && item.ratio === 2 && item.marks.length === 1 && item.marks[0].target?.label === 'button#fix.btn "Fix me"' && item.marks[0].target.selector === "#fix", JSON.stringify(item));
       const shot = await picture(s.ext, tray.items[0].key, [{ x: fix.x + fix.width / 2, y }, { x: spot.x + spot.width / 2, y: spot.y + spot.height - 6 }]);
       assert(shot && shot.width === view.w * 2 && shot.height === view.h * 2 && near(shot.colors[0], RED) && near(shot.colors[1], GREEN), `the picture: ${JSON.stringify(shot)}`);
-      await s.panel.click("[data-chips] [data-chip-show]");
-      const preview = await X.until(() => s.panel.eval(() => { const img = document.querySelector("[data-preview-image]"); return img && img.complete ? { w: img.naturalWidth, seen: img.getBoundingClientRect().width > 0 } : null; }), (p) => p && p.w === view.w * 2 && p.seen, "the chip shows no picture");
+      await s.drawPanel.click("[data-chips] [data-chip-show]");
+      const preview = await X.until(() => s.drawPanel.eval(() => { const img = document.querySelector("[data-preview-image]"); return img && img.complete ? { w: img.naturalWidth, seen: img.getBoundingClientRect().width > 0 } : null; }), (p) => p && p.w === view.w * 2 && p.seen, "the chip shows no picture");
       assert(preview.seen, JSON.stringify(preview));
-      await s.panel.click("[data-preview-close]");
+      await s.drawPanel.click("[data-preview-close]");
       await s.draw.keyboard.press("Escape");
     });
 
@@ -460,13 +428,13 @@ async function main() {
 
     await run("a picture sent to a running coder lands in its files and the Markdown names its path", async () => {
       await s.draw.bringToFront();
-      await X.until(() => X.chips(s.panel), (c) => c.length === 1, "the draw tab's tray is gone");
-      await s.panel.click("[data-note]");
-      await s.panel.type(`Coder ${TAG} picture`);
-      await s.panel.click("[data-send]");
-      await s.panel.waitFor("document.querySelectorAll('[data-menu] [role=menuitem]').length > 1", 8000, "the send menu");
-      await s.panel.clickText("[data-menu] [role=menuitem]", s.coderName);
-      const done = await X.until(() => X.panelState(s.panel), (p) => p.status.startsWith("Sent to") || /refuse|not|could/.test(p.status), "the send never ended", 20000);
+      await X.until(() => X.chips(s.drawPanel), (c) => c.length === 1, "the draw tab's tray is gone");
+      await s.drawPanel.click("[data-note]");
+      await s.drawPanel.type(`Coder ${TAG} picture`);
+      await s.drawPanel.click("[data-send]");
+      await s.drawPanel.waitFor("document.querySelectorAll('[data-menu] [role=menuitem]').length > 1", 8000, "the send menu");
+      await s.drawPanel.clickText("[data-menu] [role=menuitem]", s.coderName);
+      const done = await X.until(() => X.panelState(s.drawPanel), (p) => p.status.startsWith("Sent to") || /refuse|not|could/.test(p.status), "the send never ended", 20000);
       assert(done.status === `Sent to ${s.coderName}. Open the coder`, done.status);
       const text = await X.until(() => page.evaluate(async (id) => (await (await fetch(`/coders/${id}/copy?lines=400`)).json()).text || "", s.coder), (t) => t.includes(`Coder ${TAG} picture`) && /Picture: `[^`]*drawing-localhost-[^`]*\.png`/.test(t.replace(/\s*\n\s*/g, "")), "the coder never showed the picture's path");
       assert(!text.includes("not part of this text"), text.slice(-400));
@@ -474,15 +442,15 @@ async function main() {
 
     await run("a send with the drawing tools open takes the marks off its page and ends drawing there, a failed send keeps the marks, drawing and the tray, another tab keeps its drawing", async () => {
       await s.draw.bringToFront();
-      await X.until(() => X.chips(s.panel), (c) => c.length === 0, "the draw tab's tray is not empty");
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start in the other tab");
-      await choose(s.panel, "tool", "pen");
+      await X.until(() => X.chips(s.drawPanel), (c) => c.length === 0, "the draw tab's tray is not empty");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on, "Draw did not start in the other tab");
+      await choose(s.drawPanel, "tool", "pen");
       const fix = await X.boxOf(s.draw, "#fix");
       await stroke(s.draw, { x: fix.x - 10, y: fix.y + fix.height / 2 }, { x: fix.x + fix.width + 10, y: fix.y + fix.height / 2 });
       await X.until(() => stored(s.ext, `draw:${s.drawTab}`), (d) => d && d.on && d.count === 1, "no mark in the other tab");
       await s.site.bringToFront();
-      await X.until(() => drawBar(s.panel), (d) => !d.on, "the panel shows the other tab drawing");
+      await X.until(() => drawBar(s.panel), (d) => !d.on, "the errors tab's panel shows the draw tab drawing");
       await s.panel.click("[data-draw]");
       await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start");
       await choose(s.panel, "tool", "arrow");
@@ -522,49 +490,49 @@ async function main() {
       const other = { state: await stored(s.ext, `draw:${s.drawTab}`), sheet: await sheet(s.draw) };
       assert(other.state.on && other.state.count === 1 && other.sheet.canvas && other.sheet.glass, `the other tab lost its drawing: ${JSON.stringify(other)}`);
       await s.draw.bringToFront();
-      await X.until(() => drawBar(s.panel), (d) => d.on && d.shown, "the panel does not show the other tab's drawing");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on && d.shown, "the draw tab's panel lost its drawing");
       await s.draw.keyboard.press("Escape");
-      await X.until(() => drawBar(s.panel), (d) => !d.on, "Escape did not end drawing in the other tab");
+      await X.until(() => drawBar(s.drawPanel), (d) => !d.on, "Escape did not end drawing in the other tab");
     });
 
     await run("drawing over a modal dialog and over an open popover menu: the marks land, the dialog takes no click and the menu stays open", async () => {
       await s.draw.goto(`${SITE_A}/modal`);
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start over the dialog");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on, "Draw did not start over the dialog");
       const ok = await X.boxOf(s.draw, "#ok");
       await stroke(s.draw, { x: ok.x - 30, y: ok.y + ok.height / 2 }, { x: ok.x + ok.width + 10, y: ok.y + ok.height / 2 });
       await X.until(() => stored(s.ext, `draw:${s.drawTab}`), (d) => d && d.count === 1, "no mark over the dialog");
       const modal = await s.draw.evaluate(() => ({ open: document.getElementById("confirm").open, clicks: window.clicks, seen: window.seenClicks, title: document.title }));
       assert(modal.open && modal.clicks === 0 && modal.seen === 0 && modal.title === "Modal page", JSON.stringify(modal));
       await s.draw.keyboard.press("Escape");
-      await X.until(() => drawBar(s.panel), (d) => !d.on, "Escape did not end drawing");
+      await X.until(() => drawBar(s.drawPanel), (d) => !d.on, "Escape did not end drawing");
       await s.draw.goto(`${SITE_A}/menu`);
       await s.draw.click("#open-menu");
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start over the menu");
-      await choose(s.panel, "tool", "pen");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on, "Draw did not start over the menu");
+      await choose(s.drawPanel, "tool", "pen");
       const item = await X.boxOf(s.draw, "#item2");
       await stroke(s.draw, { x: item.x - 10, y: item.y + item.height / 2 }, { x: item.x + item.width + 10, y: item.y + item.height / 2 });
-      await s.panel.click("[data-picture-add]");
-      await X.until(() => X.chips(s.panel), (c) => c.length === 1, "no picture of the menu");
+      await s.drawPanel.click("[data-picture-add]");
+      await X.until(() => X.chips(s.drawPanel), (c) => c.length === 1, "no picture of the menu");
       const marks = (await stored(s.ext, `tray:${s.drawTab}`)).items[0].item.marks;
       const menu = await s.draw.evaluate(() => ({ open: document.getElementById("menu").matches(":popover-open"), toggles: window.toggles.join(), clicks: window.clicks }));
       assert(menu.open && menu.toggles === "menu open" && menu.clicks === 0 && marks[0]?.target?.label === 'button#item2.btn "Item two"', JSON.stringify({ menu, marks }));
       await s.draw.keyboard.press("Escape");
-      await s.panel.click("[data-clear]");
-      await X.until(() => X.chips(s.panel), (c) => c.length === 0, "Clear left chips");
+      await s.drawPanel.click("[data-clear]");
+      await X.until(() => X.chips(s.drawPanel), (c) => c.length === 0, "Clear left chips");
     });
 
     await run("a page can neither draw, take a picture nor fill the tray, what it forges into its console stays in the console", async () => {
       await s.draw.goto(`${SITE_A}/draw`);
-      await s.panel.click("[data-draw]");
-      await X.until(() => drawBar(s.panel), (d) => d.on, "Draw did not start");
+      await s.drawPanel.click("[data-draw]");
+      await X.until(() => drawBar(s.drawPanel), (d) => d.on, "Draw did not start");
       const log = await s.draw.evaluate((id) => window.attack(id), s.ext.id);
       await sleep(600);
       assert(log.every((one) => one.endsWith("refused")), JSON.stringify(log));
       const state = await stored(s.ext, `draw:${s.drawTab}`);
-      const chips = await X.chips(s.panel);
-      const rows = await logRows(s.panel);
+      const chips = await X.chips(s.drawPanel);
+      const rows = await logRows(s.drawPanel);
       const pictures = await s.ext.worker.evaluate(async () => {
         const db = await new Promise((resolve) => { const r = indexedDB.open("dc-extension-pictures", 1); r.onsuccess = () => resolve(r.result); });
         const keys = await new Promise((resolve) => { const r = db.transaction("pictures").objectStore("pictures").getAllKeys(); r.onsuccess = () => resolve(r.result); });
@@ -589,7 +557,7 @@ async function main() {
         const tab = await narrow.context.newPage();
         await tab.goto(`${SITE_A}/errors`);
         await X.press(narrow, tab);
-        panel = await X.Panel.open(narrow.session, `chrome-extension://${narrow.id}/panel.html`);
+        panel = await X.panelOf(narrow, tab);
         await X.until(() => X.panelState(panel), (p) => p.picking, "no picking");
         const said = await X.until(() => logRows(panel), (l) => l.empty, "the console said nothing");
         assert(said.empty === "The console needs access to every page, Setup gives it." && !said.seen && said.rows.length === 0, JSON.stringify(said));
@@ -606,8 +574,6 @@ async function main() {
         fs.rmSync(dir, { recursive: true, force: true });
       }
     });
-
-    await require("./browser-extension-close").closeChecks({ run, s, drawBar, stroke, sheet });
 
     await require("./browser-extension-update").updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN });
 
@@ -661,6 +627,7 @@ async function main() {
   } finally {
     try {
       await s.panel?.close();
+      await s.drawPanel?.close();
       await s.ext?.close();
       if (s.dir) fs.rmSync(s.dir, { recursive: true, force: true });
       fs.rmSync(s.downloads, { recursive: true, force: true });

@@ -26,6 +26,8 @@ func (s *Server) handleSettingsBrowserSave(c *gin.Context) {
 	switch c.PostForm("form") {
 	case "new-token":
 		s.createBrowserExtensionToken(c)
+	case "new-control-token":
+		s.createBrowserExtensionControlToken(c)
 	case "revoke-token":
 		s.revokeBrowserExtensionToken(c)
 	default:
@@ -50,6 +52,7 @@ func (s *Server) renderSettingsBrowser(c *gin.Context, code int, tokensRefusal s
 		Tokens:      s.browserExtensionTokenRows(),
 		TokensError: tokensRefusal,
 		NameMax:     browserextension.MaxNameLength,
+		ControlDays: browserextension.MaxControlDays,
 		Version:     browserextension.Version,
 	})
 }

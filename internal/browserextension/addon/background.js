@@ -1,5 +1,6 @@
 import { api, everyPage, fromOwnPage, PANEL_CLOSED } from "./api.js";
-import { MAX_IMAGES, MAX_ITEMS, MAX_LOG_ENTRIES, MAX_LOGS, MAX_NOTE, readElement, readImage, readLog, sameElementPage } from "./browser-context.js";
+import { MAX_IMAGES, MAX_ITEMS, MAX_LOG_ENTRIES, MAX_LOGS, MAX_NOTE, readElement, readImage, readLog, readPage, sameElementPage } from "./browser-context.js";
+import { accessChanged, controlLive, forgetTab, onAlarm, resumeControl, switchControl, tabMoved, tabOpened } from "./control.js";
 import { browserStarted, extensionUpdated, isKept, kept, ready, trayKey } from "./kept.js";
 import { catchConsole, logBatch, logDoc, logKey, logMoved } from "./log.js";
 import { dropPictures } from "./pictures.js";
@@ -8,7 +9,8 @@ import { BROWSER } from "./version.js";
 // State lives in storage, Chrome ends an idle service worker. Picking and
 // drawing name the page's scripts of this run in session storage, trays and
 // console lists stay as kept.js says. This is its one writer, the panel and
-// the content scripts ask by message. It never holds the token.
+// the content scripts ask by message. It calls the cockpit with the control
+// token alone.
 
 const FILES = ["pick.js", "draw.js", "content.js"];
 const pickKey = (tabId) => `pick:${tabId}`;
@@ -72,10 +74,16 @@ async function readTools() {
   return { tool: DRAW_TOOLS.includes(chosen.tool) ? chosen.tool : "pen", color: DRAW_COLORS.includes(chosen.color) ? chosen.color : "red" };
 }
 
+// Chrome shows a tab's own panel in that tab alone, the manifest names no
+// panel for the others. Its address names the tab. The options go first with
+// no await before the open, which only the click itself may call.
 function openPanel(tab) {
   try {
-    if (api.sidePanel?.open) api.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-    else api.sidebarAction?.open?.().catch(() => {});
+    if (api.sidePanel?.open) {
+      if (typeof tab?.id !== "number" || tab.id < 0) return;
+      api.sidePanel.setOptions({ tabId: tab.id, path: `panel.html?tab=${tab.id}`, enabled: true }).catch(() => {});
+      api.sidePanel.open({ tabId: tab.id }).catch(() => {});
+    } else api.sidebarAction?.open?.().catch(() => {});
   } catch {}
 }
 
@@ -341,6 +349,17 @@ async function prepare(tabId) {
   return page && typeof page === "object" ? { page } : { error: "The page did not answer. Try again once it has loaded." };
 }
 
+// The values a pick reads, so a note alone names its page the same way.
+async function readTabPage(tabId) {
+  try {
+    const [frame] = await api.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: () => ({ url: location.href, title: document.title, viewport: { w: innerWidth, h: innerHeight } }) });
+    const page = readPage(frame?.result);
+    return page ? { page } : {};
+  } catch {
+    return {};
+  }
+}
+
 async function fromPanel(message) {
   const tabId = Number.isSafeInteger(message.tabId) && message.tabId >= 0 ? message.tabId : -1;
   if (tabId < 0) return null;
@@ -422,6 +441,8 @@ async function fromPanel(message) {
       return {};
     case "draw-prepare":
       return prepare(tabId);
+    case "page":
+      return readTabPage(tabId);
     case "add-image":
       return addImage(tabId, message);
     case "add-log":
@@ -431,24 +452,27 @@ async function fromPanel(message) {
   }
 }
 
-async function panelClosed(windowId) {
-  for (const tab of await api.tabs.query({ windowId }).catch(() => [])) await stop(tab.id);
+// Chrome's panel belongs to one tab, Firefox's sidebar to a window.
+async function panelClosed(where) {
+  if (where.tab >= 0) return stop(where.tab);
+  for (const tab of await api.tabs.query({ windowId: where.window }).catch(() => [])) await stop(tab.id);
 }
 
-if (PANEL_CLOSED) api.sidePanel.onClosed.addListener((info) => void panelClosed(info.windowId));
+if (PANEL_CLOSED) api.sidePanel.onClosed.addListener((info) => void panelClosed(typeof info.tabId === "number" ? { tab: info.tabId } : { tab: -1, window: info.windowId }));
 
 const panels = new Map();
 
 api.runtime.onConnect.addListener((port) => {
-  const windowId = Number(/^panel:(\d{1,15})$/.exec(port.name)?.[1] ?? -1);
-  if (windowId < 0 || !fromOwnPage(port.sender)) return;
-  panels.set(windowId, (panels.get(windowId) || 0) + 1);
+  const [, kind, id] = /^panel:(tab|window):(\d{1,15})$/.exec(port.name) || [];
+  if (!kind || !fromOwnPage(port.sender)) return;
+  const where = kind === "tab" ? { tab: Number(id) } : { tab: -1, window: Number(id) };
+  panels.set(port.name, (panels.get(port.name) || 0) + 1);
   port.onDisconnect.addListener(() => {
-    const left = (panels.get(windowId) || 1) - 1;
-    if (left) panels.set(windowId, left);
+    const left = (panels.get(port.name) || 1) - 1;
+    if (left) panels.set(port.name, left);
     else {
-      panels.delete(windowId);
-      void panelClosed(windowId);
+      panels.delete(port.name);
+      void panelClosed(where);
     }
   });
 });
@@ -456,7 +480,17 @@ api.runtime.onConnect.addListener((port) => {
 api.runtime.onMessage.addListener((message, sender, reply) => {
   if (!message || typeof message !== "object" || sender.id !== api.runtime.id) return false;
   if (fromOwnPage(sender)) {
-    fromPanel(message).then(reply, () => reply(null));
+    const answer = typeof message.control === "string" ? switchControl(message.control === "on") : fromPanel(message);
+    answer.then(reply, () => reply(null));
+    return true;
+  }
+  if (sender.tab && message.type === "control-live") {
+    controlLive(message.command, sender).then(reply, () => reply(false));
+    return true;
+  }
+  // The relay's batch came before this ask and queued before it.
+  if (sender.tab && message.type === "console-landed") {
+    serial(() => {}).then(() => reply(true), () => reply(false));
     return true;
   }
   if (sender.tab) void fromContent(message, sender);
@@ -472,6 +506,7 @@ async function followDraw(tabId) {
 // The read queues behind the load's reset, else it could see the old page
 // picking and leave the new one without the picker.
 api.tabs.onUpdated.addListener((tabId, change) => {
+  if (typeof change.url === "string") void tabMoved(tabId);
   if (typeof change.url === "string") void serial(() => logMoved(tabId, change.url));
   if (typeof change.url === "string" || change.status === "complete") void followDraw(tabId);
   if (change.status === "loading") {
@@ -490,7 +525,10 @@ api.tabs.onUpdated.addListener((tabId, change) => {
   })();
 });
 
+api.tabs.onCreated.addListener((tab) => void tabOpened(tab));
+
 api.tabs.onRemoved.addListener((tabId) => {
+  void forgetTab(tabId);
   void serial(async () => {
     const tray = await read(trayKey(tabId), emptyTray());
     await kept.remove([trayKey(tabId), logKey(tabId)]);
@@ -500,5 +538,10 @@ api.tabs.onRemoved.addListener((tabId) => {
 });
 
 api.permissions.onAdded.addListener(() => void catchConsole());
-api.permissions.onRemoved.addListener(() => void catchConsole());
+api.permissions.onRemoved.addListener(() => {
+  void catchConsole();
+  void accessChanged();
+});
+api.alarms.onAlarm.addListener(onAlarm);
 void catchConsole();
+void resumeControl();

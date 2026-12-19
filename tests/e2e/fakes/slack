@@ -1,0 +1,643 @@
+#!/usr/bin/env node
+// Fake Slack for slack.js, slack-channels.js, slack-team.js,
+// slack-groups.js, slack-members.js and the hand tests: the Web API calls
+// the cockpit's bot makes (auth.test, bots.info, users.info, users.list,
+// apps.connections.open, chat.postMessage, chat.update, chat.postEphemeral,
+// conversations.open, views.open, reactions.add and reactions.remove,
+// conversations.replies, conversations.history, conversations.info,
+// files.info, files.getUploadURLExternal and files.completeUploadExternal)
+// under /api, the file downloads under /files, the uploads under /upload,
+// and the Socket Mode websocket apps.connections.open hands out. It plays a
+// workspace Acme with the bot eax-cockpit, its owner marein (U0OWNER), the
+// colleagues anna (U0ANNA), ben (U0BEN), clara (U0CLARA) and dora (U0DORA,
+// a long display name), whom the owner may invite, another team member's
+// bot anna-cockpit (U0BOT2, B0OTHER), a bot without a user ci-bot (B0CI),
+// a deactivated user (U0GONE), an app user (U0APPY), Slackbot, a guest of
+// another workspace (U0GUEST) and 420 more members (U0M000 to U0M419,
+// member000 "Member 000"), so users.list answers in three pages of 200, each
+// with a picture the fake serves under /avatar/<id>.svg,
+// the channels #general (C0GENERAL) and one of a long name (C0LONG) the bot
+// was added to, #random (C0RANDOM) it was not, a group DM of marein, anna
+// and the bot
+// (G0TEAM) and one of marein and anna without it (G0NOBOT). Nothing in it
+// reaches slack.com.
+//
+// Like Slack it escapes &, < and > in what a person types and turns
+// @eax-cockpit, @anna-cockpit, @anna, @ben, @clara, @dora and @marein into
+// mentions, echoes every message the bot posts in a direct message or a
+// group DM back to the socket as an event, hands a mention of the bot in
+// #general as an app_mention and no other message there, hands every
+// message of a group DM the bot is a member of as a message event with
+// channel_type mpim while the token holds mpim:history, and a mention of the
+// bot there as an app_mention too, as groupEvents says, nothing of a group DM
+// without the bot, hands an envelope nobody acknowledged again on the next
+// connection, pings every connection every five seconds and drops one that
+// did not answer the last ping with a pong, and answers a token it does not
+// know with invalid_auth. Every
+// answer names the token's scopes in X-OAuth-Scopes, a read of a group DM
+// without mpim:history, conversations.info of a group DM without mpim:read
+// and of #general without channels:read answer missing_scope, with it the
+// channel's name and whether the bot is a member, of a direct message the
+// user it stands with. A read of #random answers not_in_channel, a read of a
+// thread by any of its messages starts at its root, one of no message
+// thread_not_found. A file downloads with the bot token only. The tokens it
+// takes are FAKE_SLACK_BOT and FAKE_SLACK_APP, it never prints one.
+//
+// /control drives it: POST /control/message {user, text, thread_ts, channel,
+// files} is a message of that user, a direct message to the bot unless
+// channel names #general or a group DM, with files [{name, text or base64,
+// size}] where size overrides the size Slack reports, answered with its ts
+// and the id of its first event; POST /control/redeliver {event_id} hands an
+// event again under its id, with {ts} the same message under a new id, the
+// way a reconnect does; POST /control/disconnect {reason} asks for a new
+// connection, /control/drop breaks it; POST /control/state merges
+// refuseBlocks, badBot, badApp, team, the workspace id it plays, scopes, the
+// bot token's scopes, limitList, how many calls of users.list answer 429
+// with Retry-After 1 first, and groupEvents, what a mention of the bot in a group
+// DM makes: "both" (the message event, then the app_mention, the default),
+// "mention-first" (the other way round), "message" (the message event alone)
+// or "mention" (the app_mention alone, also without mpim:history); GET
+// /control/state answers the messages,
+// reactions, connections, acks, the pings, the pongs, the pings left
+// unanswered and the calls by method, token kind and argument; GET
+// /control/file/<id> serves a file without a token. POST
+// /control/click {user, ts, action_id, channel} is that user's click on the
+// button action_id of the message ts, handed as an interactive envelope like
+// Slack does, its trigger good for three seconds; POST /control/submit
+// {user, view, values} sends the open form view (the user's newest where
+// none is named) with the text per input block, /control/close {view} closes
+// it. The state names the ephemeral notes (only their user sees them) and
+// the forms. GET / is a small view of the direct messages, #general and the
+// group DMs to drive by hand, buttons, notes and forms included, and a Copy
+// link per message the way Slack hands one out (slack.html), and
+// /archives/<channel>/p<ts> what a thread link of the cockpit opens.
+//
+//   node fakes/slack --port 3199
+//
+// starts it alone, the runners require it and call startFakeSlack.
+
+const crypto = require("crypto");
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+
+const TEAM = "T0TEAM";
+const BOT_USER = "U0BOT";
+const BOT_ID = "B0BOT";
+const APP_ID = "A0APP";
+const USERS = {
+  U0OWNER: { name: "marein", display: "Markus" },
+  U0ANNA: { name: "anna", display: "Anna" },
+  U0BEN: { name: "ben", display: "Ben" },
+  U0CLARA: { name: "clara", display: "Clara" },
+  U0DORA: { name: "dora", display: "Dorothea Maximiliane Konstantina von Hohenzollern-Sigmaringen" },
+  U0BOT2: { name: "anna-cockpit", display: "anna-cockpit", bot: "B0OTHER" },
+  [BOT_USER]: { name: "eax-cockpit", display: "eax-cockpit", bot: BOT_ID },
+  B0CI: { name: "ci-bot", display: "ci-bot", bot: "B0CI", userless: true },
+  U0GONE: { name: "gone", display: "Gone Away", deleted: true },
+  U0APPY: { name: "appy", display: "Appy", app: true },
+  USLACKBOT: { name: "slackbot", display: "Slackbot" },
+  U0GUEST: { name: "guest", display: "Guest Elsewhere", team: "T0ELSE" },
+};
+// MANY are the rest of the workspace, so its member list takes three pages.
+const MANY = 420;
+for (let i = 0; i < MANY; i += 1) {
+  const n = String(i).padStart(3, "0");
+  USERS[`U0M${n}`] = { name: `member${n}`, display: `Member ${n}`, real: `Member Number ${n}` };
+}
+const BOTS = { [BOT_ID]: { name: "eax-cockpit" }, B0OTHER: { name: "anna-cockpit", app: "A0OTHER" }, B0CI: { name: "ci-bot", app: "A0CI" } };
+const CHANNELS = { C0GENERAL: "general", C0LONG: "release-planning-and-coordination-for-the-next-quarter-and-beyond" };
+const OUTSIDE = { C0RANDOM: "random" };
+const GROUPS = { G0TEAM: ["U0OWNER", "U0ANNA", BOT_USER], G0NOBOT: ["U0OWNER", "U0ANNA"] };
+const SCOPES = "app_mentions:read,channels:history,channels:read,chat:write,commands,files:read,files:write,groups:history,groups:read,im:history,im:write,mpim:history,mpim:read,reactions:write,users:read";
+const PING_EVERY = 5000;
+const MENTION = /(^|[^\w@-])@(eax-cockpit|anna-cockpit|anna|ben|clara|dora|marein)\b/g;
+const IDS = { "eax-cockpit": BOT_USER, "anna-cockpit": "U0BOT2", anna: "U0ANNA", ben: "U0BEN", clara: "U0CLARA", dora: "U0DORA", marein: "U0OWNER" };
+
+function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAKE_SLACK_BOT || "xoxb-fake-e2e-bot", app = process.env.FAKE_SLACK_APP || "xapp-fake-e2e-app" } = {}) {
+  const state = { refuseBlocks: false, badBot: false, badApp: false, appID: APP_ID, team: TEAM, scopes: SCOPES, groupEvents: "both", limitList: 0 };
+  const messages = [];
+  const calls = [];
+  const acks = [];
+  const unacked = new Map();
+  const tickets = new Set();
+  const sockets = new Set();
+  const files = new Map();
+  const slots = new Map();
+  const ephemerals = [];
+  const views = [];
+  const triggers = new Map();
+  const dms = new Set();
+  let connections = 0;
+  let pings = 0;
+  let pongs = 0;
+  let missed = 0;
+  // Like Slack, a ts names one message for good, across runs on one
+  // instance too, whose state remembers the messages it handled.
+  const clock = Math.floor(Date.now() / 1000);
+  let seq = 0;
+  const events = new Map();
+
+  const nextTS = () => `${clock}.${String(++seq).padStart(6, "0")}`;
+  const base = () => `http://${host}:${port}`;
+
+  function send(sock, obj) {
+    const payload = Buffer.from(JSON.stringify(obj));
+    let head;
+    if (payload.length < 126) head = Buffer.from([0x81, payload.length]);
+    else if (payload.length < 65536) { head = Buffer.alloc(4); head[0] = 0x81; head[1] = 126; head.writeUInt16BE(payload.length, 2); }
+    else { head = Buffer.alloc(10); head[0] = 0x81; head[1] = 127; head.writeBigUInt64BE(BigInt(payload.length), 2); }
+    sock.write(Buffer.concat([head, payload]));
+  }
+
+  function control(sock, opcode, payload = Buffer.alloc(0)) {
+    sock.write(Buffer.concat([Buffer.from([0x80 | opcode, payload.length]), payload]));
+  }
+
+  function deliver(env) {
+    unacked.set(env.envelope_id, env);
+    for (const sock of sockets) send(sock, env);
+  }
+
+  function envelope(payload, attempt = 0, type = "events_api") {
+    return { type, envelope_id: crypto.randomUUID(), accepts_response_payload: type === "interactive", retry_attempt: attempt, retry_reason: attempt ? "timeout" : "", payload };
+  }
+
+  function trigger(user) {
+    const id = `${clock}.${++seq}.${crypto.randomBytes(8).toString("hex")}`;
+    triggers.set(id, { user, at: Date.now() });
+    return id;
+  }
+
+  // click is a click on a button of a message, handed the way Slack hands
+  // block_actions: the thread rides on the message, not the container.
+  // shown are the blocks a client that has not caught up still shows.
+  function click(user, ts, actionID, channel, shown) {
+    const m = messages.find((x) => x.ts === ts && (!channel || x.channel === channel));
+    const blocks = shown || (m && m.blocks) || [];
+    let found = null;
+    for (const b of blocks) for (const e of b.elements || []) if (b.type === "actions" && e.action_id === actionID) found = { block: b, element: e };
+    if (!found) return { error: "no such button" };
+    const payload = {
+      type: "block_actions", token: "verification", api_app_id: state.appID, trigger_id: trigger(user),
+      team: { id: state.team, domain: "acme" }, user: { id: user, username: (USERS[user] || {}).name, team_id: state.team },
+      container: { type: "message", message_ts: m.ts, channel_id: m.channel, is_ephemeral: false },
+      channel: { id: m.channel, name: CHANNELS[m.channel] || "directmessage" },
+      message: { type: "message", ts: m.ts, thread_ts: m.thread_ts, text: m.text, user: m.user, bot_id: m.bot_id, blocks: m.blocks },
+      response_url: `${base()}/respond/${m.ts}`,
+      actions: [{ type: "button", action_id: actionID, block_id: found.block.block_id, value: found.element.value, text: found.element.text, action_ts: nextTS() }],
+    };
+    const env = envelope(payload, 0, "interactive");
+    deliver(env);
+    return { envelope_id: env.envelope_id, trigger_id: payload.trigger_id };
+  }
+
+  function submit(user, viewID, values) {
+    const v = viewID ? views.find((x) => x.id === viewID && x.open) : [...views].reverse().find((x) => x.open && x.user === user);
+    if (!v) return { error: "no open form" };
+    v.open = false;
+    const filled = { values: {} };
+    for (const b of v.view.blocks.filter((x) => x.type === "input")) {
+      filled.values[b.block_id] = { [b.element.action_id]: { type: "plain_text_input", value: (values || {})[b.block_id] ?? b.element.initial_value ?? null } };
+    }
+    const payload = { type: "view_submission", token: "verification", api_app_id: state.appID, trigger_id: trigger(user), team: { id: state.team, domain: "acme" }, user: { id: user, team_id: state.team },
+      view: { id: v.id, type: "modal", callback_id: v.view.callback_id, private_metadata: v.view.private_metadata, state: filled } };
+    const env = envelope(payload, 0, "interactive");
+    deliver(env);
+    return { envelope_id: env.envelope_id };
+  }
+
+  function emit(event, eventID = `Ev${crypto.randomBytes(6).toString("hex").toUpperCase()}`, attempt = 0) {
+    const payload = { token: "verification", team_id: state.team, api_app_id: state.appID, event, type: "event_callback", event_id: eventID, event_time: clock };
+    events.set(eventID, payload);
+    deliver(envelope(payload, attempt));
+    return eventID;
+  }
+
+  const im = (channel) => channel.startsWith("D");
+  const holds = (scope) => state.scopes.split(",").includes(scope);
+
+  function message(m) {
+    const full = { channel_type: im(m.channel) ? "im" : GROUPS[m.channel] ? "mpim" : "channel", reactions: [], ...m };
+    messages.push(full);
+    return full;
+  }
+
+  // eventsOf are the events a message makes for the bot: every message of a
+  // direct message, only a mention of the bot in a channel, every message of
+  // a group DM the bot is a member of and a mention there twice, as
+  // groupEvents says.
+  function eventsOf(m) {
+    if (OUTSIDE[m.channel]) return [];
+    const mentioned = m.text.includes(`<@${BOT_USER}>`);
+    if (GROUPS[m.channel]) {
+      if (!GROUPS[m.channel].includes(BOT_USER)) return [];
+      const kinds = !mentioned ? ["message"] : { both: ["message", "app_mention"], "mention-first": ["app_mention", "message"], message: ["message"], mention: ["app_mention"] }[state.groupEvents];
+      return kinds.filter((k) => k === "app_mention" || holds("mpim:history")).map((k) => eventOf(m, k));
+    }
+    if (!im(m.channel) && !mentioned) return [];
+    return [eventOf(m, im(m.channel) ? "message" : "app_mention")];
+  }
+
+  function eventOf(m, type) {
+    const mention = type === "app_mention";
+    const ev = { type, channel: m.channel, text: m.text, ts: m.ts, event_ts: m.ts, team: state.team };
+    if (!mention) ev.channel_type = m.channel_type;
+    if (m.user) ev.user = m.user;
+    if (m.thread_ts) ev.thread_ts = m.thread_ts;
+    if (m.bot_id) { ev.bot_id = m.bot_id; if (m.user !== BOT_USER && !mention) ev.subtype = "bot_message"; }
+    if (m.username) ev.username = m.username;
+    if (m.files) { ev.files = m.files.map(fileInfo); if (!mention && !ev.subtype) ev.subtype = "file_share"; }
+    return ev;
+  }
+
+  const emitAll = (m) => eventsOf(m).map((ev) => emit(ev));
+
+  function fileInfo(f) {
+    return { id: f.id, name: f.name, title: f.name, mimetype: f.mimetype, size: f.size, mode: "hosted", url_private: `${base()}/files/${f.id}/${encodeURIComponent(f.name)}`, url_private_download: `${base()}/files/${f.id}/${encodeURIComponent(f.name)}?download=1` };
+  }
+
+  function store(name, data, mimetype, size, user) {
+    const id = `F${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+    const f = { id, name, data, mimetype: mimetype || mimeOf(name), size: size || data.length, user, sha: crypto.createHash("sha256").update(data).digest("hex") };
+    files.set(id, f);
+    return f;
+  }
+
+  // replies reads a thread oldest first, or without a root the top of a
+  // conversation newest first, the way conversations.history does.
+  function replies(form, asked) {
+    const channel = form.get("channel");
+    const named = asked && messages.find((m) => m.channel === channel && m.ts === asked);
+    if (asked && !named) return { ok: false, error: "thread_not_found" };
+    const root = named ? named.thread_ts || named.ts : "";
+    const oldest = form.get("oldest");
+    const latest = form.get("latest");
+    const inclusive = form.get("inclusive") === "true";
+    const after = (a, b) => Number(a) > Number(b) || (inclusive && a === b);
+    const all = messages.filter((m) => m.channel === channel && (root ? m.ts === root || m.thread_ts === root : !m.thread_ts || m.thread_ts === m.ts))
+      .filter((m) => (!oldest || after(m.ts, oldest)) && (!latest || after(latest, m.ts)))
+      .sort((a, b) => (root ? 1 : -1) * (Number(a.ts) - Number(b.ts)));
+    const from = Number(form.get("cursor") || 0);
+    const limit = Math.min(Number(form.get("limit") || 1000), 1000);
+    const page = all.slice(from, from + limit).map((m) => {
+      const out = { type: "message", user: m.user, text: m.text, ts: m.ts, thread_ts: m.thread_ts || m.ts };
+      if (m.bot_id) out.bot_id = m.bot_id;
+      if (m.username) { out.username = m.username; out.subtype = "bot_message"; }
+      if (m.files) out.files = m.files.map(fileInfo);
+      return out;
+    });
+    const next = from + limit < all.length ? String(from + limit) : "";
+    return { ok: true, messages: page, has_more: !!next, response_metadata: { next_cursor: next } };
+  }
+
+  function api(method, token, form) {
+    const kind = token === bot ? "bot" : token === app ? "app" : "other";
+    calls.push({ method, token: kind, at: Date.now(), arg: form.get("user") || form.get("ts") || form.get("bot") || form.get("file") || form.get("filename") || "" });
+    const wants = method === "apps.connections.open" ? "app" : "bot";
+    if (kind !== wants || (wants === "bot" && state.badBot) || (wants === "app" && state.badApp)) return { ok: false, error: "invalid_auth" };
+    switch (method) {
+      case "auth.test":
+        return { ok: true, url: `${base()}/`, team: "Acme", team_id: state.team, user: "eax-cockpit", user_id: BOT_USER, bot_id: BOT_ID };
+      case "bots.info": {
+        const b = BOTS[form.get("bot")];
+        if (!b) return { ok: false, error: "bot_not_found" };
+        return { ok: true, bot: { id: form.get("bot"), app_id: b.app || state.appID, name: b.name } };
+      }
+      case "users.list": {
+        if (state.limitList > 0) {
+          state.limitList -= 1;
+          return { status: 429, retryAfter: 1 };
+        }
+        const all = Object.entries(USERS).filter(([, u]) => !u.userless);
+        const from = Number(form.get("cursor") || 0);
+        const end = Math.min(from + Math.min(Number(form.get("limit") || 1000), 1000), all.length);
+        return { ok: true, members: all.slice(from, end).map(([id, u]) => member(id, u)), response_metadata: { next_cursor: end < all.length ? String(end) : "" } };
+      }
+      case "users.info": {
+        const u = USERS[form.get("user")];
+        if (!u || u.userless) return { ok: false, error: "user_not_found" };
+        return { ok: true, user: member(form.get("user"), u) };
+      }
+      case "apps.connections.open": {
+        const ticket = crypto.randomUUID();
+        tickets.add(ticket);
+        return { ok: true, url: `ws://${host}:${port}/link?ticket=${ticket}` };
+      }
+      case "chat.postMessage": {
+        const blocks = form.get("blocks");
+        if (state.refuseBlocks && blocks) return { ok: false, error: "invalid_blocks" };
+        const channel = form.get("channel");
+        if (!known(channel)) return { ok: false, error: "channel_not_found" };
+        const m = message({ channel, ts: nextTS(), thread_ts: form.get("thread_ts") || undefined, user: BOT_USER, bot_id: BOT_ID, text: form.get("text") || "", blocks: blocks ? JSON.parse(blocks) : null, mrkdwn: form.get("mrkdwn") !== "false" });
+        emitAll(m);
+        return { ok: true, channel, ts: m.ts, message: { text: m.text } };
+      }
+      case "chat.update": {
+        const m = messages.find((x) => x.channel === form.get("channel") && x.ts === form.get("ts"));
+        if (!m) return { ok: false, error: "message_not_found" };
+        const blocks = form.get("blocks");
+        if (state.refuseBlocks && blocks && blocks !== "[]") return { ok: false, error: "invalid_blocks" };
+        const parsed = blocks ? JSON.parse(blocks) : null;
+        Object.assign(m, { text: form.get("text") || "", blocks: parsed && parsed.length ? parsed : null, mrkdwn: form.get("mrkdwn") !== "false", updated: (m.updated || 0) + 1 });
+        return { ok: true, channel: m.channel, ts: m.ts, text: m.text };
+      }
+      case "chat.postEphemeral": {
+        if (!known(form.get("channel")) || !USERS[form.get("user")]) return { ok: false, error: "user_not_in_channel" };
+        const e = { channel: form.get("channel"), user: form.get("user"), thread_ts: form.get("thread_ts") || undefined, text: form.get("text") || "", ts: nextTS() };
+        ephemerals.push(e);
+        return { ok: true, message_ts: e.ts };
+      }
+      case "conversations.open": {
+        const user = form.get("users");
+        if (!USERS[user] || USERS[user].userless) return { ok: false, error: "user_not_found" };
+        dms.add(`D${user}`);
+        return { ok: true, channel: { id: `D${user}` } };
+      }
+      case "views.open": {
+        const t = triggers.get(form.get("trigger_id"));
+        if (!t || Date.now() - t.at > 3000) return { ok: false, error: "expired_trigger_id" };
+        triggers.delete(form.get("trigger_id"));
+        const v = { id: `V${crypto.randomBytes(5).toString("hex").toUpperCase()}`, user: t.user, view: JSON.parse(form.get("view")), open: true };
+        views.push(v);
+        return { ok: true, view: { id: v.id } };
+      }
+      case "conversations.replies":
+      case "conversations.history":
+        if (OUTSIDE[form.get("channel")]) return { ok: false, error: "not_in_channel" };
+        if (!known(form.get("channel"))) return { ok: false, error: "channel_not_found" };
+        if (GROUPS[form.get("channel")] && !holds("mpim:history")) return { ok: false, error: "missing_scope", needed: "mpim:history" };
+        return replies(form, method === "conversations.replies" ? form.get("ts") : "");
+      case "conversations.info": {
+        const id = form.get("channel");
+        if (CHANNELS[id] && holds("channels:read")) return { ok: true, channel: { id, name: CHANNELS[id], is_channel: true, is_mpim: false, is_member: true } };
+        if (OUTSIDE[id] && holds("channels:read")) return { ok: true, channel: { id, name: OUTSIDE[id], is_channel: true, is_mpim: false, is_member: false } };
+        if (im(id)) return known(id) ? { ok: true, channel: { id, is_im: true, user: id.slice(1) } } : { ok: false, error: "channel_not_found" };
+        const members = GROUPS[form.get("channel")];
+        if (!members || !holds("mpim:read")) return { ok: false, error: "missing_scope" };
+        if (!members.includes(BOT_USER)) return { ok: false, error: "channel_not_found" };
+        return { ok: true, channel: { id: form.get("channel"), is_mpim: true, is_im: false, is_channel: false } };
+      }
+      case "files.info": {
+        const f = files.get(form.get("file"));
+        if (!f) return { ok: false, error: "file_not_found" };
+        return { ok: true, file: fileInfo(f) };
+      }
+      case "files.getUploadURLExternal": {
+        const length = Number(form.get("length"));
+        if (!form.get("filename") || !(length > 0)) return { ok: false, error: "invalid_arguments" };
+        const id = `F${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+        slots.set(id, { name: form.get("filename"), length, data: null });
+        return { ok: true, upload_url: `${base()}/upload/${id}`, file_id: id };
+      }
+      case "files.completeUploadExternal": {
+        const list = JSON.parse(form.get("files") || "[]");
+        const channel = form.get("channel_id");
+        if (!known(channel)) return { ok: false, error: "channel_not_found" };
+        const shared = [];
+        for (const item of list) {
+          const slot = slots.get(item.id);
+          if (!slot || !slot.data) return { ok: false, error: "file_not_found" };
+          slots.delete(item.id);
+          shared.push(store(slot.name, slot.data, null, null, BOT_USER));
+        }
+        const m = message({ channel, ts: nextTS(), thread_ts: form.get("thread_ts") || undefined, user: BOT_USER, bot_id: BOT_ID, text: "", blocks: null, mrkdwn: true, files: shared.map(({ data, ...meta }) => meta) });
+        emitAll(m);
+        return { ok: true, files: shared.map(fileInfo) };
+      }
+      case "reactions.add":
+      case "reactions.remove": {
+        const m = messages.find((x) => x.channel === form.get("channel") && x.ts === form.get("timestamp"));
+        if (!m) return { ok: false, error: "message_not_found" };
+        const name = form.get("name");
+        const has = m.reactions.includes(name);
+        if (method === "reactions.add") {
+          if (has) return { ok: false, error: "already_reacted" };
+          m.reactions.push(name);
+          m.reacted = (m.reacted || 0) + 1;
+        } else {
+          if (!has) return { ok: false, error: "no_reaction" };
+          m.reactions = m.reactions.filter((r) => r !== name);
+        }
+        return { ok: true };
+      }
+    }
+    return { ok: false, error: "unknown_method" };
+  }
+
+  // member is a user the way users.list and users.info answer.
+  const member = (id, u) => ({ id, team_id: u.team || state.team, name: u.name, deleted: !!u.deleted, is_bot: !!u.bot, is_app_user: !!u.app,
+    profile: { display_name: u.display, real_name: u.real || u.display, image_48: `${base()}/avatar/${id}.svg` } });
+
+  const known = (channel) => !OUTSIDE[channel] && (!!CHANNELS[channel] || (GROUPS[channel] || []).includes(BOT_USER) || dms.has(channel) || messages.some((m) => m.channel === channel));
+
+  // typed is what Slack makes of typed text: its marks escaped, a name
+  // behind @ a mention.
+  const typed = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(MENTION, (_, before, who) => `${before}<@${IDS[who]}>`);
+
+  function post(user, text, threadTS, { channel, attach } = {}) {
+    const u = USERS[user] || {};
+    const where = channel || `D${user}`;
+    const shared = (attach || []).map((f) => store(f.name, f.base64 ? Buffer.from(f.base64, "base64") : Buffer.from(f.text || ""), f.mimetype, f.size, user));
+    const m = message({ channel: where, ts: nextTS(), thread_ts: threadTS || undefined, user: u.userless ? undefined : user, bot_id: u.bot, username: u.userless ? u.name : undefined, text: typed(text), blocks: null, mrkdwn: true, files: shared.length ? shared.map(({ data, ...meta }) => meta) : undefined });
+    const ids = emitAll(m);
+    return { ts: m.ts, channel: m.channel, event_id: ids[0] || "", event_ids: ids };
+  }
+
+  function snapshot() {
+    return { messages, connections, open: sockets.size, pings, pongs, missed, acks, unacked: [...unacked.keys()], calls, state, ephemerals, views, files: [...files.values()].map(({ data, ...meta }) => meta) };
+  }
+
+  function body(req) {
+    return new Promise((resolve) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => resolve(Buffer.concat(chunks).toString()));
+    });
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, base());
+    const json = (code, obj, head = {}) => { res.writeHead(code, { "Content-Type": "application/json", ...head }); res.end(JSON.stringify(obj)); };
+    if (url.pathname.startsWith("/api/") && req.method === "POST") {
+      const form = new URLSearchParams(await body(req));
+      const token = (req.headers.authorization || "").replace(/^Bearer /, "");
+      const answer = api(url.pathname.slice(5), token, form);
+      if (answer.status === 429) return json(429, { ok: false, error: "ratelimited" }, { "Retry-After": String(answer.retryAfter) });
+      return json(200, answer, token === bot ? { "X-OAuth-Scopes": state.scopes } : {});
+    }
+    if (url.pathname.startsWith("/control/")) {
+      const what = url.pathname.slice(9);
+      const input = req.method === "POST" ? JSON.parse((await body(req)) || "{}") : {};
+      switch (what) {
+        case "state":
+          if (req.method === "POST") Object.assign(state, input);
+          return json(200, snapshot());
+        case "message":
+          return json(200, post(input.user || "U0OWNER", input.text || "", input.thread_ts, { channel: input.channel, attach: input.files }));
+        case "click": {
+          const out = click(input.user || "U0OWNER", input.ts, input.action_id, input.channel);
+          return json(out.error ? 404 : 200, out);
+        }
+        case "submit": {
+          const out = submit(input.user || "U0OWNER", input.view, input.values);
+          return json(out.error ? 404 : 200, out);
+        }
+        case "close": {
+          const v = views.find((x) => x.id === input.view);
+          if (v) v.open = false;
+          return json(200, { closed: !!v });
+        }
+        case "redeliver": {
+          const payload = events.get(input.event_id);
+          if (!payload) return json(404, { error: "no such event" });
+          if (input.ts) return json(200, { event_id: emit(payload.event, undefined, 1) });
+          deliver(envelope(payload, 1));
+          return json(200, { event_id: input.event_id });
+        }
+        case "disconnect":
+          for (const sock of sockets) send(sock, { type: "disconnect", reason: input.reason || "refresh_requested", debug_info: { host: "fake" } });
+          return json(200, { sent: sockets.size });
+        case "drop":
+          for (const sock of sockets) sock.destroy();
+          return json(200, { dropped: true });
+        case "reset":
+          messages.length = 0; calls.length = 0; acks.length = 0; unacked.clear(); events.clear(); files.clear(); slots.clear();
+          ephemerals.length = 0; views.length = 0; triggers.clear(); dms.clear();
+          Object.assign(state, { refuseBlocks: false, badBot: false, badApp: false, appID: APP_ID, team: TEAM, scopes: SCOPES, groupEvents: "both", limitList: 0 });
+          return json(200, snapshot());
+      }
+      const own = what.match(/^file\/(F[A-Z0-9]+)$/);
+      if (own && files.has(own[1])) {
+        const f = files.get(own[1]);
+        res.writeHead(200, { "Content-Type": f.mimetype, "Content-Length": f.data.length });
+        return res.end(f.data);
+      }
+      return json(404, { error: "unknown control" });
+    }
+    const download = url.pathname.match(/^\/files\/(F[A-Z0-9]+)\//);
+    if (download && req.method === "GET") {
+      const f = files.get(download[1]);
+      calls.push({ method: "download", token: (req.headers.authorization || "") === `Bearer ${bot}` ? "bot" : "other", at: Date.now(), arg: download[1] });
+      if (!f || (req.headers.authorization || "") !== `Bearer ${bot}`) {
+        res.writeHead(302, { Location: "/?login=1" });
+        return res.end();
+      }
+      res.writeHead(200, { "Content-Type": f.mimetype, "Content-Length": f.data.length });
+      return res.end(f.data);
+    }
+    const upload = url.pathname.match(/^\/upload\/(F[A-Z0-9]+)$/);
+    if (upload && req.method === "POST") {
+      const slot = slots.get(upload[1]);
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const data = Buffer.concat(chunks);
+      calls.push({ method: "upload", token: req.headers.authorization ? "token" : "none", at: Date.now(), arg: upload[1] });
+      if (!slot || data.length !== slot.length || req.headers.authorization) return json(400, { error: "bad upload" });
+      slot.data = data;
+      res.writeHead(200, { "Content-Type": "text/plain" });
+      return res.end(`OK - ${data.length}`);
+    }
+    const avatar = url.pathname.match(/^\/avatar\/([A-Z0-9]+)\.svg$/);
+    if (avatar && USERS[avatar[1]]) {
+      const letter = (USERS[avatar[1]].display || "?")[0].toUpperCase();
+      const hue = [...avatar[1]].reduce((a, c) => a + c.charCodeAt(0), 0) % 360;
+      res.writeHead(200, { "Content-Type": "image/svg+xml" });
+      return res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" fill="hsl(${hue},55%,45%)"/><text x="24" y="31" font-family="sans-serif" font-size="22" fill="#fff" text-anchor="middle">${letter}</text></svg>`);
+    }
+    const archive = url.pathname.match(/^\/archives\/([A-Z0-9]+)\/p(\d+)$/);
+    if (archive) {
+      const ts = `${archive[2].slice(0, -6)}.${archive[2].slice(-6)}`;
+      res.writeHead(302, { Location: `/?channel=${archive[1]}#m${ts}` });
+      return res.end();
+    }
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(fs.readFileSync(path.join(__dirname, "slack.html")));
+    }
+    json(404, { error: "not found" });
+  });
+
+  server.on("upgrade", (req, sock) => {
+    const url = new URL(req.url, base());
+    const ticket = url.searchParams.get("ticket");
+    if (url.pathname !== "/link" || !tickets.delete(ticket)) {
+      sock.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      return;
+    }
+    const accept = crypto.createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+    sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+    connections += 1;
+    sockets.add(sock);
+    send(sock, { type: "hello", num_connections: sockets.size, debug_info: { host: "fake" }, connection_info: { app_id: state.appID } });
+    for (const env of unacked.values()) send(sock, { ...env, retry_attempt: env.retry_attempt + 1, retry_reason: "timeout" });
+    let waiting = false;
+    const pinger = setInterval(() => {
+      if (waiting) {
+        missed += 1;
+        sock.destroy();
+        return;
+      }
+      waiting = true;
+      pings += 1;
+      control(sock, 0x9, Buffer.from(`ping ${pings}`));
+    }, PING_EVERY);
+    let buf = Buffer.alloc(0);
+    sock.on("data", (chunk) => {
+      buf = Buffer.concat([buf, chunk]);
+      for (;;) {
+        if (buf.length < 2) return;
+        const opcode = buf[0] & 0x0f;
+        let len = buf[1] & 0x7f;
+        let at = 2;
+        if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); at = 4; }
+        else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); at = 10; }
+        const masked = (buf[1] & 0x80) !== 0;
+        const mask = masked ? buf.subarray(at, at + 4) : null;
+        if (masked) at += 4;
+        if (buf.length < at + len) return;
+        const payload = Buffer.from(buf.subarray(at, at + len));
+        if (mask) for (let i = 0; i < payload.length; i += 1) payload[i] ^= mask[i % 4];
+        buf = buf.subarray(at + len);
+        if (opcode === 0x9) control(sock, 0xa, payload);
+        else if (opcode === 0xa) { waiting = false; pongs += 1; }
+        else if (opcode === 0x8) { control(sock, 0x8); sock.end(); return; }
+        else if (opcode === 0x1) {
+          try {
+            const ack = JSON.parse(payload.toString());
+            if (ack.envelope_id) { acks.push(ack.envelope_id); unacked.delete(ack.envelope_id); }
+          } catch { /* not JSON, not an ack */ }
+        }
+      }
+    });
+    const gone = () => { clearInterval(pinger); sockets.delete(sock); };
+    sock.on("end", () => { gone(); sock.end(); });
+    sock.on("close", gone);
+    sock.on("error", gone);
+  });
+
+  // close ends every connection, an upgraded one too, so a runner ends even
+  // when the cockpit holds one open.
+  const conns = new Set();
+  server.on("connection", (c) => { conns.add(c); c.on("close", () => conns.delete(c)); });
+
+  return new Promise((resolve) => {
+    server.listen(port, host, () => resolve({
+      port, base: base(), state, post, snapshot, click, submit,
+      close: () => new Promise((done) => { server.close(() => done()); for (const c of conns) c.destroy(); }),
+    }));
+  });
+}
+
+function mimeOf(name) {
+  const ext = (name.split(".").pop() || "").toLowerCase();
+  return { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", txt: "text/plain", md: "text/markdown", json: "application/json" }[ext] || "application/octet-stream";
+}
+
+module.exports = { startFakeSlack };
+
+if (require.main === module) {
+  const at = process.argv.indexOf("--port");
+  const port = at > 0 ? Number(process.argv[at + 1]) : 3199;
+  startFakeSlack({ port }).then((f) => console.log(`fake slack listening on ${f.base}`));
+}

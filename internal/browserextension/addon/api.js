@@ -11,6 +11,9 @@ export const POPUP = Boolean(api.runtime.getManifest().action?.default_popup);
 // older Chrome tell nothing, the panel's port drops when it closes.
 export const PANEL_CLOSED = Boolean(api.sidePanel?.onClosed);
 
+// Safari has no tab groups, a mark on the button names a controlled tab there.
+export const GROUPS = Boolean(api.tabs?.group && api.tabGroups);
+
 // Chrome takes a picture of a tab with no less than every address.
 export const EVERY_PAGE = ["<all_urls>"];
 

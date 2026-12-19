@@ -35,6 +35,7 @@ func (s *Server) newApprovals(stateDir string) *approval.Service {
 		StopAsking: func(kind string) { setApprovalAsks(s.settings, kind, false) },
 		Asker:      func(owner string) (string, string) { return s.assistantLabel(owner), coder.ShortID(owner) },
 		Ended:      s.approvalEnded,
+		Closed:     s.approvalClosed,
 		Started:    s.composeApprovalStarted,
 	})
 }
@@ -80,6 +81,14 @@ func (s *Server) approvalEnded(a approval.Approval, outcome approval.Outcome) {
 		}
 	}
 	s.assistants.RecordApproval(report)
+}
+
+// approvalClosed tells the Slack bot how the question of an approval closed,
+// so its post in the asking assistant's Slack thread shows it.
+func (s *Server) approvalClosed(a approval.Approval, answer string) {
+	if s.slack != nil {
+		s.slack.ApprovalClosed(a.ID, answer)
+	}
 }
 
 // withShortID names an assistant or a coder in one line: names repeat, two

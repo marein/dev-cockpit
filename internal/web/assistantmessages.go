@@ -114,6 +114,9 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 	if view.Note != nil || view.Compact != nil {
 		view.Author = "Cockpit"
 	}
+	if view.User && m.From != nil {
+		view.From = fromView(*m.From)
+	}
 	if view.User && m.Picked != nil {
 		view.Author = "You"
 		view.HTML = plainTextHTML(m.Picked.Note)
@@ -212,8 +215,8 @@ func (s *Server) workspaceRel(instanceID, absolute string) (string, bool) {
 // instead of being a dead link. Raw HTML stays disabled in the renderer.
 func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut int) (template.HTML, template.HTML) {
 	before, after, err := markdown.RenderGFMWithMediaAround(src, func(destination string) (markdown.Media, bool) {
-		rel := strings.TrimSpace(destination)
-		if rel == "" || strings.Contains(rel, "://") || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "#") {
+		rel, ok := workspaceLink(destination)
+		if !ok {
 			return markdown.Media{}, false
 		}
 		absolute, err := s.workspace.ResolveWorkspaceFile(instanceID, rel)
@@ -234,6 +237,16 @@ func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut 
 		return "", ""
 	}
 	return template.HTML(before), template.HTML(after)
+}
+
+// workspaceLink is a link of an answer as the path in its assistant's
+// workspace it names, false for an address, an absolute path or an anchor.
+func workspaceLink(destination string) (string, bool) {
+	rel := strings.TrimSpace(destination)
+	if rel == "" || strings.Contains(rel, "://") || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "#") {
+		return "", false
+	}
+	return rel, true
 }
 
 // handleAssistantMessage serves one rendered message, pulled by the browser
@@ -523,4 +536,11 @@ func (l coderLinker) linkedText(text string) string {
 	}
 	b.WriteString(template.HTMLEscapeString(text[at:]))
 	return b.String()
+}
+
+// fromView is the head of a message written off the page, in the words its
+// prompt line has.
+func fromView(from assistant.From) *render.ChatFromView {
+	source := assistant.SourceOf(from.Source)
+	return &render.ChatFromView{Label: source.Label, Place: from.Place, Author: from.Author, Line: from.Line(), Icon: source.Icon}
 }

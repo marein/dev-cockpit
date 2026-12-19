@@ -263,11 +263,17 @@ func shareLifetime(rawAmount, unit string) (time.Duration, error) {
 // shareURL is the address a guest opens, under the address the request that
 // makes the link came in on.
 func shareURL(c *gin.Context, token string) string {
+	return requestOrigin(c) + sharePathPrefix + token
+}
+
+// requestOrigin is the address a request came in on, which an address the
+// cockpit hands out stands under.
+func requestOrigin(c *gin.Context) string {
 	scheme := "http"
 	if requestIsSecure(c) {
 		scheme = "https"
 	}
-	return scheme + "://" + c.Request.Host + sharePathPrefix + token
+	return scheme + "://" + c.Request.Host
 }
 
 // shareGrants words what a link grants on one of its resources.

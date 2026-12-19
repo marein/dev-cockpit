@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -479,6 +480,64 @@ func TestConcurrentSyncNeverLeavesHalfAFile(t *testing.T) {
 	}
 	if other := mustRead(t, filepath.Join(own, "AGENTS.md")); other != final {
 		t.Fatal("the two instruction files disagree after concurrent rebuilds")
+	}
+}
+
+// The Control part costs every turn its words, so the files a turn reads
+// carry it only while a control token opens Control.
+func TestTheInstructionsNameControlOnlyWhileAControlTokenOpens(t *testing.T) {
+	control := false
+	svc, workspace, err := New(t.TempDir(), fakeCoders{runner: &fakeRunner{dir: t.TempDir()}}, Cockpit{
+		Executable:     "/opt/dev-cockpit/dev-cockpit",
+		BrowserControl: func() bool { return control },
+	})
+	if err != nil {
+		t.Fatalf("new: %v", err)
+	}
+	created, err := svc.Create("claude")
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	read := func() []string {
+		t.Helper()
+		if err := workspace.Prepare(created.ID); err != nil {
+			t.Fatalf("prepare: %v", err)
+		}
+		var texts []string
+		for _, name := range instructionFiles {
+			texts = append(texts, mustRead(t, filepath.Join(workspace.Dir(created.ID), name)))
+		}
+		return texts
+	}
+	without := read()
+	for _, text := range without {
+		for _, word := range []*regexp.Regexp{regexp.MustCompile(`\bControl\b`), regexp.MustCompile(`extension-tab`), regexp.MustCompile(`The user's browser`)} {
+			if word.MatchString(text) {
+				t.Fatalf("the instructions name %q without a control token", word)
+			}
+		}
+	}
+	control = true
+	with := read()
+	for i, text := range with {
+		for _, want := range []string{
+			"## The user's browser\n\nWhile the user has Control on",
+			"./cockpit extension-tab-open <address>",
+			"./cockpit extension-tab-close ",
+			"when Control is off, ask the user to switch it on",
+		} {
+			if !strings.Contains(text, want) {
+				t.Fatalf("the instructions are missing %q with a control token", want)
+			}
+		}
+		start, end := strings.Index(text, "## The user's browser"), strings.Index(text, "## Reacting to events")
+		if start < 0 || end < start || text[:start]+text[end:] != without[i] {
+			t.Fatal("the instructions differ in more than the Control part")
+		}
+	}
+	control = false
+	if again := read(); again[0] != without[0] {
+		t.Fatal("the Control part stays once no control token opens")
 	}
 }
 

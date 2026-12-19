@@ -60,6 +60,7 @@ func TestTheBrowserExtensionHandshakeKeepsItsShape(t *testing.T) {
 // internal/browserextension/addon/manifest.json and adds its line here.
 var browserExtensionFingerprints = []browserExtensionFingerprint{
 	{"1.0.0", "4398d9cc2f97e3458121f16aff5d167923f0a025af65dc6a27ab7882ef0f179c"},
+	{"1.1.0", "ab256b6014721c6f7b90b2b5ae19e5521941c717989198526e3226af182bcdc2"},
 }
 
 type browserExtensionFingerprint struct {

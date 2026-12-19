@@ -25,7 +25,10 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 	// The cost books stay out of the backup on purpose, the price cache in
 	// cost/prices.json is rebuilt by the next refresh. So do the shared links
 	// in shares/: a link opens a project of this host and was shown once. So
-	// do the browser extension's tokens in browser-extension/tokens.json.
+	// do the browser extension's tokens in browser-extension/tokens.json. So
+	// does the Slack bot in slack/: its tokens are copied from the Slack app
+	// again, and a second cockpit on the same app would take half of its
+	// messages.
 	return []Section{
 		{ID: "settings", Group: "Cockpit", Label: "Settings",
 			Description: "General settings, the configured compose actions, the claude status line, the notification jingle and the worktree post script.",

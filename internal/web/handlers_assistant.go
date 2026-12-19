@@ -208,6 +208,8 @@ func (s *Server) assistantCards() []render.AssistantCard {
 			open[job.Owner]++
 		}
 	}
+	slackLinks := s.slack.Links()
+	slackTie, slackWhy := s.slack.Tying()
 	cards := make([]render.AssistantCard, 0, len(summaries))
 	for _, entry := range summaries {
 		cards = append(cards, render.AssistantCard{
@@ -221,6 +223,9 @@ func (s *Server) assistantCards() []render.AssistantCard {
 			OpenJobs:   open[entry.ID],
 			News:       unread[entry.ID],
 			Updated:    machineTime(entry.LastMessageAt),
+			SlackURL:   slackLinks[entry.ID],
+			SlackTie:   slackTie,
+			SlackWhy:   slackWhy,
 		})
 	}
 	return cards
@@ -276,6 +281,7 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		ContextPending:  current.Context != nil && current.Context.Pending,
 		Compact:         s.assistantCompactData(current, blocked != ""),
 		Models:          s.assistantModelsData(current),
+		SlackURL:        s.slack.Links()[current.ID],
 	}
 }
 
@@ -364,6 +370,10 @@ func (s *Server) handleAssistantAction(c *gin.Context) {
 		s.assistantPin(c, id)
 	case "delete":
 		s.assistantDelete(c, id)
+	case "slack-tie":
+		s.assistantSlackTie(c, id)
+	case "slack-untie":
+		s.assistantSlackUntie(c, id)
 	default:
 		s.renderError(c, http.StatusBadRequest, "Unknown action", "That action isn't available on this page.")
 	}

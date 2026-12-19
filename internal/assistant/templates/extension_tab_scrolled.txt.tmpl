@@ -1,0 +1,6 @@
+{{- if .ToElement}}Scrolled {{.Element}} into view in tab {{.Tab}}.
+{{- else if .Moved}}Scrolled tab {{.Tab}} {{if .Up}}up{{else}}down{{end}} by {{.Moved}} pixels{{if .Element}} in {{.Element}}{{end}}. It stands at {{.Top}} of {{.Height}} pixels with {{.View}} in view{{if .End}}, at its end{{else}}, {{.Rest}} more below{{end}}.
+{{- else if .Fits}}Tab {{.Tab}} did not scroll{{if .Element}} in {{.Element}}{{end}}, all of its {{.Height}} pixels are in view.
+{{- else}}Tab {{.Tab}} did not scroll {{if .Up}}up{{else}}down{{end}}{{if .Element}} in {{.Element}}{{end}}, it is at its {{if .Up}}top{{else}}end{{end}} already. It stands at {{.Top}} of {{.Height}} pixels with {{.View}} in view{{if not .End}}, {{.Rest}} more below{{end}}.
+{{- end}}
+{{- if .URL}} The tab shows {{.URL}}{{if .Title}}, titled "{{.Title}}"{{end}}.{{end}}

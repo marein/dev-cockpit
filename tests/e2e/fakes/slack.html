@@ -1,0 +1,71 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake Slack</title>
+<style>
+body{font:15px/1.45 "Liberation Sans",Arial,sans-serif;margin:0;background:#f8f8f8;color:#1d1c1d}
+header{background:#3f0e40;color:#fff;padding:10px 14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+header select{font:inherit}
+main{padding:10px 14px;max-width:820px}
+.msg{background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px 10px;margin:8px 0}
+.reply{margin-left:22px;border-left:3px solid #ccc}
+.who{font-weight:700}.ts{color:#888;font-size:12px;margin-left:6px}
+.ctx{color:#616061;font-size:13px}.react{font-size:13px;background:#eef;border-radius:10px;padding:0 6px}
+.mention{background:#e8f5fa;color:#1264a3;border-radius:3px;padding:0 2px}
+pre{background:#f4f4f4;border:1px solid #ddd;border-radius:4px;padding:6px;overflow:auto;white-space:pre}
+code{background:#f4f4f4;color:#c01343;padding:0 3px;border-radius:3px}
+blockquote{border-left:4px solid #ddd;margin:2px 0;padding-left:8px}
+form{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap}textarea{flex:1 1 60%;font:inherit;min-height:2.4em}
+.files{display:flex;flex-direction:column;gap:6px;margin-top:6px}.files img{max-width:100%;max-height:240px;border:1px solid #ddd;border-radius:6px}
+.file{display:inline-block;border:1px solid #ddd;border-radius:6px;padding:4px 8px;background:#fafafa}
+.plain{white-space:pre-wrap}
+.acts{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.acts button,.acts a{font:inherit;font-size:14px;border:1px solid #bbb;border-radius:6px;background:#fff;padding:3px 10px;color:#1d1c1d;text-decoration:none;cursor:pointer}
+.acts .primary{background:#007a5a;border-color:#007a5a;color:#fff}.acts .danger{background:#fff;border-color:#e01e5a;color:#e01e5a}
+.eph{background:#f4f8fb;border-style:dashed}.eph .only{color:#616061;font-size:12px;display:block}
+#modal{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:12px}
+#modal form{background:#fff;border-radius:10px;padding:14px;display:flex;flex-direction:column;gap:8px;width:min(520px,100%);max-height:90vh;overflow:auto}
+#modal label{font-weight:700}#modal textarea{min-height:4em}#modal .row{display:flex;gap:8px;justify-content:flex-end}
+</style></head><body>
+<header><b>Acme</b> <select id="where"><option value="dm">direct messages with eax-cockpit</option><option value="C0GENERAL">#general</option><option value="C0LONG">#release-planning-…</option><option value="C0RANDOM">#random, no bot</option><option value="G0TEAM">group DM with anna and eax-cockpit</option><option value="G0NOBOT">group DM with anna, no bot</option></select> as
+<select id="who"><option value="U0OWNER">marein (owner)</option><option value="U0ANNA">anna</option><option value="U0BEN">ben</option><option value="U0CLARA">clara</option><option value="U0DORA">dora</option><option value="U0BOT2">anna-cockpit (bot)</option><option value="B0CI">ci-bot (bot)</option></select></header>
+<main><div id="list"></div>
+<form id="top"><textarea id="text" placeholder="Message"></textarea><input type="file" id="file" multiple><button>Send</button></form></main>
+<script>
+const esc=(s)=>s.replace(/&(?!(amp|lt|gt);)/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+const names={U0OWNER:"marein",U0ANNA:"anna",U0BEN:"ben",U0CLARA:"clara",U0DORA:"dora",U0BOT2:"anna-cockpit",U0BOT:"eax-cockpit"};
+function inline(t){return t.replace(/<@(U[A-Z0-9]+)(?:\|[^>]*)?>/g,(m,id)=>'<span class="mention">@'+(names[id]||id)+"</span>").replace(/<#(C[A-Z0-9]+)(?:\|[^>]*)?>/g,(m,id)=>'<span class="mention">#'+({C0GENERAL:"general",C0LONG:"release-planning-and-coordination-for-the-next-quarter-and-beyond"}[id]||id)+"</span>").replace(/<((?:https?|mailto):[^|>]+)\|([^>]+)>/g,'<a href="$1" target="_blank">$2</a>').replace(/<((?:https?|mailto):[^|>]+)>/g,'<a href="$1" target="_blank">$1</a>')
+.replace(/`([^`\n]+)`/g,"<code>$1</code>").replace(/(^|[\s(>])\*([^*\n]+)\*/g,"$1<b>$2</b>").replace(/(^|[\s(>])_([^_\n]+)_/g,"$1<i>$2</i>")
+.replace(/(^|[\s(>])~([^~\n]+)~/g,"$1<s>$2</s>").replace(/^&gt; (.*)$/gm,"<blockquote>$1</blockquote>").replace(/\n/g,"<br>");}
+function mrkdwn(t){const safe=t.replace(/<(?!(?:https?|mailto):|@U|#C)/g,"&lt;");return safe.split("```").map((p,i)=>i%2?"<pre>"+p.replace(/^\n/,"")+"</pre>":inline(p.replace(/^\n+|\n+$/g,""))).join("");}
+function acts(m,b){return '<div class="acts">'+b.elements.map((e)=>e.url?'<a href="'+esc(e.url)+'" target="_blank" data-act="'+esc(e.action_id)+'" data-ts="'+m.ts+'">'+esc(e.text.text)+"</a>":'<button class="'+(e.style||"")+'" data-act="'+esc(e.action_id)+'" data-ts="'+m.ts+'" data-channel="'+m.channel+'">'+esc(e.text.text)+"</button>").join("")+"</div>";}
+function body(m){if(!m.mrkdwn)return '<div class="plain">'+esc(m.text).replace(/&amp;(amp|lt|gt);/g,"&$1;")+"</div>";
+if(!m.blocks)return mrkdwn(m.text);return m.blocks.map((b)=>b.type==="context"?'<div class="ctx">'+mrkdwn(b.elements.map((e)=>e.text).join(" "))+"</div>":b.type==="actions"?acts(m,b):"<div>"+mrkdwn(b.text.text)+"</div>").join("");}
+function ephemeral(e){return '<div class="msg eph'+(e.thread_ts?" reply":"")+'" data-ephemeral="'+e.ts+'"><span class="who">eax-cockpit (bot)</span><span class="only">Only visible to you</span><div>'+mrkdwn(esc(e.text).replace(/&lt;@(U[A-Z0-9]+)&gt;/g,"<@$1>"))+"</div></div>";}
+function modal(v){if(!v){document.getElementById("modal")?.remove();return;}if(document.getElementById("modal"))return;const inputs=v.view.blocks.filter((b)=>b.type==="input").map((b)=>'<label for="in-'+b.block_id+'">'+esc(b.label.text)+'</label><textarea id="in-'+b.block_id+'" data-block="'+b.block_id+'" maxlength="'+(b.element.max_length||3000)+'">'+esc(b.element.initial_value||"")+"</textarea>").join("");
+const el=document.createElement("div");el.id="modal";el.innerHTML='<form data-view="'+v.id+'"><b>'+esc(v.view.title.text)+"</b>"+inputs+'<div class="row"><button type="button" data-cancel>'+esc(v.view.close.text)+'</button><button class="primary">'+esc(v.view.submit.text)+"</button></div></form>";document.body.append(el);
+el.querySelector("[data-cancel]").addEventListener("click",async()=>{await fetch("/control/close",{method:"POST",body:JSON.stringify({view:v.id})});el.remove();});
+el.querySelector("form").addEventListener("submit",async(e)=>{e.preventDefault();const values={};for(const t of el.querySelectorAll("textarea"))values[t.dataset.block]=t.value;await fetch("/control/submit",{method:"POST",body:JSON.stringify({user:who(),view:v.id,values})});el.remove();setTimeout(draw,150);});}
+const who=()=>document.getElementById("who").value;
+function filesOf(m){if(!m.files||!m.files.length)return "";return '<div class="files">'+m.files.map((f)=>f.mimetype.startsWith("image/")?'<a href="/control/file/'+f.id+'" target="_blank" data-file="'+esc(f.name)+'"><img src="/control/file/'+f.id+'" alt="'+esc(f.name)+'"></a>':'<a class="file" href="/control/file/'+f.id+'" target="_blank" data-file="'+esc(f.name)+'">📄 '+esc(f.name)+" ("+f.size+" bytes)</a>").join("")+"</div>";}
+let reply=null;
+const link=(m)=>location.origin+"/archives/"+m.channel+"/p"+m.ts.replace(".","")+(m.thread_ts&&m.thread_ts!==m.ts?"?thread_ts="+m.thread_ts+"&cid="+m.channel:"");
+function card(m,cls){const who=m.user?names[m.user]:m.username;return '<div class="msg '+cls+'" id="m'+m.ts+'" data-ts="'+m.ts+'"><span class="who">'+esc(who||"?")+(m.bot_id?" (bot)":"")+'</span><span class="ts">'+m.ts+'</span> <button class="ts" data-copy-link="'+link(m)+'">Copy link</button>'+(m.reactions.length?' <span class="react">⏳ '+m.reactions.join(" ")+"</span>":"")+"<div>"+(m.text?body(m):"")+"</div>"+filesOf(m)+(cls?"":'<button data-reply="'+m.ts+'">Reply in thread</button>')+"</div>";}
+const channel=()=>{const w=document.getElementById("where").value;return w==="dm"?"D"+document.getElementById("who").value:w;};
+async function draw(){const s=await (await fetch("/control/state")).json();
+modal(s.views.find((v)=>v.open&&v.user===who()));
+const ms=s.messages.filter((m)=>m.channel===channel());const es=s.ephemerals.filter((e)=>e.channel===channel()&&e.user===who());const key=JSON.stringify(ms)+JSON.stringify(es)+reply+channel()+who();if(key===draw.key)return;draw.key=key;let html="";
+for(const top of ms.filter((m)=>!m.thread_ts||m.thread_ts===m.ts)){html+=card(top,"");for(const r of ms.filter((m)=>m.thread_ts===top.ts&&m.ts!==top.ts))html+=card(r,"reply");for(const e of es.filter((e)=>e.thread_ts===top.ts))html+=ephemeral(e);
+if(reply===top.ts)html+='<form class="reply" data-thread="'+top.ts+'"><textarea placeholder="Reply"></textarea><input type="file" multiple><button>Reply</button></form>';}
+for(const e of es.filter((e)=>!e.thread_ts))html+=ephemeral(e);
+const list=document.getElementById("list");const typed=list.querySelector("form textarea")?.value||"";list.innerHTML=html;const f=list.querySelector("form textarea");if(f)f.value=typed;
+if(location.hash&&!draw.jumped){const el=document.getElementById(location.hash.slice(1));if(el){el.scrollIntoView();draw.jumped=true;}}}
+const read=(file)=>new Promise((done)=>{const r=new FileReader();r.onload=()=>done({name:file.name,mimetype:file.type,base64:String(r.result).split(",")[1]||""});r.readAsDataURL(file);});
+async function say(text,thread,picked){const files=await Promise.all([...(picked||[])].map(read));const w=document.getElementById("where").value;
+await fetch("/control/message",{method:"POST",body:JSON.stringify({user:document.getElementById("who").value,text,thread_ts:thread,channel:w==="dm"?undefined:w,files})});setTimeout(draw,150);}
+document.getElementById("top").addEventListener("submit",(e)=>{e.preventDefault();const t=document.getElementById("text");const f=document.getElementById("file");if(t.value.trim()||f.files.length)say(t.value,undefined,f.files);t.value="";f.value="";});
+document.getElementById("list").addEventListener("click",async(e)=>{const c=e.target.closest("[data-copy-link]");if(c){await navigator.clipboard.writeText(c.dataset.copyLink);c.textContent="Copied";return;}const b=e.target.closest("[data-reply]");if(b){reply=b.dataset.reply;draw();return;}
+const a=e.target.closest("button[data-act]");if(a){await fetch("/control/click",{method:"POST",body:JSON.stringify({user:who(),channel:a.dataset.channel,ts:a.dataset.ts,action_id:a.dataset.act})});setTimeout(draw,300);}});
+document.getElementById("list").addEventListener("submit",(e)=>{e.preventDefault();const t=e.target.querySelector("textarea");const f=e.target.querySelector("input[type=file]");if(t.value.trim()||f.files.length)say(t.value,e.target.dataset.thread,f.files);t.value="";});
+for(const id of ["who","where"])document.getElementById(id).addEventListener("change",()=>{reply=null;draw();});
+const want=new URLSearchParams(location.search).get("channel");if(want){if(want.startsWith("D"))document.getElementById("who").value=want.slice(1);else document.getElementById("where").value=want;}
+draw();setInterval(draw,1500);
+</script></body></html>

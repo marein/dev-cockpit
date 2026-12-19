@@ -84,14 +84,15 @@ func ParsePicked(raw string) (Picked, error) {
 }
 
 // A card has to fit its message: the note begins the message and every
-// picture is one of its files.
+// picture is one of its files. A note sent without a pick names its page
+// alone.
 func (p Picked) check(text string, attachments []Attachment) error {
 	if !strings.HasPrefix(text, p.Note) {
 		return errors.New("The card does not match the message.")
 	}
 	ok := within(p.Title, 200) && within(p.Address, 2048) && within(p.Viewport, 40) &&
 		p.Pages >= 0 && p.Pages <= maxPickedSections &&
-		len(p.Chips) <= maxPickedChips && len(p.Sections) > 0 && len(p.Sections) <= maxPickedSections
+		len(p.Chips) <= maxPickedChips && (len(p.Sections) > 0 || p.Address != "") && len(p.Sections) <= maxPickedSections
 	for _, chip := range p.Chips {
 		ok = ok && slices.Contains(pickedChipKinds, chip.Kind) && within(chip.Text, 200)
 	}

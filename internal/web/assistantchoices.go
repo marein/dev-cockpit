@@ -58,11 +58,11 @@ func answerChoices(view *render.ChatMessageView, messages []assistant.Message, i
 	if choices == nil {
 		return
 	}
-	reply, replied := assistant.ReplyTo(messages, index)
+	picks, answered, passed := assistant.Answered(messages, index)
 	switch {
-	case replied && reply.Answers != nil && reply.Answers.Message == choices.MessageID:
+	case answered:
 		choices.Answered = true
-		for i, pick := range reply.Answers.Picks {
+		for i, pick := range picks {
 			if i >= len(choices.Questions) {
 				break
 			}
@@ -70,7 +70,7 @@ func answerChoices(view *render.ChatMessageView, messages []assistant.Message, i
 			markPicked(question, pick)
 			question.Note = plainTextHTML(pick.Text)
 		}
-	case replied:
+	case passed:
 		choices.Passed = true
 	case answering.instanceID != "":
 		base := "/assistants/" + answering.instanceID
@@ -111,16 +111,12 @@ func markPicked(question *render.ChatQuestionView, pick assistant.Pick) bool {
 // takes several (picks-<n>), and the words beside it (note-<n>); the service
 // checks them against the questions as stored and writes the text.
 func (s *Server) assistantAnswer(c *gin.Context, id string) {
-	if err := s.assistantWriteGuard(id); err != nil {
-		s.assistantActionError(c, id, err)
-		return
-	}
 	picks, err := formPicks(c)
 	if err != nil {
 		s.assistantActionError(c, id, err)
 		return
 	}
-	run, err := s.assistants.Answer(id, c.PostForm("message_id"), picks)
+	run, err := s.sendAnswers(id, c.PostForm("message_id"), picks, nil)
 	if err != nil {
 		s.assistantActionError(c, id, err)
 		return
@@ -128,27 +124,43 @@ func (s *Server) assistantAnswer(c *gin.Context, id string) {
 	s.assistantRunResponse(c, id, run)
 }
 
+// sendAnswers is Send answers, on the page and in Slack alike: the picks go
+// out as the user's next message through the composer's write guard, from
+// naming where and by whom they were sent off the page.
+func (s *Server) sendAnswers(id, messageID string, picks []assistant.Pick, from *assistant.From) (assistant.Run, error) {
+	if err := s.assistantWriteGuard(id); err != nil {
+		return assistant.Run{}, err
+	}
+	return s.assistants.Answer(id, messageID, picks, from)
+}
+
+// keepAnswers stores what is picked and written in an open block, on the
+// page and in Slack alike, and tells the other devices where that changed
+// anything.
+func (s *Server) keepAnswers(id, messageID string, picks []assistant.Pick) error {
+	if err := s.assistantWriteGuard(id); err != nil {
+		return err
+	}
+	changed, err := s.assistants.SaveAnswers(id, messageID, picks)
+	if err == nil && changed {
+		s.publishDraft(id)
+	}
+	return err
+}
+
 // assistantAnswersDraft stores what is picked and written in an open block
 // while the user is at it, in the fields Send posts. It goes through the
 // composer's write guard, a blocked assistant answers nothing. Only a save
 // that changed something tells the other devices.
 func (s *Server) assistantAnswersDraft(c *gin.Context, id string) {
-	if err := s.assistantWriteGuard(id); err != nil {
-		s.assistantActionError(c, id, err)
-		return
-	}
 	picks, err := formPicks(c)
 	if err != nil {
 		s.assistantActionError(c, id, err)
 		return
 	}
-	changed, err := s.assistants.SaveAnswers(id, c.PostForm("message_id"), picks)
-	if err != nil {
+	if err := s.keepAnswers(id, c.PostForm("message_id"), picks); err != nil {
 		s.assistantActionError(c, id, err)
 		return
-	}
-	if changed {
-		s.publishDraft(id)
 	}
 	c.JSON(http.StatusOK, gin.H{"saved": true})
 }

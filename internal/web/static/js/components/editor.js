@@ -10784,7 +10784,7 @@ async function init(root) {
     }
     items.push(
       { label: "Rename", icon: "ti-pencil", action: () => void renameAssistant(url, name).then((renamed) => renamed && loadAssistants()) },
-      assistantActions.shareItem(id),
+      assistantActions.shareItem(id), ...assistantActions.slackItems(entry),
       { divider: true },
       { label: "Delete", icon: "ti-trash", danger: true, action: () => void assistantActions.deleteAssistant(url, name).then((gone) => gone && loadAssistants()) },
     );
@@ -10917,7 +10917,7 @@ async function init(root) {
     void loadDocker();
   }, { signal });
   if (!guest) {
-    onServerEvent("assistant", () => void loadAssistants(), { signal });
+    for (const type of ["assistant", "slack"]) onServerEvent(type, () => void loadAssistants(), { signal });
     onServerEvent("notifications", () => void loadAssistants(), { signal });
   }
   // Ahead of xterm, which takes every key its focused terminal gets, and of

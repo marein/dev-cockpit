@@ -214,7 +214,7 @@ func TestAnsweringSendsOnceAndKeepsTheDraft(t *testing.T) {
 	}
 
 	frames := collectFrames(svc, created.ID)
-	run, err := svc.Answer(created.ID, asked.ID, []Pick{{Option: 1}, {Option: 0, Text: "today"}})
+	run, err := svc.Answer(created.ID, asked.ID, []Pick{{Option: 1}, {Option: 0, Text: "today"}}, nil)
 	if err != nil || run.UserMessageID == "" {
 		t.Fatalf("answer: %+v %v", run, err)
 	}
@@ -223,7 +223,7 @@ func TestAnsweringSendsOnceAndKeepsTheDraft(t *testing.T) {
 	if len(collected) < 3 || collected[0].Kind != FrameMessage || collected[0].MessageID != asked.ID || collected[1].Kind != FrameMessage || collected[1].MessageID != run.UserMessageID || collected[2].Kind != FrameStart {
 		t.Fatalf("want the asked message and the answer announced before the turn, got %+v", collected)
 	}
-	if _, err := svc.Answer(created.ID, asked.ID, []Pick{{Option: 0}, {Option: 0}}); err == nil {
+	if _, err := svc.Answer(created.ID, asked.ID, []Pick{{Option: 0}, {Option: 0}}, nil); err == nil {
 		t.Fatal("want a second answer refused")
 	}
 

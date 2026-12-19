@@ -75,6 +75,7 @@
       </div>
     </div>
     {{end}}
+    {{with .SlackURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" target="_blank" rel="noopener" aria-label="Open the Slack thread" title="Answers in a Slack thread" data-assistant-slack><i class="ti ti-brand-slack" aria-hidden="true"></i></a>{{end}}
     {{if .InTab}}{{template "assistant_templates_button.gohtml"}}{{end}}
     {{template "assistant_watching_button.gohtml" .}}
   </div>

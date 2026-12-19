@@ -277,4 +277,5 @@ globalThis.dcConsole = function (options) {
     reported = 0;
     dropped = 0;
   });
+  return flushReports;
 };

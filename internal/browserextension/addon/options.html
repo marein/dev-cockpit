@@ -27,6 +27,15 @@
         <div class="muted small" data-token-hint>Paste the token the cockpit showed you once.</div>
       </div>
       <div class="field">
+        <label for="control">Control token, optional</label>
+        <input id="control" name="control" type="text" class="mono" autocomplete="off" autocapitalize="off" spellcheck="false" data-control>
+        <div class="muted small">Lets the cockpit's assistants open pages in new tabs, read them, click and type there while Control is on in the panel, without asking you. The tabs run in this browser's own profile, so an assistant is logged in wherever you are, the cockpit excepted. Best give Control a browser profile of its own, with the control token only there, and keep picking and sending in your everyday profile with a send token.</div>
+        <div class="row" data-control-saved hidden>
+          <span class="muted small grow">A control token is saved.</span>
+          <button type="button" data-forget-control>Remove the control token</button>
+        </div>
+      </div>
+      <div class="field">
         <label class="check"><input type="checkbox" checked data-every-page> Access to every page</label>
         <div class="muted small">Picking and drawing work in every tab without a click on the extension's button, and picking goes on through reloads and other pages. A small script in every page catches its console from its first script on. The picker and the drawing enter a page only while you use them. The browser's settings of the extension withdraw the access.</div>
         <div class="muted small" data-every-safari hidden>Safari also asks per website, through the extension's button: allow it on every website for picking and the console everywhere. Safari › Settings › Websites changes it later.</div>
@@ -41,7 +50,7 @@
       <h2>Use</h2>
       <p data-use="panel">Click the extension's button in the toolbar<span data-key-text></span> to pick elements in the tab. The panel beside the page holds the tray, the drawing and the console.</p>
       <p data-use="popup" hidden>Click the extension's button in the toolbar<span data-key-text></span> to open the panel over the page with the tab's tray, drawing and console. Pick there picks elements. A click into the page closes the panel, the tray stays.</p>
-      <p>The browser asks once for access to the cockpit's address and, when ticked, every page. The extension calls no other address.</p>
+      <p>The browser asks once for access to the cockpit's address and, when ticked, every page. Outside Control the extension calls no other address. Under Control it asks the server of each tab it acts in whether that server is a cockpit.</p>
     </section>
   </main>
 </body>
