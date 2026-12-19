@@ -121,10 +121,13 @@ cannot show stays at that function, within the comment rule below.
 - `/api/` holds the routes a token opens, never a session. No session
   route lives under it, and a token opens nothing outside it.
 - A browser extension token (`internal/browserextension`) is the one way
-  in beside the session, the local socket and a shared link. It opens the
-  routes under `/api/browser-extension/` (version, targets, new assistant,
-  picture, send), which stand outside the browser group and take nothing
-  else: no session cookie, no CSRF token; a session route answers a token
+  in beside the session, the local socket and a shared link. A send token
+  opens the routes under `/api/browser-extension/` (version, targets, new
+  assistant, picture, send), a control token only those under
+  `/api/browser-extension/control`, until it expires, at most
+  `browserextension.MaxControlDays` after it was made. These routes stand
+  outside the browser group and take nothing else: no session cookie, no
+  CSRF token, no token of the other kind; a session route answers a token
   as if none was sent. The token rides the `Authorization: Bearer` header
   alone, never a URL; the access log writes no header, gin's recovery dump
   masks this one, no web origin gets a CORS answer. It is random, shown
@@ -145,10 +148,42 @@ cannot show stays at that function, within the comment rule below.
   tab's console list, never in the tray. The picker and the drawing enter
   a tab only while the user picks or draws there or points at a chip of
   its tray, run in the extension's world in closed shadow roots, take only
-  trusted input, listen to the extension alone and never hold the token. A
-  picture is taken only on the user's click in the panel. The tray, the
-  console and Send stand in the browser's own panel (Safari: the button's
-  popup), page text as text.
+  trusted input, listen to the extension alone and never hold the token.
+  Outside Control, only the user's click in the panel takes a picture or
+  reads a page's address, title and viewport for a note without a pick.
+  The tray, the console and Send stand in the browser's own panel (Safari:
+  the button's popup), page text as text. The control connection
+  (`control.js`) stands only while the user has Control on, with the
+  button marked, and drops on Off and on a refused or expired token. Its
+  commands act only in the tabs opened for them, in the `dev-cockpit` tab
+  group (Safari: a mark on the button), which a tab their pages open
+  leaves at once. Their clicks, keys and typing are events of the
+  extension's world in the page (`control-page.js`), a picture brings the
+  tab to the front for a moment.
+- An assistant reaches the user's browser only through the control
+  connection (`internal/web` `assistantextensiontab.go`), without an
+  approval: Control on in the extension is the user's permission, Off and
+  the token's revoke or expiry take it back. Each command waits in its call
+  for the browser's answer, bounded, and commands to one browser run one at
+  a time in the order they came. Right before a click, typing, a key or a
+  scroll acts, the page's script asks the extension, which asks the cockpit
+  whether the command still waits, so one a page held behind a dialog or a
+  load does nothing once its call ended. A tab carries the assistant it was
+  opened for and answers that one alone, a list of tabs holds its own. A
+  read or a console reaches the asking assistant as its answer, marked as
+  page content, a picture its workspace. Typed text is never logged or
+  answered, a password field's value never read. The tabs run in the
+  user's browser profile, logged in as the user. So the extension never
+  acts in a tab that shows the cockpit, under any of its addresses, and no
+  assistant clicks its own approvals with the owner's session. Before
+  every command in a tab it asks the tab's server: every cockpit answers
+  its version handshake without a token with the realm `dev-cockpit`,
+  which covers unmarked addresses, fragments and JSON answers, and a
+  server that does not answer is left alone. A certificate the user
+  accepted in the tab holds for the tab's requests alone, the tab asks
+  then. Beside that it refuses the setup's origin, every page with the
+  `dc-cockpit` meta and every origin with the mark `app.js` leaves in its
+  storage, and the call that acts checks again that the origin stayed.
 - Actions an assistant may only take with the user's approval go through
   `internal/approval`. The Slack bot (`internal/slack`) settles one the
   same way the dialog does. Only clicks of the bot's owner and the users the
@@ -211,6 +246,7 @@ finding per output.
   names, commit messages, file contents, notes), webhook and push targets.
   Trusted: the owner's session, local processes of the same uid, and the
   browser extension holding a standing token, for what the token opens.
+  A page an assistant read is content like a forge's answer.
   Coders and assistants act only through the cockpit's commands, and the
   actions listed in `internal/approval` only with the owner's approval.
 - **Identifiers are gated where they enter.** A value the cockpit uses as a
@@ -268,9 +304,9 @@ The layers are listed top down, a layer imports only the layers below it.
    `editorintelligence`, `voice`, `backup`, `notify`, `push`, `restore`,
    `linecomment` (the editor's line comments, a forge's review notes among
    them), `browser` (the picker, console catch and drawing the extension
-   runs), `browserextension` (the extension's tokens, and in `addon` the
-   extension itself, zipped per browser with `browser`,
-   `@dc/browser-context` and `@dc/filter`),
+   runs), `browserextension` (the extension's tokens and control
+   connections, and in `addon` the extension itself, zipped per browser
+   with `browser`, `@dc/browser-context` and `@dc/filter`),
    `update`, `askpass`, `sshagent`, `activity`, `hostinfo`, `terminalstate`,
    `slack` (the Slack bot over Socket Mode: tokens, owner and invited
    users, Slack threads tied to assistants, files both ways, questions and

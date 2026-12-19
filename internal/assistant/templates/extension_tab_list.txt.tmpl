@@ -1,0 +1,4 @@
+{{if .Tabs}}Your tabs in the browser {{.Browser}}, a command without --tab acts in the last one:
+{{range .Tabs}}Tab {{.ID}}: {{.URL}}{{if .Cockpit}}, a page of the cockpit{{else if .Title}}, titled "{{.Title}}"{{end}}{{if .Loading}}, still loading{{end}}
+{{end}}{{else}}You have no tab open in the browser {{.Browser}}. Open one with extension-tab-open.
+{{end -}}

@@ -108,7 +108,7 @@ function callout(detail, kind, name) {
 function control(detail, own) {
   const value = escapeHtml(detail.value || "");
   if (detail.control === "select") {
-    const options = (detail.options || []).map((one) => `<option value="${escapeHtml(one.value)}">${escapeHtml(one.text)}</option>`);
+    const options = (detail.options || []).map((one) => `<option value="${escapeHtml(one.value)}"${one.value === detail.value ? " selected" : ""}>${escapeHtml(one.text)}</option>`);
     return `<select class="form-select"${own}>${options.join("")}</select>`;
   }
   if (detail.control === "textarea") return `<textarea class="form-control" rows="${Number(detail.rows) || 4}"${own}>\n${value}</textarea>`;

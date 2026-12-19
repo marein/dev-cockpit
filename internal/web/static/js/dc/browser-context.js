@@ -64,6 +64,14 @@ export function readElement(raw, url) {
   };
 }
 
+export function readPage(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const url = line(raw.url, 2048);
+  if (!url) return null;
+  const viewport = raw.viewport && typeof raw.viewport === "object" ? raw.viewport : {};
+  return { url, title: line(raw.title, 200), viewport: { w: count(viewport.w, 0, 1e5), h: count(viewport.h, 0, 1e5) } };
+}
+
 const MARK_KINDS = new Set(["pen", "arrow", "rect", "text"]);
 const MARK_COLORS = new Set(["red", "orange", "green", "blue", "purple"]);
 
@@ -308,10 +316,11 @@ function counted(n, one, many) {
   return n === 1 ? one : `${n} ${many}`;
 }
 
-export function contextMarkdown(note, items, heading = "Picked in the Browser") {
+export function contextMarkdown(note, items, heading = "Picked in the Browser", page = null) {
   const parts = [];
   const text = note.trim();
   if (text) parts.push(text);
+  if (!items.length && page) parts.push(`## ${heading}\n\nNothing picked, sent from ${pageLine(page)}.`);
   if (!items.length) return parts.join("\n\n");
   const first = items[0];
   const onePage = items.every((item) => sameElementPage(item.url, first.url));
@@ -417,7 +426,8 @@ function words(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-export function contextCard(note, items) {
+export function contextCard(note, items, page = null) {
+  if (!items.length) return { note: note.trim(), title: page.title, address: shortAddress(page.url), viewport: size(page.viewport.w, page.viewport.h), chips: [], sections: [] };
   const first = items[0];
   const onePage = items.every((item) => sameElementPage(item.url, first.url));
   const elements = items.filter((item) => item.kind !== "log" && item.kind !== "image");

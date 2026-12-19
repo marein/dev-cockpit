@@ -6,6 +6,7 @@ type SettingsBrowserData struct {
 	Tokens      []BrowserExtensionToken
 	TokensError string
 	NameMax     int
+	ControlDays int
 	Version     string
 }
 
@@ -14,4 +15,7 @@ type BrowserExtensionToken struct {
 	Name    string
 	Created string
 	Used    string
+	Control bool
+	Expires string
+	Expired bool
 }

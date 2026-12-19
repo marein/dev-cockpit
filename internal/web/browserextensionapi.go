@@ -38,32 +38,63 @@ const maxBrowserExtensionRefusal = 300
 
 const browserExtensionTokenRefusal = "The token is wrong or revoked. Make a new one in Settings › Browser and paste it into the extension's setup."
 
+const browserExtensionControlRefusal = "The control token is wrong or revoked. Make a new one in Settings › Browser and paste it into the extension's setup."
+
+const browserExtensionControlExpired = "The control token expired. Make a new one in Settings › Browser and paste it into the extension's setup."
+
+const browserExtensionControlNotSend = "This is a control token. Paste it into the extension's setup under Control token."
+
+const browserExtensionSendNotControl = "This is a send token. Paste it into the extension's setup under Token."
+
 // Outside the browser group, so no session cookie opens them and no CSRF
 // token is asked: the token rides the Authorization header, which another
 // origin cannot set without a preflight nothing here answers.
 func (s *Server) registerBrowserExtensionRoutes(r *gin.Engine) {
-	g := r.Group(browserExtensionAPIPath, s.openBrowserExtension)
+	g := r.Group(browserExtensionAPIPath, s.openBrowserExtension(browserextension.KindSend))
 	g.GET(browserExtensionHandshake, s.handleBrowserExtensionHandshake)
 	g.GET("/targets", s.handleBrowserExtensionTargets)
 	g.POST("/assistants", s.handleBrowserExtensionAssistantNew)
 	g.POST("/pictures", s.handleBrowserExtensionPicture)
 	g.POST("/send", s.handleBrowserExtensionSend)
+	s.registerBrowserExtensionControlRoutes(r)
 }
 
-// Read on every request, so a revoke acts on the next. The access log writes
-// no header and the recovery dump masks this one.
-func (s *Server) openBrowserExtension(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	auth := c.GetHeader("Authorization")
-	if len(auth) > len("Bearer ") && strings.EqualFold(auth[:len("Bearer ")], "Bearer ") {
-		if token, err := s.browserExtensionTokens.Lookup(strings.TrimSpace(auth[len("Bearer "):])); err == nil {
-			c.Set(browserExtensionTokenKey, token)
-			c.Next()
-			return
-		}
+// Read on every request, so a revoke or an expiry acts on the next. The
+// access log writes no header and the recovery dump masks this one.
+func (s *Server) openBrowserExtension(kind string) gin.HandlerFunc {
+	refusal := browserExtensionTokenRefusal
+	if kind == browserextension.KindControl {
+		refusal = browserExtensionControlRefusal
 	}
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		auth := c.GetHeader("Authorization")
+		if len(auth) > len("Bearer ") && strings.EqualFold(auth[:len("Bearer ")], "Bearer ") {
+			token, err := s.browserExtensionTokens.Lookup(strings.TrimSpace(auth[len("Bearer "):]), kind)
+			if err == nil {
+				c.Set(browserExtensionTokenKey, token)
+				c.Next()
+				return
+			}
+			switch {
+			case errors.Is(err, browserextension.ErrExpired):
+				refuseBrowserExtensionToken(c, browserExtensionControlExpired)
+				return
+			case errors.Is(err, browserextension.ErrOtherKind) && kind == browserextension.KindControl:
+				refuseBrowserExtensionToken(c, browserExtensionSendNotControl)
+				return
+			case errors.Is(err, browserextension.ErrOtherKind):
+				refuseBrowserExtensionToken(c, browserExtensionControlNotSend)
+				return
+			}
+		}
+		refuseBrowserExtensionToken(c, refusal)
+	}
+}
+
+func refuseBrowserExtensionToken(c *gin.Context, refusal string) {
 	c.Header("WWW-Authenticate", `Bearer realm="dev-cockpit"`)
-	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": browserExtensionTokenRefusal})
+	c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": refusal})
 }
 
 func browserExtensionTokenOf(c *gin.Context) browserextension.Token {

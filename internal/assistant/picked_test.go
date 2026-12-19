@@ -77,7 +77,7 @@ func TestAPickedCardOutsideItsShapeIsRefused(t *testing.T) {
 		"an unknown chip":                        func(p *Picked) { p.Chips[0].Kind = "script" },
 		"an unknown section":                     func(p *Picked) { p.Sections[0].Kind = "frame" },
 		"an unknown line":                        func(p *Picked) { p.Sections[0].Lines = []PickedLine{{Kind: "link", Text: "x"}} },
-		"no section":                             func(p *Picked) { p.Sections = nil },
+		"no section and no page":                 func(p *Picked) { p.Sections, p.Address = nil, "" },
 		"too many sections":                      func(p *Picked) { p.Sections = make([]PickedSection, maxPickedSections+1) },
 		"a title past its bound":                 func(p *Picked) { p.Title = strings.Repeat("é", 201) },
 		"a block past its bound":                 func(p *Picked) { p.Sections[0].Blocks[0].Text = strings.Repeat("x", 9001) },
@@ -101,6 +101,25 @@ func TestAPickedCardOutsideItsShapeIsRefused(t *testing.T) {
 	}
 	if _, err := svc.PromptPicked(created.ID, text, pickedCard("Look here"), "", Attachment{Name: "drawing.png", Media: "image"}); err != nil {
 		t.Fatalf("a card in its shape: %v", err)
+	}
+}
+
+func TestANoteSentWithoutAPickCarriesACardOfItsPage(t *testing.T) {
+	runner := &fakeRunner{events: []Event{{Kind: EventDelta, Text: "ok"}}}
+	svc, _, _ := newTestService(t, runner)
+	created, _ := svc.create("claude")
+	text := "Make it wider\nand red\n\n## Picked with the browser extension\n\nNothing picked, sent from `http://shop.test/cart` (`Jukebox`), viewport 1448×647."
+	card := Picked{Note: "Make it wider\nand red", Title: "Jukebox", Address: "shop.test/cart", Viewport: "1448×647", Chips: []PickedChip{}, Sections: []PickedSection{}}
+	if _, err := svc.PromptPicked(created.ID, text, card, "Laptop"); err != nil {
+		t.Fatalf("prompt: %v", err)
+	}
+	waitIdle(t, svc, created.ID)
+	if turns := runner.turns(); len(turns) != 1 || turns[0].Prompt != text {
+		t.Fatalf("the assistant read %+v", turns)
+	}
+	got, _ := svc.Get(created.ID)
+	if sent := got.Messages[0]; got.Title != "Make it wider" || sent.Picked == nil || sent.Picked.Address != "shop.test/cart" || len(sent.Picked.Sections) != 0 {
+		t.Fatalf("the assistant %q holds %+v", got.Title, sent.Picked)
 	}
 }
 

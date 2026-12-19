@@ -193,6 +193,17 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// list from fragments, not from these.
 	auth.POST("/assistants/order", s.handleAssistantOrder)
 	auth.POST(toolApprovalsPath, s.handleToolApproval)
+	auth.POST(assistantExtensionTabOpenPath, s.handleAssistantExtensionTabOpen)
+	auth.POST(assistantExtensionTabReadPath, s.handleAssistantExtensionTabRead)
+	auth.POST(assistantExtensionTabClickPath, s.handleAssistantExtensionTabClick)
+	auth.POST(assistantExtensionTabTypePath, s.handleAssistantExtensionTabType)
+	auth.POST(assistantExtensionTabPressPath, s.handleAssistantExtensionTabPress)
+	auth.POST(assistantExtensionTabScreenshotPath, s.handleAssistantExtensionTabScreenshot)
+	auth.POST(assistantExtensionTabListPath, s.handleAssistantExtensionTabList)
+	auth.POST(assistantExtensionTabClosePath, s.handleAssistantExtensionTabClose)
+	auth.POST(assistantExtensionTabWaitPath, s.handleAssistantExtensionTabWait)
+	auth.POST(assistantExtensionTabConsolePath, s.handleAssistantExtensionTabConsole)
+	auth.POST(assistantExtensionTabScrollPath, s.handleAssistantExtensionTabScroll)
 	auth.POST("/assistants/delete", s.handleDeletes(s.assistantDeleteKind(), "assistant", nil))
 	// The create is a control on the area's pages and no page of its own, so
 	// its GET is the area's entry: that is where a login redirect or a

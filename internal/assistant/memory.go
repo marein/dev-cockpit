@@ -278,8 +278,9 @@ type instructionsData struct {
 	RepoURL string
 	// Commands says whether the cockpit's commands are listed at all: without
 	// a binary to name there is nothing a turn could run.
-	Commands bool
-	Memory   []Entry
+	Commands       bool
+	BrowserControl bool
+	Memory         []Entry
 }
 
 // instructions is what a coder reads before the first message of a turn: who
@@ -305,6 +306,7 @@ func (s *Workspace) instructions(instanceID string) string {
 		Version:          strings.TrimSpace(s.cockpit.Version),
 		RepoURL:          strings.TrimSpace(s.cockpit.RepoURL),
 		Commands:         strings.TrimSpace(s.cockpit.Executable) != "",
+		BrowserControl:   s.cockpit.BrowserControl != nil && s.cockpit.BrowserControl(),
 		Memory:           s.Memory(),
 	})
 }

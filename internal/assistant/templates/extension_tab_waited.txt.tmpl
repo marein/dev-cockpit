@@ -1,0 +1,8 @@
+{{- if .Met}}
+{{- if .Text}}{{if .Gone}}"{{.Text}}" is gone from tab {{.Tab}} after {{.Waited}} seconds.{{else}}"{{.Text}}" shows in tab {{.Tab}} after {{.Waited}} seconds{{if .Element}}, in {{.Element}}{{end}}.{{end}}
+{{- else}}{{if .Gone}}No shown element matches "{{.Selector}}" in tab {{.Tab}} after {{.Waited}} seconds.{{else}}"{{.Selector}}" matches {{if .Element}}{{.Element}}{{else}}an element{{end}} in tab {{.Tab}} after {{.Waited}} seconds.{{end}}{{end}}
+{{- if .URL}} The tab shows {{.URL}}{{if .Title}}, titled "{{.Title}}"{{end}}.{{end}}
+{{- else}}
+{{- if .Text}}{{if .Gone}}"{{.Text}}" still shows in tab {{.Tab}} after{{else}}"{{.Text}}" did not show in tab {{.Tab}} within{{end}}
+{{- else}}{{if .Gone}}"{{.Selector}}" still matches a shown element in tab {{.Tab}} after{{else}}"{{.Selector}}" matched no shown element in tab {{.Tab}} within{{end}}{{end}} {{.Seconds}} second{{if ne .Seconds 1}}s{{end}}.
+{{- end}}

@@ -72,6 +72,12 @@ type Cockpit struct {
 	// implementation has somewhere to go when the source is not on the
 	// machine it answers from.
 	RepoURL string
+	// BrowserControl answers whether a control token opens Control. The
+	// instructions name the Control commands only then, so a user who never
+	// made one pays nothing for them. It asks for the token, not for Control
+	// switched on, because the file is written before every turn and a file
+	// that changes with every switch would miss the coder's prompt cache.
+	BrowserControl func() bool
 }
 
 // Workspace owns the directories the instances work in and the shared memory.

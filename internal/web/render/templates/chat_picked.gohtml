@@ -7,9 +7,9 @@
     <span class="d-block flex-fill min-w-0">
       <span class="d-flex align-items-baseline gap-1 min-w-0"><span class="fw-medium flex-shrink-0"><i class="ti ti-puzzle me-1" aria-hidden="true"></i>From the extension</span><span class="text-secondary small text-truncate" title="Sent with the token {{.Via}}" data-picked-via>via {{.Via}}</span></span>
       <span class="d-block text-secondary small text-truncate"{{if le .Pages 1}} title="{{.Address}}"{{end}} data-picked-page>{{if gt .Pages 1}}{{.Pages}} pages{{else}}{{with .Title}}{{.}} · {{end}}<span data-picked-address>{{.Address}}</span>{{with .Viewport}} · {{.}}{{end}}{{end}}</span>
-      <span class="d-flex flex-wrap gap-1 mt-1" data-picked-chips>
+      {{if .Chips}}<span class="d-flex flex-wrap gap-1 mt-1" data-picked-chips>
         {{range .Chips}}<span class="d-inline-flex align-items-center gap-1 border rounded-pill px-2 small min-w-0" data-picked-chip="{{.Kind}}"><i class="ti {{if eq .Kind "error"}}ti-bug text-red{{else if eq .Kind "warn"}}ti-alert-triangle text-yellow{{else if eq .Kind "image"}}ti-brush{{else}}ti-pointer{{end}} flex-shrink-0" aria-hidden="true"></i><span class="text-truncate">{{.Text}}</span></span>{{end}}
-      </span>
+      </span>{{end}}
     </span>
   </button>
   <div class="collapse" id="picked-{{$id}}" data-picked-body>

@@ -1,0 +1,8 @@
+{{if eq .Op "click"}}Clicked {{.Element}}{{if .Covered}}, which lies over {{.Covered}}{{end}}
+{{- else if eq .Op "type"}}{{if .Cleared}}Emptied {{.Element}}{{if .Asked}} and typed {{.Typed}}{{if ne .Typed .Asked}} of {{.Asked}}{{end}} characters into it{{end}}{{else}}Typed {{.Typed}}{{if ne .Typed .Asked}} of {{.Asked}}{{end}} characters into {{.Element}}{{end}}
+{{- else}}Pressed {{.Keys}} on {{.Element}}{{end}} in tab {{.Tab}}.
+{{- if .Gone}} The tab closed.
+{{- else}} It shows {{.URL}}{{if .Title}}, titled "{{.Title}}"{{end}}{{if .Loading}}, still loading{{end}}.
+{{- if .Focus}} The focus is on {{.Focus}}.{{end}}
+{{- if .Quiet}} The page does not answer, a dialog may hold it, which only the user closes.{{end}}
+{{- end}}

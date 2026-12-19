@@ -244,6 +244,19 @@
   border-color: var(--warn);
 }
 
+.control {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.control.on {
+  border-color: #f76707;
+  box-shadow: 0 0 0 1px #f76707 inset;
+}
+
 .draw {
   display: grid;
   gap: 0.4rem;

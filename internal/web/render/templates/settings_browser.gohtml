@@ -14,21 +14,23 @@
       <a class="btn" href="/settings/browser/extension/safari.zip" download data-no-pe data-browser-extension-zip="safari"><i class="ti ti-brand-safari me-1" aria-hidden="true"></i>For Safari</a>
     </div>
   </div>
-  <dc-browser-extension-tokens class="d-block mt-4" id="settings-browser-tokens" name-max="{{.NameMax}}" data-browser-extension-tokens>
+  <dc-browser-extension-tokens class="d-block mt-4" id="settings-browser-tokens" name-max="{{.NameMax}}" control-days="{{.ControlDays}}" data-browser-extension-tokens>
     {{if and (eq $.FlashProject "settings-browser-tokens") $.Flash.Message}}{{template "settings_section_flash" $}}{{end}}
-    <div class="d-flex align-items-center gap-2 mb-2">
-      <label class="form-label mb-0">Extension tokens</label>
-      <button type="button" class="btn btn-sm ms-auto" data-browser-extension-token-new><i class="ti ti-plus me-1" aria-hidden="true"></i>New token</button>
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+      <label class="form-label mb-0 me-auto">Extension tokens</label>
+      <button type="button" class="btn btn-sm" data-browser-extension-token-new><i class="ti ti-plus me-1" aria-hidden="true"></i>New token</button>
+      <button type="button" class="btn btn-sm" data-browser-extension-control-token-new><i class="ti ti-plus me-1" aria-hidden="true"></i>New control token</button>
     </div>
     <div class="text-secondary small mb-2">With a token the extension lists the assistants and running coders, starts new assistants and sends to them.</div>
+    <div class="text-secondary small mb-2" data-browser-extension-control-scope>With a control token, assistants open pages in new tabs of your browser, read them, click and type there while Control is on in the extension's panel, without asking you. It holds for at most {{.ControlDays}} days.</div>
     {{with .TokensError}}<div class="text-danger small mb-2" role="alert" data-browser-extension-tokens-error>{{.}}</div>{{end}}
     <div class="list-group">
       {{range .Tokens}}
       <div class="list-group-item d-flex align-items-center gap-2" data-browser-extension-token="{{.ID}}">
-        <i class="ti ti-puzzle fs-2 text-secondary" aria-hidden="true"></i>
+        <i class="ti {{if .Control}}ti-hand-click{{else}}ti-puzzle{{end}} fs-2 text-secondary" aria-hidden="true"></i>
         <div class="flex-fill min-w-0">
-          <div class="text-break" data-browser-extension-token-name>{{.Name}}</div>
-          <div class="text-secondary small" data-browser-extension-token-dates>Created <dc-time datetime="{{.Created}}" relative></dc-time>, {{if .Used}}used <dc-time datetime="{{.Used}}" relative></dc-time>{{else}}never used{{end}}</div>
+          <div class="text-break"><span data-browser-extension-token-name>{{.Name}}</span>{{if .Control}} <span class="badge bg-orange-lt" data-browser-extension-token-kind>Control</span>{{end}}</div>
+          <div class="text-secondary small" data-browser-extension-token-dates>Created <dc-time datetime="{{.Created}}" relative></dc-time>, {{if .Used}}used <dc-time datetime="{{.Used}}" relative></dc-time>{{else}}never used{{end}}{{if .Control}}, {{if .Expired}}expired{{else}}expires{{end}} <dc-time datetime="{{.Expires}}"></dc-time>{{end}}</div>
         </div>
         <form method="post" action="/settings/browser" data-confirm="Revoke the token &quot;{{.Name}}&quot;?" data-confirm-warning="It stops working at once." data-confirm-kind="danger" data-confirm-button="Revoke">
           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">

@@ -97,6 +97,10 @@ func newAssistantCommand() *cobra.Command {
 		newLineCommentListCommand(opts), newLineCommentAddCommand(opts), newLineCommentResolveCommand(opts), newLineCommentRemoveCommand(opts),
 		newForgeShowCommand(opts), newForgePipelineRetryCommand(opts), newForgeChangeNewCommand(opts), newForgeCommentPublishCommand(opts),
 		newForgeThreadReplyCommand(opts), newForgeThreadResolveCommand(opts),
+		newExtensionTabOpenCommand(opts), newExtensionTabReadCommand(opts), newExtensionTabClickCommand(opts),
+		newExtensionTabTypeCommand(opts), newExtensionTabPressCommand(opts), newExtensionTabScreenshotCommand(opts),
+		newExtensionTabListCommand(opts), newExtensionTabCloseCommand(opts), newExtensionTabWaitCommand(opts),
+		newExtensionTabConsoleCommand(opts), newExtensionTabScrollCommand(opts),
 		newOutputCommand(opts), newToolApprovalServeCommand(opts), newToolApprovalAskCommand(opts),
 		newRunTurnCommand(),
 	)

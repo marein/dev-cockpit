@@ -20,7 +20,7 @@ async function accessChecks({ run, s }) {
       const tab = await blank.context.newPage();
       await tab.goto(`${SITE_A}/plain`);
       await X.press(blank, tab);
-      panel = await X.Panel.open(blank.session, `chrome-extension://${blank.id}/panel.html`);
+      panel = await X.panelOf(blank, tab);
       const before = await X.until(() => X.panelState(panel), (p) => p.alert.includes("Set up the cockpit's address and a token first"), "the panel did not ask for the setup");
       assert(before.picking, JSON.stringify(before));
       const set = await X.setUp(blank, ORIGIN, s.spare, { every: false });
@@ -37,25 +37,27 @@ async function accessChecks({ run, s }) {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
-  await run("with Site access On click, Pick in the panel says at once that the tab needs the button, one press of the button picks, a chip keeps its state where the address cannot be read and an open setup follows the access", async () => {
+  await run("with Site access On click, Pick in the panel says at once that its tab needs the button once the tab opened another site, one press of the button picks, a chip keeps its state where the address cannot be read and an open setup follows the access", async () => {
     const dir = X.unpack(s.files, X.EVERY_PAGE);
     const ext = await X.launchWith(dir);
-    let panel = null;
+    const panels = [];
     try {
       const first = await ext.context.newPage();
       await first.goto(`${SITE_A}/plain`);
       await X.press(ext, first);
-      panel = await X.Panel.open(ext.session, `chrome-extension://${ext.id}/panel.html`);
+      const panel = await X.panelOf(ext, first);
+      panels.push(panel);
       await X.until(() => X.panelState(panel), (p) => p.picking, "the button did not pick");
       await first.keyboard.press("Escape");
       const picked = await ext.context.newPage();
       await picked.goto(`${SITE_A}/second`);
-      await picked.bringToFront();
-      await X.until(() => X.chips(panel), (c) => c.length === 0, "the panel did not follow to the second tab");
-      await panel.click("[data-pick]");
-      await X.until(() => X.panelState(panel), (p) => p.picking, "Pick in the panel did not pick");
+      const pickedTab = await X.tabIdOf(ext, picked);
+      const pickedPanel = await X.openPanel(ext, picked);
+      panels.push(pickedPanel);
+      await pickedPanel.click("[data-pick]");
+      await X.until(() => X.panelState(pickedPanel), (p) => p.picking, "Pick in the panel did not pick");
       await X.pickAt(picked, "#other");
-      await X.until(() => X.chips(panel), (c) => c.length === 1, "no pick through Pick in the panel");
+      await X.until(() => X.chips(pickedPanel), (c) => c.length === 1, "no pick through Pick in the panel");
       await picked.keyboard.press("Escape");
       const set = await X.setUp(ext, ORIGIN, s.spare);
       assert(!set.error, set.said);
@@ -66,26 +68,28 @@ async function accessChecks({ run, s }) {
       await X.until(() => ext.worker.evaluate(() => chrome.permissions.contains({ origins: ["<all_urls>"] })), (every) => every === false, "Chrome kept the access to every page");
       await X.until(() => set.page.evaluate(() => ({ checked: document.querySelector("[data-every-page]").checked, disabled: document.querySelector("[data-every-page]").disabled })), (box) => !box.checked && !box.disabled, "the open setup did not follow the access");
       await set.page.close();
-      const fresh = await ext.context.newPage();
-      await fresh.goto(`${SITE_A}/plain?b=1`);
-      await fresh.bringToFront();
-      await X.until(() => X.panelState(panel), (p) => p.access && !p.picking, "the panel did not follow to the tab never clicked");
+      await first.bringToFront();
+      await first.goto(`${X.SITE_A_AGAIN}/plain`);
+      await X.until(() => X.panelState(panel), (p) => p.access && !p.picking, "the panel does not say it lacks access to every page");
       await panel.click("[data-pick]");
-      const refused = await X.until(() => X.panelState(panel), (p) => p.alert.includes("cannot pick"), "Pick in a tab never clicked said nothing", 3000);
+      const refused = await X.until(() => X.panelState(panel), (p) => p.alert.includes("cannot pick"), "Pick on a site the button was not pressed on said nothing", 3000);
       assert(!refused.picking && refused.alert.startsWith(NO_ACCESS), JSON.stringify(refused));
-      await X.press(ext, fresh);
+      await X.press(ext, first);
       await X.until(() => X.panelState(panel), (p) => p.picking, "one press of the button did not pick", 4000);
-      await X.pickAt(fresh, "#buy");
+      await X.pickAt(first, "#buy");
       await X.until(() => X.chips(panel), (c) => c.length === 1, "no pick after one press");
-      await fresh.keyboard.press("Escape");
+      await first.keyboard.press("Escape");
+      await picked.goto(`${X.SITE_A_AGAIN}/second`);
+      await picked.goto(`${SITE_A}/second`);
       await picked.bringToFront();
-      await X.until(() => X.chips(panel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "the panel did not come back to the tab picked through Pick");
-      await panel.hover("[data-chips] .chip [data-chip-show]");
+      assert(!(await ext.worker.evaluate((id) => chrome.tabs.get(id).then((tab) => tab.url || ""), pickedTab)), "the extension still reads the address of the tab");
+      await X.until(() => X.chips(pickedPanel), (c) => c.length === 1 && c[0].label.startsWith("p#other"), "the tab picked through Pick lost its chip");
+      await pickedPanel.hover("[data-chips] .chip [data-chip-show]");
       await sleep(600);
-      const chip = (await X.chips(panel))[0];
+      const chip = (await X.chips(pickedPanel))[0];
       assert(!chip.gone, `the chip turned dashed where its element stands: ${JSON.stringify(chip)}`);
     } finally {
-      await panel?.close();
+      for (const one of panels) await one.close();
       await ext.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }

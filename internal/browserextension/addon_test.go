@@ -71,9 +71,12 @@ func TestTheZipWritesEachBrowserItsManifest(t *testing.T) {
 		if m["manifest_version"] != float64(3) || m["version"] != Version || m["version_name"] != nil {
 			t.Fatalf("%s: manifest_version %v, version %v", browser, m["manifest_version"], m["version"])
 		}
-		want := []string{"activeTab", "scripting", "storage", "webRequest"}
-		if browser == "chrome" {
+		want := []string{"activeTab", "alarms", "scripting", "storage", "tabGroups", "webRequest"}
+		switch browser {
+		case "chrome":
 			want = append(want, "sidePanel")
+		case "safari":
+			want = []string{"activeTab", "alarms", "scripting", "storage", "webRequest"}
 		}
 		if got := texts(m["permissions"]); !slices.Equal(got, want) {
 			t.Fatalf("%s: permissions %v", browser, got)
@@ -99,7 +102,7 @@ func TestTheZipWritesEachBrowserItsManifest(t *testing.T) {
 		}
 		switch browser {
 		case "chrome":
-			if background["service_worker"] != "background.js" || background["scripts"] != nil || m["side_panel"] == nil || m["sidebar_action"] != nil || m["browser_specific_settings"] != nil {
+			if background["service_worker"] != "background.js" || background["scripts"] != nil || m["side_panel"] != nil || m["sidebar_action"] != nil || m["browser_specific_settings"] != nil {
 				t.Fatalf("chrome: %s", files["manifest.json"])
 			}
 		case "firefox":

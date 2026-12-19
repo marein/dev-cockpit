@@ -186,7 +186,8 @@ type Server struct {
 	// shares are the links a guest opens one project through.
 	shares *share.Store
 	// browserExtensionTokens open the routes under /api/, never a session.
-	browserExtensionTokens *browserextension.Store
+	browserExtensionTokens  *browserextension.Store
+	browserExtensionControl *browserextension.Control
 	// slack is the Slack bot the owner talks to the assistants through.
 	slack *slack.Service
 	// forge answers which forge a project's origin lives on, and
@@ -269,7 +270,8 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 			newLoginLimiter(cfg.LoginRateMaxAttempts, cfg.LoginRateWindow, cfg.LoginRateBlock, time.Now),
 			cfg.LoginRateBlock, cfg.LoginRateMaxAttempts,
 		),
-		browserExtensionTokens: browserextension.NewStore(cfg.StateDir),
+		browserExtensionTokens:  browserextension.NewStore(cfg.StateDir),
+		browserExtensionControl: browserextension.NewControl(),
 	}
 	handler, err := s.newHandler()
 	if err != nil {

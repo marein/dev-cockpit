@@ -21,6 +21,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/askpass"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/backup"
+	"github.com/marein/dev-cockpit/internal/browserextension"
 	"github.com/marein/dev-cockpit/internal/clirun"
 	"github.com/marein/dev-cockpit/internal/coder"
 	codercopilot "github.com/marein/dev-cockpit/internal/coder/copilot"
@@ -338,11 +339,12 @@ func runServe(opts serveOptions) error {
 	// conversation's provider session would also be listed as a resumable coder.
 	executable := clirun.Executable()
 	conversations, assistantService, err := newAssistant(cfg.StateDir, assistantCoders{coders: selected, store: settingsStore}, assistant.Cockpit{
-		Executable:  executable,
-		StateDir:    cfg.StateDir,
-		ProjectsDir: cfg.ProjectsRoot,
-		Version:     resolveVersion(),
-		RepoURL:     repoURL,
+		Executable:     executable,
+		StateDir:       cfg.StateDir,
+		ProjectsDir:    cfg.ProjectsRoot,
+		Version:        resolveVersion(),
+		RepoURL:        repoURL,
+		BrowserControl: browserextension.NewStore(cfg.StateDir).HasControl,
 	}, plugins.Serves())
 	if err != nil {
 		return fmt.Errorf("failed to initialize the assistant: %w", err)

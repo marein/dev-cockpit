@@ -18,6 +18,13 @@
   <main class="panel-body">
     <div class="alert" role="alert" data-alert hidden></div>
     <p class="muted small hint" data-notice hidden></p>
+    <section class="control" aria-labelledby="control-head" data-control hidden>
+      <div class="row">
+        <strong id="control-head" class="grow">Control</strong>
+        <button type="button" aria-pressed="false" data-control-switch title="Switch Control on or off">Off</button>
+      </div>
+      <p class="muted small hint" data-control-text></p>
+    </section>
     <div class="row">
       <button type="button" aria-pressed="false" data-pick title="Pick elements in this tab, Escape or the extension's button stops">Pick</button>
       <button type="button" data-parent disabled title="Pick the element around this one">Parent</button>

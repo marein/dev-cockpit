@@ -10,6 +10,13 @@ import { openFileLink } from "@dc/termlinks";
 // The glue around pe.js: a lazy custom element loader, the loading bar and the
 // pe:* hooks. Every page is server rendered HTML, custom elements enhance it.
 
+// The browser extension acts in no tab of an origin with this mark, so an
+// assistant never reaches the owner's session there, also not through a
+// fragment or a JSON answer that carries no page of the cockpit.
+try {
+  window.localStorage.setItem("dc-cockpit", "1");
+} catch {}
+
 // A dialog is not an outside click. Every dropdown that stays open on one
 // (data-bs-auto-close="outside") would otherwise lose its menu the moment a
 // confirm is answered: the dialog renders outside the menu, so the click that

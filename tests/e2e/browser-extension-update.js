@@ -66,20 +66,18 @@ async function reloadFolder(ext, dir) {
   await page.close();
 }
 
-async function openPanel(ext, tab) {
-  await X.press(ext, tab);
-  const panel = await X.Panel.open(ext.session, `chrome-extension://${ext.id}/panel.html`);
-  await X.until(() => X.panelState(panel), (p) => p.picking, "the button did not pick");
-  await tab.keyboard.press("Escape");
-  await X.until(() => X.panelState(panel), (p) => !p.picking, "Escape did not end picking");
-  return panel;
+// Chrome keeps a tab's panel in memory alone, so none comes back by itself.
+async function noPanel(ext) {
+  await sleep(800);
+  const left = await X.panelTabs(ext);
+  assert(left.length === 0, `a panel opened on its own in the tabs ${JSON.stringify(left)}`);
 }
 
 async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN }) {
-  const u = { dir: X.unpack(s.files, X.EVERY_PAGE), ext: null, panel: null };
+  const u = { dir: X.unpack(s.files, X.EVERY_PAGE), ext: null, panel: null, plainPanel: null };
   const note = (tab) => `Note of the ${tab} tab ${X.TAG}`;
   try {
-    await run("an update the way the docs say, the new zip into the same folder and Reload, keeps each tab's tray, note, drawing and console list with its badge, the list says the page needs a reload and catches again after it, and a closed tab's tray goes; a tab that was picking or drawing takes clicks again, picks and draws anew with no trace of the old drawing", async () => {
+    await run("an update the way the docs say, the new zip into the same folder and Reload, opens no panel on its own and keeps each tab's tray, note, drawing and console list with its badge, the list says the page needs a reload and catches again after it, and a closed tab's tray goes; a tab that was picking or drawing takes clicks again, picks and draws anew with no trace of the old drawing", async () => {
       u.ext = await X.launchWith(u.dir, { scale: 2 });
       const set = await X.setUp(u.ext, ORIGIN, s.token);
       assert(!set.error, set.said);
@@ -87,7 +85,7 @@ async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN
       await X.until(() => u.ext.worker.evaluate(async () => (await chrome.scripting.getRegisteredContentScripts()).length), (n) => n === 2, "the console catch was never put into the pages");
       const errors = await u.ext.context.newPage();
       await errors.goto(`${SITE_A}/errors`);
-      u.panel = await openPanel(u.ext, errors);
+      u.panel = await X.openPanel(u.ext, errors);
       await X.until(() => consoleOf(u.panel), (c) => c.rows.length === 7, "the errors page's console was not listed");
       await X.press(u.ext, errors);
       await X.until(() => X.panelState(u.panel), (p) => p.picking, "no picking");
@@ -97,16 +95,16 @@ async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN
       await u.panel.type(note("errors"));
       const plain = await u.ext.context.newPage();
       await plain.goto(`${SITE_A}/plain`);
-      await plain.bringToFront();
-      await X.until(() => X.chips(u.panel), (c) => c.length === 0, "the panel did not follow to the plain tab");
-      await u.panel.click("[data-draw]");
-      await X.until(() => drawBar(u.panel), (d) => d.on, "Draw did not start");
+      u.plainPanel = await X.openPanel(u.ext, plain);
+      await X.until(() => X.chips(u.plainPanel), (c) => c.length === 0, "the plain tab's panel shows a tray");
+      await u.plainPanel.click("[data-draw]");
+      await X.until(() => drawBar(u.plainPanel), (d) => d.on, "Draw did not start");
       const buy = await X.boxOf(plain, "#buy");
       await stroke(plain, { x: buy.x - 10, y: buy.y + buy.height / 2 }, { x: buy.x + buy.width + 10, y: buy.y + buy.height / 2 });
-      await u.panel.click("[data-picture-add]");
-      await X.until(() => X.chips(u.panel), (c) => c.length === 1 && c[0].label === "Drawing, one mark", "no drawing in the tray");
-      await u.panel.click("[data-note]");
-      await u.panel.type(note("plain"));
+      await u.plainPanel.click("[data-picture-add]");
+      await X.until(() => X.chips(u.plainPanel), (c) => c.length === 1 && c[0].label === "Drawing, one mark", "no drawing in the tray");
+      await u.plainPanel.click("[data-note]");
+      await u.plainPanel.type(note("plain"));
       await sleep(600);
       const errorsTab = await tabOf(u.ext, `${SITE_A}/errors`);
       const plainTab = await tabOf(u.ext, `${SITE_A}/plain`);
@@ -117,9 +115,12 @@ async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN
       const pictures = await pictureKeys(u.ext);
       assert(pictures.length === 1 && (await badge(u.ext, errorsTab)) === "7", JSON.stringify({ pictures, badge: await badge(u.ext, errorsTab) }));
       await u.panel.close();
+      await u.plainPanel.close();
       u.panel = null;
+      u.plainPanel = null;
 
       await reloadFolder(u.ext, u.dir);
+      await noPanel(u.ext);
       await X.until(() => keptKeys(u.ext), (keys) => !keys.includes(`tray:${closed}`), "the tray of a closed tab stayed");
       assert(JSON.stringify(await keptKeys(u.ext)) === JSON.stringify([`log:${errorsTab}`, `log:${plainTab}`, `tray:${errorsTab}`, `tray:${plainTab}`].sort()), JSON.stringify(await keptKeys(u.ext)));
       assert(JSON.stringify(await pictureKeys(u.ext)) === JSON.stringify(pictures), "the drawing's picture went with the update");
@@ -141,29 +142,29 @@ async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN
       await X.pickAt(plain, "#buy");
       await X.until(() => plain.evaluate(() => window.clicks), (n) => n === clicks + 1, "a click after the update did not reach the page that was drawing");
 
-      u.panel = await openPanel(u.ext, errors);
+      u.panel = await X.openPanel(u.ext, errors);
       const kept = await X.until(async () => ({ chips: await X.chips(u.panel), state: await X.panelState(u.panel), console: await consoleOf(u.panel) }), (k) => k.chips.length === 1 && k.chips[0].label.startsWith("button#again") && k.state.note === note("errors") && k.console.rows.length === 7, "the errors tab lost its tray, note or console");
       assert(kept.chips[0].label.startsWith("button#again") && kept.state.note === note("errors") && kept.console.sentence === UPDATED, JSON.stringify(kept));
       await sleep(500);
       const later = await consoleOf(u.panel);
       assert(!later.rows.includes("Logged after the update") && later.sentence === UPDATED, JSON.stringify(later));
-      await plain.bringToFront();
-      const drawn = await X.until(async () => ({ chips: await X.chips(u.panel), state: await X.panelState(u.panel), console: await consoleOf(u.panel) }), (k) => k.chips.length === 1 && k.chips[0].label === "Drawing, one mark" && k.state.note === note("plain"), "the plain tab lost its tray or its note");
+      u.plainPanel = await X.openPanel(u.ext, plain);
+      const drawn = await X.until(async () => ({ chips: await X.chips(u.plainPanel), state: await X.panelState(u.plainPanel), console: await consoleOf(u.plainPanel) }), (k) => k.chips.length === 1 && k.chips[0].label === "Drawing, one mark" && k.state.note === note("plain"), "the plain tab lost its tray or its note");
       assert(drawn.chips[0].label === "Drawing, one mark" && drawn.console.sentence === UPDATED, JSON.stringify(drawn));
-      await u.panel.click("[data-chips] [data-chip-show]");
-      await X.until(() => u.panel.eval(() => { const img = document.querySelector("[data-preview-image]"); return img && img.complete ? img.naturalWidth : 0; }), (w) => w > 0, "the drawing kept no picture");
-      await u.panel.click("[data-preview-close]");
-      await u.panel.click("[data-draw]");
-      await X.until(() => drawBar(u.panel), (d) => d.on, "Draw did not start after the update");
+      await u.plainPanel.click("[data-chips] [data-chip-show]");
+      await X.until(() => u.plainPanel.eval(() => { const img = document.querySelector("[data-preview-image]"); return img && img.complete ? img.naturalWidth : 0; }), (w) => w > 0, "the drawing kept no picture");
+      await u.plainPanel.click("[data-preview-close]");
+      await u.plainPanel.click("[data-draw]");
+      await X.until(() => drawBar(u.plainPanel), (d) => d.on, "Draw did not start after the update");
       const card = await X.boxOf(plain, ".card");
       await stroke(plain, { x: card.x + 20, y: card.y + 8 }, { x: card.x + 220, y: card.y + 8 });
-      await u.panel.click("[data-picture-add]");
-      const two = await X.until(() => X.chips(u.panel), (c) => c.length === 2 && c[1].label === "Drawing, one mark", "the drawing after the update did not reach the tray");
+      await u.plainPanel.click("[data-picture-add]");
+      const two = await X.until(() => X.chips(u.plainPanel), (c) => c.length === 2 && c[1].label === "Drawing, one mark", "the drawing after the update did not reach the tray");
       const button = await X.boxOf(plain, "#buy");
       const shot = await picture(u.ext, two[1].key, [{ x: card.x + 120, y: card.y + 8 }, { x: button.x + 4, y: button.y + button.height / 2 }]);
       assert(shot && near(shot.colors[0], RED) && near(shot.colors[1], GREEN), `the picture after the update: ${JSON.stringify(shot)}`);
-      await u.panel.click("[data-draw-clear]");
-      await X.until(() => drawBar(u.panel), (d) => d.on && !d.clear, "Clear left the drawing");
+      await u.plainPanel.click("[data-draw-clear]");
+      await X.until(() => drawBar(u.plainPanel), (d) => d.on && !d.clear, "Clear left the drawing");
       await plain.keyboard.press("Escape");
       await X.until(() => held(plain, "dc-extension-draw"), (n) => n === 0, "the drawing stayed after Clear and Escape");
 
@@ -198,16 +199,19 @@ async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN
       await page.close();
     });
 
-    await run("a start of the browser on the same profile keeps no tray, note, picture or console list, a tab opened then shows none", async () => {
+    await run("a start of the browser on the same profile opens no panel on its own and keeps no tray, note, picture or console list, a tab opened then shows none", async () => {
       assert(u.ext, "the update check did not set up");
       await u.panel?.close();
+      await u.plainPanel?.close();
       u.panel = null;
+      u.plainPanel = null;
       await u.ext.quit();
       u.ext = await X.launchWith(u.dir, { profile: u.ext.profile });
+      await noPanel(u.ext);
       await X.until(async () => ({ keys: await keptKeys(u.ext), pictures: await pictureKeys(u.ext) }), (k) => k.keys.length === 0 && k.pictures.length === 0, "trays, pictures or consoles outlived the start of the browser");
       const errors = await u.ext.context.newPage();
       await errors.goto(`${SITE_A}/errors`);
-      u.panel = await openPanel(u.ext, errors);
+      u.panel = await X.openPanel(u.ext, errors);
       const fresh = await X.until(async () => ({ chips: await X.chips(u.panel), state: await X.panelState(u.panel), console: await consoleOf(u.panel) }), (k) => k.console.rows.length === 7, "the errors page was not caught after the start");
       assert(fresh.chips.length === 0 && fresh.state.note === "" && fresh.console.sentence === "", JSON.stringify(fresh));
     });
@@ -224,18 +228,27 @@ async function updateChecks({ run, s, drawBar, stroke, picture, near, RED, GREEN
       await page.evaluate((id) => chrome.developerPrivate.updateExtensionConfiguration({ extensionId: id, hostAccess: "ON_ALL_SITES" }), u.ext.id);
       await X.until(() => u.ext.worker.evaluate(() => chrome.permissions.contains({ origins: ["<all_urls>"] })), (every) => every === true, "Chrome did not grant every page");
       await page.close();
-      await early.bringToFront();
-      const before = await X.until(() => consoleOf(u.panel), (c) => c.sentence === NOT_CAUGHT, "the page open before the access did not say it needs a reload");
-      assert(before.rows.length === 0, JSON.stringify(before));
-      await version.bringToFront();
-      await X.until(() => consoleOf(u.panel), (c) => c.sentence === NOT_WEB && c.rows.length === 0, "a browser page did not say what is caught");
-      await early.bringToFront();
-      await early.reload();
-      await X.until(() => consoleOf(u.panel), (c) => c.rows.length === 7 && c.sentence === "", "a reload did not catch the page");
+      const earlyPanel = await X.openPanel(u.ext, early);
+      const versionPanel = await (async () => {
+        await X.press(u.ext, version);
+        return X.panelOf(u.ext, version);
+      })();
+      try {
+        await X.until(() => consoleOf(versionPanel), (c) => c.sentence === NOT_WEB && c.rows.length === 0, "a browser page did not say what is caught");
+        await early.bringToFront();
+        const before = await X.until(() => consoleOf(earlyPanel), (c) => c.sentence === NOT_CAUGHT, "the page open before the access did not say it needs a reload");
+        assert(before.rows.length === 0, JSON.stringify(before));
+        await early.reload();
+        await X.until(() => consoleOf(earlyPanel), (c) => c.rows.length === 7 && c.sentence === "", "a reload did not catch the page");
+      } finally {
+        await earlyPanel.close();
+        await versionPanel.close();
+      }
     });
 
   } finally {
     await u.panel?.close();
+    await u.plainPanel?.close();
     await u.ext?.close();
     fs.rmSync(u.dir, { recursive: true, force: true });
   }
