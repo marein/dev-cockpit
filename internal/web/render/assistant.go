@@ -224,6 +224,9 @@ type AssistantData struct {
 	// TabURL is where the surface pulls itself again when it stands as an
 	// editor tab, empty on its own page, which pulls its own address.
 	TabURL string
+	// SlackURL opens the Slack thread this assistant answers in, empty for
+	// one that answers in none.
+	SlackURL string
 }
 
 // AssistantCompact is the compact action: Ready once a turn ran, before that
@@ -281,6 +284,12 @@ type AssistantCard struct {
 	// Updated is a machine stamp (RFC3339), the dc-time element renders it in
 	// the browser locale.
 	Updated string
+	// SlackURL opens the Slack thread it answers in, empty for one that
+	// answers in none. SlackTie says the Slack bot is set up to tie it to a
+	// thread, SlackWhy why it cannot right now, empty where it can.
+	SlackURL string
+	SlackTie bool
+	SlackWhy string
 }
 
 // AssistantCtxData is the list column of the assistant page, and what

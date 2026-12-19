@@ -2,6 +2,7 @@ package markdown
 
 import (
 	"bytes"
+	"slices"
 
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/parser"
@@ -57,4 +58,29 @@ func isExternal(destination []byte) bool {
 
 func hasFoldPrefix(b []byte, prefix string) bool {
 	return len(b) >= len(prefix) && bytes.EqualFold(b[:len(prefix)], []byte(prefix))
+}
+
+// LinkTargets are the destinations of a text's links and images, in their
+// order, each once.
+func LinkTargets(src string) []string {
+	var out []string
+	_ = ast.Walk(gfm.Parser().Parse(text.NewReader([]byte(src))), func(n ast.Node, entering bool) (ast.WalkStatus, error) {
+		if !entering {
+			return ast.WalkContinue, nil
+		}
+		var destination string
+		switch node := n.(type) {
+		case *ast.Link:
+			destination = string(node.Destination)
+		case *ast.Image:
+			destination = string(node.Destination)
+		default:
+			return ast.WalkContinue, nil
+		}
+		if destination != "" && !slices.Contains(out, destination) {
+			out = append(out, destination)
+		}
+		return ast.WalkContinue, nil
+	})
+	return out
 }

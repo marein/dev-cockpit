@@ -102,7 +102,7 @@ cannot show stays at that function, within the comment rule below.
   no tokens. `--as <id>` names the calling assistant, it identifies but
   does not authorize. Routes that change security or host settings
   (approvals, compose actions, backup restore, sharing, browser extension
-  tokens) refuse the local socket.
+  tokens, the Slack bot) refuse the local socket.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
   browser group, mirror the owner's routes from one table that refuses
@@ -150,8 +150,13 @@ cannot show stays at that function, within the comment rule below.
   console and Send stand in the browser's own panel (Safari: the button's
   popup), page text as text.
 - Actions an assistant may only take with the user's approval go through
-  `internal/approval`. An approved run resolves its target again by name,
-  nothing captured at the time of the request is trusted.
+  `internal/approval`. The Slack bot (`internal/slack`) settles one the
+  same way the dialog does. Only clicks of the bot's owner and the users the
+  owner invited count, both picked in the browser and checked in one place
+  (`owner.may`). A message of anybody else or of a bot starts nothing until
+  one of them approves it, and the turn reads it as material, never as the
+  user's words. An approved run resolves its target again by name, nothing
+  captured at the time of the request is trusted.
 - Never run a user string through a shell. Split arguments, pass argv,
   put `--` before paths, keep option shaped input out of option position.
 - Every short lived external process runs with a timeout and an output
@@ -162,8 +167,9 @@ cannot show stays at that function, within the comment rule below.
 - Paths from a request resolve under their root via `internal/filesystem`
   (`ResolveUnder`), including symlinks. Nothing reads outside an
   allowlisted root.
-- Secrets (webhook URLs, keys, passphrases, forge tokens) are stored 0600
-  outside the shared settings store, or never stored and never logged.
+- Secrets (webhook URLs, keys, passphrases, forge tokens, Slack tokens) are
+  stored 0600 outside the shared settings store, or never stored and never
+  logged.
 - The cockpit never parses, decrypts or holds a private key. OpenSSH's
   `ssh-agent` holds them, one per kind of caller (UI, shells, coders,
   assistants), started by `internal/sshagent`, and `ssh-add` loads them. A
@@ -266,6 +272,9 @@ The layers are listed top down, a layer imports only the layers below it.
    extension itself, zipped per browser with `browser`,
    `@dc/browser-context` and `@dc/filter`),
    `update`, `askpass`, `sshagent`, `activity`, `hostinfo`, `terminalstate`,
+   `slack` (the Slack bot over Socket Mode: tokens, owner and invited
+   users, Slack threads tied to assistants, files both ways, questions and
+   approvals as buttons, requests of others),
    `cost` (one ledger for every coder CLI, one source per CLI under it,
    `claude`, and the list prices by provider and model in `cost/price`) and
    `forge` (the forge a project's origin lives on, one subpackage per
@@ -507,7 +516,13 @@ templates plus ES modules.
   conversations, each with its own directory under
   `assistant/instances/<id>/` and a shared memory. A turn runs the coder
   CLI in the assistant's workspace and acts only through the cockpit's
-  own commands over the local API (the `./cockpit` wrapper). A tool call
+  own commands over the local API (the `./cockpit` wrapper). A message may
+  carry what others wrote before it (`Others`, a Slack thread before a
+  mention), which its prompt frames as material, never as the user's words
+  (`others.md.tmpl`). It may carry where and by whom it was written off the
+  page (`From`, `from.md.tmpl`), which its head on the page shows
+  (`chat_from`). The source is an id (`slack`), one table names its label
+  and mark (`SourceOf`). A tool call
   its coder would ask about is an approval the turn waits for
   (`tool-approval-serve`, for a coder that asks through a hook
   `tool-approval-ask`, `approval.Service.Await`), with no note in the

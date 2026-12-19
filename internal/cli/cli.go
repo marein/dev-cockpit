@@ -530,9 +530,9 @@ func runServe(opts serveOptions) error {
 	pluginAssistants.Bind(srv.PluginAssistants())
 	pluginHost.Start(pluginHooks)
 	// A finished answer is normal cockpit news, and a change refreshes the open
-	// lists. Neither hook may run while the service holds its lock, both are
-	// called after it is released.
-	conversations.SetHooks(srv.PublishConversations, notifier.Add)
+	// lists and reaches the Slack bot. Neither hook may run while the service
+	// holds its lock, both are called after it is released.
+	slackBot := newSlackBot(cfg.StateDir, version == "dev", srv, conversations, notifier.Add)
 	conversations.OnReport(notifier.AddOnce)
 	srv.SetPostScriptFailed(func(name string, run project.PostScriptRun) {
 		info := notify.TargetInfo{Name: name, Project: name, URL: "/projects#project-" + name, Failed: true}
@@ -685,6 +685,9 @@ func runServe(opts serveOptions) error {
 	// job that goes quiet has no signal left to write that report with.
 	go watcher.RunHeartbeat(0)
 	go events.Run(0)
+	// The bot starts once the turns it could start can run, and forwards what
+	// the assistants wrote while the cockpit was down.
+	slackBot.Start()
 
 	for _, c := range selected {
 		go notifier.RunInbox(notify.InboxDir(cfg.StateDir, c.ID()), c.ID(), time.Second)

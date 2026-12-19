@@ -201,6 +201,16 @@ type Message struct {
 	// reads.
 	Answers *Answers `json:"answers,omitempty"`
 	Picked  *Picked  `json:"picked,omitempty"`
+	// Others is what other people wrote where the message came from, before
+	// it: the messages of a Slack thread the assistant has not seen. The
+	// prompt frames it as their material, never as the user's words, and the
+	// thread shows only what the user wrote.
+	Others *Others `json:"others,omitempty"`
+	// From is where a message of the user came from outside the page and who
+	// wrote it there, a person who speaks as the user. The prompt opens with
+	// one line of it and the page shows it in the message's head. A message
+	// typed on the page carries none.
+	From *From `json:"from,omitempty"`
 	// Compact is set on the line a compaction of the coder's session writes,
 	// the cockpit's role and no note: what came before it stays for the next
 	// chat prompt, see notesSince.

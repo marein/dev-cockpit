@@ -42,6 +42,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/settings"
 	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/shell"
+	"github.com/marein/dev-cockpit/internal/slack"
 	"github.com/marein/dev-cockpit/internal/sshagent"
 	"github.com/marein/dev-cockpit/internal/update"
 	"github.com/marein/dev-cockpit/internal/voice"
@@ -186,6 +187,8 @@ type Server struct {
 	shares *share.Store
 	// browserExtensionTokens open the routes under /api/, never a session.
 	browserExtensionTokens *browserextension.Store
+	// slack is the Slack bot the owner talks to the assistants through.
+	slack *slack.Service
 	// forge answers which forge a project's origin lives on, and
 	// forgeHeads where the branches its poller keeps were last pushed.
 	forge      *forge.Service
@@ -434,7 +437,8 @@ func requestIsSecure(c *gin.Context) bool {
 // change hook becomes the gitprompt event, which is how a parked, answered
 // or expired question reaches every open page at once, and it keeps the
 // notification center in step, which is how a question reaches somebody with
-// no page open at all.
+// no page open at all. The Slack bot hears it too, an approval an assistant
+// tied to a Slack thread asks stands there as well.
 //
 // The boot sweep marks every unread git question entry read first: the
 // broker's questions live in memory, so after a restart none stands, and an
@@ -456,6 +460,9 @@ func (s *Server) SetAskpass(broker *askpass.Broker, script string) {
 	broker.OnChange = func() {
 		s.publishGitPrompt()
 		s.reconcileGitPromptNews(broker)
+		if s.slack != nil {
+			s.slack.Kick()
+		}
 	}
 }
 

@@ -359,11 +359,13 @@ case "$prompt" in
     answer=$(sh "$script" 2>&1 | tail -c 2000)
     [ -n "$answer" ] || answer="ran $script"
     ;;
-  ECHO_ANSWER*)
+  ECHO_ANSWER*|"From Slack, "*$'\n\n'ECHO_ANSWER*)
     # The answer is the prompt after its first line, a line at a time with a
     # pause between, so a runner writes the answer it checks and reads it
-    # while it streams.
-    answer=${prompt#*$'\n'}
+    # while it streams. A message from Slack opens with the cockpit's line
+    # of where and by whom it was written, the words follow.
+    answer=${prompt#*ECHO_ANSWER}
+    answer=${answer#*$'\n'}
     while [ "${answer#*$'\n'}" != "$answer" ]; do
       esc=$(printf '%s\n' "${answer%%$'\n'*}" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read())[1:-1])')
       emit "{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"$esc\"}}}"
@@ -480,6 +482,29 @@ git log --oneline --graph --decorate --all --since=2020-01-01 --author="a name n
     mkdir -p "$PWD/assistant-files"
     printf 'proof from %s\n' "$PWD" > "$PWD/assistant-files/proof.txt"
     answer="Here it is: [the proof](assistant-files/proof.txt)"
+    ;;
+  *SHOW_PROMPT*)
+    # The whole prompt the turn got, written into the workspace and linked
+    # the way the instructions say, so a check reads what the cockpit put
+    # around the user's words, and the file travels where the answer goes.
+    mkdir -p "$PWD/assistant-files"
+    printf '%s' "$prompt" > "$PWD/assistant-files/prompt.txt"
+    answer="The prompt: [prompt.txt](assistant-files/prompt.txt)"
+    ;;
+  *SHARE_FILES*)
+    # Files of the workspace an answer links, a picture among them, beside
+    # one link that leaves the workspace through a symlink and one through
+    # its path.
+    mkdir -p "$PWD/assistant-files"
+    printf 'notes of the fake\n' > "$PWD/assistant-files/notes.txt"
+    python3 -c '
+import struct, sys, zlib
+w, h = 160, 100
+rows = b"".join(b"\0" + b"".join(bytes((40 + x, 90 + y, 200 - x)) for x in range(w)) for y in range(h))
+chunk = lambda kind, data: struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))' > "$PWD/assistant-files/shot.png"
+    ln -sfn /etc/passwd "$PWD/assistant-files/away.txt"
+    answer='Here: [the notes](assistant-files/notes.txt), ![shot](assistant-files/shot.png), [away](assistant-files/away.txt) and [up](../../../../../../etc/passwd).'
     ;;
   *FORGE_EVENT*)
     # A reaction to a pipeline's end reads the rest the way its event says:

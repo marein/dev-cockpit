@@ -147,6 +147,21 @@ func ReplyTo(messages []Message, index int) (Message, bool) {
 	return Message{}, false
 }
 
+// Answered says how the questions of the answer at index stand, the one rule
+// every surface that shows them follows: answered, with the picks the user
+// sent, passed by a message of the user that answered something else, or
+// open while the user has not written since.
+func Answered(messages []Message, index int) (picks []Pick, answered, passed bool) {
+	reply, replied := ReplyTo(messages, index)
+	if !replied {
+		return nil, false, false
+	}
+	if reply.Answers != nil && reply.Answers.Message == messages[index].ID {
+		return reply.Answers.Picks, true, false
+	}
+	return nil, false, true
+}
+
 // answerMessage writes the picks for the questions of one answer as the
 // user's message. picks carries one entry per question in order, more only
 // when they are empty.

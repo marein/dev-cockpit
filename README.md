@@ -95,6 +95,8 @@ Each area of the cockpit is described below.
     answers spoken. Speech runs locally in Docker. A picture or a clip in the thread opens in a
     viewer that zooms pictures, plays clips and swipes through both.
   * **Models**: The model is set per assistant for chat, checks and triggers.
+  * **Slack**: A Slack app of your own, set up under Settings › Assistants › Slack. A direct message or a
+    mention starts an assistant that answers in that Slack thread. Messages of others wait for an approval.
 </details>
 
 <details>

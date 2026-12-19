@@ -70,3 +70,12 @@ func TestExternalLinksThroughTheMediaRenderer(t *testing.T) {
 		t.Fatalf("target doubled in %q", before)
 	}
 }
+
+func TestLinkTargetsNameEveryLinkAndImageOnce(t *testing.T) {
+	src := "See [the notes](assistant-files/notes.txt), ![shot](assistant-files/shot.png) and [again](assistant-files/notes.txt).\n\n" +
+		"`[not](a-link.txt)` and <https://example.com> and [out](../../etc/hostname)\n\n```\n[code](x.txt)\n```"
+	got := strings.Join(LinkTargets(src), " ")
+	if got != "assistant-files/notes.txt assistant-files/shot.png ../../etc/hostname" {
+		t.Fatalf("LinkTargets = %q", got)
+	}
+}

@@ -1,0 +1,218 @@
+{{/* The Slack tab: four steps from the Slack app to the people the owner
+     invites. The server decides which step stands open, so a reload or a
+     trip to Slack and back opens the right one, and a done step folds to
+     one line. dc-slack-status pulls the steps again on every slack event.
+     A token never comes back to the page, a set one says so. */}}
+{{define "settings_assistant_slack.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "assistant_settings_start.gohtml" .}}
+<div class="text-secondary small mb-3">Talk to the assistants from Slack through a Slack app of your own. The cockpit connects out, so it needs no public address. <a href="/docs#slack">How it works</a>.</div>
+<dc-slack-status class="d-block" status-url="/settings/assistant/slack/status">
+{{template "settings_assistant_slack_steps" .}}
+</dc-slack-status>
+{{template "assistant_settings_end.gohtml"}}
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{/* The four steps, the part of the tab a pull brings again. A step whose
+     shape stayed keeps its body, with what is typed, picked and unfolded
+     in it, and takes only its [data-slack-live] parts. */}}
+{{define "settings_assistant_slack_steps"}}
+<div class="card" data-slack-status data-slack-connection="{{if .Slack.Set}}{{.Slack.State}}{{else}}off{{end}}">
+  <div class="list-group list-group-flush">
+    <div class="list-group-item py-3" data-slack-step="app" data-slack-state="{{.Steps.App.State}}" data-slack-shape="{{.Steps.App.Shape}}">
+      {{template "settings_assistant_slack_head" (dict "Key" "app" "Title" "Slack app" "Step" .Steps.App)}}
+      <div class="collapse{{if .Steps.App.Open}} show{{end}}" id="slack-step-app">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{if eq .Steps.App.State "todo"}}
+          <ol class="small text-secondary ps-3 mb-2">
+            <li><span class="text-body fw-medium">Create the app in Slack</span> opens Slack with the manifest filled in. Pick the workspace, then <span class="text-body fw-medium">Next</span> and <span class="text-body fw-medium">Create</span>.</li>
+            <li>In the app's settings: <span class="text-body fw-medium">Install App</span> › <span class="text-body fw-medium">Install to Workspace</span> › <span class="text-body fw-medium">Allow</span>.</li>
+          </ol>
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="{{.CreateLink}}" target="_blank" rel="noopener" data-slack-create><i class="ti ti-brand-slack me-1" aria-hidden="true"></i>Create the app in Slack<i class="ti ti-external-link ms-1" aria-hidden="true"></i></a>
+            {{template "settings_assistant_slack_copy" .Manifest}}
+          </div>
+          <div class="small text-secondary mt-2">By hand: <span class="text-body fw-medium">Create New App</span> › <span class="text-body fw-medium">From a manifest</span>, paste the manifest.</div>
+          {{else}}
+          {{if eq .Steps.App.State "failed"}}<div class="small text-danger mb-2" data-slack-live="app-error">{{.Slack.Error}}</div>{{end}}
+          {{if eq .Steps.App.State "update"}}<div class="small mb-1" data-slack-group-dms>The bot token lacks {{.Slack.Lacks}}, so group DMs do not work.</div>{{end}}
+          {{if ne .Steps.App.State "failed"}}<div class="small text-secondary mb-2">To update the app, copy the manifest. In the app's settings: <span class="text-body fw-medium">App Manifest</span>, paste it, <span class="text-body fw-medium">Save Changes</span>. Then <span class="text-body fw-medium">Install App</span> › <span class="text-body fw-medium">Reinstall to Workspace</span>{{if eq .Steps.App.State "update"}} and check again{{end}}.</div>{{end}}
+          <div class="d-flex flex-wrap gap-2">
+            {{template "settings_assistant_slack_copy" .Manifest}}
+            {{if ne .Steps.App.State "done"}}
+            <form method="post" action="/settings/assistant/slack" class="d-inline-flex" data-slack-check>
+              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+              <input type="hidden" name="form" value="check">
+              <button type="submit" class="btn">Check again</button>
+            </form>
+            {{end}}
+          </div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+    <div class="list-group-item py-3" data-slack-step="tokens" data-slack-state="{{.Steps.Tokens.State}}" data-slack-shape="{{.Steps.Tokens.Shape}}">
+      {{template "settings_assistant_slack_head" (dict "Key" "tokens" "Title" "Tokens" "Step" .Steps.Tokens)}}
+      <div class="collapse{{if .Steps.Tokens.Open}} show{{end}}" id="slack-step-tokens">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{template "settings_assistant_slack_tokens" .}}
+        </div>
+      </div>
+    </div>
+    <div class="list-group-item py-3" data-slack-step="owner" data-slack-state="{{.Steps.Owner.State}}" data-slack-shape="{{.Steps.Owner.Shape}}">
+      {{template "settings_assistant_slack_head" (dict "Key" "owner" "Title" "Owner" "Step" .Steps.Owner)}}
+      {{if ne .Steps.Owner.State "later"}}
+      <div class="collapse{{if .Steps.Owner.Open}} show{{end}}" id="slack-step-owner">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{with .Slack.Owner}}
+          <div class="d-flex align-items-center gap-3 mb-1" data-slack-owner data-slack-live="owner">
+            {{template "settings_assistant_slack_person" .}}
+            <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is picked again.{{if $.Slack.Invited}} The invited people lose their rights too.{{end}}" data-confirm-button="Unbind">
+              <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+              <input type="hidden" name="form" value="unbind">
+              <button type="submit" class="btn btn-sm" data-slack-bind>Unbind</button>
+            </form>
+          </div>
+          <div class="small text-secondary mb-3">Only the owner and the invited people start turns. A message of anybody else waits for an approval.</div>
+          {{end}}
+          <div class="row">
+            <div class="col-12 col-lg-8">
+              <form method="post" action="/settings/assistant/slack" autocomplete="off" data-slack-pick-form="owner"{{with .Slack.Owner}} data-slack-owner-now="{{.Name}}"{{end}}>
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <input type="hidden" name="form" value="owner">
+                {{if .Slack.Owner}}
+                {{template "settings_assistant_slack_pick" (dict "ID" "slack-pick-owner" "Label" "Change the owner" "Button" "Change" "Error" .OwnerError "Hint" "The new owner and the old one each get a direct message.")}}
+                {{else}}
+                {{template "settings_assistant_slack_pick" (dict "ID" "slack-pick-owner" "Label" "Owner" "Button" "Make owner" "Error" .OwnerError "Hint" "Pick yourself. Then write to the bot in Slack.")}}
+                {{end}}
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+      {{end}}
+    </div>
+    <div class="list-group-item py-3" data-slack-step="people" data-slack-state="{{.Steps.People.State}}" data-slack-shape="{{.Steps.People.Shape}}">
+      {{template "settings_assistant_slack_head" (dict "Key" "people" "Title" "People" "Step" .Steps.People)}}
+      {{if ne .Steps.People.State "later"}}
+      <div class="collapse{{if .Steps.People.Open}} show{{end}}" id="slack-step-people">
+        <div class="pt-2 ps-0 ps-md-5">
+          <div class="list-group list-group-flush{{if .Slack.Invited}} mb-3{{end}}" data-slack-live="people">
+            {{range .Slack.Invited}}
+            <div class="list-group-item px-0 d-flex align-items-center gap-3" data-slack-member="{{.User}}">
+              {{template "settings_assistant_slack_person" .}}
+              <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Remove {{.Name}}?" data-confirm-kind="delete" data-confirm-warning="Their messages wait for an approval again. Their clicks no longer count. The threads in their direct message with the bot get untied." data-confirm-button="Remove">
+                <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+                <input type="hidden" name="form" value="uninvite">
+                <input type="hidden" name="user" value="{{.User}}">
+                <button type="submit" class="btn btn-sm btn-outline-danger" data-slack-uninvite>Remove</button>
+              </form>
+            </div>
+            {{end}}
+          </div>
+          <div class="row">
+            <div class="col-12 col-lg-8">
+              <form method="post" action="/settings/assistant/slack" autocomplete="off" data-slack-pick-form="invite">
+                <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+                <input type="hidden" name="form" value="invite">
+                {{template "settings_assistant_slack_pick" (dict "ID" "slack-pick-invite" "Label" "Invite" "Button" "Invite" "Error" .InviteError "Hint" "They act with your rights in Slack. Each gets a direct message.")}}
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{/* The line a step folds to: its number or mark, its title, what it holds
+     and its state. A step that waits for one before it has nothing to
+     unfold, an invisible chevron keeps the badges in one column. */}}
+{{define "settings_assistant_slack_head"}}
+{{with .Step}}
+<div class="d-flex align-items-center gap-3">
+  <span class="avatar avatar-sm rounded-circle flex-shrink-0{{if eq .State "done"}} bg-green-lt{{else if eq .State "failed"}} bg-red-lt{{else if or (eq .State "update") (eq .State "retry")}} bg-yellow-lt{{else if eq .State "todo"}} bg-primary-lt{{end}}" aria-hidden="true">{{if eq .State "done"}}<i class="ti ti-check"></i>{{else if eq .State "failed"}}<i class="ti ti-x"></i>{{else if eq .State "update"}}<i class="ti ti-arrow-up"></i>{{else}}{{.Number}}{{end}}</span>
+  <span class="flex-fill min-w-0 d-flex align-items-baseline gap-2">
+    <span class="fw-medium flex-shrink-0">{{$.Title}}</span>
+    <span class="text-secondary small text-truncate" data-slack-live="summary">{{.Summary}}</span>
+  </span>
+  <span class="badge {{if eq .State "done"}}bg-green-lt{{else if eq .State "failed"}}bg-red-lt{{else if or (eq .State "update") (eq .State "retry")}}bg-yellow-lt{{else if eq .State "busy"}}bg-azure-lt{{else}}bg-secondary-lt{{end}} flex-shrink-0" data-slack-badge>{{if eq .State "busy"}}<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{end}}{{.Badge}}</span>
+  {{if ne .State "later"}}<button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#slack-step-{{$.Key}}" aria-expanded="{{.Open}}" aria-controls="slack-step-{{$.Key}}" aria-label="{{$.Title}}" title="Details" data-slack-step-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>{{else}}<span class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0 invisible" aria-hidden="true"><i class="ti ti-chevron-down"></i></span>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* The two tokens, where in Slack each is, and which one Slack refused. */}}
+{{define "settings_assistant_slack_tokens"}}
+{{$botError := or .BotError (and (eq .Slack.At "bot") .Slack.Error)}}
+{{$appError := or .AppError (and (eq .Slack.At "app") .Slack.Error)}}
+<div class="small {{if and (eq .Steps.Tokens.State "failed") (not .Slack.At)}}text-danger{{else}}text-secondary{{end}}{{if .Slack.Set}} mb-2{{end}}" data-slack-live="tokens-status">
+  {{- if not .Slack.Set}}{{else if eq .Steps.Tokens.State "busy"}}Reaching Slack.{{else if eq .Steps.Tokens.State "retry"}}{{.Slack.Error}}{{else if and (eq .Steps.Tokens.State "failed") (not .Slack.At)}}{{.Slack.Error}}{{else if .Slack.Bot}}The bot is @{{.Slack.Bot}} in {{.Slack.Team}}.{{end -}}
+</div>
+<form method="post" action="/settings/assistant/slack" id="settings-assistant-slack" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <input type="hidden" name="form" value="tokens">
+  <div class="row">
+    <div class="col-12 col-lg-8">
+      <div class="mb-3">
+        <label class="form-label" for="slack-bot-token">Bot token</label>
+        <input type="password" class="form-control{{if $botError}} is-invalid{{end}}" id="slack-bot-token" name="bot_token" maxlength="255" placeholder="xoxb-…" autocomplete="new-password" autocapitalize="off" spellcheck="false"{{if $botError}} aria-invalid="true" aria-describedby="slack-bot-token-error"{{end}} data-slack-bot-token>
+        {{with $botError}}<div class="invalid-feedback" id="slack-bot-token-error">{{.}}</div>{{end}}
+        <div class="form-hint" data-slack-bot-token-hint>{{if and .Slack.Set (not $botError)}}A token is set{{if .Slack.Bot}}, Slack accepted it{{end}}. A new one replaces it.{{else}}<span class="text-body fw-medium">Install App</span> or <span class="text-body fw-medium">OAuth &amp; Permissions</span>, under <span class="text-body fw-medium">Bot User OAuth Token</span>. Starts with xoxb-.{{end}}</div>
+      </div>
+      <div class="mb-3">
+        <label class="form-label" for="slack-app-token">App token</label>
+        <input type="password" class="form-control{{if $appError}} is-invalid{{end}}" id="slack-app-token" name="app_token" maxlength="255" placeholder="xapp-…" autocomplete="new-password" autocapitalize="off" spellcheck="false"{{if $appError}} aria-invalid="true" aria-describedby="slack-app-token-error"{{end}} data-slack-app-token>
+        {{with $appError}}<div class="invalid-feedback" id="slack-app-token-error">{{.}}</div>{{end}}
+        <div class="form-hint" data-slack-app-token-hint>{{if and .Slack.Set (not $appError)}}A token is set{{if eq .Slack.State "connected"}}, Slack accepted it{{end}}. A new one replaces it.{{else}}<span class="text-body fw-medium">Basic Information</span> › <span class="text-body fw-medium">App-Level Tokens</span> › <span class="text-body fw-medium">Generate Token and Scopes</span>. Any name, <span class="text-body fw-medium">Add Scope</span> connections:write, <span class="text-body fw-medium">Generate</span>. Starts with xapp-.{{end}}</div>
+      </div>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="submit" class="btn btn-primary">Connect</button>
+    {{if .Slack.Set}}<button type="submit" class="btn btn-outline-danger" form="settings-assistant-slack-remove" data-slack-remove>Remove</button>{{end}}
+  </div>
+</form>
+{{if .Slack.Set}}
+<form method="post" action="/settings/assistant/slack" id="settings-assistant-slack-remove" data-confirm="Remove both tokens?" data-confirm-kind="delete" data-confirm-warning="The bot disconnects at once." data-confirm-button="Remove" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <input type="hidden" name="form" value="remove">
+</form>
+{{end}}
+{{end}}
+
+{{/* Copy manifest: for an app made by hand and for an update of one. */}}
+{{define "settings_assistant_slack_copy"}}
+<dc-copy-field class="d-inline-block"><button type="button" class="btn" data-copy data-slack-copy><i class="ti ti-copy me-1" aria-hidden="true"></i>Copy manifest</button><template data-copy-source data-slack-manifest>{{.}}</template></dc-copy-field>
+{{end}}
+
+{{/* The owner or an invited user: picture, name and handle as Slack has
+     them now, the way the picker shows a hit. */}}
+{{define "settings_assistant_slack_person"}}
+<span class="avatar avatar-sm rounded flex-shrink-0" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" class="w-100 h-100 rounded">{{else}}{{.Initial}}{{end}}</span>
+<span class="d-flex flex-column min-w-0 flex-fill">
+  <span class="text-truncate" data-slack-person-name>{{or .Real .Name}}</span>
+  {{with .Handle}}<span class="text-secondary small text-truncate">@{{.}}</span>{{end}}
+</span>
+{{end}}
+
+{{/* One picker: a search over the members of the workspace, a hit with
+     picture, name and handle, and the button that sends the pick. */}}
+{{define "settings_assistant_slack_pick"}}
+<label class="form-label" for="{{.ID}}">{{.Label}}</label>
+<div class="d-flex gap-2">
+  <dc-slack-pick class="d-block dropdown flex-fill min-w-0" members-url="/settings/assistant/slack/members">
+    <input type="hidden" name="user" data-slack-pick-value>
+    <input class="form-control{{if .Error}} is-invalid{{end}}" id="{{.ID}}" maxlength="80" placeholder="Name or handle…" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{end}} data-slack-pick-search>
+    <div class="dropdown-menu w-100" data-slack-pick-menu>
+      <div class="overflow-auto" style="max-height: min(14rem, 40vh)" data-slack-pick-list></div>
+    </div>
+  </dc-slack-pick>
+  <button type="submit" class="btn btn-primary flex-shrink-0" disabled data-slack-pick-button>{{.Button}}</button>
+</div>
+{{with .Error}}<div class="invalid-feedback d-block" id="{{$.ID}}-error" data-slack-pick-error>{{.}}</div>{{end}}
+<div class="form-hint">{{.Hint}}</div>
+{{end}}

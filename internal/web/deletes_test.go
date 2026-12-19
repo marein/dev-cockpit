@@ -12,6 +12,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/approval"
 	"github.com/marein/dev-cockpit/internal/askpass"
 	"github.com/marein/dev-cockpit/internal/coder"
+	"github.com/marein/dev-cockpit/internal/slack"
 )
 
 // helperSession is the second coder session of the list fixture.
@@ -33,7 +34,8 @@ func (f *composeFixture) deleteCodersAs(t *testing.T, as string, ids ...string) 
 }
 
 // Several coders are one approval: one question listing every coder with its
-// project, one key whatever the order, and one note naming what went.
+// project, in Slack too, one key whatever the order, and one note naming what
+// went.
 func TestSeveralCodersAreOneApproval(t *testing.T) {
 	f, sessions := newCoderDeletesFixture(t)
 	answer := f.deleteCodersAs(t, f.owner, storedSession, helperSession, storedSession)
@@ -48,6 +50,9 @@ func TestSeveralCodersAreOneApproval(t *testing.T) {
 	}
 	if q.Action != "Delete 2 coders" || !reflect.DeepEqual(q.Details, want) {
 		t.Fatalf("the question reads %+v", q)
+	}
+	if rows := slackRows(t, f.s); len(rows) != 3 || rows[1].Value != "worker · 22222222 · shop" || rows[2].Value != "helper · 33333333 · shop" {
+		t.Fatalf("Slack shows %+v", rows)
 	}
 	if again := f.deleteCodersAs(t, f.owner, helperSession, storedSession); again["error"] != "Delete 2 coders already waits for the user's approval." {
 		t.Fatalf("the same coders in another order answered %v", again)
@@ -147,8 +152,9 @@ func TestSeveralProjectsAreOneApproval(t *testing.T) {
 	f.waitNoQuestion(t)
 }
 
-// Names repeat, every untitled assistant reads the same, so the dialog names
-// each assistant with its short id, the one asking included.
+// Names repeat, every untitled assistant reads the same, so the dialog and
+// the Slack thread name each assistant with its short id, the dialog the one
+// asking too.
 func TestTheDialogTellsSameNamedAssistantsApart(t *testing.T) {
 	f := newComposeFixture(t)
 	f.router.POST("/assistants/delete", f.s.handleDeletes(f.s.assistantDeleteKind(), "assistant", nil))
@@ -176,6 +182,14 @@ func TestTheDialogTellsSameNamedAssistantsApart(t *testing.T) {
 	}
 	if !reflect.DeepEqual(q.Details, want) || q.Assistant != f.s.assistantLabel(f.owner) || q.AssistantID != coder.ShortID(f.owner) {
 		t.Fatalf("the question reads %+v", q)
+	}
+	inSlack := []slack.Row{
+		{Value: assistantDeleteWarning, Note: true},
+		{Label: "Assistants", Value: name + " · " + coder.ShortID(ids[0])},
+		{Label: "Assistants", Value: name + " · " + coder.ShortID(ids[1])},
+	}
+	if rows := slackRows(t, f.s); !reflect.DeepEqual(rows, inSlack) {
+		t.Fatalf("Slack shows %+v", rows)
 	}
 }
 

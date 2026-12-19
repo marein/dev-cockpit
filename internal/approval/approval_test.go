@@ -25,6 +25,7 @@ type fixture struct {
 	mu      sync.Mutex
 	off     map[string]bool
 	endings []ending
+	closes  []string
 }
 
 type ending struct {
@@ -70,6 +71,11 @@ func (f *fixture) service() *Service {
 		Ended: func(a Approval, o Outcome) {
 			f.mu.Lock()
 			f.endings = append(f.endings, ending{a, o})
+			f.mu.Unlock()
+		},
+		Closed: func(a Approval, answer string) {
+			f.mu.Lock()
+			f.closes = append(f.closes, a.Key+" "+answer)
 			f.mu.Unlock()
 		},
 	})

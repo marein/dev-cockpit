@@ -142,7 +142,7 @@ func TestSendingTheAnswersSpendsTheirEntryAndKeepsTheWords(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := svc.Draft(id)
-	if _, err := svc.Answer(id, asked, picks); err != nil {
+	if _, err := svc.Answer(id, asked, picks, nil); err != nil {
 		t.Fatalf("answer: %v", err)
 	}
 	waitIdle(t, svc, id)

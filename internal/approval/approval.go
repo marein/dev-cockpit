@@ -140,7 +140,10 @@ type Outcome struct {
 // switch, StopAsking turns it off when the user approves with "don't ask
 // again", Asker names the assistant the way the dialog and the notification
 // call it, its name and its short id, and Ended hears every end of an
-// approval that waited. Started is asked by Recover about an approved action
+// approval that waited. Closed hears the first end of every approval's
+// question, with the answer it got (Approved, Declined, Expired or
+// Withdrawn), so a surface beside the dialog that showed it can show it
+// closed. Started is asked by Recover about an approved action
 // the last process died over: where its run started something that keeps a
 // record of its own and reports its own end, it answers the outcome the run
 // would have written and true. Without it, and where it answers false, the
@@ -151,6 +154,7 @@ type Config struct {
 	StopAsking func(kind string)
 	Asker      func(owner string) (name, id string)
 	Ended      func(Approval, Outcome)
+	Closed     func(Approval, string)
 	Started    func(Approval) (Outcome, bool)
 }
 
@@ -230,16 +234,39 @@ func (s *Service) Await(ctx context.Context, req Request, wait time.Duration) (s
 	if _, ok := s.take(a.ID); !ok {
 		return Withdrawn, nil
 	}
+	answer := Expired
 	switch {
 	case decided && decision.Approved:
-		return Approved, nil
+		answer = Approved
 	case decided:
-		return Declined, nil
+		answer = Declined
 	case ctx.Err() != nil:
-		return Withdrawn, nil
-	default:
-		return Expired, nil
+		answer = Withdrawn
 	}
+	s.closed(a, answer)
+	return answer, nil
+}
+
+// closed tells Config.Closed how the question of an approval closed.
+func (s *Service) closed(a Approval, answer string) {
+	if s.cfg.Closed != nil {
+		s.cfg.Closed(a, answer)
+	}
+}
+
+// Waiting answers the approvals that wait for the user's decision, oldest
+// first: none the last process left and none that ended.
+func (s *Service) Waiting() []Approval {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []Approval
+	for id, a := range s.load() {
+		if a.Outcome == nil && !slices.Contains(s.leftover, id) {
+			out = append(out, a)
+		}
+	}
+	slices.SortFunc(out, func(a, b Approval) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	return out
 }
 
 // entry is the approval a request stands on disk as.
@@ -360,17 +387,20 @@ func (s *Service) await(a Approval, bridge *askpass.Action, req Request) {
 	if decided && decision.Approved && decision.Remember {
 		s.remember(req)
 	}
-	outcome := Outcome{Verdict: Declined, Text: "the approval expired unanswered"}
+	outcome, answer := Outcome{Verdict: Declined, Text: "the approval expired unanswered"}, Expired
 	switch {
 	case decided && decision.Approved:
 		// What a process that dies in the middle of the run leaves behind:
 		// the action was approved and started, so declined would be wrong,
 		// and nobody is left who knows how far it got.
-		outcome = Outcome{Verdict: Failed, Text: "the cockpit restarted while it ran, so how far it got is not known"}
+		outcome, answer = Outcome{Verdict: Failed, Text: "the cockpit restarted while it ran, so how far it got is not known"}, Approved
 	case decided:
-		outcome = Outcome{Verdict: Declined, Text: "declined by the user", Quiet: true}
+		outcome, answer = Outcome{Verdict: Declined, Text: "declined by the user", Quiet: true}, Declined
 	}
 	settled, ok := s.settle(a.ID, outcome, true)
+	if ok {
+		s.closed(settled, answer)
+	}
 	if ok && decided && decision.Approved {
 		settled, ok = s.settle(a.ID, execute(req.Run), false)
 	}
@@ -401,7 +431,9 @@ func (s *Service) DeclineOwner(owner string) {
 	}
 	s.mu.Unlock()
 	for _, id := range ids {
-		s.take(id)
+		if a, ok := s.take(id); ok && a.Outcome == nil {
+			s.closed(a, Withdrawn)
+		}
 	}
 }
 
@@ -422,6 +454,7 @@ func (s *Service) DeclineProject(name string) {
 	s.mu.Unlock()
 	for _, id := range ids {
 		if a, ok := s.settle(id, Outcome{Verdict: Declined, Text: "the project was deleted"}, true); ok {
+			s.closed(a, Withdrawn)
 			s.report(a)
 		}
 	}
@@ -452,7 +485,9 @@ func (s *Service) Recover() {
 		switch {
 		case !ok || a.Awaited:
 		case a.Outcome == nil:
-			a, ok = s.settle(id, Outcome{Verdict: Declined, Text: "the approval was lost in a restart"}, true)
+			if a, ok = s.settle(id, Outcome{Verdict: Declined, Text: "the approval was lost in a restart"}, true); ok {
+				s.closed(a, Expired)
+			}
 		case a.Outcome.Verdict == Failed && s.cfg.Started != nil:
 			if outcome, started := s.cfg.Started(a); started {
 				a, ok = s.settle(id, outcome, false)
@@ -461,7 +496,9 @@ func (s *Service) Recover() {
 		switch {
 		case !ok:
 		case a.Awaited:
-			s.take(id)
+			if _, took := s.take(id); took {
+				s.closed(a, Expired)
+			}
 		default:
 			s.report(a)
 		}
