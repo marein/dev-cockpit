@@ -1,0 +1,20 @@
+{{/* The messages that hold every word of the assistants' filter, shown
+     under the rows of assistant_ctx.gohtml. */}}
+{{define "assistant_search_hits.gohtml"}}
+{{if .Query}}
+<div class="editor-palette-group" role="group" aria-label="In messages">
+  <div class="editor-palette-group-head">In messages</div>
+  {{range .Hits}}
+  <a class="editor-palette-row" href="{{.URL}}" data-assistant-hit>
+    <span class="editor-palette-line">
+      <i class="ti ti-sparkles" aria-hidden="true"></i>
+      <span class="editor-palette-name text-truncate min-w-0">{{template "assistant_title.gohtml" .Title}}</span>
+      <span class="flex-shrink-0 text-secondary small text-nowrap">{{.Who}} · <dc-time datetime="{{.Created}}" relative></dc-time></span>
+    </span>
+    <span class="editor-palette-sub text-wrap text-break">{{range .Parts}}{{if .Mark}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>
+  </a>
+  {{else}}<div class="editor-palette-empty text-secondary small">No message matches.</div>{{end}}
+  {{if .More}}<div class="editor-palette-empty text-secondary small">{{.More}} older message{{if ne .More 1}}s{{end}} not shown. More words narrow the search.</div>{{end}}
+</div>
+{{end}}
+{{end}}

@@ -441,9 +441,11 @@ class AssistantList extends HTMLElement {
     if (living) keepPlaces(Array.from(living.querySelectorAll("[data-assistant-instance]"), (row) => row.dataset.assistantInstance));
   }
 
+  // While the filter lists messages under the rows, the reader owns the
+  // column's scroll position, a new page or an event never moves it.
   revealActive(center = false) {
     const row = this.querySelector("[data-assistant-instance].active");
-    if (!row) return;
+    if (!row || this.querySelector("[data-assistant-hit]")) return;
     row.scrollIntoView({ block: center ? "center" : "nearest" });
   }
 

@@ -1,6 +1,5 @@
 import { ensureOk, postForm } from "@dc/http";
 import { notifyError } from "@dc/toast";
-import { flash } from "@dc/dom";
 
 // The pins of a conversation, the owner's page and a guest's alike: the mark
 // on every pinned bubble, on the owner's the control that sets it, and what
@@ -32,15 +31,13 @@ export class ChatPins {
     this.host = host;
     this.log = log;
     this.postUrl = postUrl;
-    this.signal = signal;
-    this.earlier = earlier;
     this.reading = null;
     this.asked = new Map();
     host.addEventListener("dc-assistant-jump", (event) => {
       const id = event.detail?.message;
       if (!id || !earlier) return;
       event.preventDefault();
-      void this.jump(id);
+      earlier.land(id);
     }, { signal });
     host.addEventListener("dc-assistant-in-view", (event) => {
       if (earlier?.shows(event.detail?.message || "")) event.preventDefault();
@@ -73,15 +70,6 @@ export class ChatPins {
     this.reading = { rev: pins.rev, ids: new Set((pins.pins || []).map((pin) => pin.message)) };
     for (const bubble of this.log.querySelectorAll("[data-assistant-message][data-pin-rev]")) this.paint(bubble);
     document.dispatchEvent(new CustomEvent("dc:pins", { detail: { assistant: pins.assistant || own, rev: pins.rev } }));
-  }
-
-  // jump lands on a pinned message the way a notification's link does, the
-  // batch that starts at it brought in where the thread does not hold it,
-  // and marks it.
-  async jump(id) {
-    if (!this.earlier.land(id)) await this.earlier.loading;
-    const bubble = this.earlier.bubble(id);
-    if (bubble) flash(bubble, this.signal);
   }
 
   paint(bubble) {

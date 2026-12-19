@@ -6,11 +6,13 @@
      the phone's sheet, which is this same column. The column is
      a dc-assistant-list, so it refreshes itself on the assistant event from
      /ctx/assistants and its rows carry the assistant menu; the phone's sheet
-     adopts the same element. A guest's column is this one over the link's
-     assistants under the link's address, refreshing alike, without the menu,
-     the grip, the memory, the templates and the control that makes one. The
-     owner's column follows the Slack bot too, its menu ties to Slack only
-     while the bot can. */}}
+     adopts the same element. Its filter shows on a desktop too and searches
+     the messages, dc-assistant-search lists them under the rows. A guest's
+     column is this one over the link's assistants under the link's address,
+     refreshing alike, without the menu, the grip, the message search, the
+     memory, the templates and the control that makes one. The owner's column
+     follows the Slack bot too, its menu ties to Slack only while the bot
+     can. */}}
 {{define "assistant_ctx.gohtml"}}
 <dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history follow="slack"{{end}} data-assistant-rows>
   <div class="dc-ctx-head">
@@ -24,7 +26,7 @@
     </div>
     {{end}}
   </div>
-  {{template "ctx_filter.gohtml" (dict "Placeholder" "Filter assistants…")}}
+  {{template "ctx_filter.gohtml" (dict "Placeholder" "Filter assistants…" "Wide" true)}}
   <div class="dc-ctx-body">
     {{if .Available}}{{template "assistant_new_forms.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "PostURL" .PostURL "CSRFToken" .CSRFToken "Prefix" .IDPrefix)}}{{end}}
     <div data-assistant-body>
@@ -41,6 +43,7 @@
       <div class="p-3 text-secondary small">No assistant yet.{{if not .Access.Guest}} The button above starts one.{{end}}</div>
       {{end}}
     </div>
+    {{if not .Access.Guest}}<dc-assistant-search class="d-block" search-url="/assistants/search"></dc-assistant-search>{{end}}
   </div>
   <div class="dc-ctx-resize" data-ctx-resize aria-hidden="true"></div>
 </dc-assistant-list>

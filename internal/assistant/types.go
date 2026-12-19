@@ -334,18 +334,22 @@ func (m Message) Speakable() bool {
 // one trigger a hit on every answer it ever pushed, which is not what tells
 // two of them apart; it is searched where it is written, on the trigger.
 func (m Message) carries(word string) bool {
+	for _, field := range m.searched() {
+		if strings.Contains(strings.ToLower(field), word) {
+			return true
+		}
+	}
+	return false
+}
+
+func (m Message) searched() []string {
 	fields := []string{m.Content}
 	for _, note := range []*Note{m.Note, m.Origin} {
 		if note != nil {
 			fields = append(fields, note.Headline)
 		}
 	}
-	for _, field := range fields {
-		if strings.Contains(strings.ToLower(field), word) {
-			return true
-		}
-	}
-	return false
+	return fields
 }
 
 // noteFromWake turns a report stored before notes existed into the note it

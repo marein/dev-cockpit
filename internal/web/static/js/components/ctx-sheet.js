@@ -9,11 +9,12 @@ import { narrow, swapBar, tagFilter } from "@dc/tags";
 
 const TITLES = { projects: "Projects", terminals: "Terminals", settings: "Settings", docs: "Docs", assistants: "Assistants", cockpit: "Cockpit", news: "Notifications" };
 const SORT_LABELS = { alpha: "Name", active: "Active first", recent: "Recently used" };
-// The sheet's filter row is the phone's only way to shorten a list, so it is
-// remembered, per area like the column's width and scroll. Under a key of its
-// own: the projects page filters its cards through a field of its own, the
-// column's index and the page's board are two lists on one screen, and one
-// writing the other's memory would move a filter nobody typed there.
+// A list's filter text is remembered per area, like the column's width and
+// scroll: on a phone the filter is the only way to shorten a list, and the
+// assistants' filter also searches on a desktop. Under a key of its own: the
+// projects page filters its cards through a field of its own, the column's
+// index and the page's board are two lists on one screen, and one writing the
+// other's memory would move a filter nobody typed there.
 
 class CtxSheet extends HTMLElement {
   connectedCallback() {
@@ -50,6 +51,8 @@ class CtxSheet extends HTMLElement {
     onServerEvent("projects", () => this.refreshIf("projects"), { signal });
     onServerEvent("terminals", () => this.refreshIf("projects"), { signal });
     onServerEvent("docker", () => this.refreshIf("projects"), { signal });
+    const column = document.querySelector(".dc-app > .dc-ctx");
+    if (column?.querySelector(".dc-ctx-filter:not(.d-lg-none) [data-ctx-filter]")) filterRows(column, column.parentElement.dataset.area, signal);
   }
 
   disconnectedCallback() {
@@ -209,45 +212,55 @@ class CtxSheet extends HTMLElement {
       column.dataset.ctxFilterWired = "1";
       this.filterAc?.abort();
       this.filterAc = new AbortController();
-      const shared = Boolean(index);
-      const key = areaKey("filter", this.area);
-      input.value = get(key, "");
-      const clear = column.querySelector("[data-ctx-filter-clear]");
-      const tags = shared ? tagFilter(column, areaKey("tags", this.area), () => apply(), this.filterAc.signal) : null;
-      this.tags = tags;
-      // A worktree carries no tags and stands with its main project, so a
-      // picked tag hides it and the count takes it as part of its main.
-      const mainOf = (row) => {
-        const of = row.dataset.indexWorktreeOf;
-        return of ? this.panel.querySelector(`[data-project-index] [data-index-project="${CSS.escape(of)}"]`) : null;
-      };
-      const apply = () => {
-        const query = input.value.trim();
-        const keys = tags ? tags.picked() : [];
-        set(key, input.value);
-        if (clear) clear.classList.toggle("d-none", query === "" && keys.length === 0);
-        const rows = Array.from(this.panel.querySelectorAll("[data-project-index] .list-group-item, .terminal-tabs-strip .terminal-tab, .terminal-tabs-strip .terminal-tab-member, [data-assistant-body] [data-assistant-instance]"));
-        const text = (row) => query === "" || matchesTokens(shared
-          ? `${row.dataset.indexProject || ""} ${row.dataset.indexWorktreeOf || ""} ${row.dataset.indexTags || ""}`
-          : (row.textContent || ""), query);
-        const { hits, counts, left, total } = narrow(rows, {
-          mainOf: shared ? mainOf : () => null,
-          matches: (row) => text(row) && (keys.length === 0 || !row.dataset.indexWorktreeOf),
-          keys,
-        });
-        for (const row of rows) row.classList.toggle("d-none", !hits.has(row));
-        tags?.show({ keys, counts, left, total, filtering: query !== "" || keys.length > 0 });
-        syncAnimations(this.panel);
-      };
-      input.addEventListener("input", apply);
-      clear?.addEventListener("click", () => { input.value = ""; tags?.clear(); apply(); input.focus(); });
-      input.addEventListener("keydown", (event) => { if (event.key === "Escape" && input.value) { event.stopPropagation(); input.value = ""; apply(); } });
-      const body = column.querySelector(".dc-ctx-body");
-      if (body) new MutationObserver(() => { if (input.value || tags) apply(); }).observe(body, { childList: true, subtree: true });
-      this.applyFilter = apply;
+      ({ apply: this.applyFilter, tags: this.tags } = filterRows(column, this.area, this.filterAc.signal));
     }
     if (this.applyFilter) this.applyFilter();
   }
+}
+
+// The sheet's column and a page's column that keeps its filter on a desktop
+// filter alike. Restoring the remembered text and emptying the field dispatch
+// an input event, so every listener of the field sees them as typing. Only an
+// input writes the memory: on a phone the page's column stays out of sight
+// with the text it loaded with, and redrawing its rows must not write that
+// text back.
+function filterRows(column, area, signal) {
+  const input = column.querySelector("[data-ctx-filter]");
+  const shared = Boolean(column.querySelector("[data-project-index]"));
+  const key = areaKey("filter", area);
+  const clear = column.querySelector("[data-ctx-filter-clear]");
+  const tags = shared ? tagFilter(column, areaKey("tags", area), () => apply(), signal) : null;
+  // A worktree carries no tags and stands with its main project, so a
+  // picked tag hides it and the count takes it as part of its main.
+  const mainOf = (row) => {
+    const of = row.dataset.indexWorktreeOf;
+    return of ? column.querySelector(`[data-project-index] [data-index-project="${CSS.escape(of)}"]`) : null;
+  };
+  const apply = () => {
+    const query = input.value.trim();
+    const keys = tags ? tags.picked() : [];
+    if (clear) clear.classList.toggle("d-none", query === "" && keys.length === 0);
+    const rows = Array.from(column.querySelectorAll("[data-project-index] .list-group-item, .terminal-tabs-strip .terminal-tab, .terminal-tabs-strip .terminal-tab-member, [data-assistant-body] [data-assistant-instance]"));
+    const text = (row) => query === "" || matchesTokens(shared
+      ? `${row.dataset.indexProject || ""} ${row.dataset.indexWorktreeOf || ""} ${row.dataset.indexTags || ""}`
+      : (row.textContent || ""), query);
+    const { hits, counts, left, total } = narrow(rows, {
+      mainOf: shared ? mainOf : () => null,
+      matches: (row) => text(row) && (keys.length === 0 || !row.dataset.indexWorktreeOf),
+      keys,
+    });
+    for (const row of rows) row.classList.toggle("d-none", !hits.has(row));
+    tags?.show({ keys, counts, left, total, filtering: query !== "" || keys.length > 0 });
+    syncAnimations(column);
+  };
+  const typed = (value) => { input.value = value; input.dispatchEvent(new Event("input")); };
+  input.addEventListener("input", () => { set(key, input.value); apply(); });
+  clear?.addEventListener("click", () => { tags?.clear(); typed(""); input.focus(); });
+  input.addEventListener("keydown", (event) => { if (event.key === "Escape" && input.value) { event.stopPropagation(); typed(""); } });
+  const body = column.querySelector(".dc-ctx-body");
+  if (body) new MutationObserver(() => { if (input.value || tags) apply(); }).observe(body, { childList: true, subtree: true });
+  typed(get(key, ""));
+  return { apply, tags };
 }
 
 customElements.define("dc-ctx-sheet", CtxSheet);

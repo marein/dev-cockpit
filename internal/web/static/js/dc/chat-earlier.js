@@ -1,6 +1,7 @@
 import { getText } from "@dc/http";
 import { notifyError } from "@dc/toast";
 import { resolveHostlessLinks } from "@dc/docker";
+import { flash } from "@dc/dom";
 
 // A reader moving within this many screens of the first or the last message
 // the thread holds brings the batch beyond it in: a fling covers a screen in
@@ -43,6 +44,7 @@ export class ChatEarlier {
     this.log = log;
     this.follow = follow;
     this.onEnded = ended;
+    this.signal = signal;
     this.loading = null;
     this.jumping = null;
     this.live = false;
@@ -127,6 +129,7 @@ export class ChatEarlier {
     this.follow.release();
     this.drawScreen(node);
     this.follow.place(() => node.scrollIntoView({ block: "start", behavior: "instant" }));
+    flash(node, this.signal);
     return true;
   }
 
