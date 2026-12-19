@@ -542,5 +542,5 @@ func (l coderLinker) linkedText(text string) string {
 // prompt line has.
 func fromView(from assistant.From) *render.ChatFromView {
 	source := assistant.SourceOf(from.Source)
-	return &render.ChatFromView{Label: source.Label, Place: from.Place, Author: from.Author, Line: from.Line(), Icon: source.Icon}
+	return &render.ChatFromView{Label: source.Label, Place: from.Place, Author: from.Author, Line: from.Line(), Icon: source.Icon, Voice: from.Voice}
 }

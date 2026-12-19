@@ -62,7 +62,7 @@
      first, the place beside the time shows only where the thread has room,
      and a tap, Enter or the pointer resting on it shows both whole
      (dc-message-from). */}}
-{{define "chat_from"}}<dc-message-from class="d-inline-flex align-items-baseline gap-1 min-w-0 fw-medium{{with .Class}} {{.}}{{end}}" role="button" tabindex="0" title="{{.From.Line}}" aria-label="{{.From.Line}}" data-assistant-from data-from-label="{{.From.Label}}" data-from-place="{{.From.Place}}" data-from-author="{{.From.Author}}"><i class="ti {{.From.Icon}} flex-shrink-0 align-self-center" aria-hidden="true"></i><span class="text-truncate">{{.From.Author}}</span></dc-message-from>{{end}}
+{{define "chat_from"}}<dc-message-from class="d-inline-flex align-items-baseline gap-1 min-w-0 fw-medium{{with .Class}} {{.}}{{end}}" role="button" tabindex="0" title="{{.From.Line}}" aria-label="{{.From.Line}}" data-assistant-from data-from-label="{{.From.Label}}" data-from-place="{{.From.Place}}" data-from-author="{{.From.Author}}"{{if .From.Voice}} data-from-voice{{end}}><i class="ti {{.From.Icon}} flex-shrink-0 align-self-center" aria-hidden="true"></i>{{if .From.Voice}}<i class="ti ti-microphone flex-shrink-0 align-self-center" aria-hidden="true"></i>{{end}}<span class="text-truncate">{{.From.Author}}</span></dc-message-from>{{end}}
 
 {{define "chat_model"}}{{if .Model}}<span class="text-secondary small text-truncate{{with .Class}} {{.}}{{end}}" title="{{.Name}}" data-assistant-model="{{.Model}}">{{.Name}}</span>{{end}}{{end}}
 

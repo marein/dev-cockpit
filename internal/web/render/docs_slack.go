@@ -6,29 +6,33 @@ func docsSlackTopic() DocsTopic {
 		Title:    "Slack",
 		Icon:     "ti-brand-slack",
 		Lead:     "Talk to the assistants from Slack, in a direct message, a channel or a group DM.",
-		Intro:    `Each developer makes a Slack app of their own under Settings &rarr; Assistants &rarr; Slack. The app reaches only this cockpit.`,
+		Intro:    `Each developer makes their own Slack app under Settings &rarr; Assistants &rarr; Slack. The app reaches only this cockpit.`,
 		LinkURL:  "/settings/assistant/slack",
 		LinkText: "Open settings",
 		Items: []DocsItem{
 			{
 				Title: "Setup",
-				Desc:  `The tab has four steps. The step to do stands open, a done step folds to one line, a tap on its chevron opens it. Each step names where in Slack the thing is. <em>Create the app in Slack</em> opens Slack with the manifest filled in. <em>Copy manifest</em> is for an app made by hand and for an update of one. The app is named after this host. It uses Socket Mode: the cockpit connects out and needs no public address and no open port.`,
+				Desc:  `The tab has five steps. The step to do stands open, a done step folds to one line, a tap on its chevron opens it. Each step names where in Slack the thing is. <em>Create the app in Slack</em> opens Slack with the manifest filled in. <em>Copy manifest</em> is for an app made by hand and for an update of one. The app is named after this host. It uses Socket Mode: the cockpit connects out and needs no public address and no open port.`,
 			},
 			{
 				Title: "Tokens",
-				Desc:  `The bot token starts with <code>xoxb-</code>, the app token with <code>xapp-</code> and needs the scope <code>connections:write</code>. <em>Connect</em> stores both and connects. The page never shows a token again. An empty field keeps the token that is set. A token Slack refuses is marked at its field, and the bot stops until the tokens are saved again. A lost connection comes back by itself, also after a restart. <em>Remove</em> asks first, disconnects at once and forgets both tokens. Without tokens nothing of Slack runs. The tokens are readable by your user only and stay out of a backup, so do the owner, the invited people and the threads.`,
+				Desc:  `The bot token starts with <code>xoxb-</code>, the app token with <code>xapp-</code> and needs the scope <code>connections:write</code>. <em>Connect</em> stores both and connects. The page never shows a token again. An empty field keeps the token that is set. A token Slack refuses is marked at its field, and the bot stops until the tokens are saved again. A lost connection comes back by itself, also after a restart. <em>Remove</em> asks first, disconnects at once and forgets both tokens. Without tokens nothing of Slack runs. The tokens are readable by your user only and stay out of a backup, so do the owner, the invited people, the coder and the threads.`,
 			},
 			{
 				Title: "Owner",
-				Desc:  `The owner is one member of the bot's workspace, picked from a search by name or handle. Bots, apps, Slackbot and deactivated users are not offered. The cockpit stores the Slack id only and reads names from Slack. The bot tells the new owner in a direct message. Until an owner is picked the bot answers nobody. <em>Change</em> asks first, tells the old owner and cuts loose the threads in their direct message with the bot. The invited people keep their rights. <em>Unbind</em> asks first, then the bot answers nobody until an owner is picked again. The owner counts only in the workspace they were picked in. The member list is read from Slack at most every ten minutes, so typing a search asks Slack nothing.`,
+				Desc:  `The owner is one member of the bot's workspace, picked from a search by name or handle. Bots, apps, Slackbot and deactivated users are not offered. The cockpit stores the Slack id only and reads names from Slack. The bot tells the new owner in a direct message. Until an owner is picked the bot answers nobody. <em>Change</em> asks first, tells the old owner and unties the threads in their direct message with the bot. The invited people keep their rights. <em>Unbind</em> asks first and unties the threads in the owner's direct message with the bot, then the bot answers nobody until an owner is picked again. The owner counts only in the workspace they were picked in. The member list is read from Slack at most every ten minutes, so typing a search asks Slack nothing.`,
 			},
 			{
 				Title: "People",
-				Desc:  `<em>Invite</em> gives a member the owner's rights in Slack: writing to the bot, mentioning it, clicking its buttons and deciding requests. The bot tells them in a direct message. Their messages reach the assistant with their name, as your words. <em>Remove</em> asks first and acts at once: their messages wait for an approval again, their clicks no longer count, the threads in their direct message with the bot are cut loose, and the bot tells them. <em>Unbind</em> removes them too. At most twenty people are invited.`,
+				Desc:  `<em>Invite</em> gives a member the owner's rights in Slack: writing to the bot, mentioning it, clicking its buttons and deciding requests. The bot tells them in a direct message. Their messages reach the assistant with their name, as your words. <em>Remove</em> asks first and acts at once: their messages wait for an approval again, their clicks no longer count, the threads in their direct message with the bot are untied, and the bot tells them. <em>Unbind</em> removes them too. At most twenty people are invited.`,
+			},
+			{
+				Title: "Coder",
+				Desc:  `<em>Coder</em> sets the coder a new assistant runs on, out of the coders <em>New</em> on the assistants page offers. <em>Ask every time</em> is the default: a message that starts a new assistant waits, the bot asks in its thread with a button per coder, and a click starts the assistant on that coder with the message as its first. A later message in that thread starts nothing, the bot asks to pick the coder first and send it again. A fixed coder asks nothing. While a fixed coder is not installed, the bot asks and the step says so. With one coder installed the bot never asks. The message waits through a restart, and a second click starts nothing. <em>Tie to Slack</em> keeps the assistant's coder.`,
 			},
 			{
 				Title: "Direct messages",
-				Desc:  `A direct message to the bot starts a new assistant, like <em>New</em> on the assistants page. The bot answers in a thread under it, and a reply there goes to the same assistant. An hourglass reaction marks the message while the turn runs. Everything the assistant posts lands in the thread: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>. Markdown arrives in Slack's format, tables as code blocks. A long answer is split between paragraphs. A message Slack refuses formatted is sent again as plain text. Nothing is sent twice, and what came during a restart follows after it.`,
+				Desc:  `A direct message to the bot starts a new assistant, on the coder the Coder step sets. The bot answers in a thread under it, and a reply there goes to the same assistant. An hourglass reaction marks the message while the turn runs. Everything the assistant posts lands in the thread: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Telegram as <em>Written in Telegram</em>. Markdown arrives in Slack's format, tables as code blocks. A long answer is split between paragraphs. A message Slack refuses formatted is sent again as plain text. Nothing is sent twice, and what came during a restart follows after it.`,
 			},
 			{
 				Title: "Who wrote it",
@@ -56,7 +60,7 @@ func docsSlackTopic() DocsTopic {
 			},
 			{
 				Title: "Requests of others",
-				Desc:  `A message or mention of anybody else, a colleague or a bot, starts nothing. The bot sends you and every invited person a direct message with the sender, the place, the text, a link to the thread for a channel or group DM, and <em>Approve</em> and <em>Decline</em>. A text too long for one message offers only <em>Decline</em>. <em>Approve</em> hands it to the thread's assistant as the approver's message, the sender's text stays material. <em>Decline</em> answers once in their thread. The first decision wins, and every request message shows who decided. A request waits through a restart. So a bot never starts a turn, and two cockpits in one thread cannot loop.`,
+				Desc:  `A message or mention of anybody else, a colleague or a bot, starts nothing. The bot sends you and every invited person a direct message with the sender, the place, the text, a link to the thread for a channel or group DM, and <em>Approve</em> and <em>Decline</em>. Where the request would start a new assistant and the bot asks for the coder, one button per coder, like <em>Approve with Claude</em>, stands in place of <em>Approve</em>. A text too long for one message offers only <em>Decline</em>. <em>Approve</em> hands it to the thread's assistant as the approver's message, the sender's text stays material. <em>Decline</em> answers once in their thread. The first decision wins, and every request message shows who decided. A request waits through a restart. So a bot never starts a turn, and two cockpits in one thread cannot loop.`,
 			},
 			{
 				Title: "Who decides",

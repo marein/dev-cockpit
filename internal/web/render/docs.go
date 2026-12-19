@@ -158,6 +158,7 @@ func DocsTopics() []DocsTopic {
 		},
 		docsAssistantsTopic(),
 		docsSlackTopic(),
+		docsTelegramTopic(),
 		{
 			Key:   "terminals",
 			Title: "Terminals",

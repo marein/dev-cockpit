@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fake Telegram</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 0; display: grid; grid-template-columns: 15rem 1fr; height: 100vh; }
+  aside { border-right: 1px solid #ccc; padding: .5rem; overflow: auto; }
+  main { display: grid; grid-template-rows: auto 1fr auto; min-height: 0; }
+  header, footer { padding: .5rem; border-bottom: 1px solid #ccc; }
+  footer { border-top: 1px solid #ccc; border-bottom: 0; display: grid; gap: .4rem; }
+  #log { overflow: auto; padding: .5rem; display: flex; flex-direction: column; gap: .4rem; background: #eef3f7; }
+  .msg { max-width: 80%; padding: .4rem .6rem; border-radius: .5rem; background: #fff; white-space: pre-wrap; }
+  .msg.mine { align-self: flex-end; background: #dcf8c6; }
+  .meta { color: #777; font-size: 12px; }
+  .topic { display: block; width: 100%; text-align: left; margin: .1rem 0; }
+  .topic.on { font-weight: bold; }
+  pre { background: #f3f3f3; padding: .3rem; overflow: auto; }
+  blockquote { border-left: 3px solid #4a90d9; margin: .2rem 0; padding-left: .4rem; }
+  .keys { display: grid; gap: .25rem; margin-top: .35rem; }
+  .keys div { display: flex; gap: .25rem; }
+  .keys button { flex: 1; min-width: 0; padding: .35rem; border: 0; border-radius: .4rem; background: #e2ecf5; color: #1f5f9a; font: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file { display: block; margin-top: .2rem; }
+  .file img { max-width: 12rem; max-height: 8rem; display: block; }
+  #toast { position: fixed; top: .5rem; left: 50%; transform: translateX(-50%); background: #333; color: #fff; padding: .4rem .8rem; border-radius: .4rem; display: none; }
+  @media (max-width: 600px) { body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; } aside { border-right: 0; border-bottom: 1px solid #ccc; max-height: 35vh; } }
+</style>
+</head>
+<body>
+<aside>
+  <label>As <select id="user"><option value="1001">Markus</option><option value="1002">Anna</option></select></label><br>
+  <label>Taps as <select id="clicker"><option value="">the chat's user</option><option value="1002">Anna</option><option value="1001">Markus</option></select></label>
+  <h4>Direct message with @cockpit_test_bot</h4>
+  <div id="topics"></div>
+  <button id="newTopic">New topic</button>
+  <h4>Telegram's bugs</h4>
+  <label><input type="checkbox" data-flag="firstNoThread"> First message in a bot topic without its topic</label><br>
+  <button id="drop">Next message without its topic</button><br>
+  <button id="lose">Sends to this topic: thread not found</button>
+  <h4>Other</h4>
+  <label><input type="checkbox" data-flag="refuseFormat"> Refuse formatting</label><br>
+  <label><input type="checkbox" data-flag="topicsOff"> Threaded Mode off</label><br>
+  <label><input type="checkbox" data-flag="refusePhotos"> Refuse photos</label><br>
+  <button id="limit">Next send answers 429</button>
+</aside>
+<main>
+  <header><b id="where">Main chat</b> <span class="meta" id="typing"></span></header>
+  <div id="log"></div>
+  <footer>
+    <div style="display:flex;gap:.4rem"><textarea id="text" rows="2" style="flex:1" placeholder="Message, or the caption of the files"></textarea><button id="send">Send</button></div>
+    <div style="display:flex;gap:.4rem;align-items:center;flex-wrap:wrap"><label>Files <input id="files" type="file" multiple></label><label>Voice message <input id="voice" type="file" accept="audio/*"></label></div>
+    <div style="display:flex;gap:.4rem"><input id="link" style="flex:1" placeholder="https://t.me/cockpit_test_bot?start=…"><button id="start">Start</button></div>
+  </footer>
+</main>
+<div id="toast"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+let thread = 0;
+let snap = { messages: [], topics: [], actions: [], state: {} };
+const post = (what, body) => fetch(`/control/${what}`, { method: "POST", body: JSON.stringify(body) }).then((r) => r.json());
+const user = () => Number($("user").value);
+
+// show puts the HTML the bot sent on the page with the tags Telegram knows
+// alone, and a link only where it opens over http(s).
+function show(html) {
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+  const keep = new Set(["B", "STRONG", "I", "EM", "U", "S", "CODE", "PRE", "BLOCKQUOTE", "A"]);
+  const walk = (node) => {
+    const out = document.createDocumentFragment();
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) out.append(c.textContent);
+      else if (c.nodeType === 1 && keep.has(c.tagName)) {
+        const el = document.createElement(c.tagName);
+        if (c.tagName === "A" && /^https?:/.test(c.getAttribute("href") || "")) { el.href = c.getAttribute("href"); el.target = "_blank"; el.rel = "noopener"; }
+        el.append(walk(c));
+        out.append(el);
+      } else if (c.nodeType === 1) out.append(walk(c));
+    }
+    return out;
+  };
+  return walk(doc.body.firstChild);
+}
+
+function render() {
+  const me = user();
+  const mine = snap.topics.filter((t) => t.chat === me && !t.deleted);
+  $("topics").replaceChildren(...[{ id: 0, name: "Main chat" }, ...mine].map((t) => {
+    const b = document.createElement("button");
+    b.className = "topic" + (t.id === thread ? " on" : "");
+    b.textContent = t.name + (snap.state.lostThreads.includes(t.id) ? " (lost)" : "");
+    b.onclick = () => { thread = t.id; render(); };
+    return b;
+  }));
+  $("where").textContent = thread ? (mine.find((t) => t.id === thread) || {}).name || "Topic" : "Main chat";
+  const shown = snap.messages.filter((m) => m.chat === me && (m.dropped ? 0 : m.thread) === thread);
+  const stick = $("log").scrollTop + $("log").clientHeight >= $("log").scrollHeight - 4;
+  $("log").replaceChildren(...shown.map((m) => {
+    const div = document.createElement("div");
+    div.className = "msg" + (m.from === "bot" ? "" : " mine");
+    div.id = `m${m.id}`;
+    const body = document.createElement("div");
+    body.append(m.html ? show(m.html) : m.text || "");
+    for (const f of m.files || []) {
+      const a = document.createElement("a");
+      a.className = "file";
+      a.target = "_blank";
+      a.href = f.upload !== undefined ? `/control/upload/${f.upload}/${f.index}` : `/control/file/${f.id}`;
+      if (f.kind === "photo" && f.upload !== undefined) {
+        const img = document.createElement("img");
+        img.src = a.href;
+        img.alt = f.name;
+        a.append(img);
+      }
+      a.append(`${f.kind === "voice" ? "🎤 voice message" : "📎 " + (f.name || f.kind)} (${f.size} bytes)`);
+      body.append(a);
+    }
+    if (m.keys && m.keys.length) {
+      const keys = document.createElement("div");
+      keys.className = "keys";
+      for (const row of m.keys) {
+        const line = document.createElement("div");
+        for (const k of row) {
+          const b = document.createElement("button");
+          b.textContent = k.text;
+          b.title = k.data;
+          b.onclick = () => tap(m, k.data);
+          line.append(b);
+        }
+        keys.append(line);
+      }
+      body.append(keys);
+    }
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = `#${m.id} ${m.from === "bot" ? "bot" : "you"}${m.edited ? " · edited" : ""}${m.reactions.length ? " · " + m.reactions.join("") : ""}${m.dropped ? " · came without its topic" : ""}`;
+    div.append(body, meta);
+    return div;
+  }));
+  if (stick) $("log").scrollTop = $("log").scrollHeight;
+  const typing = snap.actions.some((a) => a.chat === me && a.thread === thread && Date.now() - a.at < 5000);
+  $("typing").textContent = typing ? "bot is typing…" : "";
+  for (const box of document.querySelectorAll("[data-flag]")) box.checked = !!snap.state[box.dataset.flag];
+}
+
+async function refresh() {
+  snap = await fetch("/control/state").then((r) => r.json());
+  render();
+}
+
+// tap clicks a button as the chosen user and shows how the bot answered
+// the click, the way Telegram shows a short note over the chat.
+async function tap(m, data) {
+  const clicker = Number($("clicker").value) || m.chat;
+  const { id } = await post("click", { user: clicker, chat: m.chat, message: m.id, data });
+  for (let i = 0; i < 20; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    const c = (await fetch("/control/state").then((r) => r.json())).clicks.find((x) => x.id === id);
+    if (c && c.answered) {
+      if (c.text) toast(c.text);
+      break;
+    }
+  }
+  refresh();
+}
+
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").style.display = "block";
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { $("toast").style.display = "none"; }, 2500);
+}
+
+const base64 = (file) => new Promise((resolve) => {
+  const r = new FileReader();
+  r.onload = () => resolve(String(r.result).split(",")[1] || "");
+  r.readAsDataURL(file);
+});
+
+$("send").onclick = async () => {
+  const text = $("text").value;
+  const picked = [...$("files").files];
+  if (!text.trim() && !picked.length) return;
+  const files = [];
+  for (const f of picked) files.push({ kind: f.type.startsWith("image/") ? "photo" : "document", name: f.name, base64: await base64(f) });
+  await post("message", { user: user(), text, thread, files });
+  $("text").value = "";
+  $("files").value = "";
+  refresh();
+};
+$("voice").onchange = async () => {
+  const f = $("voice").files[0];
+  if (!f) return;
+  await post("message", { user: user(), text: $("text").value, thread, files: [{ kind: "voice", base64: await base64(f) }] });
+  $("voice").value = "";
+  $("text").value = "";
+  refresh();
+};
+$("text").onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("send").click(); };
+$("start").onclick = async () => { await post("start", { user: user(), link: $("link").value }); $("link").value = ""; thread = 0; refresh(); };
+$("newTopic").onclick = async () => { const name = prompt("Topic name"); if (name) { const t = await post("topic", { user: user(), name }); thread = t.thread; refresh(); } };
+$("drop").onclick = () => post("state", { dropThread: (snap.state.dropThread || 0) + 1 }).then(refresh);
+$("lose").onclick = () => thread && post("state", { lostThreads: [...snap.state.lostThreads, thread] }).then(refresh);
+$("limit").onclick = () => post("state", { limit: (snap.state.limit || 0) + 1 }).then(refresh);
+for (const box of document.querySelectorAll("[data-flag]")) box.onchange = () => post("state", { [box.dataset.flag]: box.checked }).then(refresh);
+$("user").onchange = () => { thread = 0; render(); };
+refresh();
+setInterval(refresh, 700);
+</script>
+</body>
+</html>

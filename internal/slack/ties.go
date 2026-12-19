@@ -4,116 +4,90 @@ import (
 	"errors"
 	"log"
 	"net/url"
-	"slices"
 	"strings"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
 // The words a refused tie or untie answers with.
 var (
-	errNoLink      = errors.New("Paste the link of a Slack message or thread.")
-	errOtherTeam   = errors.New("That link is from another Slack workspace.")
-	errNotMember   = errors.New("The bot is not a member of that conversation.")
-	errNoScope     = errors.New("The bot lacks the scope to read that conversation. Update the app with the current manifest.")
-	errNoMessage   = errors.New("That message does not exist.")
-	errArchived    = errors.New("That conversation is archived.")
-	errTiedAlready = errors.New("This assistant is already tied to a Slack thread.")
-	errNotTied     = errors.New("This assistant is not tied to a Slack thread.")
+	errNoLink    = errors.New("Paste the link of a Slack message or thread.")
+	errOtherTeam = errors.New("That link is from another Slack workspace.")
+	errNotMember = errors.New("The bot is not a member of that conversation.")
+	errNoScope   = errors.New("The bot lacks the scope to read that conversation. Update the app with the current manifest.")
+	errNoMessage = errors.New("That message does not exist.")
+	errArchived  = errors.New("That conversation is archived.")
 )
 
-// ErrTaken is a Slack thread another assistant answers in, Leaves names it
-// and Name is what the page calls it.
-type ErrTaken struct{ Leaves, Name string }
-
-func (e *ErrTaken) Error() string { return "That thread is tied to the assistant " + e.Name + "." }
-
-// Tying says whether the bot ties an assistant to a Slack thread now. set is
-// false where Slack is not set up at all, why is the reason it cannot, empty
-// where it can.
+// Tying says whether Slack is set up and why it ties no thread now, empty
+// where it does.
 func (s *Service) Tying() (set bool, why string) {
 	if s == nil {
 		return false, ""
 	}
 	st := s.Status()
-	switch {
-	case !st.Set:
+	if !st.Set {
 		return false, ""
-	case st.State != StateConnected:
-		return true, "Slack is not connected"
-	case st.Owner == "":
-		return true, "Slack has no owner"
 	}
-	return true, ""
+	return true, s.core.Why(st.State == StateConnected, st.Owner)
 }
 
-// ready is the session that ties and the owner it ties for, a refusal in the
-// words Tying has while it cannot.
-func (s *Service) ready() (*session, owner, error) {
+// ready is the session that ties assistant and the owner it ties for.
+func (s *Service) ready(assistant string) (*session, chatbot.Owner, error) {
 	if _, why := s.Tying(); why != "" {
-		return nil, owner{}, errors.New(why + ".")
+		return nil, chatbot.Owner{}, errors.New(why + ".")
 	}
-	r := s.run.Load()
-	o := s.readOwner()
-	if r == nil || !o.in(r.team()) {
-		return nil, owner{}, errors.New("Slack is not connected.")
+	r, o := s.run.Load(), s.core.Owner()
+	switch {
+	case r == nil || !o.In(r.Team()):
+		return nil, o, errors.New("Slack is not connected.")
+	case s.core.Tied(assistant):
+		return nil, o, errors.New("This assistant is already tied to a Slack thread.")
 	}
 	return r, o, nil
 }
 
-// TieDirect ties an assistant to a new thread in the owner's direct message
-// with the bot. The thread opens with a message naming the assistant with a
-// link to its page, and from then on everything the assistant posts lands
-// there. Nothing it wrote before follows. It answers the thread's link.
+// TieDirect ties an assistant to a new thread in the owner's direct message,
+// opened by a message that links the assistant's page.
 func (s *Service) TieDirect(assistant, page string) (string, error) {
 	s.tying.Lock()
 	defer s.tying.Unlock()
-	r, o, err := s.ready()
+	r, o, err := s.ready(assistant)
 	if err != nil {
 		return "", err
 	}
-	if s.tiedAt(assistant) >= 0 {
-		return "", errTiedAlready
-	}
-	var open struct {
-		Channel struct {
-			ID string `json:"id"`
-		} `json:"channel"`
-	}
-	if err := r.api.call(r.ctx, "conversations.open", r.tokens.Bot, url.Values{"users": {o.User}}, &open); err != nil || !slackID(open.Channel.ID) {
+	dm, err := r.OpenDM(o.User)
+	if err != nil {
 		log.Printf("slack: the direct message with the owner could not be opened: %v", err)
 		return "", errors.New("Slack did not open a direct message with the owner.")
 	}
 	words := "This thread is tied to the assistant " + markdown.MrkdwnLink(page, markdown.MrkdwnEscape(s.apps.Title(assistant))) +
 		". A reply here goes to it, and it posts here."
-	ts, err := r.post(open.Channel.ID, "", piece{text: words})
+	ts, err := r.Post(chatbot.Tie{Channel: dm}, chatbot.Piece{Text: words})
 	if err != nil {
 		log.Printf("slack: the first message of a thread could not be posted: %v", err)
 		return "", errors.New("The first message could not be posted. " + err.Error())
 	}
 	me := r.identity()
-	t := tie{Team: me.Team, Channel: open.Channel.ID, Thread: ts, Assistant: assistant, Link: threadLink(me.URL, open.Channel.ID, ts), Seen: ts, With: o.User}
-	if err := s.tie(t, ""); err != nil {
+	t := chatbot.Tie{Team: me.Team, Channel: dm, Thread: ts, Assistant: assistant, Link: threadLink(me.URL, dm, ts), Seen: ts, With: o.User}
+	if err := s.core.Tie(t, ""); err != nil {
 		return "", err
 	}
+	s.Kick()
 	log.Printf("slack: the assistant %s is tied to a new thread in the owner's direct message", assistant)
 	return t.Link, nil
 }
 
 // TieLink ties an assistant to the Slack thread of the message a link names,
-// in a direct message, a channel or a group DM the bot is a member of. A
-// thread that goes to another assistant moves only where leaves names that
-// one, which is untied, ErrTaken asks first. The thread before the tie is
-// what the assistant reads with the first message from there.
+// in a conversation the bot is a member of. A thread that goes to another
+// assistant moves only where leaves names that one, ErrTaken asks first.
 func (s *Service) TieLink(assistant, link, leaves string) (string, error) {
 	s.tying.Lock()
 	defer s.tying.Unlock()
-	r, _, err := s.ready()
+	r, _, err := s.ready(assistant)
 	if err != nil {
 		return "", err
-	}
-	if s.tiedAt(assistant) >= 0 {
-		return "", errTiedAlready
 	}
 	me := r.identity()
 	at, err := parseLink(link, me)
@@ -128,139 +102,41 @@ func (s *Service) TieLink(assistant, link, leaves string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	t := tie{Team: me.Team, Channel: at.Channel, Thread: root, Assistant: assistant, Link: threadLink(me.URL, at.Channel, root), With: with}
-	s.mu.Lock()
-	list, err := s.readTies()
-	s.mu.Unlock()
+	t := chatbot.Tie{Team: me.Team, Channel: at.Channel, Thread: root, Assistant: assistant, Link: threadLink(me.URL, at.Channel, root), With: with}
+	moved, err := s.core.Free(t, leaves)
 	if err != nil {
-		log.Printf("slack: the threads could not be read: %v", err)
-		return "", errors.New("The Slack threads could not be read.")
+		return "", err
 	}
-	moved := ""
-	if i := slices.IndexFunc(list, func(x tie) bool { return x.key() == t.key() }); i >= 0 && s.alive(list[i]) {
-		if list[i].Assistant != leaves {
-			return "", &ErrTaken{Leaves: list[i].Assistant, Name: s.apps.Title(list[i].Assistant)}
-		}
-		moved = ", no longer to *" + markdown.MrkdwnEscape(s.apps.Title(leaves)) + "*"
+	words := "This thread is now tied to the assistant *" + markdown.MrkdwnEscape(s.apps.Title(assistant)) + "*"
+	if moved {
+		words += ", no longer to *" + markdown.MrkdwnEscape(s.apps.Title(leaves)) + "*"
 	}
-	words := "This thread is now tied to the assistant *" + markdown.MrkdwnEscape(s.apps.Title(assistant)) + "*" + moved + "."
-	if t.Tied, err = r.post(t.Channel, t.Thread, piece{text: words}); err != nil {
+	if t.Tied, err = r.Post(t, chatbot.Piece{Text: words + "."}); err != nil {
 		log.Printf("slack: the first message of a tied thread could not be posted: %v", err)
 		return "", errors.New("The thread could not be tied. " + err.Error())
 	}
-	if err := s.tie(t, leaves); err != nil {
+	if err := s.core.Tie(t, leaves); err != nil {
 		return "", err
 	}
+	s.Kick()
 	log.Printf("slack: the assistant %s is tied to a Slack thread of a link", assistant)
 	return t.Link, nil
 }
 
-// Untie lets an assistant's Slack thread go: the thread hears one last note,
-// its questions and approvals there show they closed, and a later message
-// there starts a new assistant, as after a delete.
+// Untie lets an assistant's Slack thread go, with one last note there.
 func (s *Service) Untie(assistant string) error {
 	s.tying.Lock()
 	defer s.tying.Unlock()
 	words := "This thread is no longer tied to the assistant *" + markdown.MrkdwnEscape(s.apps.Title(assistant)) +
 		"*. A new message to the bot here starts a new assistant."
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	list, err := s.readTies()
-	if err != nil {
-		log.Printf("slack: the threads could not be read: %v", err)
-		return errors.New("The Slack thread could not be untied.")
-	}
-	var gone []tie
-	list = slices.DeleteFunc(list, func(t tie) bool {
-		if t.Assistant != assistant || t.Cut {
-			return false
-		}
-		t.Note = words
-		gone = append(gone, t)
-		return true
-	})
-	if len(gone) == 0 {
-		return errNotTied
-	}
-	if err := s.letGo(list, gone); err != nil {
-		return errors.New("The Slack thread could not be untied.")
-	}
-	log.Printf("slack: the assistant %s is untied from its Slack thread", assistant)
-	s.Kick()
-	return nil
-}
-
-// tie stores t, in place of the tie of its thread where that went to the
-// assistant leaves, which is let go. Nothing the assistant wrote before
-// the tie reaches the thread: what follows the last message that is whole
-// does.
-func (s *Service) tie(t tie, leaves string) error {
-	if thread, ok := s.apps.Read(t.Assistant); ok {
-		for _, m := range thread.Messages {
-			if !m.Settled {
-				break
-			}
-			t.Sent, t.SentAt = m.ID, m.At
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	list, err := s.readTies()
-	if err != nil {
-		log.Printf("slack: the threads could not be read: %v", err)
-		return errors.New("The Slack threads could not be read.")
-	}
-	var gone []tie
-	if i := slices.IndexFunc(list, func(x tie) bool { return x.key() == t.key() }); i >= 0 {
-		if s.alive(list[i]) && list[i].Assistant != leaves {
-			return &ErrTaken{Leaves: list[i].Assistant, Name: s.apps.Title(list[i].Assistant)}
-		}
-		gone = append(gone, list[i])
-		list = slices.Delete(list, i, i+1)
-	}
-	if err := s.letGo(append(list, t), gone); err != nil {
-		return errors.New("The Slack thread could not be tied.")
-	}
-	s.Kick()
-	return nil
-}
-
-// letGo writes the threads list and hands the ties gone to the forwarder,
-// which closes what they show. The caller holds mu.
-func (s *Service) letGo(list, gone []tie) error {
-	if len(gone) > 0 {
-		untied, err := s.readUntied()
-		if err == nil {
-			err = s.writeUntied(append(untied, gone...))
-		}
-		if err != nil {
-			log.Printf("slack: the untied threads could not be stored: %v", err)
-			return err
-		}
-	}
-	if err := s.writeTies(list); err != nil {
-		log.Printf("slack: the threads could not be stored: %v", err)
+	if err := s.core.Untie(assistant, words); err != nil {
 		return err
 	}
+	s.Kick()
 	return nil
 }
 
-// tiedAt is the place of an assistant's live tie, -1 for none.
-func (s *Service) tiedAt(assistant string) int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	list, _ := s.readTies()
-	return slices.IndexFunc(list, func(t tie) bool { return t.Assistant == assistant && !t.Cut })
-}
-
-// alive says a tie still goes to an assistant that lives.
-func (s *Service) alive(t tie) bool {
-	_, ok := s.apps.Stamps()[t.Assistant]
-	return ok && !t.Cut
-}
-
-// spot is where a link of Slack points: a conversation, a message in it and
-// the thread that message stands in, where the link names one.
+// spot is where a link of Slack points.
 type spot struct{ Channel, TS, Thread string }
 
 // parseLink reads a link Slack's Copy link hands out, of a message or a

@@ -82,10 +82,20 @@ func TestASourceIsNamedAndMarkedByItsIDInOnePlace(t *testing.T) {
 	if got := SourceOf(from.Source); got.Label != "Slack" || got.Icon != "ti-brand-slack" || from.Line() != "From Slack, #general, by Anna" {
 		t.Fatalf("slack reads %+v, %q", got, from.Line())
 	}
-	if got := SourceOf("telegram"); got.Label != "telegram" || got.Icon != "ti-message" {
+	if got := SourceOf(FromTelegram); got.Label != "Telegram" || got.Icon != "ti-brand-telegram" {
+		t.Fatalf("telegram reads %+v", got)
+	}
+	if got := SourceOf("matrix"); got.Label != "matrix" || got.Icon != "ti-message" {
 		t.Fatalf("an unknown source reads %+v", got)
 	}
 	if prompt := withFrom(&from, "hi"); prompt != "From Slack, #general, by \"Anna\", who speaks as the user.\n\nhi" {
 		t.Fatalf("the line the assistant reads is %q", prompt)
+	}
+	spoken := fitFrom(&From{Source: FromTelegram, Place: "a direct message", Author: "Markus", Voice: true})
+	if prompt := withFrom(spoken, "hi"); prompt != "From Telegram, a direct message, by \"Markus\", who speaks as the user. The message is the transcript of their voice message, a word may be misheard.\n\nhi" {
+		t.Fatalf("the line of a voice message is %q", prompt)
+	}
+	if line := spoken.Line(); line != "From Telegram, a direct message, by Markus, transcribed from a voice message" {
+		t.Fatalf("the head of a voice message reads %q", line)
 	}
 }

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/marein/dev-cockpit/internal/chatbot"
 )
 
 func TestAnOwnersMentionAtTheTopOfAGroupDMBringsWhatWasSaidThereOnce(t *testing.T) {
@@ -165,7 +167,7 @@ func TestATokenWithoutTheGroupDMScopesKeepsDirectMessagesAndChannels(t *testing.
 
 	mention(t, ws, testOwner, "<@U0BOT> in the channel", "1700000000.000500", "")
 	eventually(t, "the channel's turn", func() bool { return promptCount(apps) == 1 })
-	if got := lastPrompt(apps).From; got != (From{Place: "a channel", Name: "Markus"}) {
+	if got := lastPrompt(apps).From; got != (chatbot.From{Place: "a channel", Name: "Markus"}) {
 		t.Fatalf("a token without channels:read names the channel %+v", got)
 	}
 	dm(t, ws, testOwner, "in a direct message", "1700000000.000600", "", nil)

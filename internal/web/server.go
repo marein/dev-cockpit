@@ -44,6 +44,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/slack"
 	"github.com/marein/dev-cockpit/internal/sshagent"
+	"github.com/marein/dev-cockpit/internal/telegram"
 	"github.com/marein/dev-cockpit/internal/update"
 	"github.com/marein/dev-cockpit/internal/voice"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -188,8 +189,10 @@ type Server struct {
 	// browserExtensionTokens open the routes under /api/, never a session.
 	browserExtensionTokens  *browserextension.Store
 	browserExtensionControl *browserextension.Control
-	// slack is the Slack bot the owner talks to the assistants through.
-	slack *slack.Service
+	// slack and telegram are the chat bots the owner talks to the assistants
+	// through.
+	slack    *slack.Service
+	telegram *telegram.Service
 	// forge answers which forge a project's origin lives on, and
 	// forgeHeads where the branches its poller keeps were last pushed.
 	forge      *forge.Service
@@ -462,9 +465,7 @@ func (s *Server) SetAskpass(broker *askpass.Broker, script string) {
 	broker.OnChange = func() {
 		s.publishGitPrompt()
 		s.reconcileGitPromptNews(broker)
-		if s.slack != nil {
-			s.slack.Kick()
-		}
+		s.kickBots()
 	}
 }
 

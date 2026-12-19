@@ -34,13 +34,14 @@ async function postTo(page, url, fields) {
 async function openTab(page) {
   await page.goto(TAB, { waitUntil: "domcontentloaded" });
   await L.dismissUpdate(page);
-  await page.waitForSelector("dc-slack-status [data-slack-status]", { timeout: 15000 });
+  await page.waitForSelector("dc-bot-steps [data-slack-status]", { timeout: 15000 });
 }
 
-// status reads the tab: the connection, each step's state, the steps that
-// stand open (seen, not a class), the summaries, the badges and whether they
-// stand in one column, the line over the tokens, what each token field says,
-// the owner and the owner's picker.
+// status reads the tab: the connection, the state of each step of the setup,
+// the steps that stand open (seen, not a class), the summaries, the badges
+// and whether they stand in one column, the line over the tokens, what each
+// token field says, the owner and the owner's picker. The Coder row is a
+// setting another run may have changed, so steps leaves it out.
 const status = (page) => page.evaluate(() => {
   const q = (s) => document.querySelector(s);
   const text = (s) => q(s)?.textContent.trim() || "";
@@ -51,7 +52,7 @@ const status = (page) => page.evaluate(() => {
   const open = [];
   for (const step of document.querySelectorAll("[data-slack-step]")) {
     const key = step.dataset.slackStep;
-    steps[key] = step.dataset.slackState;
+    if (key !== "coder") steps[key] = step.dataset.slackState;
     summary[key] = step.querySelector('[data-slack-live="summary"]')?.textContent.trim() || "";
     const badge = step.querySelector("[data-slack-badge]");
     badges[key] = badge?.textContent.trim() || "";
@@ -113,11 +114,20 @@ async function pickIn(page, which, query, user) {
   await page.click(`${form} [data-slack-pick-button]`);
 }
 
+// fixCoder sets the coder new assistants of the bot whose tab is tab run
+// on, empty to ask every time, the way the tab's Coder row saves it.
+async function fixCoder(page, tab, coder) {
+  const res = await postTo(page, tab, { form: "coder", coder });
+  if (res.status !== 200) throw new Error(`the coder ${coder} answered ${res.status}`);
+}
+
 // connectAndBind saves the tokens, waits for the connection and picks the
-// fake's owner Markus, unless the bot has an owner.
+// fake's owner Markus, unless the bot has an owner. New assistants run on
+// claude, so a message starts one without a question.
 async function connectAndBind(page, fake, bot, app) {
   await saveTokens(page, bot, app);
   await until("connected", async () => (await status(page)).state === "connected", 20000);
+  await fixCoder(page, TAB, "claude");
   if ((await status(page)).owner === "Markus") return;
   await postTo(page, TAB, { form: "owner", user: "U0OWNER" });
   await until("bound", async () => (await status(page)).owner === "Markus");
@@ -139,4 +149,4 @@ function logSince(path) {
   return () => fs.readFileSync(path).subarray(from).toString("utf8");
 }
 
-module.exports = { logSince, TAB, until, postTo, openTab, status, manifest, unfold, saveTokens, pickIn, connectAndBind, assistants, transcript, newAssistant };
+module.exports = { logSince, TAB, until, postTo, openTab, status, manifest, unfold, saveTokens, pickIn, fixCoder, connectAndBind, assistants, transcript, newAssistant };

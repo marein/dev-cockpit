@@ -139,6 +139,12 @@ func mrkdwnList(list *ast.List, source []byte, mention func(string) (string, boo
 // mrkdwnTable lines the cells up in a code block: Slack draws no table, a
 // monospaced grid is the one way its columns stay readable.
 func mrkdwnTable(table *east.Table, source []byte) string {
+	return mrkdwnFence(tableGrid(table, source))
+}
+
+// tableGrid is a table's cells lined up in monospaced columns, a rule under
+// its head, for a chat that draws no table.
+func tableGrid(table *east.Table, source []byte) string {
 	var rows [][]string
 	var widths []int
 	for row := table.FirstChild(); row != nil; row = row.NextSibling() {
@@ -175,7 +181,7 @@ func mrkdwnTable(table *east.Table, source []byte) string {
 			b.WriteByte('\n')
 		}
 	}
-	return mrkdwnFence(b.String())
+	return b.String()
 }
 
 // plainInline is the words of an inline run without markup, for a table

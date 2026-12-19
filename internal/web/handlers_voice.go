@@ -74,6 +74,21 @@ func (s *Server) voiceSTTOff() bool {
 	return resolveLSPMode(s.settings.Get(voiceSTTKey), voice.Whisper().Server, s.voiceDockerOK())
 }
 
+// voiceDockerWait bounds the wait for the docker cache's first reading, which
+// takes at most a ping and a container list.
+const voiceDockerWait = 20 * time.Second
+
+// voiceSTTOffKnown is voiceSTTOff for a caller that may wait. On Automatic it
+// first lets the docker cache take its first reading: a voice message that
+// waited through a restart comes in before it, and an unknown daemon reads as
+// absent.
+func (s *Server) voiceSTTOffKnown() bool {
+	if s.voice != nil && s.settings != nil && voiceChoice(s.settings.Get(voiceSTTKey), voice.Whisper()) == "auto" {
+		s.docker.AwaitReload(0, voiceDockerWait)
+	}
+	return s.voiceSTTOff()
+}
+
 func (s *Server) voiceTTSOff() bool {
 	if s.voice == nil || s.settings == nil {
 		return true

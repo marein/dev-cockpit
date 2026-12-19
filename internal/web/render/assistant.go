@@ -224,9 +224,10 @@ type AssistantData struct {
 	// TabURL is where the surface pulls itself again when it stands as an
 	// editor tab, empty on its own page, which pulls its own address.
 	TabURL string
-	// SlackURL opens the Slack thread this assistant answers in, empty for
-	// one that answers in none.
-	SlackURL string
+	// SlackURL opens the Slack thread this assistant answers in, TelegramURL
+	// its Telegram topic, each empty for one that answers in none.
+	SlackURL    string
+	TelegramURL string
 }
 
 // AssistantCompact is the compact action: Ready once a turn ran, before that
@@ -290,6 +291,12 @@ type AssistantCard struct {
 	SlackURL string
 	SlackTie bool
 	SlackWhy string
+	// TelegramURL opens the Telegram topic it answers in, empty for one that
+	// answers in none. TelegramTie and TelegramWhy are SlackTie and SlackWhy
+	// for Telegram.
+	TelegramURL string
+	TelegramTie bool
+	TelegramWhy string
 }
 
 // AssistantCtxData is the list column of the assistant page, and what

@@ -10,7 +10,7 @@ import (
 // opens the row it belongs to, the owner's row opens once Slack is
 // connected, and with everything done only People stands open.
 func TestTheSlackStepsFollowWhatIsSetUp(t *testing.T) {
-	owner := &SlackPerson{User: "U0OWNER", Name: "Markus"}
+	owner := &BotPerson{User: "U0OWNER", Name: "Markus"}
 	cases := []struct {
 		name string
 		data SettingsAssistantSlackData
@@ -23,14 +23,14 @@ func TestTheSlackStepsFollowWhatIsSetUp(t *testing.T) {
 		{"socket mode off", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "stopped", At: "settings"}}, "app failed open, tokens done, owner later, people later"},
 		{"unreachable", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "waiting"}}, "app done, tokens retry open, owner later, people later"},
 		{"owner to pick", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected"}}, "app done, tokens done, owner todo open, people later"},
-		{"done", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected", Owner: owner, Invited: []SlackPerson{{Name: "Anna"}, {Name: "Ben"}}}}, "app done, tokens done, owner done, people done open"},
+		{"done", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected", Owner: owner, Invited: []BotPerson{{Name: "Anna"}, {Name: "Ben"}}}}, "app done, tokens done, owner done, people done open"},
 		{"update", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected", Lacks: "mpim:history", Owner: owner}}, "app update open, tokens done, owner done, people optional open"},
 		{"refused pick", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "waiting"}, OwnerError: "Slack is not connected."}, "app done, tokens retry open, owner todo open, people later"},
 		{"refused token", SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected", Owner: owner}, AppError: "Paste the app token, it starts with xapp-."}, "app done, tokens done open, owner done, people optional open"},
 	}
 	for _, c := range cases {
 		c.data.SetSlackSteps()
-		row := func(name string, s SlackStep) string {
+		row := func(name string, s BotStep) string {
 			if s.Open {
 				return fmt.Sprintf("%s %s open", name, s.State)
 			}
@@ -42,7 +42,7 @@ func TestTheSlackStepsFollowWhatIsSetUp(t *testing.T) {
 			t.Errorf("%s: %s, want %s", c.name, got, c.want)
 		}
 	}
-	d := SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected", Bot: "eax-cockpit", Team: "Acme", Owner: owner, Invited: []SlackPerson{{Name: "Anna"}, {Name: "Ben"}}}}
+	d := SettingsAssistantSlackData{Slack: SlackStatus{Set: true, State: "connected", Bot: "eax-cockpit", Team: "Acme", Owner: owner, Invited: []BotPerson{{Name: "Anna"}, {Name: "Ben"}}}}
 	d.SetSlackSteps()
 	if d.Steps.App.Summary != "eax-cockpit in Acme" || d.Steps.Owner.Summary != "Markus" || d.Steps.People.Badge != "2 invited" || d.Steps.People.Summary != "Anna, Ben" {
 		t.Fatalf("summaries %+v", d.Steps)

@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,7 +16,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"golang.org/x/net/websocket"
+)
+
+const (
+	approvalApprove = string(chatbot.ActApprove)
+	approvalDecline = string(chatbot.ActDecline)
+	requestApprove  = string(chatbot.ActGrant)
+	requestDecline  = string(chatbot.ActRefuse)
 )
 
 const (
@@ -397,31 +406,43 @@ func (f *fakeSlack) snapshot() ([]posted, map[string]bool) {
 // assistant counts as its start.
 type fakeApps struct {
 	mu      sync.Mutex
-	threads map[string]*Thread
+	threads map[string]*chatbot.Thread
 	stamps  map[string]int
 	starts  []string
 	sends   []string
-	prompts []Prompt
+	prompts []chatbot.Prompt
 	files   map[string]string
 	dir     string
 	next    int
 	kick    func()
 	// waiting are the approvals that wait, decided how each was decided.
-	waiting []Approval
+	waiting []chatbot.Approval
 	decided []string
+	// coders are the coders installed, one unless a test says more, and
+	// coderOf the coder each assistant was made on.
+	coders  []chatbot.Coder
+	coderOf map[string]string
 }
 
 func newFakeApps() *fakeApps {
-	return &fakeApps{threads: map[string]*Thread{}, stamps: map[string]int{}, files: map[string]string{}}
+	return &fakeApps{threads: map[string]*chatbot.Thread{}, stamps: map[string]int{}, files: map[string]string{},
+		coders: []chatbot.Coder{{ID: "claude", Name: "Claude"}}, coderOf: map[string]string{}}
 }
 
-func (a *fakeApps) New() (string, error) {
+func (a *fakeApps) New(coder string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.next++
 	id := fmt.Sprintf("a%d", a.next)
-	a.threads[id] = &Thread{}
+	a.threads[id] = &chatbot.Thread{}
+	a.coderOf[id] = coder
 	return id, nil
+}
+
+func (a *fakeApps) Coders() []chatbot.Coder {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.coders)
 }
 
 func (a *fakeApps) Attach(id, name string, size int64, src io.Reader) (string, error) {
@@ -438,7 +459,7 @@ func (a *fakeApps) Attach(id, name string, size int64, src io.Reader) (string, e
 	return name, nil
 }
 
-func (a *fakeApps) Send(id string, p Prompt) (string, error) {
+func (a *fakeApps) Send(id string, p chatbot.Prompt) (string, error) {
 	a.mu.Lock()
 	a.prompts = append(a.prompts, p)
 	if th, ok := a.threads[id]; ok && len(th.Messages) == 0 {
@@ -447,7 +468,7 @@ func (a *fakeApps) Send(id string, p Prompt) (string, error) {
 		a.sends = append(a.sends, id+":"+p.Text)
 	}
 	a.mu.Unlock()
-	return a.write(id, Message{Kind: KindTyped, Text: p.Text, Files: p.Files, Settled: true}, true)
+	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: p.Text, Files: p.Files, Settled: true}, true)
 }
 
 // File answers a link under the fake's directory, the way the adapter
@@ -464,7 +485,7 @@ func (a *fakeApps) File(id, link string) (string, error) {
 }
 
 // write appends m to the thread of id, working says a turn runs after it.
-func (a *fakeApps) write(id string, m Message, working bool) (string, error) {
+func (a *fakeApps) write(id string, m chatbot.Message, working bool) (string, error) {
 	a.mu.Lock()
 	th, ok := a.threads[id]
 	if !ok {
@@ -486,7 +507,7 @@ func (a *fakeApps) write(id string, m Message, working bool) (string, error) {
 }
 
 func (a *fakeApps) answer(id, text string) {
-	_, _ = a.write(id, Message{Kind: KindAnswer, Text: text, Settled: true}, false)
+	_, _ = a.write(id, chatbot.Message{Kind: chatbot.KindAnswer, Text: text, Settled: true}, false)
 }
 
 func (a *fakeApps) remove(id string) {
@@ -500,7 +521,7 @@ func (a *fakeApps) remove(id string) {
 
 // Keep stores picks on the questions of message, the way a draft holds
 // them.
-func (a *fakeApps) Keep(id, message string, picks []Pick) error {
+func (a *fakeApps) Keep(id, message string, picks []chatbot.Pick) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	th, ok := a.threads[id]
@@ -523,7 +544,7 @@ func (a *fakeApps) Keep(id, message string, picks []Pick) error {
 }
 
 // Answer sends the picks as a member's message answering message.
-func (a *fakeApps) Answer(id, message string, picks []Pick, from From) (string, error) {
+func (a *fakeApps) Answer(id, message string, picks []chatbot.Pick, from chatbot.From) (string, error) {
 	a.mu.Lock()
 	th, ok := a.threads[id]
 	if !ok {
@@ -545,19 +566,23 @@ func (a *fakeApps) Answer(id, message string, picks []Pick, from From) (string, 
 	}
 	a.sends = append(a.sends, id+":answers from "+from.Name+" in "+from.Place)
 	a.mu.Unlock()
-	return a.write(id, Message{Kind: KindTyped, Text: "the answers", Answers: message, Settled: true}, true)
+	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: "the answers", Answers: message, Settled: true}, true)
 }
 
-func (a *fakeApps) Approvals() []Approval {
+func (a *fakeApps) Hear(context.Context, []byte) (string, error) {
+	return "", errors.New("Speech to text is off in the cockpit.")
+}
+
+func (a *fakeApps) Approvals() []chatbot.Approval {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return append([]Approval(nil), a.waiting...)
+	return append([]chatbot.Approval(nil), a.waiting...)
 }
 
 func (a *fakeApps) Decide(id, approval string, approve bool) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	i := slices.IndexFunc(a.waiting, func(w Approval) bool { return w.ID == approval && w.Assistant == id })
+	i := slices.IndexFunc(a.waiting, func(w chatbot.Approval) bool { return w.ID == approval && w.Assistant == id })
 	if i < 0 {
 		return errors.New("This approval is no longer open.")
 	}
@@ -566,14 +591,14 @@ func (a *fakeApps) Decide(id, approval string, approve bool) error {
 	return nil
 }
 
-func (a *fakeApps) Read(id string) (Thread, bool) {
+func (a *fakeApps) Read(id string) (chatbot.Thread, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	th, ok := a.threads[id]
 	if !ok {
-		return Thread{}, false
+		return chatbot.Thread{}, false
 	}
-	return Thread{Working: th.Working, Messages: append([]Message(nil), th.Messages...)}, true
+	return chatbot.Thread{Working: th.Working, Messages: append([]chatbot.Message(nil), th.Messages...)}, true
 }
 
 func (a *fakeApps) Title(id string) string { return "Title " + id }

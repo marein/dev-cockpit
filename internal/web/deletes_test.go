@@ -11,8 +11,8 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/approval"
 	"github.com/marein/dev-cockpit/internal/askpass"
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/coder"
-	"github.com/marein/dev-cockpit/internal/slack"
 )
 
 // helperSession is the second coder session of the list fixture.
@@ -51,7 +51,7 @@ func TestSeveralCodersAreOneApproval(t *testing.T) {
 	if q.Action != "Delete 2 coders" || !reflect.DeepEqual(q.Details, want) {
 		t.Fatalf("the question reads %+v", q)
 	}
-	if rows := slackRows(t, f.s); len(rows) != 3 || rows[1].Value != "worker · 22222222 · shop" || rows[2].Value != "helper · 33333333 · shop" {
+	if rows := chatRows(t, f.s); len(rows) != 3 || rows[1].Value != "worker · 22222222 · shop" || rows[2].Value != "helper · 33333333 · shop" {
 		t.Fatalf("Slack shows %+v", rows)
 	}
 	if again := f.deleteCodersAs(t, f.owner, helperSession, storedSession); again["error"] != "Delete 2 coders already waits for the user's approval." {
@@ -183,12 +183,12 @@ func TestTheDialogTellsSameNamedAssistantsApart(t *testing.T) {
 	if !reflect.DeepEqual(q.Details, want) || q.Assistant != f.s.assistantLabel(f.owner) || q.AssistantID != coder.ShortID(f.owner) {
 		t.Fatalf("the question reads %+v", q)
 	}
-	inSlack := []slack.Row{
+	inSlack := []chatbot.Row{
 		{Value: assistantDeleteWarning, Note: true},
 		{Label: "Assistants", Value: name + " · " + coder.ShortID(ids[0])},
 		{Label: "Assistants", Value: name + " · " + coder.ShortID(ids[1])},
 	}
-	if rows := slackRows(t, f.s); !reflect.DeepEqual(rows, inSlack) {
+	if rows := chatRows(t, f.s); !reflect.DeepEqual(rows, inSlack) {
 		t.Fatalf("Slack shows %+v", rows)
 	}
 }

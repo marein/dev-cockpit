@@ -1,0 +1,55 @@
+{{/* The line a step of a chat bot's tab folds to, Slack's or Telegram's,
+     its data attributes named by Prefix: its number or mark, its title,
+     what it holds and its state. A step that waits for one before it has
+     nothing to unfold, an invisible chevron keeps the badges in one column. */}}
+{{define "settings_bot_step_head"}}
+{{with .Step}}
+<div class="d-flex align-items-center gap-3">
+  <span class="avatar avatar-sm rounded-circle flex-shrink-0{{if eq .State "done"}} bg-green-lt{{else if eq .State "failed"}} bg-red-lt{{else if or (eq .State "update") (eq .State "retry") (eq .State "warn")}} bg-yellow-lt{{else if eq .State "todo"}} bg-primary-lt{{end}}" aria-hidden="true">{{if eq .State "done"}}<i class="ti ti-check"></i>{{else if eq .State "failed"}}<i class="ti ti-x"></i>{{else if eq .State "update"}}<i class="ti ti-arrow-up"></i>{{else}}{{.Number}}{{end}}</span>
+  <span class="flex-fill min-w-0 d-flex align-items-baseline gap-2">
+    <span class="fw-medium flex-shrink-0">{{$.Title}}</span>
+    <span class="text-secondary small text-truncate" data-{{$.Prefix}}-live="summary">{{.Summary}}</span>
+  </span>
+  <span class="badge {{if eq .State "done"}}bg-green-lt{{else if eq .State "failed"}}bg-red-lt{{else if or (eq .State "update") (eq .State "retry") (eq .State "warn")}}bg-yellow-lt{{else if eq .State "busy"}}bg-azure-lt{{else}}bg-secondary-lt{{end}} flex-shrink-0" data-{{$.Prefix}}-badge>{{if eq .State "busy"}}<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{end}}{{.Badge}}</span>
+  {{if ne .State "later"}}<button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#{{$.Prefix}}-step-{{$.Key}}" aria-expanded="{{.Open}}" aria-controls="{{$.Prefix}}-step-{{$.Key}}" aria-label="{{$.Title}}" title="Details" data-{{$.Prefix}}-step-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>{{else}}<span class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0 invisible" aria-hidden="true"><i class="ti ti-chevron-down"></i></span>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* The owner or an invited user of a chat bot: picture, name and handle
+     as its platform has them now, the way Slack's picker shows a hit. */}}
+{{define "settings_bot_person"}}
+{{with .Person}}
+<span class="avatar avatar-sm rounded flex-shrink-0" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" class="w-100 h-100 rounded">{{else}}{{.Initial}}{{end}}</span>
+<span class="d-flex flex-column min-w-0 flex-fill">
+  <span class="text-truncate" data-{{$.Prefix}}-person-name>{{or .Real .Name}}</span>
+  {{with .Handle}}<span class="text-secondary small text-truncate">@{{.}}</span>{{end}}
+</span>
+{{end}}
+{{end}}
+
+{{/* The coder a chat bot's new assistants run on, the same row in Slack's
+     and Telegram's tab: Ask every time or one of the coders the page's New
+     offers. A fixed coder that is gone stays picked, the hint says what
+     happens meanwhile. */}}
+{{define "settings_bot_coder"}}
+<form method="post" action="{{.Path}}" autocomplete="off" data-{{.Prefix}}-coder-form>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <input type="hidden" name="form" value="coder">
+  <div class="row">
+    <div class="col-12 col-lg-8">
+      <label class="form-label" for="{{.Prefix}}-coder">Coder of new assistants</label>
+      <div class="d-flex gap-2">
+        <select class="form-select min-w-0{{if .Error}} is-invalid{{end}}" id="{{.Prefix}}-coder" name="coder"{{if .Error}} aria-invalid="true" aria-describedby="{{.Prefix}}-coder-error"{{end}} data-{{.Prefix}}-coder>
+          <option value="">Ask every time</option>
+          {{range .Coder.Options}}<option value="{{.ID}}"{{if eq .ID $.Coder.Fixed}} selected{{end}}>{{.Label}}</option>{{end}}
+          {{if .Coder.Gone}}<option value="{{.Coder.Fixed}}" selected>{{.Coder.Name}}, not installed</option>{{end}}
+        </select>
+        <button type="submit" class="btn btn-primary flex-shrink-0">Save</button>
+      </div>
+      {{with .Error}}<div class="invalid-feedback d-block" id="{{$.Prefix}}-coder-error" data-{{$.Prefix}}-coder-error>{{.}}</div>{{end}}
+      <div class="form-hint" data-{{.Prefix}}-live="coder-hint">{{.Coder.Hint}}</div>
+    </div>
+  </div>
+</form>
+{{end}}

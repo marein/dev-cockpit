@@ -28,7 +28,9 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 	// do the browser extension's tokens in browser-extension/tokens.json. So
 	// does the Slack bot in slack/: its tokens are copied from the Slack app
 	// again, and a second cockpit on the same app would take half of its
-	// messages.
+	// messages. So does the Telegram bot in telegram/: its token is copied
+	// from BotFather again, and a second cockpit on the same bot would fight
+	// the first for its updates.
 	return []Section{
 		{ID: "settings", Group: "Cockpit", Label: "Settings",
 			Description: "General settings, the configured compose actions, the claude status line, the notification jingle and the worktree post script.",

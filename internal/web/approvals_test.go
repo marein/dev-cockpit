@@ -20,12 +20,12 @@ import (
 	"github.com/marein/dev-cockpit/internal/approval"
 	"github.com/marein/dev-cockpit/internal/askpass"
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/docker"
 	"github.com/marein/dev-cockpit/internal/localapi"
 	"github.com/marein/dev-cockpit/internal/notify"
 	"github.com/marein/dev-cockpit/internal/settings"
-	"github.com/marein/dev-cockpit/internal/slack"
 )
 
 var composeApprovalField = "approval-" + approvalComposeActions
@@ -200,7 +200,7 @@ func TestAConfirmActionOfAnAssistantWaitsForTheApproval(t *testing.T) {
 	if want := []askpass.Detail{{Label: "Project", Value: "shop", As: askpass.AsProject}, {Label: "Stack", Value: "project root", As: askpass.AsStack}}; !reflect.DeepEqual(q.Details, want) {
 		t.Fatalf("the dialog's rows read %+v", q.Details)
 	}
-	if rows := slackRows(t, f.s); len(rows) != 3 || rows[2] != (slack.Row{Label: "command", Value: f.dir + "\n$ docker compose down -v", Code: true}) {
+	if rows := chatRows(t, f.s); len(rows) != 3 || rows[2] != (chatbot.Row{Label: "command", Value: f.dir + "\n$ docker compose down -v", Code: true}) {
 		t.Fatalf("Slack shows %+v", rows)
 	}
 	f.waitNews(t, notify.ApprovalTarget(id))

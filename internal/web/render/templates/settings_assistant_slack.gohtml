@@ -1,27 +1,28 @@
-{{/* The Slack tab: four steps from the Slack app to the people the owner
-     invites. The server decides which step stands open, so a reload or a
-     trip to Slack and back opens the right one, and a done step folds to
-     one line. dc-slack-status pulls the steps again on every slack event.
-     A token never comes back to the page, a set one says so. */}}
+{{/* The Slack tab: five steps from the Slack app to the people the owner
+     invites and the coder of new assistants. The server decides which step
+     stands open, so a reload or a trip to Slack and back opens the right
+     one, and a done step folds to one line. dc-bot-steps pulls the steps
+     again on every slack event. A token never comes back to the page, a set
+     one says so. */}}
 {{define "settings_assistant_slack.gohtml"}}
 {{template "app_start.gohtml" .}}
 {{template "assistant_settings_start.gohtml" .}}
-<div class="text-secondary small mb-3">Talk to the assistants from Slack through a Slack app of your own. The cockpit connects out, so it needs no public address. <a href="/docs#slack">How it works</a>.</div>
-<dc-slack-status class="d-block" status-url="/settings/assistant/slack/status">
+<div class="text-secondary small mb-3">Talk to the assistants from Slack through your own Slack app. The cockpit connects out, so it needs no public address. <a href="/docs#slack">How it works</a>.</div>
+<dc-bot-steps class="d-block" status-url="/settings/assistant/slack/status" event="slack" prefix="slack">
 {{template "settings_assistant_slack_steps" .}}
-</dc-slack-status>
+</dc-bot-steps>
 {{template "assistant_settings_end.gohtml"}}
 {{template "app_end.gohtml" .}}
 {{end}}
 
-{{/* The four steps, the part of the tab a pull brings again. A step whose
+{{/* The five steps, the part of the tab a pull brings again. A step whose
      shape stayed keeps its body, with what is typed, picked and unfolded
      in it, and takes only its [data-slack-live] parts. */}}
 {{define "settings_assistant_slack_steps"}}
 <div class="card" data-slack-status data-slack-connection="{{if .Slack.Set}}{{.Slack.State}}{{else}}off{{end}}">
   <div class="list-group list-group-flush">
     <div class="list-group-item py-3" data-slack-step="app" data-slack-state="{{.Steps.App.State}}" data-slack-shape="{{.Steps.App.Shape}}">
-      {{template "settings_assistant_slack_head" (dict "Key" "app" "Title" "Slack app" "Step" .Steps.App)}}
+      {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "app" "Title" "Slack app" "Step" .Steps.App)}}
       <div class="collapse{{if .Steps.App.Open}} show{{end}}" id="slack-step-app">
         <div class="pt-2 ps-0 ps-md-5">
           {{if eq .Steps.App.State "todo"}}
@@ -53,7 +54,7 @@
       </div>
     </div>
     <div class="list-group-item py-3" data-slack-step="tokens" data-slack-state="{{.Steps.Tokens.State}}" data-slack-shape="{{.Steps.Tokens.Shape}}">
-      {{template "settings_assistant_slack_head" (dict "Key" "tokens" "Title" "Tokens" "Step" .Steps.Tokens)}}
+      {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "tokens" "Title" "Tokens" "Step" .Steps.Tokens)}}
       <div class="collapse{{if .Steps.Tokens.Open}} show{{end}}" id="slack-step-tokens">
         <div class="pt-2 ps-0 ps-md-5">
           {{template "settings_assistant_slack_tokens" .}}
@@ -61,14 +62,14 @@
       </div>
     </div>
     <div class="list-group-item py-3" data-slack-step="owner" data-slack-state="{{.Steps.Owner.State}}" data-slack-shape="{{.Steps.Owner.Shape}}">
-      {{template "settings_assistant_slack_head" (dict "Key" "owner" "Title" "Owner" "Step" .Steps.Owner)}}
+      {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "owner" "Title" "Owner" "Step" .Steps.Owner)}}
       {{if ne .Steps.Owner.State "later"}}
       <div class="collapse{{if .Steps.Owner.Open}} show{{end}}" id="slack-step-owner">
         <div class="pt-2 ps-0 ps-md-5">
           {{with .Slack.Owner}}
           <div class="d-flex align-items-center gap-3 mb-1" data-slack-owner data-slack-live="owner">
-            {{template "settings_assistant_slack_person" .}}
-            <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is picked again.{{if $.Slack.Invited}} The invited people lose their rights too.{{end}}" data-confirm-button="Unbind">
+            {{template "settings_bot_person" (dict "Prefix" "slack" "Person" .)}}
+            <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is picked again. The threads in direct messages with the bot get untied.{{if $.Slack.Invited}} The invited people lose their rights too.{{end}}" data-confirm-button="Unbind">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
               <input type="hidden" name="form" value="unbind">
               <button type="submit" class="btn btn-sm" data-slack-bind>Unbind</button>
@@ -94,14 +95,14 @@
       {{end}}
     </div>
     <div class="list-group-item py-3" data-slack-step="people" data-slack-state="{{.Steps.People.State}}" data-slack-shape="{{.Steps.People.Shape}}">
-      {{template "settings_assistant_slack_head" (dict "Key" "people" "Title" "People" "Step" .Steps.People)}}
+      {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "people" "Title" "People" "Step" .Steps.People)}}
       {{if ne .Steps.People.State "later"}}
       <div class="collapse{{if .Steps.People.Open}} show{{end}}" id="slack-step-people">
         <div class="pt-2 ps-0 ps-md-5">
           <div class="list-group list-group-flush{{if .Slack.Invited}} mb-3{{end}}" data-slack-live="people">
             {{range .Slack.Invited}}
             <div class="list-group-item px-0 d-flex align-items-center gap-3" data-slack-member="{{.User}}">
-              {{template "settings_assistant_slack_person" .}}
+              {{template "settings_bot_person" (dict "Prefix" "slack" "Person" .)}}
               <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Remove {{.Name}}?" data-confirm-kind="delete" data-confirm-warning="Their messages wait for an approval again. Their clicks no longer count. The threads in their direct message with the bot get untied." data-confirm-button="Remove">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="form" value="uninvite">
@@ -124,25 +125,16 @@
       </div>
       {{end}}
     </div>
+    <div class="list-group-item py-3" data-slack-step="coder" data-slack-state="{{.Steps.Coder.State}}" data-slack-shape="{{.Steps.Coder.Shape}}">
+      {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "coder" "Title" "Coder" "Step" .Steps.Coder)}}
+      <div class="collapse{{if .Steps.Coder.Open}} show{{end}}" id="slack-step-coder">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{template "settings_bot_coder" (dict "Prefix" "slack" "Path" "/settings/assistant/slack" "CSRFToken" .CSRFToken "Coder" .Coder "Error" .CoderError)}}
+        </div>
+      </div>
+    </div>
   </div>
 </div>
-{{end}}
-
-{{/* The line a step folds to: its number or mark, its title, what it holds
-     and its state. A step that waits for one before it has nothing to
-     unfold, an invisible chevron keeps the badges in one column. */}}
-{{define "settings_assistant_slack_head"}}
-{{with .Step}}
-<div class="d-flex align-items-center gap-3">
-  <span class="avatar avatar-sm rounded-circle flex-shrink-0{{if eq .State "done"}} bg-green-lt{{else if eq .State "failed"}} bg-red-lt{{else if or (eq .State "update") (eq .State "retry")}} bg-yellow-lt{{else if eq .State "todo"}} bg-primary-lt{{end}}" aria-hidden="true">{{if eq .State "done"}}<i class="ti ti-check"></i>{{else if eq .State "failed"}}<i class="ti ti-x"></i>{{else if eq .State "update"}}<i class="ti ti-arrow-up"></i>{{else}}{{.Number}}{{end}}</span>
-  <span class="flex-fill min-w-0 d-flex align-items-baseline gap-2">
-    <span class="fw-medium flex-shrink-0">{{$.Title}}</span>
-    <span class="text-secondary small text-truncate" data-slack-live="summary">{{.Summary}}</span>
-  </span>
-  <span class="badge {{if eq .State "done"}}bg-green-lt{{else if eq .State "failed"}}bg-red-lt{{else if or (eq .State "update") (eq .State "retry")}}bg-yellow-lt{{else if eq .State "busy"}}bg-azure-lt{{else}}bg-secondary-lt{{end}} flex-shrink-0" data-slack-badge>{{if eq .State "busy"}}<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>{{end}}{{.Badge}}</span>
-  {{if ne .State "later"}}<button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#slack-step-{{$.Key}}" aria-expanded="{{.Open}}" aria-controls="slack-step-{{$.Key}}" aria-label="{{$.Title}}" title="Details" data-slack-step-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>{{else}}<span class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0 invisible" aria-hidden="true"><i class="ti ti-chevron-down"></i></span>{{end}}
-</div>
-{{end}}
 {{end}}
 
 {{/* The two tokens, where in Slack each is, and which one Slack refused. */}}
@@ -187,16 +179,6 @@
 {{/* Copy manifest: for an app made by hand and for an update of one. */}}
 {{define "settings_assistant_slack_copy"}}
 <dc-copy-field class="d-inline-block"><button type="button" class="btn" data-copy data-slack-copy><i class="ti ti-copy me-1" aria-hidden="true"></i>Copy manifest</button><template data-copy-source data-slack-manifest>{{.}}</template></dc-copy-field>
-{{end}}
-
-{{/* The owner or an invited user: picture, name and handle as Slack has
-     them now, the way the picker shows a hit. */}}
-{{define "settings_assistant_slack_person"}}
-<span class="avatar avatar-sm rounded flex-shrink-0" aria-hidden="true">{{if .Image}}<img src="{{.Image}}" alt="" class="w-100 h-100 rounded">{{else}}{{.Initial}}{{end}}</span>
-<span class="d-flex flex-column min-w-0 flex-fill">
-  <span class="text-truncate" data-slack-person-name>{{or .Real .Name}}</span>
-  {{with .Handle}}<span class="text-secondary small text-truncate">@{{.}}</span>{{end}}
-</span>
 {{end}}
 
 {{/* One picker: a search over the members of the workspace, a hit with

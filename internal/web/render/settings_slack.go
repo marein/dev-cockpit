@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-// SettingsAssistantSlackData is the Slack tab: four steps from the Slack app
-// to the people the owner invites, the manifest and the link that creates the
-// app from it. A refused save names the field in BotError, AppError,
-// OwnerError or InviteError and never carries a token back.
+// SettingsAssistantSlackData is the Slack tab: five steps from the Slack app
+// to the people the owner invites and the coder of new assistants, the
+// manifest and the link that creates the app from it. A refused save names
+// the field in BotError, AppError, OwnerError, InviteError or CoderError and
+// never carries a token back.
 type SettingsAssistantSlackData struct {
 	Page
 	SettingsNav SettingsNav
@@ -21,6 +22,8 @@ type SettingsAssistantSlackData struct {
 	AppError    string
 	OwnerError  string
 	InviteError string
+	Coder       BotCoder
+	CoderError  string
 }
 
 // SlackStatus is how the bot stands: At names what a stop belongs to (bot,
@@ -33,53 +36,17 @@ type SlackStatus struct {
 	Error   string
 	At      string
 	Lacks   string
-	Owner   *SlackPerson
-	Invited []SlackPerson
+	Owner   *BotPerson
+	Invited []BotPerson
 }
 
-// SlackPerson is the owner or an invited user as Slack names them now, by
-// their Slack id, which a removal posts.
-type SlackPerson struct {
-	User   string
-	Name   string
-	Real   string
-	Handle string
-	Image  string
-}
-
-// Initial is the letter that stands for a person without a picture.
-func (p SlackPerson) Initial() string {
-	for _, r := range p.Name {
-		return strings.ToUpper(string(r))
-	}
-	return "?"
-}
-
-// SlackStep is one row of the tab. State is todo, busy, retry, failed,
-// update, done, optional or later (waits for a step before it). Open says the
-// row stands unfolded: the step to do now and a row with a problem. At is
-// what a failure belongs to. Shape changes whenever the row's body does, so a
-// pull keeps a body of the same shape with what is typed and unfolded in it.
-type SlackStep struct {
-	Number  int
-	State   string
-	Badge   string
-	Summary string
-	Open    bool
-	At      string
-}
-
-// Shape is what decides the row's body.
-func (s SlackStep) Shape() string {
-	return s.State + " " + strconv.FormatBool(s.Open) + " " + s.At
-}
-
-// SlackSteps are the four rows of the tab.
+// SlackSteps are the five rows of the tab.
 type SlackSteps struct {
-	App    SlackStep
-	Tokens SlackStep
-	Owner  SlackStep
-	People SlackStep
+	App    BotStep
+	Tokens BotStep
+	Owner  BotStep
+	People BotStep
+	Coder  BotStep
 }
 
 // SetSlackSteps derives the rows from the status and the refused fields.
@@ -88,7 +55,7 @@ type SlackSteps struct {
 func (d *SettingsAssistantSlackData) SetSlackSteps() {
 	st := d.Slack
 	connected := st.State == "connected"
-	app := SlackStep{Number: 1}
+	app := BotStep{Number: 1}
 	switch {
 	case !st.Set:
 		app.State, app.Badge, app.Open = "todo", "To do", true
@@ -102,7 +69,7 @@ func (d *SettingsAssistantSlackData) SetSlackSteps() {
 			app.Summary = st.Bot + " in " + st.Team
 		}
 	}
-	tokens := SlackStep{Number: 2, Open: d.BotError != "" || d.AppError != "", At: st.At}
+	tokens := BotStep{Number: 2, Open: d.BotError != "" || d.AppError != "", At: st.At}
 	switch {
 	case !st.Set:
 		tokens.State, tokens.Badge, tokens.Open = "todo", "To do", true
@@ -117,7 +84,7 @@ func (d *SettingsAssistantSlackData) SetSlackSteps() {
 	default:
 		tokens.State, tokens.Badge, tokens.Open = "busy", "Connecting", true
 	}
-	owner := SlackStep{Number: 3, Open: d.OwnerError != ""}
+	owner := BotStep{Number: 3, Open: d.OwnerError != ""}
 	switch {
 	case st.Owner != nil:
 		owner.State, owner.Badge, owner.Summary = "done", "Done", st.Owner.Name
@@ -126,7 +93,7 @@ func (d *SettingsAssistantSlackData) SetSlackSteps() {
 	default:
 		owner.State, owner.Badge, owner.Summary = "later", "Waiting", "Connect first."
 	}
-	people := SlackStep{Number: 4, Badge: "Optional", Open: d.InviteError != ""}
+	people := BotStep{Number: 4, Badge: "Optional", Open: d.InviteError != ""}
 	switch {
 	case st.Owner == nil && d.InviteError == "":
 		people.State, people.Summary = "later", "Needs the owner."
@@ -143,5 +110,5 @@ func (d *SettingsAssistantSlackData) SetSlackSteps() {
 	if st.Owner != nil && tokens.State == "done" && app.State != "failed" {
 		people.Open = true
 	}
-	d.Steps = SlackSteps{App: app, Tokens: tokens, Owner: owner, People: people}
+	d.Steps = SlackSteps{App: app, Tokens: tokens, Owner: owner, People: people, Coder: d.Coder.Step(5, d.CoderError != "")}
 }

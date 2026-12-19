@@ -1,14 +1,16 @@
 package slack
 
 import (
+	"encoding/json"
+	"errors"
 	"html"
 	"log"
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
@@ -35,8 +37,7 @@ type event struct {
 	Files       []slackFile `json:"files"`
 }
 
-// incoming is one envelope's payload: an event, or a click on a button or a
-// form sent.
+// incoming is one envelope's payload, an event or an interaction.
 type incoming struct {
 	event *callback
 	click *interaction
@@ -60,18 +61,13 @@ func (r *session) inbound() {
 	}
 }
 
-// handle acts on one event. Only a member, the owner or a user they invited,
-// starts or continues an assistant: with a direct message, or with a mention
-// of the bot in a channel or a group DM the bot is a member of. A group DM
-// hands every message as a message event, one whose text mentions the bot is
-// a mention, and Slack may hand it as a mention event too: a message is
-// handled once, by whichever event comes first. The bot's own messages come
-// back as events and are passed over. The same message of anybody else, a
-// person or a bot, starts nothing on its own and hears nothing: it waits for
-// a member's approval, so two cockpits in one thread never talk each other
-// into a loop. The log names each sender once, without the text.
+// handle acts on a direct message or a mention of the bot. A group DM hands
+// every message as a message event, one whose text mentions the bot is a
+// mention, and Slack may hand it as a mention event too: a message is handled
+// once, by whichever event comes first. The bot's own messages come back as
+// events and are passed over. A message of anybody but a member is a request.
 func (r *session) handle(cb callback) {
-	if cb.EventID != "" && !r.seen.add(cb.EventID) {
+	if cb.EventID != "" && !r.seen.Add(cb.EventID) {
 		return
 	}
 	ev := cb.Event
@@ -101,25 +97,25 @@ func (r *session) handle(cb callback) {
 	if !slackID(from) || (ev.User != "" && !slackID(ev.User)) || (ev.BotID != "" && !slackID(ev.BotID)) {
 		return
 	}
-	if !r.seen.add("message " + ev.Channel + " " + ev.TS) {
+	if !r.seen.Add("message " + ev.Channel + " " + ev.TS) {
 		return
 	}
 	root := ev.ThreadTS
 	if root == "" {
 		root = ev.TS
 	}
-	o := r.svc.readOwner()
-	if !o.in(me.Team) {
-		r.tellOnce(from, "a message of "+from+" starts nothing, the bot has no owner yet")
+	o := r.svc.core.Owner()
+	if !o.In(me.Team) {
+		r.bot.TellOnce(from, "a message of "+from+" starts nothing, the bot has no owner yet")
 		return
 	}
-	by, member := o.may(ev.User, me.Team)
+	by, member := o.May(ev.User, me.Team)
 	member = member && !bot
 	if mention && r.groupDM(ev) {
 		ev.ChannelType = "mpim"
 	}
 	if mention && !r.canRead(ev, root, me) {
-		r.tellOnce("unread:"+ev.Channel, "a mention in "+ev.Channel+" starts nothing, the bot token lacks mpim:history to read it")
+		r.bot.TellOnce("unread:"+ev.Channel, "a mention in "+ev.Channel+" starts nothing, the bot token lacks mpim:history to read it")
 		return
 	}
 	if !member {
@@ -135,7 +131,7 @@ func (r *session) handle(cb callback) {
 	if strings.TrimSpace(text) == "" && len(ev.Files) == 0 {
 		return
 	}
-	r.converse(ev, root, text, mention, by.User, nil)
+	r.converse(waiting{Event: ev, Root: root, Text: text, Mention: mention, By: by.User}, "")
 }
 
 // mentions says a message's text mentions the user.
@@ -154,7 +150,7 @@ func (r *session) place(ev event) string {
 	case r.groupDM(ev):
 		return "a group DM"
 	}
-	if kind, _ := r.kinds.get(ev.Channel); strings.HasPrefix(kind, "#") {
+	if kind, _ := r.kinds.Get(ev.Channel); strings.HasPrefix(kind, "#") {
 		return kind
 	}
 	return "a channel"
@@ -172,10 +168,10 @@ var channelName = regexp.MustCompile(`^[\p{L}\p{M}\p{N}_-]{1,80}$`)
 // for place.
 func (r *session) groupDM(ev event) bool {
 	if ev.ChannelType == "mpim" {
-		r.kinds.put(ev.Channel, "mpim")
+		r.kinds.Put(ev.Channel, "mpim")
 		return true
 	}
-	if kind, ok := r.kinds.get(ev.Channel); ok {
+	if kind, ok := r.kinds.Get(ev.Channel); ok {
 		return kind == "mpim"
 	}
 	var info struct {
@@ -195,7 +191,7 @@ func (r *session) groupDM(ev event) bool {
 	case err == nil && channelName.MatchString(info.Channel.Name):
 		kind = "#" + info.Channel.Name
 	}
-	r.kinds.put(ev.Channel, kind)
+	r.kinds.Put(ev.Channel, kind)
 	return kind == "mpim"
 }
 
@@ -215,128 +211,71 @@ func (r *session) canRead(ev event, root string, me identity) bool {
 	return codeOf(err) != "missing_scope"
 }
 
-func (r *session) tellOnce(key, words string) {
-	if r.told[key] {
-		return
-	}
-	r.told[key] = true
-	log.Printf("slack: %s", words)
+// waiting is a member's message as the core keeps it while it waits for its
+// coder: the event without its raw text, the thread's root, the readable
+// text, whether it mentions the bot, who wrote it and an approved request.
+type waiting struct {
+	Event   event         `json:"event"`
+	Root    string        `json:"root"`
+	Text    string        `json:"text"`
+	Mention bool          `json:"mention,omitempty"`
+	By      string        `json:"by"`
+	Asked   *chatbot.Said `json:"asked,omitempty"`
 }
 
-// converse hands a member's message to the assistant of its thread, or to a
-// new one: for a message that starts a thread, and for one in a thread whose
-// assistant was deleted or that was cut loose. The message names the member
-// by, by the name the workspace calls them now. A direct message ties the
-// thread to the member it stands with. A mention in a channel or a group DM
-// brings what the thread holds that the assistant has not seen yet, the
-// whole thread for a new one, and so does any message in a thread the
-// cockpit tied to an assistant that saw none of it. A mention at the top of
-// a group DM, where people talk at the top, brings what was said there
-// before it since the newest thread there tied to an assistant. The files
-// and the thread are read before the lock, which is then held from the send
-// to the record of what it became, so the forwarder never takes the
-// member's own message for one written in the cockpit. asked is the request
-// of somebody else the member approved, ev its message: it comes last in
-// what the thread holds, and the member's words are their approval.
-func (r *session) converse(ev event, root, text string, mention bool, by string, asked *Said) {
+// Resume hands a message that waited for its coder to the core again.
+func (r *session) Resume(message json.RawMessage, coder string) {
+	var h waiting
+	if err := json.Unmarshal(message, &h); err != nil {
+		log.Printf("slack: a message that waited for its coder could not be read: %v", err)
+		return
+	}
+	r.lookups = lookupsPerEvent
+	r.converse(h, coder)
+}
+
+// converse hands a member's message to the core, a new assistant on coder
+// where the thread has none. A mention in a thread brings what the thread
+// holds that the assistant has not seen, and so does any message in a
+// thread the cockpit tied to an assistant that saw none of it. A mention at
+// the top of a group DM, where people talk at the top, brings what was said
+// there since the newest thread there tied to an assistant.
+func (r *session) converse(h waiting, coder string) chatbot.Sent {
+	h.Event.Text = ""
+	ev, root, mention := h.Event, h.Root, h.Mention
+	hold, _ := json.Marshal(h)
 	me := r.identity()
-	key := tie{Team: me.Team, Channel: ev.Channel, Thread: root}.key()
-	r.svc.mu.Lock()
-	list, err := r.svc.readTies()
-	if err != nil {
-		r.svc.mu.Unlock()
-		log.Printf("slack: the threads could not be read: %v", err)
-		return
-	}
-	i := slices.IndexFunc(list, func(t tie) bool { return t.key() == key })
-	if asked == nil && i >= 0 && !tsAfter(ev.TS, list[i].Seen) {
-		r.svc.mu.Unlock()
-		return
-	}
-	id, seen, tied := "", "", ""
-	if i >= 0 && !list[i].Cut {
-		if _, alive := r.svc.apps.Stamps()[list[i].Assistant]; alive {
-			id, seen, tied = list[i].Assistant, list[i].Seen, list[i].Tied
+	read := func(p chatbot.Prior) ([]chatbot.Said, string, error) {
+		var others []chatbot.Said
+		var err error
+		place := "thread"
+		switch {
+		case ev.ThreadTS != "" && (mention || (p.Goes && p.Seen == "")):
+			others, err = r.unseen(ev.Channel, root, p.Seen, ev.TS, p.Goes, p.Tied)
+		case mention && ev.ChannelType == "mpim" && !p.Goes:
+			place = "group DM"
+			others, err = r.unseen(ev.Channel, "", p.Since, ev.TS, false, "")
 		}
-	}
-	since := ""
-	for _, t := range list {
-		if t.Team == me.Team && t.Channel == ev.Channel && tsAfter(ev.TS, t.Thread) && tsAfter(t.Thread, since) {
-			since = t.Thread
+		if err != nil {
+			return nil, "", errors.New("The " + place + " could not be read. " + err.Error() + " Mention me again.")
 		}
+		return others, "Slack " + place, nil
 	}
-	r.svc.mu.Unlock()
-	var others []Said
-	place := "thread"
-	switch {
-	case ev.ThreadTS != "" && (mention || (id != "" && seen == "")):
-		others, err = r.unseen(ev.Channel, root, seen, ev.TS, id != "", tied)
-	case mention && ev.ChannelType == "mpim" && id == "":
-		place = "group DM"
-		others, err = r.unseen(ev.Channel, "", since, ev.TS, false, "")
-	}
-	if err != nil {
-		r.reply(ev.Channel, root, "The "+place+" could not be read. "+err.Error()+" Mention me again.")
-		return
-	}
-	if asked != nil {
-		others = append(others, *asked)
-	}
-	if id == "" {
-		if id, err = r.svc.apps.New(); err != nil {
-			r.reply(ev.Channel, root, err.Error())
-			return
-		}
-		log.Printf("slack: a message of %s started the assistant %s", by, id)
-	}
-	from := From{Place: r.place(ev), Name: r.person(by).text}
-	files, refused := r.fetch(id, ev.Files)
-	r.svc.mu.Lock()
-	if list, err = r.svc.readTies(); err != nil {
-		r.svc.mu.Unlock()
-		log.Printf("slack: the threads could not be read: %v", err)
-		return
-	}
-	message, sendErr := r.svc.apps.Send(id, Prompt{Text: text, From: from, Files: files, Others: others, Where: "Slack " + place})
-	i = slices.IndexFunc(list, func(t tie) bool { return t.key() == key })
-	if i < 0 || list[i].Assistant != id || list[i].Cut {
-		fresh := tie{Team: me.Team, Channel: ev.Channel, Thread: root, Assistant: id, Link: threadLink(me.URL, ev.Channel, root)}
-		if ev.ChannelType == "im" {
-			fresh.With = by
-		}
-		if i < 0 {
-			list = append(list, fresh)
-			i = len(list) - 1
-		} else {
-			list[i] = fresh
-		}
-	}
-	if tsAfter(ev.TS, list[i].Seen) {
-		list[i].Seen = ev.TS
-	}
-	if sendErr == nil {
-		list[i].Prompt = ev.TS
-		list[i].Skip = append(list[i].Skip, message)
-	}
-	if err := r.svc.writeTies(list); err != nil {
-		log.Printf("slack: the threads could not be stored: %v", err)
-	}
-	r.svc.mu.Unlock()
-	for _, words := range refused {
-		r.reply(ev.Channel, root, words)
-	}
-	if sendErr != nil {
-		r.reply(ev.Channel, root, sendErr.Error())
-	}
-	r.kicked()
+	return r.bot.Converse(chatbot.Turn{Team: me.Team, Channel: ev.Channel, Thread: root, At: ev.TS, Text: h.Text,
+		From: chatbot.From{Place: r.place(ev), Name: r.person(h.By).text}, By: h.By, Direct: ev.ChannelType == "im",
+		Link: threadLink(me.URL, ev.Channel, root), Asked: h.Asked, Coder: coder, Hold: hold, Read: read,
+		Fetch: func(assistant string) ([]string, []string) { return r.fetch(assistant, ev.Files) }})
 }
 
-// reply answers in a thread with one sentence of the cockpit's.
-func (r *session) reply(channel, root, words string) {
-	if _, err := r.post(channel, root, piece{text: markdown.MrkdwnEscape(words)}); err != nil {
+func (r *session) Say(channel, root, words string) {
+	if _, err := r.Post(chatbot.Tie{Channel: channel, Thread: root}, chatbot.Piece{Text: markdown.MrkdwnEscape(words)}); err != nil {
 		log.Printf("slack: a reply could not be posted: %v", err)
 	}
 }
+
+func (r *session) Name(user string) string { return r.person(user).text }
+
+func (r *session) Place(t chatbot.Tie) string { return r.place(event{Channel: t.Channel}) }
 
 // threadLink is the address that opens a thread in Slack.
 func threadLink(team, channel, ts string) string {
@@ -348,25 +287,8 @@ func threadLink(team, channel, ts string) string {
 
 var tsShape = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,9}$`)
 
-// slackTS is a message's ts the way Slack writes it, seconds and a
-// fraction.
+// slackTS is a message's ts the way Slack writes it.
 func slackTS(ts string) bool { return tsShape.MatchString(ts) }
-
-// tsAfter says a comes later than b. Both are Slack ts, compared as numbers.
-func tsAfter(a, b string) bool {
-	if b == "" {
-		return true
-	}
-	as, af, _ := strings.Cut(a, ".")
-	bs, bf, _ := strings.Cut(b, ".")
-	x, _ := strconv.ParseInt(as, 10, 64)
-	y, _ := strconv.ParseInt(bs, 10, 64)
-	if x != y {
-		return x > y
-	}
-	width := max(len(af), len(bf))
-	return af+strings.Repeat("0", width-len(af)) > bf+strings.Repeat("0", width-len(bf))
-}
 
 var slackLink = regexp.MustCompile(`<([^<>|]*)(?:\|([^<>]*))?>`)
 
@@ -396,4 +318,89 @@ func fromSlack(text string) string {
 		return "[" + label + "](" + target + ")"
 	})
 	return html.UnescapeString(text)
+}
+
+// interaction is a click on a button of the bot or a form of it sent.
+type interaction struct {
+	Type string `json:"type"`
+	Team struct {
+		ID string `json:"id"`
+	} `json:"team"`
+	User struct {
+		ID string `json:"id"`
+	} `json:"user"`
+	TriggerID string `json:"trigger_id"`
+	Container struct {
+		ChannelID string `json:"channel_id"`
+		MessageTS string `json:"message_ts"`
+		ThreadTS  string `json:"thread_ts"`
+	} `json:"container"`
+	Message struct {
+		TS       string `json:"ts"`
+		ThreadTS string `json:"thread_ts"`
+	} `json:"message"`
+	Actions []struct {
+		ActionID string `json:"action_id"`
+		Value    string `json:"value"`
+	} `json:"actions"`
+	View struct {
+		CallbackID      string `json:"callback_id"`
+		PrivateMetadata string `json:"private_metadata"`
+		State           struct {
+			Values map[string]map[string]struct {
+				Value string `json:"value"`
+			} `json:"values"`
+		} `json:"state"`
+	} `json:"view"`
+}
+
+func (r *session) interact(in interaction) {
+	me := r.identity()
+	if (in.Team.ID != "" && in.Team.ID != me.Team) || !slackID(in.User.ID) {
+		return
+	}
+	switch in.Type {
+	case "view_submission":
+		if in.View.CallbackID == askForm {
+			r.formSent(in)
+		}
+	case "block_actions":
+		if len(in.Actions) != 1 || !slackID(in.Container.ChannelID) || !slackTS(in.Container.MessageTS) {
+			return
+		}
+		act, option := actOf(in.Actions[0].ActionID)
+		thread := in.Container.ThreadTS
+		if thread == "" {
+			thread = in.Message.ThreadTS
+		}
+		r.lookups = lookupsPerEvent
+		r.bot.Clicked(chatbot.Click{ID: in.TriggerID, User: in.User.ID, Channel: in.Container.ChannelID, Thread: thread,
+			Ref: in.Container.MessageTS, Act: act, Value: in.Actions[0].Value, Option: option})
+	}
+}
+
+// actOf is what a button's action id does and the option it carries after
+// the act: a pick's "<question>-<option>", the coder of a start or of an
+// approval of a request.
+func actOf(action string) (chatbot.Act, string) {
+	for _, act := range []chatbot.Act{chatbot.ActPick, chatbot.ActStart} {
+		if option, ok := strings.CutPrefix(action, string(act)); ok {
+			return act, option
+		}
+	}
+	if coder, ok := strings.CutPrefix(action, string(chatbot.ActGrant)+"-"); ok {
+		return chatbot.ActGrant, coder
+	}
+	return chatbot.Act(action), ""
+}
+
+func (r *session) Refuse(c chatbot.Click, o chatbot.Owner) {
+	words := "Only <@" + o.User + "> can decide."
+	switch team := r.Team(); {
+	case !o.In(team):
+		words = "Only the owner of this bot can decide, and it has none yet."
+	case len(o.Members(team)) > 1:
+		words = "Only <@" + o.User + "> and the people they invited can decide."
+	}
+	r.Note(c, words)
 }

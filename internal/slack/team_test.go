@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"golang.org/x/net/websocket"
 )
 
@@ -67,8 +68,8 @@ func TestQuestionsAreButtonsOnlyTheOwnerDecidesAndTheyFollowTheCockpit(t *testin
 	s := started(t, t.TempDir(), f, apps, true)
 	ws := f.waitConnected(t)
 	tied(t, s, ws, apps)
-	ask := &Ask{Fence: 0, Questions: []Question{{Text: "Which <db>?", Options: []string{"Postgres", "SQLite"}}, {Text: "Which tests?", Options: []string{"unit", "e2e", "load"}, Multi: true}}, Picks: []Pick{{}, {}}}
-	id, _ := apps.write("a1", Message{Kind: KindAnswer, Text: "Two things.\n\n```ask\nWhich <db>?\n- Postgres\n- SQLite\n```", Ask: ask, Settled: true}, false)
+	ask := &chatbot.Ask{Fence: 0, Questions: []chatbot.Question{{Text: "Which <db>?", Options: []string{"Postgres", "SQLite"}}, {Text: "Which tests?", Options: []string{"unit", "e2e", "load"}, Multi: true}}, Picks: []chatbot.Pick{{}, {}}}
+	id, _ := apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "Two things.\n\n```ask\nWhich <db>?\n- Postgres\n- SQLite\n```", Ask: ask, Settled: true}, false)
 	questions := func() posted {
 		var p posted
 		eventually(t, "the questions", func() bool {
@@ -126,7 +127,7 @@ func TestQuestionsAreButtonsOnlyTheOwnerDecidesAndTheyFollowTheCockpit(t *testin
 		t.Fatal("the answer came back as a message written in the cockpit")
 	}
 
-	other, _ := apps.write("a1", Message{Kind: KindAnswer, Text: "```ask\nGo?\n- yes\n- no\n```", Ask: &Ask{Questions: []Question{{Text: "Go?", Options: []string{"yes", "no"}}}, Picks: []Pick{{}}}, Settled: true}, false)
+	other, _ := apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "```ask\nGo?\n- yes\n- no\n```", Ask: &chatbot.Ask{Questions: []chatbot.Question{{Text: "Go?", Options: []string{"yes", "no"}}}, Picks: []chatbot.Pick{{}}}, Settled: true}, false)
 	var second posted
 	eventually(t, "the second questions", func() bool {
 		var ok bool
@@ -136,7 +137,7 @@ func TestQuestionsAreButtonsOnlyTheOwnerDecidesAndTheyFollowTheCockpit(t *testin
 	apps.mu.Lock()
 	for i := range apps.threads["a1"].Messages {
 		if m := &apps.threads["a1"].Messages[i]; m.ID == other {
-			m.Ask = &Ask{Questions: m.Ask.Questions, Picks: []Pick{{}}, Passed: true}
+			m.Ask = &chatbot.Ask{Questions: m.Ask.Questions, Picks: []chatbot.Pick{{}}, Passed: true}
 		}
 	}
 	apps.stamps["a1"]++
@@ -152,7 +153,7 @@ func TestAnApprovalOfATiedAssistantWaitsInItsThreadOnce(t *testing.T) {
 	ws := f.waitConnected(t)
 	tied(t, s, ws, apps)
 	apps.mu.Lock()
-	apps.waiting = []Approval{{ID: "ap1", Assistant: "a1", What: "Delete project <shop>", Rows: []Row{{Label: "Project", Value: "shop"}, {Value: "It goes for good.", Note: true}, {Label: "/srv", Value: "$ rm -rf shop", Code: true}}}}
+	apps.waiting = []chatbot.Approval{{ID: "ap1", Assistant: "a1", What: "Delete project <shop>", Rows: []chatbot.Row{{Label: "Project", Value: "shop"}, {Value: "It goes for good.", Note: true}, {Label: "/srv", Value: "$ rm -rf shop", Code: true}}}}
 	apps.mu.Unlock()
 	s.Kick()
 	var p posted
@@ -181,7 +182,7 @@ func TestAnApprovalOfATiedAssistantWaitsInItsThreadOnce(t *testing.T) {
 	eventually(t, "a second click refused", func() bool { return f.ephemeral(testOwner + ": This approval is no longer open.") })
 
 	apps.mu.Lock()
-	apps.waiting = []Approval{{ID: "ap2", Assistant: "a1", What: "Delete project cart"}, {ID: "ap3", Assistant: "a1", What: "Delete project blog"}}
+	apps.waiting = []chatbot.Approval{{ID: "ap2", Assistant: "a1", What: "Delete project cart"}, {ID: "ap3", Assistant: "a1", What: "Delete project blog"}}
 	apps.mu.Unlock()
 	s.Kick()
 	var two, three posted
@@ -264,7 +265,7 @@ func TestSomebodyElsesMentionAsksTheOwnerFirstAndBotsNeverLoop(t *testing.T) {
 	click(t, ws, testOwner, anna.Channel, anna.TS, "", requestApprove, value(anna))
 	eventually(t, "the approved turn", func() bool { return promptCount(apps) == 1 })
 	p := lastPrompt(apps)
-	if p.Text != `I approve the request of "Anna" in Slack, the last message above. Act on it.` || len(p.Others) != 1 || p.Others[0].Name != "Anna" || p.Others[0].Text != "@eax-cockpit run the <tests>" || p.Others[0].Member || p.From != (From{Place: "#general", Name: "Markus"}) {
+	if p.Text != `I approve the request of "Anna" in Slack, the last message above. Act on it.` || len(p.Others) != 1 || p.Others[0].Name != "Anna" || p.Others[0].Text != "@eax-cockpit run the <tests>" || p.Others[0].Member || p.From != (chatbot.From{Place: "#general", Name: "Markus"}) {
 		t.Fatalf("the approved turn got %+v", p)
 	}
 	eventually(t, "shown approved", func() bool {
@@ -313,9 +314,9 @@ func TestTheButtonsOfAGoneAssistantCloseAndAClickOnThemIsToldSo(t *testing.T) {
 	s := started(t, t.TempDir(), f, apps, true)
 	ws := f.waitConnected(t)
 	tied(t, s, ws, apps)
-	id, _ := apps.write("a1", Message{Kind: KindAnswer, Text: "```ask\nKeep <it>?\n- yes\n- no\n```", Ask: &Ask{Questions: []Question{{Text: "Keep <it>?", Options: []string{"yes", "no"}}}, Picks: []Pick{{}}}, Settled: true}, false)
+	id, _ := apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "```ask\nKeep <it>?\n- yes\n- no\n```", Ask: &chatbot.Ask{Questions: []chatbot.Question{{Text: "Keep <it>?", Options: []string{"yes", "no"}}}, Picks: []chatbot.Pick{{}}}, Settled: true}, false)
 	apps.mu.Lock()
-	apps.waiting = []Approval{{ID: "ap1", Assistant: "a1", What: "Delete the assistant victim"}}
+	apps.waiting = []chatbot.Approval{{ID: "ap1", Assistant: "a1", What: "Delete the assistant victim"}}
 	apps.mu.Unlock()
 	s.Kick()
 	var q, p posted
@@ -385,23 +386,23 @@ func TestApproveIsOfferedOnlyWhereSlackShowsWhatItHandsOver(t *testing.T) {
 	place := strings.Repeat("internal/deep/", 12) + "file.go:12"
 	warning := strings.Repeat("a long warning, ", 30) + "WARN_TAIL"
 	dir := "/" + strings.Repeat("dir/", 30) + "DIR_TAIL"
-	var notes []Row
+	var notes []chatbot.Row
 	for range 11 {
-		notes = append(notes, Row{Value: strings.Repeat("n", 280), Note: true})
+		notes = append(notes, chatbot.Row{Value: strings.Repeat("n", 280), Note: true})
 	}
 	apps.mu.Lock()
-	apps.waiting = []Approval{
-		{ID: "ap1", Assistant: "a1", What: "Use Bash", Rows: []Row{{Label: "command", Value: long, Code: true}, {Label: "description", Value: "after the command"}}},
-		{ID: "ap2", Assistant: "a1", What: "Use Write", Rows: []Row{{Label: "content", Value: huge, Code: true}}},
-		{ID: "ap3", Assistant: "a1", What: "Use Edit", Rows: []Row{{Label: "new_string", Value: "the start only", Code: true, Cut: true}}},
-		{ID: "ap4", Assistant: "a1", What: "Delete 2 assistants", Rows: []Row{
+	apps.waiting = []chatbot.Approval{
+		{ID: "ap1", Assistant: "a1", What: "Use Bash", Rows: []chatbot.Row{{Label: "command", Value: long, Code: true}, {Label: "description", Value: "after the command"}}},
+		{ID: "ap2", Assistant: "a1", What: "Use Write", Rows: []chatbot.Row{{Label: "content", Value: huge, Code: true}}},
+		{ID: "ap3", Assistant: "a1", What: "Use Edit", Rows: []chatbot.Row{{Label: "new_string", Value: "the start only", Code: true, Cut: true}}},
+		{ID: "ap4", Assistant: "a1", What: "Delete 2 assistants", Rows: []chatbot.Row{
 			{Value: warning, Note: true},
 			{Label: "Assistants", Value: "New assistant · 20b7e5f1"},
 			{Label: "Assistants", Value: "New assistant · 26d54d3b"},
 			{Label: place, Value: "a comment"},
 			{Label: "command", Value: dir + "\n$ docker compose down", Code: true},
 		}},
-		{ID: "ap5", Assistant: "a1", What: "Delete 11 projects", Rows: append(notes, Row{Value: "NOTES_TAIL", Note: true})},
+		{ID: "ap5", Assistant: "a1", What: "Delete 11 projects", Rows: append(notes, chatbot.Row{Value: "NOTES_TAIL", Note: true})},
 	}
 	apps.mu.Unlock()
 	s.Kick()
@@ -441,7 +442,7 @@ func TestApproveIsOfferedOnlyWhereSlackShowsWhatItHandsOver(t *testing.T) {
 	send(t, ws, map[string]any{"type": "app_mention", "channel": "C0GENERAL", "user": "U0ANNA", "text": "<@U0BOT> " + tail, "ts": "1700000001.000100"}, "")
 	send(t, ws, map[string]any{"type": "app_mention", "channel": "C0GENERAL", "user": "U0ANNA", "text": "<@U0BOT> " + huge, "ts": "1700000001.000200"}, "")
 	var files []map[string]any
-	for range maxFiles {
+	for range chatbot.MaxFiles {
 		files = append(files, map[string]any{"name": strings.Repeat("<", 199) + "F"})
 	}
 	send(t, ws, map[string]any{"type": "app_mention", "channel": "C0GENERAL", "user": "U0ANNA", "text": "<@U0BOT> FILES_ONLY", "ts": "1700000001.000300", "files": files}, "")

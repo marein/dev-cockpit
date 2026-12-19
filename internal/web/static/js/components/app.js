@@ -187,12 +187,25 @@ const keepScroll = (detail) => {
   });
 };
 
+const showActiveWorkTab = () => {
+  document.querySelectorAll(".dc-work-tabs").forEach((nav) => {
+    const tab = nav.querySelector(".nav-link.active");
+    if (!tab || nav.scrollWidth <= nav.clientWidth) return;
+    const box = nav.getBoundingClientRect();
+    const at = tab.getBoundingClientRect();
+    if (at.left >= box.left && at.right <= box.right) return;
+    nav.scrollLeft += at.left + at.width / 2 - (box.left + box.width / 2);
+  });
+};
+
 if (document.querySelector(".dc-app")) {
   void watchCtx();
   initCtxLayout();
+  showActiveWorkTab();
   void measureServerClock().then(() => syncAnimations(document));
 }
 window.addEventListener("dc:navigated", initCtxLayout);
+window.addEventListener("dc:navigated", showActiveWorkTab);
 window.addEventListener("dc:navigated", () => syncAnimations(document));
 syncAnimations(document);
 

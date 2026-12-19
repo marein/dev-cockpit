@@ -107,7 +107,7 @@ func TestTheOwnerIsPickedByIDAloneAndToldAndAnOldCodeIsJustAMessage(t *testing.T
 	if !strings.Contains(string(data), testOwner) || strings.Contains(string(data), "Markus") {
 		t.Fatalf("owner.json holds %s", data)
 	}
-	if st := s.Status(); st.Owner != testOwner || s.Names([]string{testOwner})[testOwner] != "Markus" {
+	if st := s.Status(); st.Owner != testOwner || s.nameOf(testOwner) != "Markus" {
 		t.Fatalf("status %+v", st)
 	}
 	if _, ok := f.posted(func(p posted) bool {

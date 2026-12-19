@@ -35,6 +35,14 @@ func TestASlackMessageNamesItsSenderAndPlaceInItsHead(t *testing.T) {
 			t.Fatalf("the %s shows You or wraps: %s", name, got)
 		}
 	}
+	if got := bubble(ChatMessageView{ID: "u4", User: true, Author: "You", Time: "2026-12-18T10:00:00Z", From: from}); strings.Contains(got, "data-from-voice") || strings.Contains(got, "ti-microphone") {
+		t.Fatalf("a written message wears the voice mark: %s", got)
+	}
+	spoken := *from
+	spoken.Voice = true
+	if got := bubble(ChatMessageView{ID: "u5", User: true, Author: "You", Time: "2026-12-18T10:00:00Z", From: &spoken}); !strings.Contains(got, " data-from-voice>") || !strings.Contains(got, `<i class="ti ti-microphone`) {
+		t.Fatalf("a transcribed voice message lacks its mark: %s", got)
+	}
 	plain := bubble(ChatMessageView{ID: "u3", User: true, Answered: true, Author: "You", Time: "2026-12-18T10:00:00Z"})
 	if !strings.Contains(plain, `<span class="fw-medium">You</span>`) || strings.Contains(plain, "data-assistant-from") || !strings.Contains(plain, "flex-wrap") {
 		t.Fatalf("a message typed on the page reads %s", plain)

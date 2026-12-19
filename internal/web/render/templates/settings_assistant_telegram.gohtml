@@ -1,0 +1,146 @@
+{{/* The Telegram tab: four steps from the bot made at BotFather to its
+     owner and the coder of new assistants, in the look of the Slack tab.
+     The server decides which step stands open and a done step folds to one
+     line. dc-bot-steps pulls the steps again on every telegram event. The
+     token never comes back to the page, a set one says so. */}}
+{{define "settings_assistant_telegram.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "assistant_settings_start.gohtml" .}}
+<div class="text-secondary small mb-3">Talk to the assistants from Telegram through your own bot. The cockpit asks Telegram for new messages, so it needs no public address. <a href="/docs#telegram">How it works</a>.</div>
+<dc-bot-steps class="d-block" status-url="/settings/assistant/telegram/status" event="telegram" prefix="telegram">
+{{template "settings_assistant_telegram_steps" .}}
+</dc-bot-steps>
+{{template "assistant_settings_end.gohtml"}}
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{/* The four steps, the part of the tab a pull brings again. A step whose
+     shape stayed keeps its body and takes only its [data-telegram-live]
+     parts. */}}
+{{define "settings_assistant_telegram_steps"}}
+<div class="card" data-telegram-status data-telegram-connection="{{if .Telegram.Set}}{{.Telegram.State}}{{else}}off{{end}}">
+  <div class="list-group list-group-flush">
+    <div class="list-group-item py-3" data-telegram-step="bot" data-telegram-state="{{.Steps.Bot.State}}" data-telegram-shape="{{.Steps.Bot.Shape}}">
+      {{template "settings_bot_step_head" (dict "Prefix" "telegram" "Key" "bot" "Title" "Telegram bot" "Step" .Steps.Bot)}}
+      <div class="collapse{{if .Steps.Bot.Open}} show{{end}}" id="telegram-step-bot">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{if eq .Steps.Bot.State "todo"}}
+          <ol class="small text-secondary ps-3 mb-2">
+            <li>In Telegram, open <span class="text-body fw-medium">@BotFather</span> and send <span class="text-body fw-medium">/newbot</span>. Pick a name and a username that ends in bot. BotFather answers with the token.</li>
+            <li>In BotFather's Mini App, open the bot and turn on <span class="text-body fw-medium">Threaded Mode</span>. Each assistant gets a topic of its own.</li>
+          </ol>
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn btn-primary" href="https://t.me/BotFather" target="_blank" rel="noopener" data-telegram-botfather><i class="ti ti-brand-telegram me-1" aria-hidden="true"></i>Open BotFather<i class="ti ti-external-link ms-1" aria-hidden="true"></i></a>
+          </div>
+          {{else}}
+          {{if eq .Steps.Bot.State "failed"}}<div class="small text-danger mb-2" data-telegram-live="bot-error">{{.Telegram.Error}}</div>{{end}}
+          {{if eq .Steps.Bot.State "update"}}<div class="small mb-1" data-telegram-topics>Telegram says Threaded Mode is off for this bot, so no topic opens.</div><div class="small text-secondary mb-2">In BotFather's Mini App, open the bot and turn on <span class="text-body fw-medium">Threaded Mode</span>. Then check again.</div>{{end}}
+          {{if eq .Steps.Bot.State "done"}}<div class="small text-secondary{{if .Telegram.Bot}} mb-2{{end}}" data-telegram-live="topics">{{if .Telegram.Bot}}Threaded Mode is on. Each assistant answers in a topic of its own.{{end}}</div>{{end}}
+          <div class="d-flex flex-wrap gap-2">
+            <a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener"><i class="ti ti-brand-telegram me-1" aria-hidden="true"></i>Open BotFather<i class="ti ti-external-link ms-1" aria-hidden="true"></i></a>
+            {{if ne .Steps.Bot.State "done"}}
+            <form method="post" action="/settings/assistant/telegram" class="d-inline-flex" data-telegram-check>
+              <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+              <input type="hidden" name="form" value="check">
+              <button type="submit" class="btn">Check again</button>
+            </form>
+            {{end}}
+          </div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+    <div class="list-group-item py-3" data-telegram-step="token" data-telegram-state="{{.Steps.Token.State}}" data-telegram-shape="{{.Steps.Token.Shape}}">
+      {{template "settings_bot_step_head" (dict "Prefix" "telegram" "Key" "token" "Title" "Token" "Step" .Steps.Token)}}
+      <div class="collapse{{if .Steps.Token.Open}} show{{end}}" id="telegram-step-token">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{template "settings_assistant_telegram_token" .}}
+        </div>
+      </div>
+    </div>
+    <div class="list-group-item py-3" data-telegram-step="owner" data-telegram-state="{{.Steps.Owner.State}}" data-telegram-shape="{{.Steps.Owner.Shape}}">
+      {{template "settings_bot_step_head" (dict "Prefix" "telegram" "Key" "owner" "Title" "Owner" "Step" .Steps.Owner)}}
+      {{if ne .Steps.Owner.State "later"}}
+      <div class="collapse{{if .Steps.Owner.Open}} show{{end}}" id="telegram-step-owner">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{template "settings_assistant_telegram_owner" .}}
+        </div>
+      </div>
+      {{end}}
+    </div>
+    <div class="list-group-item py-3" data-telegram-step="coder" data-telegram-state="{{.Steps.Coder.State}}" data-telegram-shape="{{.Steps.Coder.Shape}}">
+      {{template "settings_bot_step_head" (dict "Prefix" "telegram" "Key" "coder" "Title" "Coder" "Step" .Steps.Coder)}}
+      <div class="collapse{{if .Steps.Coder.Open}} show{{end}}" id="telegram-step-coder">
+        <div class="pt-2 ps-0 ps-md-5">
+          {{template "settings_bot_coder" (dict "Prefix" "telegram" "Path" "/settings/assistant/telegram" "CSRFToken" .CSRFToken "Coder" .Coder "Error" .CoderError)}}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{/* The token, where in BotFather it is, and whether Telegram refused it. */}}
+{{define "settings_assistant_telegram_token"}}
+{{$tokenError := or .TokenError (and (eq .Telegram.At "token") .Telegram.Error)}}
+<div class="small {{if and (eq .Steps.Token.State "failed") (ne .Telegram.At "token")}}text-danger{{else}}text-secondary{{end}}{{if .Telegram.Set}} mb-2{{end}}" data-telegram-live="token-status">
+  {{- if not .Telegram.Set}}{{else if eq .Steps.Token.State "busy"}}Reaching Telegram.{{else if eq .Steps.Token.State "retry"}}{{.Telegram.Error}}{{else if and (eq .Steps.Token.State "failed") (ne .Telegram.At "token")}}{{.Telegram.Error}}{{else if .Telegram.Bot}}The bot is @{{.Telegram.Bot}}.{{end -}}
+</div>
+<form method="post" action="/settings/assistant/telegram" id="settings-assistant-telegram" autocomplete="off">
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <input type="hidden" name="form" value="token">
+  <div class="row">
+    <div class="col-12 col-lg-8">
+      <div class="mb-3">
+        <label class="form-label" for="telegram-token">Bot token</label>
+        <input type="password" class="form-control{{if $tokenError}} is-invalid{{end}}" id="telegram-token" name="token" maxlength="200" placeholder="123456789:AAH…" autocomplete="new-password" autocapitalize="off" spellcheck="false"{{if $tokenError}} aria-invalid="true" aria-describedby="telegram-token-error"{{end}} data-telegram-token>
+        {{with $tokenError}}<div class="invalid-feedback" id="telegram-token-error">{{.}}</div>{{end}}
+        <div class="form-hint" data-telegram-token-hint>{{if and .Telegram.Set (not $tokenError)}}A token is set{{if .Telegram.Bot}}, Telegram accepted it{{end}}. A new one replaces it.{{else}}BotFather sends it after <span class="text-body fw-medium">/newbot</span>. It starts with the bot's number and a colon.{{end}}</div>
+      </div>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="submit" class="btn btn-primary">Connect</button>
+    {{if .Telegram.Set}}<button type="submit" class="btn btn-outline-danger" form="settings-assistant-telegram-remove" data-telegram-remove>Remove</button>{{end}}
+  </div>
+</form>
+{{if .Telegram.Set}}
+<form method="post" action="/settings/assistant/telegram" id="settings-assistant-telegram-remove" data-confirm="Remove the token?" data-confirm-kind="delete" data-confirm-warning="The bot stops at once." data-confirm-button="Remove" hidden>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <input type="hidden" name="form" value="remove">
+</form>
+{{end}}
+{{end}}
+
+{{/* The owner as Telegram names them with Unbind, or the binding link: made
+     on a click, good for ten minutes and once, opened on the device that
+     runs Telegram, where Start binds. */}}
+{{define "settings_assistant_telegram_owner"}}
+{{with .Telegram.Owner}}
+<div class="d-flex align-items-center gap-3 mb-1" data-telegram-owner data-telegram-live="owner">
+  {{template "settings_bot_person" (dict "Prefix" "telegram" "Person" .)}}
+  <form method="post" action="/settings/assistant/telegram" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is bound again. The topics in the direct message with the bot get untied." data-confirm-button="Unbind">
+    <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+    <input type="hidden" name="form" value="unbind">
+    <button type="submit" class="btn btn-sm" data-telegram-bind>Unbind</button>
+  </form>
+</div>
+<div class="small text-secondary">Only the owner starts turns. Messages of anybody else start nothing.</div>
+{{else}}
+{{if .Telegram.Link}}
+<div class="small text-secondary mb-2" data-telegram-live="link-hint">Open the link on the device you use Telegram on and press <span class="text-body fw-medium">Start</span>. It binds once, until <dc-time datetime="{{.Telegram.LinkUntil}}"></dc-time>.</div>
+<div class="d-flex flex-wrap gap-2 mb-2">
+  <a class="btn btn-primary" href="{{.Telegram.Link}}" target="_blank" rel="noopener" data-telegram-link><i class="ti ti-brand-telegram me-1" aria-hidden="true"></i>Open in Telegram<i class="ti ti-external-link ms-1" aria-hidden="true"></i></a>
+  <dc-copy-field class="d-inline-block"><button type="button" class="btn" data-copy data-telegram-copy><i class="ti ti-copy me-1" aria-hidden="true"></i>Copy link</button><template data-copy-source>{{.Telegram.Link}}</template></dc-copy-field>
+</div>
+{{else}}
+<div class="small text-secondary mb-2">The bot answers nobody until its owner is bound. A link binds you: open it on the device you use Telegram on and press <span class="text-body fw-medium">Start</span>.</div>
+{{end}}
+<form method="post" action="/settings/assistant/telegram" class="d-inline-flex" data-telegram-make-link>
+  <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+  <input type="hidden" name="form" value="link">
+  <button type="submit" class="btn{{if not .Telegram.Link}} btn-primary{{end}}">{{if .Telegram.Link}}New link{{else}}Make a link{{end}}</button>
+</form>
+{{with .OwnerError}}<div class="invalid-feedback d-block" id="telegram-owner-error" data-telegram-owner-error>{{.}}</div>{{end}}
+{{end}}
+{{end}}

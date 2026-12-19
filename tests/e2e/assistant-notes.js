@@ -183,7 +183,7 @@ L.runFeature("assistant-notes", async ({ page, run, mobilePage, browser, bag }) 
     await openThreadTab(page);
     await save(page, defaults());
     const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-    assert(tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread*,Slack", `the tabs read ${tabs}`);
+    assert(tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread*,Slack,Telegram", `the tabs read ${tabs}`);
     const rows = await switches(page);
     assert(rows.map((r) => r.kind).join(",") === KINDS.join(","), `the kinds read ${JSON.stringify(rows)}`);
     assert(rows.map((r) => r.label).join(",") === "Done,Blocked,Stopped,Trigger answer,Compose,Approval", `the labels read ${JSON.stringify(rows)}`);
@@ -194,12 +194,21 @@ L.runFeature("assistant-notes", async ({ page, run, mobilePage, browser, bag }) 
     assert(await page.getByRole("heading", { name: "Arrive unfolded", exact: true }).isVisible(), "the switches say nothing about what they do");
     const mp = await mobilePage();
     await openThreadTab(mp);
+    await mp.waitForFunction(() => {
+      const strip = document.querySelector("[data-assistant-sections]").getBoundingClientRect();
+      const tab = document.querySelector("[data-assistant-sections] .active").getBoundingClientRect();
+      return tab.left >= strip.left - 1 && tab.right <= strip.right + 1;
+    }, null, { timeout: 5000 }).catch(() => {});
     const wide = await mp.evaluate(() => ({
       page: document.documentElement.scrollWidth > innerWidth + 1,
-      tabs: (() => { const t = document.querySelector("[data-assistant-sections]"); return t.scrollWidth > t.clientWidth + 1; })(),
+      tab: (() => {
+        const strip = document.querySelector("[data-assistant-sections]").getBoundingClientRect();
+        const tab = document.querySelector("[data-assistant-sections] .active").getBoundingClientRect();
+        return tab.left < strip.left - 1 || tab.right > strip.right + 1;
+      })(),
       rows: [...document.querySelectorAll("[data-assistant-unfold-kind]")].some((r) => r.getBoundingClientRect().right > innerWidth + 1),
     }));
-    assert(!wide.page && !wide.tabs && !wide.rows, `the tab overflows on a phone: ${JSON.stringify(wide)}`);
+    assert(!wide.page && !wide.tab && !wide.rows, `the tab overflows on a phone or hides its active tab: ${JSON.stringify(wide)}`);
     return rows.map((r) => `${r.kind}=${r.on ? "on" : "off"}`).join(" ");
   });
 

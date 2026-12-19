@@ -8,22 +8,33 @@ export function shareItem(id) {
   return { label: "Share", icon: "ti-share", href: `/settings/sharing?assistant=${encodeURIComponent(id)}` };
 }
 
-// slackItems are what an assistant's menu offers of Slack, read off its row
-// (assistant_slack_attrs.gohtml): the thread it answers in and its untie, or
-// its tie while the bot can, the reason where it cannot, nothing without
-// Slack.
-export function slackItems(row) {
+const SLACK = { name: "Slack", form: "slack", place: "thread", icon: "ti-brand-slack", open: "Open Slack thread", tie: "Tie to Slack" };
+const TELEGRAM = { name: "Telegram", form: "telegram", place: "topic", icon: "ti-brand-telegram", open: "Open in Telegram", tie: "Bring to Telegram" };
+
+// botItems are what an assistant's menu offers of each chat bot, read off
+// its row (assistant_bot_attrs.gohtml): where it answers and its untie, or
+// its tie while the bot can, the reason where it cannot, nothing without the
+// bot.
+export function botItems(row) {
   const data = row?.dataset || {};
+  const url = data.assistantUrl;
   const name = data.assistantName || "";
-  if (data.assistantSlackThread) {
+  return [
+    ...itemsOf(SLACK, data.assistantSlackThread, data.assistantSlackTie, url, name, () => void tieToSlack(url, name)),
+    ...itemsOf(TELEGRAM, data.assistantTelegramTopic, data.assistantTelegramTie, url, name, () => void bringToTelegram(url)),
+  ];
+}
+
+function itemsOf(bot, link, why, url, name, tie) {
+  if (link) {
     return [
-      { label: "Open Slack thread", icon: "ti-brand-slack", href: data.assistantSlackThread, target: "_blank" },
-      { label: "Untie from Slack", icon: "ti-unlink", action: () => void untieFromSlack(data.assistantUrl, name) },
+      { label: bot.open, icon: bot.icon, href: link, target: "_blank" },
+      { label: `Untie from ${bot.name}`, icon: "ti-unlink", action: () => void untie(url, name, bot) },
     ];
   }
-  if (data.assistantSlackTie === undefined) return [];
-  if (data.assistantSlackTie) return [{ label: data.assistantSlackTie, icon: "ti-brand-slack", disabled: true }];
-  return [{ label: "Tie to Slack", icon: "ti-brand-slack", action: () => void tieToSlack(data.assistantUrl, name) }];
+  if (why === undefined) return [];
+  if (why) return [{ label: why, icon: bot.icon, disabled: true }];
+  return [{ label: bot.tie, icon: bot.icon, action: tie }];
 }
 
 const TIE_FAILED = "The assistant could not be tied to Slack.";
@@ -31,7 +42,7 @@ const TIE_FAILED = "The assistant could not be tied to Slack.";
 // tieToSlack ties an assistant to the Slack thread of a pasted link, or to a
 // new thread in the owner's direct message with the bot. A thread that goes
 // to another assistant moves after a question naming that one.
-export async function tieToSlack(url, name) {
+async function tieToSlack(url, name) {
   const view = promptView({
     title: name ? `Tie "${name}" to Slack` : "Tie this assistant to Slack",
     text: "Paste the link of a Slack message or thread. Left empty, the bot starts a new thread in your direct message with it.",
@@ -73,17 +84,29 @@ export async function tieToSlack(url, name) {
   }
 }
 
-export async function untieFromSlack(url, name) {
+// bringToTelegram opens a new topic for the assistant in the owner's direct
+// message with the Telegram bot.
+async function bringToTelegram(url) {
+  try {
+    await ensureOk(await postForm(url, { form: "telegram-tie" }), "The assistant could not be brought to Telegram.");
+    notifySuccess("The assistant answers in a new Telegram topic now.");
+  } catch (err) {
+    notifyError(err?.message || "The assistant could not be brought to Telegram.");
+  }
+}
+
+async function untie(url, name, bot) {
   const ok = await confirm({
-    title: name ? `Untie "${name}" from Slack?` : "Untie this assistant from Slack?",
-    warning: "The thread gets a last note. A new message to the bot there starts a new assistant.",
+    title: name ? `Untie "${name}" from ${bot.name}?` : `Untie this assistant from ${bot.name}?`,
+    warning: `The ${bot.place} gets a last note. A new message to the bot there starts a new assistant.`,
     confirmText: "Untie",
   });
   if (!ok) return;
+  const failed = `The assistant could not be untied from ${bot.name}.`;
   try {
-    await ensureOk(await postForm(url, { form: "slack-untie" }), "The assistant could not be untied from Slack.");
+    await ensureOk(await postForm(url, { form: `${bot.form}-untie` }), failed);
   } catch (err) {
-    notifyError(err?.message || "The assistant could not be untied from Slack.");
+    notifyError(err?.message || failed);
   }
 }
 

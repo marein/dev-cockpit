@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"golang.org/x/net/websocket"
 )
 
@@ -22,7 +23,7 @@ func started(t *testing.T, dir string, f *fakeSlack, apps *fakeApps, bound bool)
 		if err := os.MkdirAll(filepath.Join(dir, "slack"), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		data, _ := json.Marshal(owner{member: member{User: testOwner, Team: testTeam}})
+		data, _ := json.Marshal(chatbot.Owner{Member: chatbot.Member{User: testOwner, Team: testTeam}})
 		if err := os.WriteFile(filepath.Join(dir, "slack", "owner.json"), data, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -129,11 +130,11 @@ func TestEverythingTheAssistantPostsReachesTheThreadOnceAcrossARestart(t *testin
 	eventually(t, "first answer", func() bool { posts, _ := f.snapshot(); return len(posts) == 1 })
 	halt(s)
 
-	_, _ = apps.write("a1", Message{Kind: KindNote, Headline: "DONE: readme-task", Text: "The file is there.", Settled: true}, false)
-	_, _ = apps.write("a1", Message{Kind: KindTyped, Text: "typed on the page", Files: []string{"shot.png"}, Settled: true}, true)
-	_, _ = apps.write("a1", Message{Kind: KindAnswer, Headline: "Pipeline failed", Text: "a trigger answer", Settled: true}, false)
-	_, _ = apps.write("a1", Message{Kind: KindAnswer, Text: "half of it", Ending: "You stopped this answer.", Settled: true}, false)
-	_, _ = apps.write("a1", Message{Kind: KindAnswer, Text: "still writing"}, true)
+	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindNote, Headline: "DONE: readme-task", Text: "The file is there.", Settled: true}, false)
+	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindTyped, Text: "typed on the page", Files: []string{"shot.png"}, Settled: true}, true)
+	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Headline: "Pipeline failed", Text: "a trigger answer", Settled: true}, false)
+	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "half of it", Ending: "You stopped this answer.", Settled: true}, false)
+	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "still writing"}, true)
 
 	again := New(dir, f.root(), apps)
 	apps.kick = again.Kick
@@ -295,9 +296,6 @@ func TestFromSlackReadsWhatWasTyped(t *testing.T) {
 	want := "see [the docs](https://example.com), https://a.b & @anna in #dev <x> @here a@b.c"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
-	}
-	if !tsAfter("1700000000.000100", "1699999999.999999") || tsAfter("1700000000.0001", "1700000000.000100") {
-		t.Fatal("tsAfter")
 	}
 }
 

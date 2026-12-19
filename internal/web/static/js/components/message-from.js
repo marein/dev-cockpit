@@ -1,8 +1,9 @@
 import { notice } from "@dc/dialog";
 
-// The sender of a message written in Slack, in its head (chat_from). The
-// head cuts the name and leaves the place out where it has no room, so a
-// tap or Enter shows both whole in the cockpit's notice.
+// The sender of a message written in Slack or Telegram, in its head
+// (chat_from), with the mark of a transcribed voice message. The head cuts
+// the name and leaves the place out where it has no room, so a tap or Enter
+// shows both whole in the cockpit's notice.
 class MessageFrom extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -27,7 +28,9 @@ class MessageFrom extends HTMLElement {
 
   show() {
     const { fromLabel, fromPlace, fromAuthor } = this.dataset;
-    notice({ title: `From ${fromLabel}`, details: [{ label: "Place", value: fromPlace }, { label: "Sender", value: fromAuthor }] });
+    const details = [{ label: "Place", value: fromPlace }, { label: "Sender", value: fromAuthor }];
+    if ("fromVoice" in this.dataset) details.push({ label: "Sent as", value: "A voice message, transcribed" });
+    notice({ title: `From ${fromLabel}`, details });
   }
 }
 

@@ -119,9 +119,7 @@ func (s *Server) assistantDraft(c *gin.Context, id string) {
 // what the server holds instead of what an event once carried.
 func (s *Server) publishDraft(instanceID string) {
 	s.bus.Publish(eventbus.Event{Type: "draft", Data: map[string]string{"assistant": instanceID}})
-	if s.slack != nil {
-		s.slack.Kick()
-	}
+	s.kickBots()
 }
 
 // handleAssistantDraft serves the stored draft for a device catching up: after

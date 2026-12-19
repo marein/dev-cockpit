@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/marein/dev-cockpit/internal/chatbot"
 )
 
 // stopped is a failure no retry mends, worded for the settings: a refused
@@ -62,7 +64,7 @@ func (r *session) loop() {
 	me := r.identity()
 	r.svc.setStatus(r, func(st *Status) { st.Team, st.Bot, st.Lacks = me.TeamName, me.Name, strings.Join(me.Lacks, " and ") })
 	finished := make(chan struct{}, 2)
-	go func() { r.forward(); finished <- struct{}{} }()
+	go func() { r.bot.Forward(); finished <- struct{}{} }()
 	go func() { r.inbound(); finished <- struct{}{} }()
 	defer func() { r.cancel(); <-finished; <-finished }()
 	for {
@@ -127,7 +129,7 @@ func (r *session) identify() error {
 	if !slackID(who.TeamID) || !slackID(who.UserID) {
 		return &stopped{words: "Slack knows no bot user for this token. Paste the Bot User OAuth Token.", at: AtBot}
 	}
-	me := identity{Team: who.TeamID, TeamName: oneLine(who.Team, 80), URL: teamURL(who.URL), User: who.UserID, Name: oneLine(who.User, 80), BotID: who.BotID}
+	me := identity{Team: who.TeamID, TeamName: chatbot.OneLine(who.Team, 80), URL: teamURL(who.URL), User: who.UserID, Name: chatbot.OneLine(who.User, 80), BotID: who.BotID}
 	for _, scope := range groupScopes {
 		if held != nil && !slices.Contains(held, scope) {
 			me.Lacks = append(me.Lacks, scope)
@@ -227,7 +229,7 @@ func (r *session) connect() (bool, error) {
 			r.svc.setStatus(r, func(st *Status) {
 				st.State, st.Error, st.At, st.Team, st.Bot, st.Lacks = StateConnected, "", "", me.TeamName, me.Name, strings.Join(me.Lacks, " and ")
 			})
-			r.kicked()
+			r.bot.Kick()
 		case "disconnect":
 			if env.Reason == "link_disabled" {
 				return stood, &stopped{words: "Socket Mode is off in the app's settings. Turn it on, then check again.", at: AtSettings}
@@ -284,18 +286,4 @@ func slackID(id string) bool {
 		}
 	}
 	return true
-}
-
-// flat is s on one line and whole, a run of control characters one space.
-func flat(s string) string {
-	return strings.TrimSpace(strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f }), " "))
-}
-
-// oneLine is a name Slack answered, on one line and bounded.
-func oneLine(s string, limit int) string {
-	s = flat(s)
-	if runes := []rune(s); len(runes) > limit {
-		s = string(runes[:limit])
-	}
-	return strings.TrimSpace(s)
 }

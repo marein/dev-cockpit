@@ -474,7 +474,7 @@ class AssistantList extends HTMLElement {
         },
         { label: "Rename", icon: "ti-pencil", action: () => void this.renameAssistant(url, name) },
         assistantActions.shareItem(row.dataset.assistantInstance),
-        ...assistantActions.slackItems(row),
+        ...assistantActions.botItems(row),
         { label: "Delete", icon: "ti-trash", danger: true, action: () => void this.deleteAssistant(url, name) },
       ],
     });

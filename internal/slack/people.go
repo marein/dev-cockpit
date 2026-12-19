@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/marein/dev-cockpit/internal/chatbot"
 )
 
 const (
@@ -74,7 +76,7 @@ type slackUser struct {
 }
 
 func (r *session) personOf(u slackUser) person {
-	return person{ID: u.ID, Team: u.TeamID, Handle: oneLine(u.Name, 80), Display: oneLine(u.Profile.DisplayName, 80), Real: oneLine(u.Profile.RealName, 80),
+	return person{ID: u.ID, Team: u.TeamID, Handle: chatbot.OneLine(u.Name, 80), Display: chatbot.OneLine(u.Profile.DisplayName, 80), Real: chatbot.OneLine(u.Profile.RealName, 80),
 		Image: r.picture(u.Profile.Image), Bot: u.IsBot || u.IsApp, Deleted: u.Deleted}
 }
 
@@ -228,8 +230,8 @@ func (s *Service) Search(query string) ([]Person, error) {
 	if err != nil {
 		return nil, err
 	}
-	team := r.team()
-	o := s.readOwner()
+	team := r.Team()
+	o := s.core.Owner()
 	r.people.mu.Lock()
 	if r.people.list == nil || time.Since(r.people.read) > peopleLife {
 		if err := r.readPeople(); err != nil && r.people.list == nil {
@@ -247,7 +249,7 @@ func (s *Service) Search(query string) ([]Person, error) {
 			continue
 		}
 		hit := Person{User: p.ID, Name: p.name(), Real: p.Real, Handle: p.Handle, Image: p.Image}
-		if _, member := o.may(p.ID, team); member {
+		if _, member := o.May(p.ID, team); member {
 			hit.Role = "invited"
 			if p.ID == o.User {
 				hit.Role = "owner"
@@ -278,15 +280,8 @@ func (s *Service) Faces(users []string) []Person {
 	return out
 }
 
-// Names are the names of members as Slack has them now, the id for one it
-// cannot name.
-func (s *Service) Names(users []string) map[string]string {
-	out := map[string]string{}
-	for _, p := range s.Faces(users) {
-		out[p.User] = p.Name
-	}
-	return out
-}
+// nameOf is a member's name as Slack has it now, the id where it cannot.
+func (s *Service) nameOf(user string) string { return s.Faces([]string{user})[0].Name }
 
 // connected is the session that reads the workspace, a refusal in plain
 // words while there is none.
@@ -302,20 +297,23 @@ func (s *Service) connected() (*session, error) {
 	return r, nil
 }
 
-// pickable is a member the settings may make the owner or invite: a person
-// of the bot's workspace, active, never a bot or an app.
-func (r *session) pickable(user string) (person, error) {
+// pickable is the session where user may be made the owner or invited: a
+// person of the bot's workspace, active, never a bot or an app.
+func (s *Service) pickable(user string) (*session, error) {
+	r, err := s.connected()
+	if err != nil {
+		return nil, err
+	}
+	noPick := errors.New("Pick a member of the workspace.")
 	if !slackID(user) {
-		return person{}, errNoPick
+		return nil, noPick
 	}
 	p, ok := r.who(user)
 	if !ok {
-		return person{}, errors.New("That member could not be read from Slack.")
+		return nil, errors.New("That member could not be read from Slack.")
 	}
-	if !p.offered(r.team()) {
-		return person{}, errNoPick
+	if !p.offered(r.Team()) {
+		return nil, noPick
 	}
-	return p, nil
+	return r, nil
 }
-
-var errNoPick = errors.New("Pick a member of the workspace.")

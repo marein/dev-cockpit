@@ -83,11 +83,24 @@ func (s *Server) approvalEnded(a approval.Approval, outcome approval.Outcome) {
 	s.assistants.RecordApproval(report)
 }
 
-// approvalClosed tells the Slack bot how the question of an approval closed,
-// so its post in the asking assistant's Slack thread shows it.
+// approvalClosed tells the chat bots how the question of an approval closed,
+// so its post in the asking assistant's thread there shows it.
 func (s *Server) approvalClosed(a approval.Approval, answer string) {
 	if s.slack != nil {
 		s.slack.ApprovalClosed(a.ID, answer)
+	}
+	if s.telegram != nil {
+		s.telegram.ApprovalClosed(a.ID, answer)
+	}
+}
+
+// kickBots tells the chat bots that an assistant's thread moved.
+func (s *Server) kickBots() {
+	if s.slack != nil {
+		s.slack.Kick()
+	}
+	if s.telegram != nil {
+		s.telegram.Kick()
 	}
 }
 

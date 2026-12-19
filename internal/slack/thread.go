@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
@@ -67,7 +68,7 @@ func (r *session) person(user string) name {
 	if err := r.api.call(r.ctx, "users.info", r.tokens.Bot, url.Values{"user": {user}}, &who); err == nil {
 		n.until, n.bot = time.Now().Add(nameLife), who.User.IsBot
 		for _, candidate := range []string{who.User.Profile.DisplayName, who.User.Profile.RealName, who.User.Name} {
-			if candidate = oneLine(candidate, 80); candidate != "" {
+			if candidate = chatbot.OneLine(candidate, 80); candidate != "" {
 				n.text = candidate
 				break
 			}
@@ -83,7 +84,7 @@ func (r *session) botName(bot, fallback string) name {
 		return n
 	}
 	n := name{text: bot, bot: true, until: time.Now().Add(missLife)}
-	if f := oneLine(fallback, 80); f != "" {
+	if f := chatbot.OneLine(fallback, 80); f != "" {
 		n.text = f
 	}
 	if r.lookups <= 0 {
@@ -97,7 +98,7 @@ func (r *session) botName(bot, fallback string) name {
 	}
 	if err := r.api.call(r.ctx, "bots.info", r.tokens.Bot, url.Values{"bot": {bot}}, &info); err == nil {
 		n.until = time.Now().Add(nameLife)
-		if found := oneLine(info.Bot.Name, 80); found != "" {
+		if found := chatbot.OneLine(info.Bot.Name, 80); found != "" {
 			n.text = found
 		}
 	}
@@ -151,14 +152,14 @@ type reply struct {
 // it answers. The bot's own messages after since are the words of the
 // assistant that goes on, they are left out for it, all of them where since
 // is empty.
-func (r *session) unseen(channel, root, after, before string, goesOn bool, since string) ([]Said, error) {
+func (r *session) unseen(channel, root, after, before string, goesOn bool, since string) ([]chatbot.Said, error) {
 	me := r.identity()
-	o := r.svc.readOwner()
+	o := r.svc.core.Owner()
 	method := "conversations.replies"
 	if root == "" {
 		method = "conversations.history"
 	}
-	var out []Said
+	var out []chatbot.Said
 	cursor := ""
 	for range threadPages {
 		fields := url.Values{"channel": {channel}, "latest": {before}, "inclusive": {"false"}, "limit": {"200"}}
@@ -181,7 +182,7 @@ func (r *session) unseen(channel, root, after, before string, goesOn bool, since
 			return nil, err
 		}
 		for _, m := range page.Messages {
-			if !slackTS(m.TS) || !tsAfter(before, m.TS) || (after != "" && !tsAfter(m.TS, after)) {
+			if !slackTS(m.TS) || !chatbot.After(before, m.TS) || (after != "" && !chatbot.After(m.TS, after)) {
 				continue
 			}
 			switch m.Subtype {
@@ -190,7 +191,7 @@ func (r *session) unseen(channel, root, after, before string, goesOn bool, since
 				continue
 			}
 			mine := (m.User != "" && m.User == me.User) || (m.BotID != "" && m.BotID == me.BotID)
-			if mine && goesOn && tsAfter(m.TS, since) {
+			if mine && goesOn && chatbot.After(m.TS, since) {
 				continue
 			}
 			out = append(out, r.said(m, mine, me, o))
@@ -199,26 +200,26 @@ func (r *session) unseen(channel, root, after, before string, goesOn bool, since
 			break
 		}
 	}
-	slices.SortStableFunc(out, func(a, b Said) int { return a.At.Compare(b.At) })
+	slices.SortStableFunc(out, func(a, b chatbot.Said) int { return a.At.Compare(b.At) })
 	return out, nil
 }
 
 // said is a message of a thread as the assistant reads it: who wrote it,
 // bots and members marked, when, its text and its files.
-func (r *session) said(m reply, mine bool, me identity, o owner) Said {
-	s := Said{At: tsTime(m.TS), Text: r.readable(m.Text)}
+func (r *session) said(m reply, mine bool, me identity, o chatbot.Owner) chatbot.Said {
+	s := chatbot.Said{At: tsTime(m.TS), Text: r.readable(m.Text)}
 	switch {
 	case mine:
 		s.Name, s.Bot = me.Name, true
 	case slackID(m.User):
 		n := r.person(m.User)
 		s.Name, s.Bot = n.text, n.bot || m.BotID != ""
-		_, member := o.may(m.User, me.Team)
+		_, member := o.May(m.User, me.Team)
 		s.Member = member && !s.Bot
 	case slackID(m.BotID):
 		s.Name, s.Bot = r.botName(m.BotID, m.Username).text, true
 	default:
-		s.Name, s.Bot = oneLine(m.Username, 80), m.BotID != "" || m.Subtype == "bot_message"
+		s.Name, s.Bot = chatbot.OneLine(m.Username, 80), m.BotID != "" || m.Subtype == "bot_message"
 	}
 	for _, f := range m.Files {
 		if label := f.label(); label != "" {

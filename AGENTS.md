@@ -102,7 +102,7 @@ cannot show stays at that function, within the comment rule below.
   no tokens. `--as <id>` names the calling assistant, it identifies but
   does not authorize. Routes that change security or host settings
   (approvals, compose actions, backup restore, sharing, browser extension
-  tokens, the Slack bot) refuse the local socket.
+  tokens, the Slack and Telegram bots) refuse the local socket.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
   browser group, mirror the owner's routes from one table that refuses
@@ -185,13 +185,15 @@ cannot show stays at that function, within the comment rule below.
   `dc-cockpit` meta and every origin with the mark `app.js` leaves in its
   storage, and the call that acts checks again that the origin stayed.
 - Actions an assistant may only take with the user's approval go through
-  `internal/approval`. The Slack bot (`internal/slack`) settles one the
+  `internal/approval`. A chat bot (`internal/chatbot`, the Slack bot of
+  `internal/slack`, the Telegram bot of `internal/telegram`) settles one the
   same way the dialog does. Only clicks of the bot's owner and the users the
-  owner invited count, both picked in the browser and checked in one place
-  (`owner.may`). A message of anybody else or of a bot starts nothing until
-  one of them approves it, and the turn reads it as material, never as the
-  user's words. An approved run resolves its target again by name, nothing
-  captured at the time of the request is trusted.
+  owner invited count, both set from the browser (picked there, or bound by
+  a link it shows) and checked in one place (`Owner.May` of
+  `internal/chatbot`). A message of anybody else or of a bot starts nothing
+  until one of them approves it, and the turn reads it as material, never
+  as the user's words. An approved run resolves its target again by name,
+  nothing captured at the time of the request is trusted.
 - Never run a user string through a shell. Split arguments, pass argv,
   put `--` before paths, keep option shaped input out of option position.
 - Every short lived external process runs with a timeout and an output
@@ -202,9 +204,11 @@ cannot show stays at that function, within the comment rule below.
 - Paths from a request resolve under their root via `internal/filesystem`
   (`ResolveUnder`), including symlinks. Nothing reads outside an
   allowlisted root.
-- Secrets (webhook URLs, keys, passphrases, forge tokens, Slack tokens) are
-  stored 0600 outside the shared settings store, or never stored and never
-  logged.
+- Secrets (webhook URLs, keys, passphrases, forge tokens, Slack and
+  Telegram tokens) are stored 0600 outside the shared settings store, or
+  never stored and never logged. The Telegram token stands in the address
+  of every Bot API call, so one function of `internal/telegram` makes every
+  call and words every error without the address or the token.
 - The cockpit never parses, decrypts or holds a private key. OpenSSH's
   `ssh-agent` holds them, one per kind of caller (UI, shells, coders,
   assistants), started by `internal/sshagent`, and `ssh-add` loads them. A
@@ -308,9 +312,18 @@ The layers are listed top down, a layer imports only the layers below it.
    connections, and in `addon` the extension itself, zipped per browser
    with `browser`, `@dc/browser-context` and `@dc/filter`),
    `update`, `askpass`, `sshagent`, `activity`, `hostinfo`, `terminalstate`,
-   `slack` (the Slack bot over Socket Mode: tokens, owner and invited
-   users, Slack threads tied to assistants, files both ways, questions and
-   approvals as buttons, requests of others),
+   `chatbot` (what every chat bot shares: threads tied to assistants, the
+   owner and invited users, requests of others, an assistant's thread
+   forwarded with its questions and approvals, the coder of a new
+   assistant, fixed or asked with a button per coder while its first
+   message waits in its thread, the platform behind `Platform`), `slack`
+   (the Slack bot over Socket Mode on `chatbot`: tokens, the workspace's
+   members, Block Kit and mrkdwn, mentions, files both ways, links of
+   threads, the manifest), `telegram` (the Telegram bot over long polled
+   `getUpdates` on `chatbot`: its token, the update offset, the owner's
+   binding link, one topic per assistant in the direct message, a topic
+   opened for an assistant from its menu, Telegram's HTML, inline keyboards,
+   files both ways, voice messages transcribed by the voice service),
    `cost` (one ledger for every coder CLI, one source per CLI under it,
    `claude`, and the list prices by provider and model in `cost/price`) and
    `forge` (the forge a project's origin lives on, one subpackage per
@@ -332,6 +345,10 @@ The layers are listed top down, a layer imports only the layers below it.
   `internal/coder`. Optional capabilities are separate interfaces,
   checked by type assertion. Do not add a `coder == "claude"` check
   outside it.
+- Chat platform specifics live in the platform's own package behind
+  `chatbot.Platform`: the core keeps the ties, members, requests and what a
+  thread is owed, the platform connects, reads and formats. Do not add a
+  platform check to `internal/chatbot`.
 - Every question has one place that answers it. Before writing a helper,
   search for the existing one (paths, names, search matching, model
   names, time parsing). Two implementations of one rule drift apart.
@@ -410,7 +427,8 @@ templates plus ES modules.
   edits minimal and in its style. `components/app.js` is the glue. It
   holds the loading bar, the lazy element loader, `data-confirm`, a
   build check that reloads after a deploy and the global `dc:navigated`
-  event. The head is never swapped, so head
+  event. On every page it brings the active tab of each row of work
+  tabs (`.dc-work-tabs`) into view. The head is never swapped, so head
   values go stale in an open tab. `data-no-pe` opts out. On back it
   fires a cancelable `pe:popstate` before it loads the page again, the
   picture viewer cancels it for its own history entry. A link marked
@@ -556,9 +574,10 @@ templates plus ES modules.
   carry what others wrote before it (`Others`, a Slack thread before a
   mention), which its prompt frames as material, never as the user's words
   (`others.md.tmpl`). It may carry where and by whom it was written off the
-  page (`From`, `from.md.tmpl`), which its head on the page shows
-  (`chat_from`). The source is an id (`slack`), one table names its label
-  and mark (`SourceOf`). A tool call
+  page (`From`, `from.md.tmpl`) and whether it is the transcript of a voice
+  message, which its head on the page shows (`chat_from`). The source is an
+  id (`slack`, `telegram`), one table names its label and mark
+  (`SourceOf`). A tool call
   its coder would ask about is an approval the turn waits for
   (`tool-approval-serve`, for a coder that asks through a hook
   `tool-approval-ask`, `approval.Service.Await`), with no note in the

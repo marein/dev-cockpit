@@ -8,18 +8,10 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 
-	"github.com/marein/dev-cockpit/internal/markdown"
+	"github.com/marein/dev-cockpit/internal/chatbot"
 )
-
-// maxFiles is how many files of a member's message reach an assistant and
-// how many files of an answer reach Slack, what one message of Slack holds.
-const maxFiles = 10
-
-// maxLinks bounds the links of one answer that are looked at for a file.
-const maxLinks = 100
 
 // maxShareBytes bounds a file an answer sends to Slack.
 const maxShareBytes = 100 << 20
@@ -37,20 +29,18 @@ type slackFile struct {
 
 func (f slackFile) label() string {
 	for _, n := range []string{f.Name, f.Title} {
-		if n = oneLine(n, 200); n != "" {
+		if n = chatbot.OneLine(n, 200); n != "" {
 			return n
 		}
 	}
 	return ""
 }
 
-// fetch stores the files of a member's message for an assistant and answers
-// the names it stored them by, beside one sentence for every file that did
-// not come along.
+// fetch stores the files of a member's message for an assistant.
 func (r *session) fetch(assistant string, files []slackFile) (names, refused []string) {
 	for i, f := range files {
-		if i == maxFiles {
-			refused = append(refused, fmt.Sprintf("%d more files were not sent to the assistant. One message takes %d.", len(files)-maxFiles, maxFiles))
+		if i == chatbot.MaxFiles {
+			refused = append(refused, fmt.Sprintf("%d more files were not sent to the assistant. One message takes %d.", len(files)-chatbot.MaxFiles, chatbot.MaxFiles))
 			break
 		}
 		stored, err := r.fetchOne(assistant, f)
@@ -89,30 +79,12 @@ func (r *session) fetchOne(assistant string, f slackFile) (string, error) {
 	return r.svc.apps.Attach(assistant, f.label(), f.Size, body)
 }
 
-// sharable are the files an answer links inside its assistant's workspace,
-// each once, by their real path. A link that leads anywhere else names none.
-func (r *session) sharable(assistant string, m Message) []string {
-	if m.Kind != KindAnswer {
-		return nil
-	}
-	var paths []string
-	for i, link := range markdown.LinkTargets(m.Text) {
-		if i == maxLinks || len(paths) == maxFiles {
-			break
-		}
-		if path, err := r.svc.apps.File(assistant, link); err == nil && !slices.Contains(paths, path) {
-			paths = append(paths, path)
-		}
-	}
-	return paths
-}
-
 // errSkip is a file that does not go: gone since, empty or too large.
 var errSkip = errors.New("skipped")
 
-// share sends files into a thread as one message of the bot. Slack shows a
-// picture in it. A file that does not go is passed over.
-func (r *session) share(t tie, paths []string) error {
+// Share sends files into a tie's thread as one message of the bot. Slack
+// shows a picture in it. A file that does not go is passed over.
+func (r *session) Share(t chatbot.Tie, paths []string) error {
 	var done []map[string]string
 	for _, path := range paths {
 		id, err := r.shareOne(path)

@@ -5,7 +5,7 @@
 {{define "editor_assistants.gohtml"}}
 <div data-editor-assistant-list>
   {{range .Cards}}
-  <div data-assistant-entry="{{.ID}}" data-assistant-name="{{template "assistant_title.gohtml" .Title}}" data-assistant-label="{{.CoderLabel}}" data-assistant-url="{{.URL}}"{{template "assistant_slack_attrs.gohtml" .}}>
+  <div data-assistant-entry="{{.ID}}" data-assistant-name="{{template "assistant_title.gohtml" .Title}}" data-assistant-label="{{.CoderLabel}}" data-assistant-url="{{.URL}}"{{template "assistant_bot_attrs.gohtml" .}}>
     <span class="dc-term-icon assistant{{if .Running}} working{{end}}{{if .News}} news{{end}}{{if index $.Failed .ID}} text-danger{{end}}"{{with .Running}} data-working-since="{{.}}"{{end}} data-notify-target="{{.ID}}" aria-hidden="true"><i class="ti ti-sparkles"></i>{{template "news_dot.gohtml"}}</span>
   </div>
   {{end}}

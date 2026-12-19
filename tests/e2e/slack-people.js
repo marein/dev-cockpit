@@ -4,7 +4,7 @@ const path = require("path");
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
 const { startFakeSlack } = require("./fakes/slack");
-const { logSince, TAB, until, postTo, openTab, saveTokens, status, unfold, pickIn, assistants, transcript, newAssistant } = require("./slack-page");
+const { logSince, TAB, until, postTo, openTab, saveTokens, status, unfold, pickIn, fixCoder, assistants, transcript, newAssistant } = require("./slack-page");
 
 // The owner and the invited users picked from the workspace (step 7 of
 // internal/slack, people.go, members.go, GET /settings/assistant/slack/members,
@@ -154,6 +154,7 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
     await run("picking Markus binds him by his id alone and tells him in his direct message", async () => {
       await pickIn(page, "owner", "marein", OWNER);
       await page.waitForFunction(() => document.body.innerText.includes("Owner set."), null, { timeout: 10000 });
+      await fixCoder(page, TAB, "claude");
       const st = await status(page);
       assert(st.owner === "Markus" && st.pick === "Change", `the tab reads ${JSON.stringify(st)}`);
       const dm = await until("Markus told", () => told(fake, OWNER, "You own this bot now.")[0], 10000);

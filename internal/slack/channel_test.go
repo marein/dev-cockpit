@@ -6,9 +6,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/marein/dev-cockpit/internal/chatbot"
 )
 
-func lastPrompt(apps *fakeApps) Prompt {
+func lastPrompt(apps *fakeApps) chatbot.Prompt {
 	apps.mu.Lock()
 	defer apps.mu.Unlock()
 	return apps.prompts[len(apps.prompts)-1]
@@ -42,7 +44,7 @@ func TestAnOwnersMentionInAThreadHandsWhatItHasNotSeenAsMaterial(t *testing.T) {
 	if p.Text != "do it like above" || len(p.Others) != 4 {
 		t.Fatalf("the prompt is %+v", p)
 	}
-	want := []Said{
+	want := []chatbot.Said{
 		{Name: "Anna", Text: "Plan for @Markus: <b> first", Files: []string{"spec.txt"}},
 		{Name: "Markus", Member: true, Text: "plan B"},
 		{Name: "ci-bot", Bot: true, Text: "build 42 failed"},

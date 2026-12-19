@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"fmt"
 	"html"
 	"net/http"
 	"net/http/httptest"
@@ -11,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/eventbus"
@@ -25,7 +23,7 @@ import (
 func TestTheSlackTabKeepsTheTokensOffThePage(t *testing.T) {
 	r, s := modelSettingsServer(t)
 	s.bus = eventbus.New()
-	s.SetSlack(slack.New(s.cfg.StateDir, "http://127.0.0.1:1/api", s.SlackAssistants()))
+	s.SetSlack(slack.New(s.cfg.StateDir, "http://127.0.0.1:1/api", s.ChatAssistants(assistant.FromSlack)))
 	r.GET(slackSettingsPath, s.handleSettingsAssistantSlack)
 	r.POST(slackSettingsPath, s.handleSettingsAssistantSlackSave)
 	r.GET(slackSettingsPath+"/status", s.handleSettingsAssistantSlackStatus)
@@ -77,85 +75,13 @@ func TestTheSlackTabKeepsTheTokensOffThePage(t *testing.T) {
 	}
 }
 
-// The bot forwards a thread the way the page shows it: who speaks, the line
-// over a note, a compaction and a pushed answer, how an answer ended, and
-// nothing that is still being written or waits in the queue.
-func TestTheBotReadsAThreadTheWayThePageShowsIt(t *testing.T) {
-	cases := []struct {
-		m    assistant.Message
-		want slack.Message
-	}{
-		{assistant.Message{ID: "1", Role: assistant.RoleUser, Content: "hi", State: assistant.StateQueued}, slack.Message{ID: "1", Kind: slack.KindTyped, Text: "hi"}},
-		{assistant.Message{ID: "2", Role: assistant.RoleUser, Content: "see", State: assistant.StateComplete, Attachments: []assistant.Attachment{{Name: "shot.png"}}}, slack.Message{ID: "2", Kind: slack.KindTyped, Text: "see", Files: []string{"shot.png"}, Settled: true}},
-		{assistant.Message{ID: "3", Role: assistant.RoleCockpit, State: assistant.StateComplete, Compact: &assistant.Compaction{Outcome: assistant.CompactApplied}}, slack.Message{ID: "3", Kind: slack.KindNote, Headline: "Conversation compacted.", Settled: true}},
-		{noteOfKind(noteKindDone, "the file is there"), slack.Message{ID: "m-done", Kind: slack.KindNote, Headline: "JOB: done", Text: "the file is there", Settled: true}},
-		{noteOfKind(noteKindEvent, "an answer"), slack.Message{ID: "m-event", Kind: slack.KindAnswer, Headline: "nightly", Text: "an answer", Settled: true}},
-		{assistant.Message{ID: "4", Role: assistant.RoleAssistant, Content: "half", State: assistant.StateCancelled, Error: "You stopped this answer."}, slack.Message{ID: "4", Kind: slack.KindAnswer, Text: "half", Ending: "You stopped this answer.", Settled: true}},
-		{assistant.Message{ID: "5", Role: assistant.RoleAssistant, Content: "wri", State: assistant.StateStreaming}, slack.Message{ID: "5", Kind: slack.KindAnswer, Text: "wri"}},
-	}
-	for _, c := range cases {
-		got := slackMessage(c.m)
-		got.At = time.Time{}
-		if fmt.Sprintf("%+v", got) != fmt.Sprintf("%+v", c.want) {
-			t.Errorf("%s reads %+v, want %+v", c.m.ID, got, c.want)
-		}
-	}
-}
-
-// The bot keeps the picks it hears in the draft the page keeps them in, as
-// the page's fields would, tells the other devices, and reads the questions
-// back the way the page's card stands: the draft while open, the picks sent
-// once answered.
-func TestTheBotKeepsPicksTheWayThePageDoes(t *testing.T) {
-	s, created := choicesOwner(t)
-	events, cancel := s.bus.Subscribe()
-	defer cancel()
-	bot := slackAssistants{s: s}
-	thread, _ := bot.Read(created.ID)
-	ask := thread.Messages[0].Ask
-	if ask == nil || ask.Fence != 0 || ask.Answered || ask.Passed || len(ask.Questions) != 2 || ask.Questions[1].Text != "Deploy now?" ||
-		fmt.Sprint(ask.Picks) != "[{[1] } {[] half an answer of the owner}]" {
-		t.Fatalf("the questions read %+v", ask)
-	}
-	if err := bot.Keep(created.ID, "a1", []slack.Pick{{Options: []int{0}}, {Text: "Friday"}}); err != nil {
-		t.Fatal(err)
-	}
-	draft, _ := s.assistants.Draft(created.ID)
-	if got := draft.Answers["a1"]; len(got) != 2 || got[0].Option != 0 || got[1].Option != -1 || got[1].Text != "Friday" {
-		t.Fatalf("the draft holds %+v", got)
-	}
-	if ev := <-events; ev.Type != "draft" {
-		t.Fatalf("the other devices heard %q", ev.Type)
-	}
-	if err := bot.Keep(created.ID, "a1", []slack.Pick{{Options: []int{0, 1}}}); err == nil {
-		t.Fatal("two picks on a question that takes one were kept")
-	}
-	reply := assistant.Message{ID: "u1", Role: assistant.RoleUser, State: assistant.StateComplete, Answers: &assistant.Answers{Message: "a1", Picks: []assistant.Pick{{Option: 1}, {Option: -1, Text: "later"}}}}
-	if got := slackAsk(append(choicesThread(), reply), 0, assistant.Choices{Questions: []assistant.Question{{Text: "a"}, {Text: "b"}}}, nil); !got.Answered || fmt.Sprint(got.Picks) != "[{[1] } {[] later}]" {
-		t.Fatalf("an answered block reads %+v", got)
-	}
-	if got := slackMessage(reply); got.Answers != "a1" || got.Kind != slack.KindTyped {
-		t.Fatalf("the answer reads %+v", got)
-	}
-}
-
-// slackRows is what the Slack bot shows of the one approval that waits.
-func slackRows(t *testing.T, s *Server) []slack.Row {
-	t.Helper()
-	waiting := s.SlackAssistants().Approvals()
-	if len(waiting) != 1 {
-		t.Fatalf("%d approvals wait", len(waiting))
-	}
-	return waiting[0].Rows
-}
-
 // The Slack tab lists the owner's invited users and removes one, asked
 // first, and refuses the removal of somebody who is not invited without
 // echoing what was sent. The local socket invites nobody.
 func TestTheSlackTabListsAndRemovesInvitedUsers(t *testing.T) {
 	r, s := modelSettingsServer(t)
 	s.bus = eventbus.New()
-	s.SetSlack(slack.New(s.cfg.StateDir, "http://127.0.0.1:1/api", s.SlackAssistants()))
+	s.SetSlack(slack.New(s.cfg.StateDir, "http://127.0.0.1:1/api", s.ChatAssistants(assistant.FromSlack)))
 	r.GET(slackSettingsPath, s.handleSettingsAssistantSlack)
 	r.POST(slackSettingsPath, s.handleSettingsAssistantSlackSave)
 	if rec := postForm(t, r, slackSettingsPath, url.Values{"form": {"invite"}, "user": {"U0ANNA"}}); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "Save both tokens first.") {

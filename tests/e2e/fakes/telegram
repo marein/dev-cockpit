@@ -1,0 +1,551 @@
+#!/usr/bin/env node
+// Fake Telegram for telegram.js, telegram-topic.js, telegram-ties.js and the
+// hand tests: the Bot API calls the cockpit's bot makes (getMe,
+// getWebhookInfo, getUpdates as a long poll, sendMessage and
+// editMessageText with their inline keyboards, createForumTopic,
+// deleteForumTopic, setMessageReaction, sendChatAction, getChat,
+// answerCallbackQuery, getFile, sendDocument, sendPhoto and sendMediaGroup
+// as multipart forms) under /bot<token>/<method>, and the downloads of
+// files under /file/bot<token>/<path>. It plays the bot cockpit_test_bot (123456789) with
+// Threaded Mode on, its owner Markus (1001) and Anna (1002), each in a
+// direct message with the bot whose main chat and topics it keeps. Nothing
+// in it reaches api.telegram.org.
+//
+// Like Telegram it counts the messages of a chat and its topics alike,
+// keeps every update until a getUpdates confirms it with a higher offset,
+// ends a long poll that waits when another one comes with 409, answers a
+// poll while a webhook is set with 409, parses the HTML of a text with a
+// parse mode and refuses tags it does not know, unclosed ones and a bare <
+// or & with "can't parse entities", refuses a text longer than 4096 UTF-16
+// units after parsing, answers a send to a deleted topic with "message
+// thread not found" and a token it does not know with 401, hands a bot no
+// file above 20 MB and takes none above 50 MB. The token it takes is
+// FAKE_TELEGRAM_TOKEN, it never prints one.
+//
+// /control drives it: POST /control/message {user, text, thread, files} is
+// a message of that user to the bot, in the topic thread where it names one,
+// answered with its id and its update's. files are [{kind, name, base64 or
+// text, size}], kind document, photo, voice, audio or video, size what
+// Telegram says it holds; several files are an album, one message each
+// with the text on the first. POST /control/click {user, chat, message,
+// data} is a click of that user on a button of the bot's message in chat,
+// answered with the click's id; POST /control/start {user, link}
+// presses Start on a deep link; POST /control/topic {user, name} is a topic
+// the user made, /control/delete {user, thread} deletes one; POST
+// /control/state merges refuseFormat, limit (the next sends answering 429
+// with retry_after 1), webhook (the address of a webhook), conflict (the
+// next polls answering 409), drop (the next polls losing their connection),
+// topicsOff, refusePhotos (every photo answered PHOTO_INVALID_DIMENSIONS),
+// and the known bugs of topics in
+// direct messages: dropThread (the next messages of a user in a topic come
+// without message_thread_id), firstNoThread (the first message in a topic
+// the bot made comes without it) and lostThreads (the topics a send to
+// answers "message thread not found" while they exist);
+// GET /control/state answers the messages, topics, reactions, the chat
+// actions, the clicks and how each was answered, the uploads, the polls and
+// the calls by method; GET /control/upload/<n>/<i> answers the bytes of a
+// file the bot sent up, GET /control/file/<id> one a user sent; POST
+// /control/reset forgets it all. GET / is a small view of the direct
+// messages to drive by hand (telegram.html).
+//
+//   node fakes/telegram --port 3198
+//
+// starts it alone, the runner requires it and calls startFakeTelegram.
+
+const fs = require("fs");
+const http = require("http");
+const path = require("path");
+
+const BOT = { id: 123456789, is_bot: true, first_name: "Cockpit", username: "cockpit_test_bot" };
+const USERS = {
+  1001: { id: 1001, is_bot: false, first_name: "Markus", username: "markus" },
+  1002: { id: 1002, is_bot: false, first_name: "Anna", username: "anna" },
+};
+const TAGS = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del", "a", "code", "pre", "blockquote", "tg-spoiler", "span"]);
+const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"' };
+
+function startFakeTelegram({ port = 3198, host = "127.0.0.1", token = process.env.FAKE_TELEGRAM_TOKEN || "123456789:AAHfake-e2e-token_0123456789abcdef" } = {}) {
+  const fresh = () => ({ refuseFormat: false, limit: 0, webhook: "", conflict: 0, drop: 0, topicsOff: false, dropThread: 0, firstNoThread: false, lostThreads: [], refusePhotos: false });
+  const state = fresh();
+  const messages = [];
+  const topics = [];
+  const actions = [];
+  const calls = [];
+  const updates = [];
+  const clicks = [];
+  const uploads = [];
+  const files = {};
+  // Like Telegram, an update id and a message id name one update and one
+  // message for good, across runs on one instance too, whose state keeps
+  // the offset and the topics it opened.
+  const clock = Math.floor(Date.now() / 1000) - 1700000000;
+  const counters = {};
+  let nextUpdate = clock * 10;
+  let polls = 0;
+  let waiting = null;
+
+  const base = () => `http://${host}:${port}`;
+  const now = () => Math.floor(Date.now() / 1000);
+  const nextID = (chat) => (counters[chat] = (counters[chat] || clock * 10) + 1);
+
+  // parse reads Telegram's HTML the way the Bot API does: the text without
+  // the tags, or an error for markup it refuses.
+  function parse(html) {
+    let out = "";
+    const open = [];
+    let i = 0;
+    while (i < html.length) {
+      const c = html[i];
+      if (c === "<") {
+        const end = html.indexOf(">", i);
+        if (end < 0) return { error: `Unclosed start tag at byte offset ${i}` };
+        const tag = html.slice(i + 1, end);
+        const closing = tag.startsWith("/");
+        const name = (closing ? tag.slice(1) : tag).split(/[\s=]/)[0].toLowerCase();
+        if (!TAGS.has(name)) return { error: `Unsupported start tag "${name}" at byte offset ${i}` };
+        if (closing) {
+          if (open.pop() !== name) return { error: `Can't find end tag corresponding to start tag "${name}"` };
+        } else open.push(name);
+        i = end + 1;
+        continue;
+      }
+      if (c === "&") {
+        const m = html.slice(i).match(/^&(#\d+|#x[0-9a-fA-F]+|[a-z]+);/);
+        if (!m) return { error: `Character '&' is reserved and must be escaped at byte offset ${i}` };
+        const name = m[1];
+        if (name.startsWith("#x")) out += String.fromCodePoint(parseInt(name.slice(2), 16));
+        else if (name.startsWith("#")) out += String.fromCodePoint(parseInt(name.slice(1), 10));
+        else if (ENTITIES[name]) out += ENTITIES[name];
+        else return { error: `Unsupported HTML entity "&${name};"` };
+        i += m[0].length;
+        continue;
+      }
+      if (c === ">") return { error: `Character '>' is reserved and must be escaped at byte offset ${i}` };
+      out += c;
+      i += 1;
+    }
+    if (open.length) return { error: `Can't find end tag corresponding to start tag "${open[open.length - 1]}"` };
+    return { text: out };
+  }
+
+  const fail = (code, description, extra = {}) => ({ code, body: { ok: false, error_code: code, description, ...extra } });
+  const done = (result) => ({ code: 200, body: { ok: true, result } });
+
+  function push(message) {
+    updates.push({ update_id: nextUpdate++, message });
+    wake();
+  }
+
+  function wake() {
+    if (!waiting) return;
+    const w = waiting;
+    const out = updates.filter((u) => u.update_id >= w.offset);
+    if (!out.length) return;
+    waiting = null;
+    clearTimeout(w.timer);
+    w.reply(done(out));
+  }
+
+  function topicOf(chat, thread) {
+    return topics.find((t) => t.chat === chat && t.id === thread);
+  }
+
+  const EXT = { document: ".bin", photo: ".jpg", voice: ".oga", audio: ".mp3", video: ".mp4" };
+
+  // hold keeps a file a user sends the way Telegram keeps it for the bot,
+  // and answers how a message carries it.
+  function hold(f) {
+    const data = f.base64 ? Buffer.from(f.base64, "base64") : Buffer.from(String(f.text || ""));
+    const kind = EXT[f.kind] ? f.kind : "document";
+    const n = Object.keys(files).length + 1;
+    const fileID = `F${clock}x${n}`;
+    const ext = (kind === "document" || kind === "audio") && /\.[A-Za-z0-9]{1,8}$/.test(f.name || "") ? f.name.match(/\.[A-Za-z0-9]{1,8}$/)[0] : EXT[kind];
+    files[fileID] = { path: `${kind}s/file_${n}${ext}`, data, size: Number(f.size || data.length), name: f.name || "", kind };
+    const file = { file_id: fileID, file_unique_id: `U${n}`, file_size: files[fileID].size };
+    if (f.name && kind !== "photo" && kind !== "voice") file.file_name = String(f.name);
+    if (kind === "voice") Object.assign(file, { duration: 3, mime_type: "audio/ogg" });
+    return { kind, value: kind === "photo" ? [{ ...file, file_id: `${fileID}s`, file_size: 10, width: 90, height: 90 }, { ...file, width: 800, height: 600 }] : file, shown: { id: fileID, kind, name: f.name || "", size: files[fileID].size } };
+  }
+
+  // say is a message of a user in their direct message with the bot, one per
+  // file of an album. A message in a topic carries it, unless a bug of the
+  // state takes it away.
+  function say(user, text, thread, attached = []) {
+    const list = attached.length ? attached : [null];
+    const album = list.length > 1 ? `A${clock}${nextUpdate}` : "";
+    let out = null;
+    list.forEach((f, i) => {
+      const one = sayOne(user, i === 0 ? text : "", thread, f, album);
+      out = out || one;
+    });
+    return out;
+  }
+
+  function sayOne(user, text, thread, f, album) {
+    const u = USERS[user];
+    if (!u) return { error: "no such user" };
+    const chat = u.id;
+    const id = nextID(chat);
+    const topic = thread ? topicOf(chat, Number(thread)) : null;
+    if (thread && (!topic || topic.deleted)) return { error: "no such topic" };
+    const m = { message_id: id, from: u, chat: { id: chat, type: "private", first_name: u.first_name, username: u.username }, date: now() };
+    let shown = null;
+    if (f) {
+      const held = hold(f);
+      m[held.kind] = held.value;
+      shown = held.shown;
+      if (text) m.caption = text;
+      if (album) m.media_group_id = album;
+    } else m.text = text;
+    let dropped = false;
+    if (topic) {
+      if (state.dropThread > 0) {
+        state.dropThread -= 1;
+        dropped = true;
+      } else if (state.firstNoThread && topic.byBot && !topic.spoken) dropped = true;
+      topic.spoken = true;
+      Object.assign(m, dropped ? { is_topic_message: true } : { message_thread_id: topic.id, is_topic_message: true });
+    }
+    messages.push({ chat, id, thread: topic ? topic.id : 0, from: user, text, date: m.date, dropped, reactions: [], files: shown ? [shown] : [] });
+    push(m);
+    return { message_id: id, update_id: nextUpdate - 1, dropped };
+  }
+
+  // click is a click of a user on a button of the bot's message, handed to
+  // the bot like Telegram hands it, data as the button carried it or forged.
+  function click(user, chat, message, data) {
+    const u = USERS[user];
+    const m = messages.find((x) => x.chat === Number(chat) && x.id === Number(message) && x.from === "bot");
+    if (!u || !m) return { error: "no such message" };
+    const id = `C${clock}${nextUpdate}`;
+    const msg = { message_id: m.id, from: BOT, chat: { id: m.chat, type: "private" }, date: m.date, text: m.text };
+    if (m.thread) Object.assign(msg, { message_thread_id: m.thread, is_topic_message: true });
+    clicks.push({ id, user, chat: m.chat, message: m.id, data, answered: false, text: "" });
+    updates.push({ update_id: nextUpdate++, callback_query: { id, from: u, message: msg, chat_instance: String(m.chat), data } });
+    wake();
+    return { id };
+  }
+
+  // multipart reads a form the bot sent up: its fields and its files.
+  function multipart(raw, type) {
+    const boundary = (type.match(/boundary=(?:"([^"]+)"|([^;]+))/) || []).slice(1).find(Boolean);
+    const fields = {};
+    const parts = {};
+    if (!boundary) return { fields, parts };
+    const delim = Buffer.from(`--${boundary}`);
+    let at = raw.indexOf(delim);
+    while (at >= 0) {
+      at += delim.length;
+      if (raw.subarray(at, at + 2).toString() === "--") break;
+      const headEnd = raw.indexOf("\r\n\r\n", at);
+      const next = raw.indexOf(delim, headEnd + 4);
+      if (headEnd < 0 || next < 0) break;
+      const head = raw.subarray(at + 2, headEnd).toString();
+      const body = raw.subarray(headEnd + 4, next - 2);
+      const name = (head.match(/name="([^"]*)"/) || [])[1];
+      const filename = (head.match(/filename="([^"]*)"/) || [])[1];
+      if (filename !== undefined) parts[name] = { name: filename, data: body };
+      else fields[name] = body.toString();
+      at = next;
+    }
+    return { fields, parts };
+  }
+
+  // upload takes the files the bot sends up, one message per file like
+  // Telegram, the caption on the first.
+  function upload(method, form) {
+    const { fields, parts } = form;
+    calls.push({ method, at: Date.now(), chat: fields.chat_id, thread: Number(fields.message_thread_id || 0) });
+    const chat = Number(fields.chat_id);
+    const thread = Number(fields.message_thread_id || 0);
+    if (!USERS[chat]) return fail(400, "Bad Request: chat not found");
+    if (thread) {
+      const t = topicOf(chat, thread);
+      if (!t || t.deleted || state.lostThreads.includes(thread)) return fail(400, "Bad Request: message thread not found");
+    }
+    let items = [];
+    if (method === "sendMediaGroup") {
+      let media = [];
+      try { media = JSON.parse(fields.media || "[]"); } catch {}
+      if (media.length < 2 || media.length > 10) return fail(400, "Bad Request: wrong number of media");
+      const kinds = new Set(media.map((m) => m.type));
+      if (kinds.size > 1) return fail(400, "Bad Request: documents can't be mixed with other media types");
+      items = media.map((m) => ({ kind: m.type, part: parts[String(m.media || "").replace("attach://", "")], caption: m.caption || "", mode: m.parse_mode || "" }));
+    } else {
+      const kind = method === "sendPhoto" ? "photo" : "document";
+      items = [{ kind, part: parts[kind], caption: fields.caption || "", mode: fields.parse_mode || "" }];
+    }
+    if (items.some((x) => !x.part)) return fail(400, "Bad Request: there is no file in the request");
+    if (items.some((x) => x.part.data.length > 50 * 1024 * 1024)) return fail(413, "Request Entity Too Large");
+    if (items.some((x) => x.kind === "photo" && (state.refusePhotos || x.part.data.length > 10 * 1024 * 1024))) return fail(400, "Bad Request: PHOTO_INVALID_DIMENSIONS");
+    const u = uploads.length;
+    uploads.push({ method, chat, thread, at: Date.now(), files: items.map((x) => ({ name: x.part.name, kind: x.kind, size: x.part.data.length })), data: items.map((x) => x.part.data) });
+    const sent = items.map((x, i) => {
+      let text = x.caption;
+      if (text && x.mode) {
+        const parsed = parse(text);
+        if (parsed.error) return null;
+        text = parsed.text;
+      }
+      const id = nextID(chat);
+      messages.push({ chat, id, thread, from: "bot", text, html: x.mode ? x.caption : "", mode: x.mode, date: now(), reactions: [], files: [{ name: x.part.name, kind: x.kind, size: x.part.data.length, upload: u, index: i }] });
+      return { message_id: id, chat: { id: chat, type: "private" }, date: now() };
+    });
+    if (sent.includes(null)) return fail(400, "Bad Request: can't parse entities");
+    return done(method === "sendMediaGroup" ? sent : sent[0]);
+  }
+
+  function api(method, params) {
+    calls.push({ method, at: Date.now(), chat: params.chat_id, thread: params.message_thread_id || 0 });
+    const chat = Number(params.chat_id);
+    const thread = Number(params.message_thread_id || 0);
+    switch (method) {
+      case "getMe":
+        return done({ ...BOT, can_join_groups: true, can_read_all_group_messages: false, has_topics_enabled: !state.topicsOff, allows_users_to_create_topics: true });
+      case "getWebhookInfo":
+        return done({ url: state.webhook, has_custom_certificate: false, pending_update_count: updates.length });
+      case "getChat": {
+        const u = USERS[chat];
+        if (!u) return fail(400, "Bad Request: chat not found");
+        return done({ id: u.id, type: "private", first_name: u.first_name, username: u.username });
+      }
+      case "createForumTopic": {
+        if (!USERS[chat]) return fail(400, "Bad Request: chat not found");
+        if (state.topicsOff) return fail(400, "Bad Request: the chat is not a forum");
+        const name = String(params.name || "");
+        if (!name || [...name].length > 128) return fail(400, "Bad Request: TOPIC_TITLE_INVALID");
+        const id = nextID(chat);
+        topics.push({ chat, id, name, byBot: true, spoken: false, deleted: false });
+        return done({ message_thread_id: id, name, icon_color: 7322096 });
+      }
+      case "deleteForumTopic": {
+        const t = topicOf(chat, thread);
+        if (!t || t.deleted) return fail(400, "Bad Request: message thread not found");
+        t.deleted = true;
+        return done(true);
+      }
+      case "sendMessage":
+      case "editMessageText": {
+        if (!USERS[chat]) return fail(400, "Bad Request: chat not found");
+        if (method === "sendMessage" && state.limit > 0) {
+          state.limit -= 1;
+          return fail(429, "Too Many Requests: retry after 1", { parameters: { retry_after: 1 } });
+        }
+        if (thread) {
+          const t = topicOf(chat, thread);
+          if (!t || t.deleted || state.lostThreads.includes(thread)) return fail(400, "Bad Request: message thread not found");
+        }
+        let text = String(params.text || "");
+        const mode = params.parse_mode || "";
+        if (mode) {
+          if (state.refuseFormat) return fail(400, "Bad Request: can't parse entities: Unsupported start tag \"x\" at byte offset 0");
+          const parsed = parse(text);
+          if (parsed.error) return fail(400, `Bad Request: can't parse entities: ${parsed.error}`);
+          text = parsed.text;
+        }
+        if (!text.trim()) return fail(400, "Bad Request: message text is empty");
+        if (Buffer.from(text, "utf16le").length / 2 > 4096) return fail(400, "Bad Request: message is too long");
+        const keys = keysOf(params.reply_markup);
+        if (keys.error) return fail(400, `Bad Request: ${keys.error}`);
+        if (method === "editMessageText") {
+          const m = messages.find((x) => x.chat === chat && x.id === Number(params.message_id) && x.from === "bot");
+          if (!m) return fail(400, "Bad Request: message to edit not found");
+          if (m.html === params.text && JSON.stringify(m.keys) === JSON.stringify(keys.rows)) return fail(400, "Bad Request: message is not modified: specified new message content and reply markup are exactly the same as a current content and reply markup of the message");
+          Object.assign(m, { text, html: mode ? params.text : "", keys: keys.rows, edited: (m.edited || 0) + 1 });
+          return done(true);
+        }
+        const id = nextID(chat);
+        messages.push({ chat, id, thread, from: "bot", text, html: mode ? params.text : "", mode, keys: keys.rows, date: now(), reactions: [] });
+        return done({ message_id: id, chat: { id: chat, type: "private" }, date: now(), text, message_thread_id: thread || undefined, is_topic_message: thread ? true : undefined });
+      }
+      case "setMessageReaction": {
+        const m = messages.find((x) => x.chat === chat && x.id === Number(params.message_id));
+        if (!m) return fail(400, "Bad Request: message to react not found");
+        m.reactions = (params.reaction || []).map((r) => r.emoji);
+        m.reacted = (m.reacted || 0) + (m.reactions.length ? 1 : 0);
+        return done(true);
+      }
+      case "sendChatAction":
+        if (thread) {
+          const t = topicOf(chat, thread);
+          if (!t || t.deleted || state.lostThreads.includes(thread)) return fail(400, "Bad Request: message thread not found");
+        }
+        actions.push({ chat, thread, action: params.action, at: Date.now() });
+        return done(true);
+      case "answerCallbackQuery": {
+        const c = clicks.find((x) => x.id === params.callback_query_id);
+        if (!c) return fail(400, "Bad Request: query is too old and response timeout expired or query ID is invalid");
+        if (c.answered) return fail(400, "Bad Request: query ID is invalid");
+        Object.assign(c, { answered: true, text: String(params.text || "") });
+        return done(true);
+      }
+      case "getFile": {
+        const f = files[params.file_id];
+        if (!f) return fail(400, "Bad Request: wrong file_id or the file is temporarily unavailable");
+        if (f.size > 20 * 1024 * 1024) return fail(400, "Bad Request: file is too big");
+        return done({ file_id: params.file_id, file_unique_id: "U", file_size: f.size, file_path: f.path });
+      }
+    }
+    return fail(404, "Not Found");
+  }
+
+  // keysOf reads an inline keyboard the way Telegram checks one: rows of
+  // buttons, each with a text and callback data of at most 64 bytes.
+  function keysOf(markup) {
+    if (markup === undefined) return { rows: [] };
+    const rows = markup && markup.inline_keyboard;
+    if (!Array.isArray(rows)) return { error: "can't parse inline keyboard button: field \"inline_keyboard\" must be an Array" };
+    for (const row of rows) {
+      if (!Array.isArray(row)) return { error: "can't parse inline keyboard button: InlineKeyboardButton must be an Object" };
+      for (const b of row) {
+        if (!b || !String(b.text || "").trim()) return { error: "text buttons are unallowed in the inline keyboard" };
+        if (Buffer.byteLength(String(b.callback_data || "")) > 64 || !b.callback_data) return { error: "BUTTON_DATA_INVALID" };
+      }
+    }
+    return { rows: rows.map((row) => row.map((b) => ({ text: String(b.text), data: String(b.callback_data) }))) };
+  }
+
+  function poll(params, reply) {
+    polls += 1;
+    if (state.conflict > 0) {
+      state.conflict -= 1;
+      return reply(fail(409, "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"));
+    }
+    if (state.webhook) return reply(fail(409, "Conflict: can't use getUpdates method while webhook is active; use deleteWebhook to delete the webhook first"));
+    const offset = Number(params.offset || 0);
+    if (offset > 0) updates.splice(0, updates.length, ...updates.filter((u) => u.update_id >= offset));
+    if (waiting) {
+      const w = waiting;
+      waiting = null;
+      clearTimeout(w.timer);
+      w.reply(fail(409, "Conflict: terminated by other getUpdates request; make sure that only one bot instance is running"));
+    }
+    const out = updates.filter((u) => u.update_id >= offset);
+    const timeout = Math.min(Number(params.timeout || 0), 50);
+    if (out.length || !timeout) return reply(done(out));
+    const w = { offset, reply, timer: null };
+    w.timer = setTimeout(() => {
+      if (waiting === w) waiting = null;
+      reply(done([]));
+    }, timeout * 1000);
+    waiting = w;
+  }
+
+  function snapshot() {
+    return { messages, topics, actions, clicks, uploads: uploads.map(({ data, ...u }) => u), polls, pending: updates.length, calls, state };
+  }
+
+  function body(req) {
+    return new Promise((resolve) => {
+      const chunks = [];
+      req.on("data", (c) => chunks.push(c));
+      req.on("end", () => resolve(Buffer.concat(chunks)));
+    });
+  }
+
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, base());
+    const json = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+    const download = url.pathname.match(/^\/file\/bot([^/]+)\/(.+)$/);
+    if (download && req.method === "GET") {
+      calls.push({ method: "download", at: Date.now(), chat: 0, thread: 0 });
+      const f = Object.values(files).find((x) => x.path === download[2]);
+      if (download[1] !== token || !f) return json(404, { ok: false, error_code: 404, description: "Not Found" });
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      return res.end(f.data);
+    }
+    const call = url.pathname.match(/^\/bot([^/]+)\/([A-Za-z]+)$/);
+    if (call && (req.method === "POST" || req.method === "GET")) {
+      const raw = req.method === "POST" ? await body(req) : Buffer.alloc(0);
+      const reply = (answer) => { if (!res.writableEnded) json(answer.code, answer.body); };
+      const type = String(req.headers["content-type"] || "");
+      if (type.startsWith("multipart/form-data")) {
+        if (call[1] !== token) return json(401, { ok: false, error_code: 401, description: "Unauthorized" });
+        return reply(upload(call[2], multipart(raw, type)));
+      }
+      let params = {};
+      try { params = raw.length ? JSON.parse(raw.toString()) : Object.fromEntries(url.searchParams); } catch { return json(400, { ok: false, error_code: 400, description: "Bad Request: invalid JSON" }); }
+      if (call[1] !== token) return json(401, { ok: false, error_code: 401, description: "Unauthorized" });
+      if (call[2] === "getUpdates") {
+        if (state.drop > 0) {
+          state.drop -= 1;
+          polls += 1;
+          return req.socket.destroy();
+        }
+        req.on("close", () => { if (waiting && waiting.reply === reply) { clearTimeout(waiting.timer); waiting = null; } });
+        return poll(params, reply);
+      }
+      return reply(api(call[2], params));
+    }
+    const fetched = url.pathname.match(/^\/control\/(?:upload\/(\d+)\/(\d+)|file\/([A-Za-z0-9]+))$/);
+    if (fetched) {
+      const data = fetched[3] ? (files[fetched[3]] || {}).data : ((uploads[Number(fetched[1])] || {}).data || [])[Number(fetched[2])];
+      if (!data) return json(404, { error: "no such file" });
+      res.writeHead(200, { "Content-Type": "application/octet-stream" });
+      return res.end(data);
+    }
+    if (url.pathname.startsWith("/control/")) {
+      const what = url.pathname.slice(9);
+      const input = req.method === "POST" ? JSON.parse((await body(req)).toString() || "{}") : {};
+      switch (what) {
+        case "state":
+          if (req.method === "POST") Object.assign(state, input);
+          return json(200, snapshot());
+        case "message": {
+          const out = say(Number(input.user || 1001), String(input.text || ""), input.thread || 0, Array.isArray(input.files) ? input.files.slice(0, 10) : []);
+          return json(out.error ? 404 : 200, out);
+        }
+        case "click": {
+          const out = click(Number(input.user || 1001), Number(input.chat || 1001), Number(input.message), String(input.data || ""));
+          return json(out.error ? 404 : 200, out);
+        }
+        case "start": {
+          const code = String(input.link || "").replace(/^.*[?&]start=/, "");
+          return json(200, say(Number(input.user || 1001), `/start ${code}`, 0));
+        }
+        case "topic": {
+          const chat = Number(input.user || 1001);
+          if (!USERS[chat]) return json(404, { error: "no such user" });
+          const id = nextID(chat);
+          topics.push({ chat, id, name: String(input.name || "Topic"), byBot: false, spoken: false, deleted: false });
+          return json(200, { thread: id });
+        }
+        case "delete": {
+          const t = topicOf(Number(input.user || 1001), Number(input.thread));
+          if (t) t.deleted = true;
+          return json(t ? 200 : 404, { deleted: !!t });
+        }
+        case "reset":
+          messages.length = 0; topics.length = 0; actions.length = 0; calls.length = 0; updates.length = 0; clicks.length = 0; uploads.length = 0;
+          for (const k of Object.keys(files)) delete files[k];
+          for (const k of Object.keys(counters)) delete counters[k];
+          Object.assign(state, fresh());
+          return json(200, snapshot());
+      }
+      return json(404, { error: "unknown control" });
+    }
+    if (url.pathname === "/" || url.pathname === "/index.html") {
+      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end(fs.readFileSync(path.join(__dirname, "telegram.html")));
+    }
+    json(404, { error: "not found" });
+  });
+
+  const conns = new Set();
+  server.on("connection", (c) => { conns.add(c); c.on("close", () => conns.delete(c)); });
+
+  return new Promise((resolve) => {
+    server.listen(port, host, () => resolve({
+      port, base: base(), token, state, say, snapshot, parse,
+      close: () => new Promise((finish) => { if (waiting) clearTimeout(waiting.timer); server.close(() => finish()); for (const c of conns) c.destroy(); }),
+    }));
+  });
+}
+
+module.exports = { startFakeTelegram };
+
+if (require.main === module) {
+  const at = process.argv.indexOf("--port");
+  const port = at > 0 ? Number(process.argv[at + 1]) : 3198;
+  startFakeTelegram({ port }).then((f) => console.log(`fake telegram listening on ${f.base}`));
+}

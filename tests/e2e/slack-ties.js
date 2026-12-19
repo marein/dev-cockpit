@@ -7,7 +7,7 @@ const { startFakeSlack } = require("./fakes/slack");
 const { logSince, TAB, until, postTo, saveTokens, status, connectAndBind, assistants, transcript, newAssistant } = require("./slack-page");
 
 // Slack in an assistant's menu (step 6 of internal/slack, ties.go, the
-// slack-tie and slack-untie forms of POST /assistants/:id, slackItems of
+// slack-tie and slack-untie forms of POST /assistants/:id, botItems of
 // @dc/assistant-actions), chromium, against the fake Slack of slack.js
 // (its owner's direct message, #general, #random the bot is not in, its
 // Copy link shapes), through the fake claude's MAGIC, ECHO_ANSWER,

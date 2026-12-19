@@ -208,24 +208,28 @@ func (s *Server) assistantCards() []render.AssistantCard {
 			open[job.Owner]++
 		}
 	}
-	slackLinks := s.slack.Links()
+	slackLinks, telegramLinks := s.slack.Links(), s.telegram.Links()
 	slackTie, slackWhy := s.slack.Tying()
+	telegramTie, telegramWhy := s.telegram.Tying()
 	cards := make([]render.AssistantCard, 0, len(summaries))
 	for _, entry := range summaries {
 		cards = append(cards, render.AssistantCard{
-			ID:         entry.ID,
-			Title:      entry.Title,
-			CoderLabel: render.CoderLabel(entry.CoderID),
-			URL:        "/assistants/" + entry.ID,
-			Messages:   entry.MessageCount,
-			Running:    activity.Mark(s.assistants.RunningSince(entry.ID)),
-			Unfinished: entry.Unfinished,
-			OpenJobs:   open[entry.ID],
-			News:       unread[entry.ID],
-			Updated:    machineTime(entry.LastMessageAt),
-			SlackURL:   slackLinks[entry.ID],
-			SlackTie:   slackTie,
-			SlackWhy:   slackWhy,
+			ID:          entry.ID,
+			Title:       entry.Title,
+			CoderLabel:  render.CoderLabel(entry.CoderID),
+			URL:         "/assistants/" + entry.ID,
+			Messages:    entry.MessageCount,
+			Running:     activity.Mark(s.assistants.RunningSince(entry.ID)),
+			Unfinished:  entry.Unfinished,
+			OpenJobs:    open[entry.ID],
+			News:        unread[entry.ID],
+			Updated:     machineTime(entry.LastMessageAt),
+			SlackURL:    slackLinks[entry.ID],
+			SlackTie:    slackTie,
+			SlackWhy:    slackWhy,
+			TelegramURL: telegramLinks[entry.ID],
+			TelegramTie: telegramTie,
+			TelegramWhy: telegramWhy,
 		})
 	}
 	return cards
@@ -282,6 +286,7 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		Compact:         s.assistantCompactData(current, blocked != ""),
 		Models:          s.assistantModelsData(current),
 		SlackURL:        s.slack.Links()[current.ID],
+		TelegramURL:     s.telegram.Links()[current.ID],
 	}
 }
 
@@ -373,7 +378,11 @@ func (s *Server) handleAssistantAction(c *gin.Context) {
 	case "slack-tie":
 		s.assistantSlackTie(c, id)
 	case "slack-untie":
-		s.assistantSlackUntie(c, id)
+		s.assistantUntie(c, id, "Slack", s.slack != nil, s.slack.Untie)
+	case "telegram-tie":
+		s.assistantTelegramTie(c, id)
+	case "telegram-untie":
+		s.assistantUntie(c, id, "Telegram", s.telegram != nil, s.telegram.Untie)
 	default:
 		s.renderError(c, http.StatusBadRequest, "Unknown action", "That action isn't available on this page.")
 	}

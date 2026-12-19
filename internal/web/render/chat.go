@@ -76,12 +76,14 @@ type ChatMessageView struct {
 
 // ChatFromView is where a message was written and by whom: Label names the
 // place it came from, Line is the whole of it, Icon the mark of that place.
+// Voice marks the transcript of a voice message.
 type ChatFromView struct {
 	Label  string
 	Place  string
 	Author string
 	Line   string
 	Icon   string
+	Voice  bool
 }
 
 // ChatPinView is the pin of one bubble. Rev is the revision of the pins the

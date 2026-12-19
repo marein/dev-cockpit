@@ -2,9 +2,13 @@ package slack
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/marein/dev-cockpit/internal/chatbot"
+	"github.com/marein/dev-cockpit/internal/statefile"
 )
 
 func connected(t *testing.T, s *Service) {
@@ -32,7 +36,7 @@ func TestTyingNeedsTheConnectionAndAnOwner(t *testing.T) {
 	if set, why := s.Tying(); !set || why != "Slack has no owner" {
 		t.Fatalf("an unbound bot offers %t %q", set, why)
 	}
-	id, _ := apps.New()
+	id, _ := apps.New("claude")
 	if _, err := s.TieDirect(id, "https://cockpit.test/assistants/"+id); err == nil || err.Error() != "Slack has no owner." {
 		t.Fatalf("an unbound bot tied: %v", err)
 	}
@@ -46,7 +50,7 @@ func TestTieDirectOpensAThreadInTheOwnersDirectMessageAndReplaysNothing(t *testi
 	if set, why := s.Tying(); !set || why != "" {
 		t.Fatalf("a connected bot with an owner offers %t %q", set, why)
 	}
-	id, _ := apps.New()
+	id, _ := apps.New("claude")
 	apps.answer(id, "written before the tie")
 
 	link, err := s.TieDirect(id, "https://cockpit.test/assistants/"+id)
@@ -62,7 +66,7 @@ func TestTieDirectOpensAThreadInTheOwnersDirectMessageAndReplaysNothing(t *testi
 	if want := "https://acme.slack.com/archives/D0" + testOwner + "/p" + strings.Replace(root, ".", "", 1); link != want || s.Links()[id] != want {
 		t.Fatalf("the link is %q, the row's %q", link, s.Links()[id])
 	}
-	if _, err := s.TieDirect(id, "https://cockpit.test/assistants/"+id); !errors.Is(err, errTiedAlready) {
+	if _, err := s.TieDirect(id, "https://cockpit.test/assistants/"+id); err == nil || err.Error() != "This assistant is already tied to a Slack thread." {
 		t.Fatalf("a second tie answered %v", err)
 	}
 
@@ -97,8 +101,8 @@ func TestTieLinkReadsTheThreadBeforeAndMovesOnlyAfterTheQuestion(t *testing.T) {
 		{"ts": "1700000000.000200", "thread_ts": root, "user": "U0BOT", "bot_id": "B0BOT", "text": "an answer of the bot before the tie"},
 	}
 	f.mu.Unlock()
-	first, _ := apps.New()
-	second, _ := apps.New()
+	first, _ := apps.New("claude")
+	second, _ := apps.New("claude")
 	apps.answer(first, "an answer in the cockpit before the tie")
 	reply := "https://acme.slack.com/archives/C0GENERAL/p1700000000000200?thread_ts=1700000000.000100&cid=C0GENERAL"
 
@@ -138,7 +142,7 @@ func TestTieLinkReadsTheThreadBeforeAndMovesOnlyAfterTheQuestion(t *testing.T) {
 		t.Fatalf("the thread before the tie reads %+v", prompt.Others)
 	}
 
-	var taken *ErrTaken
+	var taken *chatbot.ErrTaken
 	if _, err := s.TieLink(second, reply, ""); !errors.As(err, &taken) || taken.Leaves != first || taken.Name != "Title a1" {
 		t.Fatalf("a thread with an assistant answered %v", err)
 	}
@@ -154,7 +158,7 @@ func TestTieLinkReadsTheThreadBeforeAndMovesOnlyAfterTheQuestion(t *testing.T) {
 			return p.Text == "This thread is now tied to the assistant *Title a2*, no longer to *Title a1*."
 		})
 	})
-	eventually(t, "the thread it left let go", func() bool { untied, _ := s.readUntied(); return len(untied) == 0 })
+	eventually(t, "the thread it left let go", func() bool { return len(tiesIn(s, "untied.json")) == 0 })
 	apps.answer(first, "the first goes on alone")
 	apps.answer(second, "the second answers here")
 	eventually(t, "the answer of the one it moved to", func() bool {
@@ -178,16 +182,16 @@ func TestTieLinkOfADirectMessageReadsItsThreadWithTheFirstReplyOnly(t *testing.T
 		{"ts": "1700000000.000200", "thread_ts": root, "user": "U0BOT", "bot_id": "B0BOT", "text": "an answer before the tie"},
 	}
 	f.mu.Unlock()
-	id, _ := apps.New()
+	id, _ := apps.New("claude")
 	apps.answer(id, "an answer in the cockpit")
 	if _, err := s.TieLink(id, "https://acme.slack.com/archives/D0"+testOwner+"/p1700000000000100", ""); err != nil {
 		t.Fatal(err)
 	}
-	list, _ := s.readTies()
+	list := tiesIn(s, "threads.json")
 	if len(list) != 1 || list[0].Channel != "D0"+testOwner || list[0].Thread != root || list[0].With != testOwner || list[0].Seen != "" || list[0].Tied == "" {
 		t.Fatalf("the tie is %+v", list)
 	}
-	last := func() Prompt {
+	last := func() chatbot.Prompt {
 		apps.mu.Lock()
 		defer apps.mu.Unlock()
 		return apps.prompts[len(apps.prompts)-1]
@@ -214,11 +218,11 @@ func TestUntieLetsTheThreadGoWithALastNote(t *testing.T) {
 	dm(t, ws, testOwner, "start", "1700000000.000100", "", nil)
 	eventually(t, "an assistant started", func() bool { return s.Links()["a1"] != "" })
 	apps.mu.Lock()
-	apps.waiting = []Approval{{ID: "ap1", Assistant: "a1", What: "Delete a file"}}
+	apps.waiting = []chatbot.Approval{{ID: "ap1", Assistant: "a1", What: "Delete a file"}}
 	apps.mu.Unlock()
 	apps.answer("a1", "done")
 	eventually(t, "the approval in the thread", func() bool {
-		list, _ := s.readTies()
+		list := tiesIn(s, "threads.json")
 		return len(list) == 1 && len(list[0].Approvals) == 1
 	})
 
@@ -244,7 +248,7 @@ func TestUntieLetsTheThreadGoWithALastNote(t *testing.T) {
 		}
 		return false
 	})
-	if err := s.Untie("a1"); !errors.Is(err, errNotTied) {
+	if err := s.Untie("a1"); err == nil || err.Error() != "This assistant is not tied to a Slack thread." {
 		t.Fatalf("a second untie answered %v", err)
 	}
 
@@ -288,4 +292,13 @@ func TestParseLinkReadsWhatSlackHandsOut(t *testing.T) {
 			t.Fatalf("%q answered %v, not %v", raw, err, want)
 		}
 	}
+}
+
+// tiesIn is the list of ties the bot keeps in the file name.
+func tiesIn(s *Service, name string) []chatbot.Tie {
+	var list struct {
+		Threads []chatbot.Tie `json:"threads"`
+	}
+	_ = statefile.Read(filepath.Join(s.dir, name), &list)
+	return list.Threads
 }

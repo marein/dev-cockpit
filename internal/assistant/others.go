@@ -39,15 +39,21 @@ const (
 
 // From names where a message came from and who wrote it: the Source by its
 // id, like FromSlack, the Place there, like #general or a direct message,
-// and the Author.
+// and the Author. Voice says the message holds the transcript of what the
+// Author said in a voice message.
 type From struct {
 	Source string `json:"source"`
 	Place  string `json:"place"`
 	Author string `json:"author"`
+	Voice  bool   `json:"voice,omitempty"`
 }
 
-// FromSlack is the Source of a message written in Slack.
-const FromSlack = "slack"
+// FromSlack and FromTelegram are the Source of a message written in Slack
+// and in Telegram.
+const (
+	FromSlack    = "slack"
+	FromTelegram = "telegram"
+)
 
 // MessageSource is a place off the page a message comes from, as the
 // cockpit shows it: Label names it in the line the assistant reads and in
@@ -57,7 +63,8 @@ type MessageSource struct{ Label, Icon string }
 // messageSources are the places off the page a message comes from, by the
 // id From keeps. Another place is one entry more.
 var messageSources = map[string]MessageSource{
-	FromSlack: {Label: "Slack", Icon: "ti-brand-slack"},
+	FromSlack:    {Label: "Slack", Icon: "ti-brand-slack"},
+	FromTelegram: {Label: "Telegram", Icon: "ti-brand-telegram"},
 }
 
 // SourceOf is the place a message came from, for an id this cockpit does not
@@ -72,7 +79,11 @@ func SourceOf(id string) MessageSource {
 // Line is where and by whom a message was written, the way its head on the
 // page names it.
 func (f From) Line() string {
-	return "From " + SourceOf(f.Source).Label + ", " + f.Place + ", by " + f.Author
+	line := "From " + SourceOf(f.Source).Label + ", " + f.Place + ", by " + f.Author
+	if f.Voice {
+		line += ", transcribed from a voice message"
+	}
+	return line
 }
 
 // PromptWith is Prompt with the files a message brought along, what others
@@ -95,7 +106,7 @@ func fitFrom(from *From) *From {
 	if from == nil || fitName(from.Author) == "" {
 		return nil
 	}
-	return &From{Source: fitName(from.Source), Place: fitName(from.Place), Author: fitName(from.Author)}
+	return &From{Source: fitName(from.Source), Place: fitName(from.Place), Author: fitName(from.Author), Voice: from.Voice}
 }
 
 // fitName is a name on one line, cut to the length a name may have.
@@ -147,7 +158,10 @@ func withFrom(from *From, prompt string) string {
 	if from == nil {
 		return prompt
 	}
-	return render("from.md.tmpl", struct{ Source, Place, Author, Prompt string }{SourceOf(from.Source).Label, from.Place, strconv.Quote(from.Author), prompt})
+	return render("from.md.tmpl", struct {
+		Source, Place, Author, Prompt string
+		Voice                         bool
+	}{SourceOf(from.Source).Label, from.Place, strconv.Quote(from.Author), prompt, from.Voice})
 }
 
 type othersData struct {

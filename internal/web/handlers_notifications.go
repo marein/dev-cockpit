@@ -181,9 +181,12 @@ func (s *Server) handleEventStream(c *gin.Context) {
 	if err := writeEnvelope(w, eventbus.Event{Type: "sshagent"}); err != nil {
 		return
 	}
-	// A bare slack signal: the bot's status that moved while the socket was
-	// down shows on its settings tab.
+	// A bare slack and telegram signal: a bot's status that moved while the
+	// socket was down shows on its settings tab.
 	if err := writeEnvelope(w, eventbus.Event{Type: "slack"}); err != nil {
+		return
+	}
+	if err := writeEnvelope(w, eventbus.Event{Type: "telegram"}); err != nil {
 		return
 	}
 	// A bare costs signal: the cost item and the cost page pull their numbers,

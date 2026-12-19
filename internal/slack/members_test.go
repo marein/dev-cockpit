@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"golang.org/x/net/websocket"
 )
 
@@ -18,8 +19,8 @@ func withMembers(t *testing.T, f *fakeSlack, apps *fakeApps) (*Service, *websock
 	if err := os.MkdirAll(filepath.Join(dir, "slack"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	data, _ := json.Marshal(owner{member: member{User: testOwner, Team: testTeam},
-		Invited: []member{{User: "U0ANNA", Team: testTeam}, {User: "U0BEN", Team: testTeam}}})
+	data, _ := json.Marshal(chatbot.Owner{Member: chatbot.Member{User: testOwner, Team: testTeam},
+		Invited: []chatbot.Member{{User: "U0ANNA", Team: testTeam}, {User: "U0BEN", Team: testTeam}}})
 	if err := os.WriteFile(filepath.Join(dir, "slack", "owner.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -40,33 +41,12 @@ func buttonValue(p posted) string {
 	return ""
 }
 
-func TestOnlyAMembersEqualsActLikeTheOwner(t *testing.T) {
-	o := owner{member: member{User: testOwner, Team: testTeam}, Invited: []member{{User: "U0ANNA", Team: testTeam}, {User: "U0OLD", Team: "T0ELSE"}}}
-	for _, c := range []struct {
-		user, team string
-		want       bool
-	}{
-		{testOwner, testTeam, true}, {"U0ANNA", testTeam, true}, {"U0ANNA", "", true}, {"U0CLARA", testTeam, false},
-		{"U0ANNA", "T0ELSE", false}, {"U0OLD", "T0ELSE", false}, {"U0OLD", testTeam, false}, {"", testTeam, false},
-	} {
-		if _, got := o.may(c.user, c.team); got != c.want {
-			t.Errorf("%s in %q may act: %t", c.user, c.team, got)
-		}
-	}
-	if got := o.members(testTeam); len(got) != 2 || got[1].User != "U0ANNA" {
-		t.Fatalf("members %+v", got)
-	}
-	if (owner{}).members(testTeam) != nil || o.members("T0ELSE") != nil {
-		t.Fatal("a bot without an owner there has members")
-	}
-}
-
 func TestAMemberActsLikeTheOwnerInTheirOwnThread(t *testing.T) {
 	f, apps := newFakeSlack(t), newFakeApps()
 	s, ws, _ := withMembers(t, f, apps)
 	dm(t, ws, "U0ANNA", "fix the build", "1700000000.000100", "", nil)
 	eventually(t, "Anna's turn", func() bool { return promptCount(apps) == 1 })
-	if p := lastPrompt(apps); p.Text != "fix the build" || p.From != (From{Place: "a direct message", Name: "Anna"}) || len(p.Others) != 0 {
+	if p := lastPrompt(apps); p.Text != "fix the build" || p.From != (chatbot.From{Place: "a direct message", Name: "Anna"}) || len(p.Others) != 0 {
 		t.Fatalf("Anna's prompt %+v", p)
 	}
 	apps.answer("a1", "Done.")
@@ -82,7 +62,7 @@ func TestAMemberActsLikeTheOwnerInTheirOwnThread(t *testing.T) {
 
 	mention(t, ws, "U0BEN", "<@U0BOT> look at it", "1700000000.000200", "")
 	eventually(t, "Ben's turn", func() bool { return promptCount(apps) == 2 })
-	if p := lastPrompt(apps); p.From != (From{Place: "#general", Name: "Ben"}) || p.Text != "look at it" {
+	if p := lastPrompt(apps); p.From != (chatbot.From{Place: "#general", Name: "Ben"}) || p.Text != "look at it" {
 		t.Fatalf("Ben's prompt %+v", p)
 	}
 	f.mu.Lock()
@@ -90,12 +70,12 @@ func TestAMemberActsLikeTheOwnerInTheirOwnThread(t *testing.T) {
 	f.mu.Unlock()
 	mention(t, ws, "U0ANNA", "<@U0BOT> go on", "1700000000.000300", "1700000000.000200")
 	eventually(t, "Anna's turn in Ben's thread", func() bool { return promptCount(apps) == 3 })
-	if p := lastPrompt(apps); p.From != (From{Place: "#general", Name: "Anna"}) || len(p.Others) != 2 || !p.Others[0].Member || p.Others[1].Member {
+	if p := lastPrompt(apps); p.From != (chatbot.From{Place: "#general", Name: "Anna"}) || len(p.Others) != 2 || !p.Others[0].Member || p.Others[1].Member {
 		t.Fatalf("the thread reads %+v", p)
 	}
 
-	ask := &Ask{Questions: []Question{{Text: "Go?", Options: []string{"yes", "no"}}}, Picks: []Pick{{}}}
-	id, _ := apps.write("a1", Message{Kind: KindAnswer, Text: "```ask\nGo?\n- yes\n- no\n```", Ask: ask, Settled: true}, false)
+	ask := &chatbot.Ask{Questions: []chatbot.Question{{Text: "Go?", Options: []string{"yes", "no"}}}, Picks: []chatbot.Pick{{}}}
+	id, _ := apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "```ask\nGo?\n- yes\n- no\n```", Ask: ask, Settled: true}, false)
 	var q posted
 	eventually(t, "the questions in Anna's thread", func() bool {
 		var ok bool
@@ -115,7 +95,7 @@ func TestAMemberActsLikeTheOwnerInTheirOwnThread(t *testing.T) {
 	})
 
 	apps.mu.Lock()
-	apps.waiting = []Approval{{ID: "ap1", Assistant: "a1", What: "Delete the assistant x"}}
+	apps.waiting = []chatbot.Approval{{ID: "ap1", Assistant: "a1", What: "Delete the assistant x"}}
 	apps.stamps["a1"]++
 	apps.mu.Unlock()
 	s.Kick()
@@ -152,7 +132,7 @@ func TestARequestReachesEveryMemberAndTheFirstDecisionWins(t *testing.T) {
 	ben := asks["U0BEN"]
 	click(t, ws, "U0BEN", ben.Channel, ben.TS, "", requestApprove, buttonValue(ben))
 	eventually(t, "the approved turn", func() bool { return promptCount(apps) == 1 })
-	if p := lastPrompt(apps); p.From != (From{Place: "#general", Name: "Ben"}) || len(p.Others) != 1 || p.Others[0].Name != "Clara" || p.Others[0].Member {
+	if p := lastPrompt(apps); p.From != (chatbot.From{Place: "#general", Name: "Ben"}) || len(p.Others) != 1 || p.Others[0].Name != "Clara" || p.Others[0].Member {
 		t.Fatalf("the approved turn got %+v", p)
 	}
 	for user, p := range asks {
@@ -175,8 +155,8 @@ func TestARemovalActsAtOnce(t *testing.T) {
 	s, ws, _ := withMembers(t, f, apps)
 	dm(t, ws, "U0ANNA", "start", "1700000000.000100", "", nil)
 	eventually(t, "Anna's thread", func() bool { return len(s.Links()) == 1 })
-	ask := &Ask{Questions: []Question{{Text: "Go?", Options: []string{"yes", "no"}}}, Picks: []Pick{{}}}
-	id, _ := apps.write("a1", Message{Kind: KindAnswer, Text: "```ask\nGo?\n- yes\n- no\n```", Ask: ask, Settled: true}, false)
+	ask := &chatbot.Ask{Questions: []chatbot.Question{{Text: "Go?", Options: []string{"yes", "no"}}}, Picks: []chatbot.Pick{{}}}
+	id, _ := apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "```ask\nGo?\n- yes\n- no\n```", Ask: ask, Settled: true}, false)
 	var q posted
 	eventually(t, "the questions", func() bool {
 		var ok bool
@@ -194,7 +174,7 @@ func TestARemovalActsAtOnce(t *testing.T) {
 	if err := s.Remove("U0ANNA"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Remove("U0ANNA"); err != ErrNotInvited {
+	if err := s.Remove("U0ANNA"); err != chatbot.ErrNotInvited {
 		t.Fatalf("a second removal answered %v", err)
 	}
 	if got := s.Invited(); len(got) != 1 || got[0].User != "U0BEN" {
@@ -231,9 +211,21 @@ func TestARemovalActsAtOnce(t *testing.T) {
 	}
 
 	dm(t, ws, "U0BEN", "hello", "1700000000.000400", "", nil)
-	eventually(t, "Ben's thread", func() bool { return len(s.Links()) == 1 })
+	dm(t, ws, testOwner, "mine", "1700000000.000500", "", nil)
+	eventually(t, "Ben's and the owner's threads", func() bool { return len(s.Links()) == 2 })
+	links := s.Links()
 	if err := s.Unbind(); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "Ben's thread cut by the unbind", func() bool { return len(s.Links()) == 0 })
+	eventually(t, "both threads cut by the unbind", func() bool { return len(s.Links()) == 0 })
+	if err := s.SetOwner("U0ANNA"); err != nil {
+		t.Fatal(err)
+	}
+	for id := range links {
+		apps.answer(id, "after the unbind")
+	}
+	time.Sleep(300 * time.Millisecond)
+	if _, ok := f.posted(func(p posted) bool { return p.Text == "after the unbind" }); ok {
+		t.Fatal("an assistant still posts to a member of the unbound owner")
+	}
 }

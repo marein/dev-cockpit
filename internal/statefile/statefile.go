@@ -84,6 +84,14 @@ func Write(path string, mode os.FileMode, v any) error {
 	return nil
 }
 
+// Remove deletes the file at path, one that is not there is gone already.
+func Remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 const idBytes = 8
 
 // NewID returns a short random identifier for state entries.

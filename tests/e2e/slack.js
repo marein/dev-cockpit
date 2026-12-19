@@ -3,10 +3,10 @@ const path = require("path");
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
 const { startFakeSlack } = require("./fakes/slack");
-const { logSince, TAB, until, postTo, openTab, status, manifest: readManifest, unfold, saveTokens, pickIn, assistants, transcript, newAssistant } = require("./slack-page");
+const { logSince, TAB, until, postTo, openTab, status, manifest: readManifest, unfold, saveTokens, pickIn, fixCoder, assistants, transcript, newAssistant } = require("./slack-page");
 
 // The Slack bot of step 1 (Settings › Assistants › Slack, GET and POST
-// /settings/assistant/slack, GET .../status, dc-slack-status, internal/slack),
+// /settings/assistant/slack, GET .../status, dc-bot-steps, internal/slack),
 // chromium, against the fake Slack of tests/e2e/fakes, which this runner
 // starts on FAKE_SLACK_PORT (3199) and nothing else reaches slack.com: the
 // tab after Thread with its four steps, the app and its tokens open before
@@ -98,7 +98,7 @@ L.runFeature("slack", async ({ page, run, mobilePage }) => {
     await run("the Slack tab stands after Thread, opens the app and its tokens and hands out the manifest, copied on a phone too", async () => {
       await openTab(page);
       const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-      assert(tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread,Slack*", `the tabs read ${tabs}`);
+      assert(tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread,Slack*,Telegram", `the tabs read ${tabs}`);
       const manifest = await readManifest(page);
       for (const want of ["socket_mode_enabled: true", "- message.im", "- app_mention", "- chat:write", "- reactions:write", "is_enabled: true"]) assert(manifest.includes(want), `the manifest lacks ${want}`);
       const st = await status(page);
@@ -160,12 +160,13 @@ L.runFeature("slack", async ({ page, run, mobilePage }) => {
       assert(botPosts(fake).length === 0 && (await assistants(page)).length === before.length, "an unbound bot answered");
       await pickIn(page, "owner", "marein", OWNER);
       await page.waitForFunction(() => document.body.innerText.includes("Owner set."), null, { timeout: 10000 });
+      await fixCoder(page, TAB, "claude");
       const bound = await status(page);
       assert(bound.owner === "Markus" && bound.bind === "Unbind" && bound.pick === "Change" && bound.open === "people" && bound.summary.owner === "Markus", `the owner reads ${JSON.stringify(bound)}`);
       const told = await until("the owner told", () => botPosts(fake).find((m) => !m.thread_ts), 10000);
       assert(told.text === "You own this bot now. A message here starts a new assistant in your cockpit, a reply in its thread goes to that assistant.", `the owner heard ${told.text}`);
       await unfold(page, "app");
-      await page.evaluate(() => document.querySelector("dc-slack-status").refresh());
+      await page.evaluate(() => document.querySelector("dc-bot-steps").refresh());
       await sleep(1500);
       assert((await status(page)).open === "app people", "a pull folded the step the reader opened");
     });
@@ -294,7 +295,7 @@ L.runFeature("slack", async ({ page, run, mobilePage }) => {
       await page.evaluate(() => {
         const seen = (window.dcSlackSeen = []);
         const note = () => seen.push(`${document.querySelector("[data-slack-status]")?.dataset.slackConnection}|${document.querySelector('[data-slack-step="tokens"] [data-slack-badge]')?.textContent.trim()}`);
-        new MutationObserver(note).observe(document.querySelector("dc-slack-status"), { subtree: true, childList: true, attributes: true, characterData: true });
+        new MutationObserver(note).observe(document.querySelector("dc-bot-steps"), { subtree: true, childList: true, attributes: true, characterData: true });
       });
       const answers = () => inThread(fake, root).filter((m) => m.text === "AIRPORT").length;
       const answered = answers();

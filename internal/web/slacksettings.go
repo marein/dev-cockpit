@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/eventbus"
 	"github.com/marein/dev-cockpit/internal/slack"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -78,12 +79,13 @@ func (s *Server) slackData(c *gin.Context, data render.SettingsAssistantSlackDat
 	}
 	data.Manifest = slack.Manifest()
 	data.CreateLink = slack.CreateLink()
+	data.Coder = render.NewBotCoder(s.slack.Coder(), s.assistantCoderOptions())
 	data.SetSlackSteps()
 	return data
 }
 
-func slackPerson(p slack.Person) render.SlackPerson {
-	return render.SlackPerson{User: p.User, Name: p.Name, Real: p.Real, Handle: p.Handle, Image: p.Image}
+func slackPerson(p slack.Person) render.BotPerson {
+	return render.BotPerson{User: p.User, Name: p.Name, Real: p.Real, Handle: p.Handle, Image: p.Image}
 }
 
 // maxSlackSearchRunes bounds what a search of the workspace's members takes.
@@ -112,7 +114,7 @@ func (s *Server) handleSettingsAssistantSlackMembers(c *gin.Context) {
 
 // handleSettingsAssistantSlackSave is the tab's one POST: the tokens, a
 // check of the app with the tokens set, their removal, the owner picked and
-// the unbind, a user invited and removed.
+// the unbind, a user invited and removed, the coder of new assistants.
 func (s *Server) handleSettingsAssistantSlackSave(c *gin.Context) {
 	if s.refuseSlack(c) {
 		return
@@ -161,7 +163,7 @@ func (s *Server) handleSettingsAssistantSlackSave(c *gin.Context) {
 	case "uninvite":
 		err := s.slack.Remove(c.PostForm("user"))
 		switch {
-		case errors.Is(err, slack.ErrNotInvited):
+		case errors.Is(err, chatbot.ErrNotInvited):
 			s.renderSettingsSlack(c, http.StatusNotFound, render.SettingsAssistantSlackData{InviteError: err.Error()})
 			return
 		case err != nil:
@@ -169,6 +171,12 @@ func (s *Server) handleSettingsAssistantSlackSave(c *gin.Context) {
 			return
 		}
 		s.redirectWithFlash(c, slackSettingsPath, "User removed.", "")
+	case "coder":
+		if err := s.slack.SetCoder(c.PostForm("coder")); err != nil {
+			s.renderSettingsSlack(c, coderRefusal(err), render.SettingsAssistantSlackData{CoderError: err.Error()})
+			return
+		}
+		s.redirectWithFlash(c, slackSettingsPath, "Coder saved.", "")
 	default:
 		s.renderError(c, http.StatusBadRequest, "Unknown action", "That action isn't available on this page.")
 	}
