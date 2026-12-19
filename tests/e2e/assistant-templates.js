@@ -288,7 +288,7 @@ async function templateChecks({ page, run, mobilePage, helpers: { openAssistant 
     id = await openAssistant(page);
     await dropMine(page);
     const order = await page.$$eval(".dc-app > .dc-ctx .dc-ctx-tools > button", (buttons) => buttons.map((b) => b.getAttribute("aria-label")));
-    assert(order.join() === "Search,Memory,Templates", `the column head reads ${JSON.stringify(order)}`);
+    assert(order[0] === "Memory" && order[1] === "Templates", `the column head reads ${JSON.stringify(order)}`);
     const glyphs = await page.$$eval(`${OPENER} > i, [data-template-open] > i`, (icons) => icons.map((i) => i.className));
     assert(glyphs.length === 2 && glyphs.every((g) => g === "ti ti-template"), `the head and the composer wear ${JSON.stringify(glyphs)}`);
     await openSheet(page, OPENER);

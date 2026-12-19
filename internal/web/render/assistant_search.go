@@ -1,5 +1,7 @@
 package render
 
+import "github.com/marein/dev-cockpit/internal/assistant"
+
 type AssistantSearchData struct {
 	Query string
 	Hits  []AssistantSearchHit
@@ -11,7 +13,5 @@ type AssistantSearchHit struct {
 	URL     string
 	Who     string
 	Created string
-	Before  string
-	Match   string
-	After   string
+	Parts   []assistant.Part
 }

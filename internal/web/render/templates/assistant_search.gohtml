@@ -1,41 +1,20 @@
-{{define "assistant_search_sheet.gohtml"}}
-<div class="offcanvas offcanvas-end dc-assistant-search d-print-none" tabindex="-1" id="assistant-search" aria-label="Search" data-assistant-search-sheet>
-  <div class="dc-ctx-head">
-    <h2 class="dc-ctx-title">Search</h2>
-    <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#assistant-search" aria-label="Close"></button>
-  </div>
-  <dc-assistant-search class="offcanvas-body d-flex flex-column p-0" search-url="/assistants/search">
-    <div class="dc-ctx-filter">
-      <div class="dc-filter">
-        <i class="ti ti-search" aria-hidden="true"></i>
-        <input type="text" class="dc-filter-input" data-assistant-search-input placeholder="Search all assistants…" aria-label="Search all assistants" maxlength="200" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
-        <span class="dc-filter-side">
-          <button type="button" class="dc-filter-clear d-none" data-assistant-search-clear aria-label="Clear the search" title="Clear the search"><i class="ti ti-x" aria-hidden="true"></i></button>
-        </span>
-      </div>
-    </div>
-    <div class="flex-fill overflow-auto" data-assistant-search-hits>{{template "assistant_search_hits.gohtml" dict}}</div>
-  </dc-assistant-search>
-</div>
-{{end}}
-
+{{/* The messages that hold every word of the assistants' filter, shown
+     under the rows of assistant_ctx.gohtml. */}}
 {{define "assistant_search_hits.gohtml"}}
-{{if not .Query}}
-<div class="p-3 text-secondary small">Every message of every assistant, the oldest too.</div>
-{{else if .Hits}}
-<nav class="list-group list-group-flush" aria-label="Search results">
+{{if .Query}}
+<div class="editor-palette-group" role="group" aria-label="In messages">
+  <div class="editor-palette-group-head">In messages</div>
   {{range .Hits}}
-  <a class="list-group-item list-group-item-action dc-assistant-hit" href="{{.URL}}" data-assistant-hit>
-    <span class="d-flex align-items-center gap-2 min-w-0">
-      <span class="dc-trunc fw-medium">{{template "assistant_title.gohtml" .Title}}</span>
-      <span class="ms-auto flex-shrink-0 text-secondary small text-nowrap">{{.Who}}{{if .Created}} · <dc-time datetime="{{.Created}}" relative></dc-time>{{end}}</span>
+  <a class="editor-palette-row" href="{{.URL}}" data-assistant-hit>
+    <span class="editor-palette-line">
+      <i class="ti ti-sparkles" aria-hidden="true"></i>
+      <span class="editor-palette-name text-truncate min-w-0">{{template "assistant_title.gohtml" .Title}}</span>
+      <span class="flex-shrink-0 text-secondary small text-nowrap">{{.Who}} · <dc-time datetime="{{.Created}}" relative></dc-time></span>
     </span>
-    <span class="dc-assistant-hit-text text-secondary small">{{.Before}}<mark>{{.Match}}</mark>{{.After}}</span>
+    <span class="editor-palette-sub text-wrap text-break">{{range .Parts}}{{if .Mark}}<mark>{{.Text}}</mark>{{else}}{{.Text}}{{end}}{{end}}</span>
   </a>
-  {{end}}
-</nav>
-{{if .More}}<div class="p-3 text-secondary small">{{.More}} older hit{{if ne .More 1}}s{{end}} not shown, a longer word narrows the search.</div>{{end}}
-{{else}}
-<div class="p-3 text-secondary small">No message carries this.</div>
+  {{else}}<div class="editor-palette-empty text-secondary small">No message matches.</div>{{end}}
+  {{if .More}}<div class="editor-palette-empty text-secondary small">{{.More}} older message{{if ne .More 1}}s{{end}} not shown. More words narrow the search.</div>{{end}}
+</div>
 {{end}}
 {{end}}

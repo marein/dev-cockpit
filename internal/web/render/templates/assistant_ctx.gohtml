@@ -6,9 +6,11 @@
      the phone's sheet, which is this same column. The column is
      a dc-assistant-list, so it refreshes itself on the assistant event from
      /ctx/assistants and its rows carry the assistant menu; the phone's sheet
-     adopts the same element. A guest's column is this one over the link's
-     assistants under the link's address, refreshing alike, without the menu,
-     the grip, the search, the memory, the templates and the control that makes one. */}}
+     adopts the same element. Its filter shows on a desktop too and searches
+     the messages, dc-assistant-search lists them under the rows. A guest's
+     column is this one over the link's assistants under the link's address,
+     refreshing alike, without the menu, the grip, the message search, the
+     memory, the templates and the control that makes one. */}}
 {{define "assistant_ctx.gohtml"}}
 <dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history{{end}} data-assistant-rows>
   <div class="dc-ctx-head">
@@ -16,14 +18,13 @@
     <h1 class="dc-ctx-title">Assistants</h1>
     {{if not .Access.Guest}}
     <div class="dc-ctx-tools">
-      <button type="button" class="btn btn-icon btn-ghost-secondary" data-bs-toggle="offcanvas" data-bs-target="#assistant-search" aria-label="Search" title="Search all assistants" data-assistant-search-button><i class="ti ti-search" aria-hidden="true"></i></button>
       <button type="button" class="btn btn-icon btn-ghost-secondary" data-bs-toggle="offcanvas" data-bs-target="#assistant-memory" aria-label="Memory" title="What the assistants know about you" data-assistant-memory-button><i class="ti ti-brain" aria-hidden="true"></i></button>
       {{template "assistant_templates_button.gohtml"}}
       {{if .Available}}{{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-icon btn-ghost-secondary" "Prefix" .IDPrefix "Key" "Ctrl+T")}}{{end}}
     </div>
     {{end}}
   </div>
-  {{template "ctx_filter.gohtml" (dict "Placeholder" "Filter assistants…")}}
+  {{template "ctx_filter.gohtml" (dict "Placeholder" "Filter assistants…" "Wide" true)}}
   <div class="dc-ctx-body">
     {{if .Available}}{{template "assistant_new_forms.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "PostURL" .PostURL "CSRFToken" .CSRFToken "Prefix" .IDPrefix)}}{{end}}
     <div data-assistant-body>
@@ -40,6 +41,7 @@
       <div class="p-3 text-secondary small">No assistant yet.{{if not .Access.Guest}} The button above starts one.{{end}}</div>
       {{end}}
     </div>
+    {{if not .Access.Guest}}<dc-assistant-search class="d-block" search-url="/assistants/search"></dc-assistant-search>{{end}}
   </div>
   <div class="dc-ctx-resize" data-ctx-resize aria-hidden="true"></div>
 </dc-assistant-list>

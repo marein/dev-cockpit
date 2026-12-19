@@ -33,7 +33,6 @@
   <link rel="stylesheet" href="{{asset "/css/plugins.css"}}">
   <link rel="stylesheet" href="{{asset "/css/dialog.css"}}">
   <link rel="stylesheet" href="{{asset "/css/assistant-aside.css"}}">
-  <link rel="stylesheet" href="{{asset "/css/assistant-search.css"}}">
   <link rel="stylesheet" href="{{asset "/css/chat-end.css"}}">
   <link rel="stylesheet" href="{{asset "/css/chat-pins.css"}}">
   <link rel="stylesheet" href="{{asset "/css/chat-head.css"}}">
@@ -358,7 +357,7 @@
   {{template "guest_tabbar.gohtml" .}}
   {{end}}
   </div>
-  {{if .User}}{{template "ctx_sheet.gohtml" .}}{{template "assistant_memory_sheet.gohtml" .}}{{template "assistant_templates_sheet.gohtml" .}}{{template "assistant_search_sheet.gohtml" .}}{{else if .Access.Guest}}{{template "ctx_sheet.gohtml" .}}{{end}}
+  {{if .User}}{{template "ctx_sheet.gohtml" .}}{{template "assistant_memory_sheet.gohtml" .}}{{template "assistant_templates_sheet.gohtml" .}}{{else if .Access.Guest}}{{template "ctx_sheet.gohtml" .}}{{end}}
   {{if and .User (not .HasTabStrip)}}{{template "terminal_tabs_switcher.gohtml" .}}{{end}}
   </div>
   <div class="toast-container position-fixed top-0 end-0 p-3" data-dc-toasts></div>
@@ -516,13 +515,14 @@
     <h1 class="dc-ctx-title">{{.Title}}</h1>
 {{end}}
 
-{{/* The phone's filter over a list column, a row under the head that hides
-     rows as one types; the desktop column shows the whole list. It takes a
-     dict with the Placeholder, and a list of projects passes TagBar and the
-     Tags in use for the tag filter under the field, whose picks stand in the
-     field with the count of what is left. */}}
+{{/* The filter over a list column, a row under the head that hides rows as
+     one types. It shows below lg, where the list is a sheet, and a list that
+     keeps it on a desktop too passes Wide. It takes a dict with the
+     Placeholder, and a list of projects passes TagBar and the Tags in use for
+     the tag filter under the field, whose picks stand in the field with the
+     count of what is left. */}}
 {{define "ctx_filter.gohtml"}}
-  <div class="dc-ctx-filter d-lg-none">
+  <div class="dc-ctx-filter{{if not .Wide}} d-lg-none{{end}}">
     <div class="dc-filter{{if .TagBar}} dc-filter-flow{{end}}">
       <i class="ti ti-search" aria-hidden="true"></i>
       {{if .TagBar}}{{template "tag_filter_picked.gohtml"}}{{end}}

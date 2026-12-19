@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/marein/dev-cockpit/internal/statefile"
@@ -47,6 +48,14 @@ type Store struct {
 	indexPath string
 	dir       string
 	mu        sync.Mutex
+	// threads keeps what the search reads of each transcript, so a search
+	// within threadsKept of the one before parses only the transcripts
+	// written since. A timer drops them after threadsKept without a search.
+	threads map[string]*thread
+	// searches counts the searches, so the timer of an older one drops no
+	// threads a newer one still uses.
+	searches uint64
+	forget   *time.Timer
 }
 
 // NewStore returns the assistant's store for a state directory, the layout
@@ -168,6 +177,7 @@ func (s *Store) Save(c Instance) {
 	c.summarize()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.threads, c.ID)
 	if err := os.MkdirAll(s.InstanceDir(c.ID), 0o700); err != nil {
 		log.Printf("assistant: create instance directory for %s: %v", c.ID, err)
 		return
@@ -211,6 +221,7 @@ func (s *Store) Delete(id string) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	delete(s.threads, id)
 	index := s.list()
 	out := index[:0]
 	for _, entry := range index {

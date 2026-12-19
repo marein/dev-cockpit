@@ -320,7 +320,7 @@ dc-host-status.dc-cockpit-icon { display: flex; }
 .dc-rows .list-group-item { padding: 8px 12px; display: flex; align-items: center; gap: 8px; min-width: 0; border-left: 0; border-right: 0; color: var(--tblr-body-color); }
 .dc-rows .list-group-item:first-child { border-top: 0; }
 .dc-rows .list-group-item:hover, .dc-rows .list-group-item:focus { text-decoration: none; }
-.dc-rows .list-group-item.active {
+.dc-rows .list-group-item.active, .dc-ctx [data-assistant-hit].active {
   background: var(--tblr-primary-lt); color: var(--tblr-body-color); border-color: var(--tblr-border-color);
   box-shadow: inset 3px 0 0 var(--tblr-primary);
 }

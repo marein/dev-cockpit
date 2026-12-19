@@ -13,7 +13,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
+func TestTheSearchHitsLinkTheMessageTheyFound(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	stateDir := t.TempDir()
 	store := assistant.NewStore(stateDir)
@@ -46,28 +46,34 @@ func TestTheSearchRowsLinkTheMessageTheyFound(t *testing.T) {
 	recent := strings.Index(body, `href="/assistants/`+id+`?from=new#message-new"`)
 	older := strings.Index(body, `href="/assistants/`+id+`?from=old#message-old"`)
 	if recent < 0 || older < 0 || recent > older {
-		t.Fatalf("want the recent hit first and both from their message on:\n%s", body)
+		t.Fatalf("want the newer hit first and each opening from its message:\n%s", body)
 	}
 	if !strings.Contains(body, "the &lt;b&gt;<mark>needle</mark>&lt;/b&gt; is old") || !strings.Contains(body, "Haystack") || !strings.Contains(body, "You") {
-		t.Fatalf("a row names the assistant and who spoke and marks the escaped match:\n%s", body)
+		t.Fatalf("a hit names the assistant and who spoke and marks the escaped word:\n%s", body)
 	}
 
-	if code, body := get("haysta"); code != http.StatusOK || !strings.Contains(body, `href="/assistants/`+id+`"`) || !strings.Contains(body, "<mark>Haysta</mark>ck") || !strings.Contains(body, "Name<") || strings.Contains(body, "<dc-time") {
-		t.Fatalf("a name's hit opens the thread plainly, no from, no fragment and no time:\n%s", body)
+	if code, body := get("old+NEEDLE"); code != http.StatusOK || !strings.Contains(body, "the &lt;b&gt;<mark>needle</mark>&lt;/b&gt; is <mark>old</mark>") || strings.Contains(body, "?from=new") {
+		t.Fatalf("every word has to occur, each is marked and escaped:\n%s", body)
 	}
-	if code, body := get("straw"); code != http.StatusOK || !strings.Contains(body, "No message carries this.") || strings.Contains(body, "data-assistant-hit") {
-		t.Fatalf("a word nobody wrote answers no row: %d\n%s", code, body)
+	if code, body := get("haysta"); code != http.StatusOK || strings.Contains(body, "data-assistant-hit") {
+		t.Fatalf("the search answers messages only, never a name:\n%s", body)
+	}
+	if code, body := get("straw"); code != http.StatusOK || !strings.Contains(body, "No message matches.") || strings.Contains(body, "data-assistant-hit") {
+		t.Fatalf("a word nobody wrote answers no hit: %d\n%s", code, body)
 	}
 	for _, query := range []string{"%3Cscript%3E", "%25", "%23", "%22%27", "e", "%20%20"} {
 		if code, body := get(query); code != http.StatusOK || strings.Contains(body, "<script>") {
 			t.Fatalf("%s answers %d:\n%s", query, code, body)
 		}
 	}
-	if code, body := get("hay"); code != http.StatusOK || strings.Count(body, "data-assistant-hit") != assistant.MaxSearchHits || !strings.Contains(body, "6 older hits not shown") {
-		t.Fatalf("past the bound the rest is counted: %d\n%s", code, body)
+	if code, body := get("hay"); code != http.StatusOK || strings.Count(body, "data-assistant-hit") != assistant.MaxSearchHits || !strings.Contains(body, "5 older messages not shown") {
+		t.Fatalf("past the bound the older messages are counted: %d\n%s", code, body)
+	}
+	if code, body := get("%20%20"); code != http.StatusOK || strings.TrimSpace(body) != "" {
+		t.Fatalf("blanks answer nothing: %d\n%s", code, body)
 	}
 	if code, body := get(strings.Repeat("x", assistant.MaxSearchRunes+1)); code != http.StatusBadRequest || !strings.Contains(body, "at most") {
-		t.Fatalf("a word past the bound is refused with a sentence: %d %s", code, body)
+		t.Fatalf("a search past the bound is refused with a sentence: %d %s", code, body)
 	}
 	if !neverForGuest("/assistants/search") || guestMayRead(http.MethodGet, "/assistants/search") {
 		t.Fatal("no link may reach the search across the owner's assistants")

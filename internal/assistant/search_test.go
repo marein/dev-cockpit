@@ -2,11 +2,32 @@ package assistant
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"github.com/marein/dev-cockpit/internal/markdown"
 )
+
+// shown writes a hit's text with its marks in brackets.
+func shown(parts []Part) string {
+	var b strings.Builder
+	for _, part := range parts {
+		if part.Mark {
+			b.WriteString("[" + part.Text + "]")
+		} else {
+			b.WriteString(part.Text)
+		}
+	}
+	return b.String()
+}
 
 func TestHitsSearchEveryThreadNewestFirst(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
@@ -34,25 +55,23 @@ func TestHitsSearchEveryThreadNewestFirst(t *testing.T) {
 	if hits[0].MessageID != "last" || hits[1].MessageID != "note" || hits[2].MessageID != "old" {
 		t.Fatalf("the newest hit comes first, got %q %q %q", hits[0].MessageID, hits[1].MessageID, hits[2].MessageID)
 	}
-	if !hits[1].Note || hits[1].Match != "release" || hits[1].After != "-task" {
-		t.Fatalf("a headline hit is a note's and cut out of the headline, got %+v", hits[1])
+	if got := shown(hits[1].Parts); !hits[1].Note || got != "Job done: [release]-task green" {
+		t.Fatalf("a note's headline reads before its body, got %q", got)
 	}
 	old := hits[2]
 	if old.AssistantID != long.ID || old.Title != "Long" || old.Role != RoleUser {
-		t.Fatalf("a hit names its thread and who spoke, got %+v", old)
+		t.Fatalf("a hit names its assistant and who spoke, got %+v", old)
 	}
-	if old.Match != "Release" || !strings.HasPrefix(old.Before, "…") || !strings.HasSuffix(old.Before, "word the ") {
-		t.Fatalf("the match keeps how it was written, the words before it on one line, got %q %q", old.Before, old.Match)
+	got := shown(old.Parts)
+	if !strings.HasPrefix(got, "…word") || !strings.Contains(got, "word the [Release] notes are wrong tail") || !strings.HasSuffix(got, "…") || strings.Contains(got, "  ") {
+		t.Fatalf("the word keeps its case, the text around it folds onto one line with … where it was cut, got %q", got)
 	}
-	if !strings.HasPrefix(old.After, " notes are wrong tail") || !strings.HasSuffix(old.After, "…") || strings.Contains(old.After, "  ") {
-		t.Fatalf("the words after it fold onto one line and say they were cut, got %q", old.After)
-	}
-	if hits[0].Before != "" || hits[0].After != "" {
-		t.Fatalf("a message that is the word alone has nothing around it, got %+v", hits[0])
+	if got := shown(hits[0].Parts); got != "[Release]" {
+		t.Fatalf("a message that is the word alone has nothing around it, got %q", got)
 	}
 
 	if none, total := svc.Hits("   "); none != nil || total != 0 {
-		t.Fatalf("an empty word finds nothing, got %d", total)
+		t.Fatalf("blanks find nothing, got %d", total)
 	}
 }
 
@@ -65,18 +84,18 @@ func TestHitsAreBounded(t *testing.T) {
 	store.Save(c)
 	hits, total := svc.Hits("STRASSE")
 	if total != 0 || len(hits) != 0 {
-		t.Fatalf("the match is a plain lowered compare, no folding, got %d", total)
+		t.Fatalf("case is lowered per letter, SS does not find ß, got %d", total)
 	}
 	hits, total = svc.Hits("straße")
 	if total != MaxSearchHits+7 || len(hits) != MaxSearchHits {
 		t.Fatalf("want %d of %d, got %d of %d", MaxSearchHits, MaxSearchHits+7, len(hits), total)
 	}
-	if hits[0].MessageID != fmt.Sprintf("m%d", MaxSearchHits+6) || hits[0].Before != "ünïcode " || hits[0].Match != "Straße" {
-		t.Fatalf("the newest hit leads and multi byte runes cut where they stand, got %+v", hits[0])
+	if got := shown(hits[0].Parts); hits[0].MessageID != fmt.Sprintf("m%d", MaxSearchHits+6) || got != "ünïcode [Straße]" {
+		t.Fatalf("the newest hit leads and the mark stands on the multi byte word, got %+v", hits[0])
 	}
 }
 
-func TestHitsFoldCaseAndCutBehindMultiByteText(t *testing.T) {
+func TestHitsIgnoreCaseAndMarkAfterMultiByteText(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
 	c := Instance{Summary: Summary{ID: "44444444-4444-4444-8444-444444444444", Title: "Umlaut", CoderID: "claude"}}
 	c.Messages = []Message{
@@ -86,17 +105,30 @@ func TestHitsFoldCaseAndCutBehindMultiByteText(t *testing.T) {
 	store.Save(c)
 	for _, word := range []string{"über", "Über", "ÜBER"} {
 		hits, total := svc.Hits(word)
-		if total != 2 || hits[1].Match != "ÜBER" || hits[1].Before != "日本語 🎉 Grüße, " || hits[1].After != " den Fluß" {
-			t.Fatalf("%q: want both messages, the older cut after its multi byte text, got %d %+v", word, total, hits)
+		if total != 2 || shown(hits[1].Parts) != "日本語 🎉 Grüße, [ÜBER] den Fluß" {
+			t.Fatalf("%q: want both messages, the older marked after its multi byte text, got %d %+v", word, total, hits)
 		}
 	}
 	for _, word := range []string{"Search", "SEARCH", "search"} {
-		if hits, total := svc.Hits(word); total != 1 || hits[0].Match != "Search" {
+		if hits, total := svc.Hits(word); total != 1 || !strings.HasPrefix(shown(hits[0].Parts), "über [Search]") {
 			t.Fatalf("%q: want the one message as written, got %d %+v", word, total, hits)
 		}
 	}
-	if hits, total := svc.Hits("fluß"); total != 1 || hits[0].Match != "Fluß" || hits[0].After != "" {
-		t.Fatalf("ß matches itself, got %d %+v", total, hits)
+	for _, word := range []string{"fluß", "FLUß", "GRÜßE"} {
+		if hits, total := svc.Hits(word); total != 1 || !strings.Contains(shown(hits[0].Parts), "]") {
+			t.Fatalf("%q: ß matches itself, got %d %+v", word, total, hits)
+		}
+	}
+	if hits, _ := svc.Hits("grüße fluß"); len(hits) != 1 || shown(hits[0].Parts) != "日本語 🎉 [Grüße], ÜBER den [Fluß]" {
+		t.Fatalf("both words are marked, got %+v", hits)
+	}
+	if _, total := svc.Hits("grüsse"); total != 0 {
+		t.Fatalf("ss is not ß, got %d", total)
+	}
+	c.Messages = append(c.Messages, Message{ID: "c", Role: RoleUser, State: StateComplete, CreatedAt: time.Unix(3, 0), Content: "\u212a und İstanbul"})
+	store.Save(c)
+	if hits, _ := svc.Hits("istanbul k"); len(hits) != 1 || shown(hits[0].Parts) != "[\u212a] und [İstanbul]" {
+		t.Fatalf("Go lowers rune for rune, so marks stand where the words do, got %+v", hits)
 	}
 	for _, word := range []string{"\xff", "h\xffb", "🎉", "<script>", "%", "#", `"'`} {
 		svc.Hits(word)
@@ -112,14 +144,17 @@ func TestHitsReadMarkdownAsItsWordsAndSkipDeletedAssistants(t *testing.T) {
 	c.Messages = append(c.Messages, Message{ID: "typed", Role: RoleUser, State: StateComplete, CreatedAt: time.Unix(0, 0), Content: "is the **needle** in <form>?"})
 	store.Save(c)
 	hits, _ := svc.Hits("needle")
-	if len(hits) != 2 || hits[1].Before != "is the **" || hits[1].After != "** in <form>?" {
+	if len(hits) != 2 || shown(hits[1].Parts) != "is the **[needle]** in <form>?" {
 		t.Fatalf("the user's message is cut as typed, got %+v", hits)
 	}
-	if len(hits) != 2 || hits[0].Before != "Done The " || hits[0].After != " sits in main.go, see the docs." {
+	if len(hits) != 2 || shown(hits[0].Parts) != "Done The [needle] sits in main.go, see the docs." {
 		t.Fatalf("want the rendered words around the match, got %+v", hits)
 	}
-	if hits, _ := svc.Hits("example.com"); len(hits) != 1 || hits[0].Match != "example.com" || !strings.Contains(hits[0].Before, "(https://") {
+	if hits, _ := svc.Hits("example.com"); len(hits) != 1 || !strings.Contains(shown(hits[0].Parts), "(https://[example.com]/needle)") {
 		t.Fatalf("a word only the markup holds is cut from the source, got %+v", hits)
+	}
+	if hits, _ := svc.Hits("docs needle"); len(hits) != 1 || shown(hits[0].Parts) != "Done The [needle] sits in main.go, see the [docs]." {
+		t.Fatalf("words that all stand in the rendered text are marked there, got %+v", hits)
 	}
 	if err := store.Delete(c.ID); err != nil {
 		t.Fatal(err)
@@ -129,31 +164,292 @@ func TestHitsReadMarkdownAsItsWordsAndSkipDeletedAssistants(t *testing.T) {
 	}
 }
 
-func TestHitsFindAnAssistantByItsName(t *testing.T) {
+func TestHitsMatchEveryWordInAnyOrder(t *testing.T) {
 	svc, store, _ := newTestService(t, nil)
-	last := time.Date(2026, 3, 4, 9, 0, 0, 0, time.UTC)
-	renamed := Instance{Summary: Summary{ID: "66666666-6666-4666-8666-666666666666", Title: "Release Plan", CoderID: "claude", LastMessageAt: last}}
-	renamed.Messages = []Message{{ID: "m", Role: RoleUser, State: StateComplete, CreatedAt: last, Content: "nothing here"}}
-	both := Instance{Summary: Summary{ID: "77777777-7777-4777-8777-777777777777", Title: "Deploy", CoderID: "claude", LastMessageAt: last.Add(time.Hour)}}
-	both.Messages = []Message{{ID: "d", Role: RoleAssistant, State: StateComplete, CreatedAt: last.Add(time.Hour), Content: "deploy is done"}}
-	store.Save(renamed)
-	store.Save(both)
+	at := func(i int) time.Time { return time.Date(2026, 3, 4, 9, i, 0, 0, time.UTC) }
+	notes := Instance{Summary: Summary{ID: "99999999-9999-4999-8999-999999999999", Title: "Release notes v1.4", CoderID: "claude"}}
+	notes.Messages = []Message{
+		{ID: "apart", Role: RoleUser, State: StateComplete, CreatedAt: at(1), Content: "alpha " + strings.Repeat("filler ", 60) + "omega"},
+	}
+	plan := Instance{Summary: Summary{ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Title: "Notes on the RELEASE plan", CoderID: "claude"}}
+	plan.Messages = []Message{
+		{ID: "order", Role: RoleUser, State: StateComplete, CreatedAt: at(2), Content: "the notes for the next release"},
+		{ID: "phrase", Role: RoleAssistant, State: StateComplete, CreatedAt: at(3), Content: "Release notes are out"},
+		{ID: "one", Role: RoleUser, State: StateComplete, CreatedAt: at(4), Content: "release only"},
+		{ID: "split", Role: RoleCockpit, State: StateComplete, CreatedAt: at(5), Note: &Note{Source: NoteCheck, Headline: "Job done: codex"}, Content: "the release is out"},
+	}
+	store.Save(notes)
+	store.Save(plan)
 
-	hits, total := svc.Hits("PLAN")
-	if total != 1 || len(hits) != 1 {
-		t.Fatalf("want the renamed assistant once, got %d: %+v", total, hits)
+	for _, query := range []string{"notes release", "release notes", "RELEASE   Notes", "otes eleas"} {
+		hits, total := svc.Hits(query)
+		if total != 2 || len(hits) != 2 {
+			t.Fatalf("%q: want two messages and no name, got %d: %+v", query, total, hits)
+		}
+		if hits[0].MessageID != "phrase" || hits[1].MessageID != "order" {
+			t.Fatalf("%q: messages come newest first, got %q then %q", query, hits[0].MessageID, hits[1].MessageID)
+		}
 	}
-	if h := hits[0]; h.AssistantID != renamed.ID || h.MessageID != "" || h.Before != "Release " || h.Match != "Plan" || h.After != "" || !h.CreatedAt.Equal(last) {
-		t.Fatalf("a name's hit carries no message, the name cut as written, the last message's time, got %+v", h)
+	hits, _ := svc.Hits("notes release")
+	for i, want := range []string{"[Release] [notes] are out", "the [notes] for the next [release]"} {
+		if got := shown(hits[i].Parts); got != want {
+			t.Fatalf("every word is marked where it first stands, want %q, got %q", want, got)
+		}
+	}
+	if _, total := svc.Hits("v1.4"); total != 0 {
+		t.Fatalf("a word of a name alone finds nothing, the list filter covers the names, got %d", total)
+	}
+	if hits, _ := svc.Hits("release notes are"); len(hits) != 1 || shown(hits[0].Parts) != "[Release] [notes] [are] out" {
+		t.Fatalf("a phrase still finds itself, got %+v", hits)
+	}
+	if hits, _ := svc.Hits("codex release"); len(hits) != 1 || shown(hits[0].Parts) != "Job done: [codex] the [release] is out" {
+		t.Fatalf("a word of the headline and one of the body find the note, got %+v", hits)
+	}
+	hits, _ = svc.Hits("omega alpha")
+	if len(hits) != 1 {
+		t.Fatalf("want the message whose words stand far apart, got %+v", hits)
+	}
+	got := shown(hits[0].Parts)
+	if !strings.HasPrefix(got, "[alpha] filler") || !strings.Contains(got, " … ") || !strings.HasSuffix(got, "filler [omega]") || len([]rune(got)) > hitRunesBefore+hitRunesAfter+30 {
+		t.Fatalf("words far apart show in pieces of their own, both marked, about as long as one, got %q", got)
+	}
+	if _, total := svc.Hits("release nowhere"); total != 0 {
+		t.Fatalf("a word nobody wrote finds nothing, got %d", total)
+	}
+}
+
+// sortedWhole is the search that keeps every hit until it sorts them all.
+// Hits keeps only the newest while it walks and has to answer the same.
+func sortedWhole(store *Store, query string) ([]Hit, int) {
+	words := strings.Fields(strings.ToLower(query))
+	if len(words) == 0 {
+		return nil, 0
+	}
+	type found struct {
+		hit     Hit
+		message Message
+	}
+	var all []found
+	for _, entry := range store.List() {
+		c, ok := store.Load(entry.ID)
+		if !ok {
+			continue
+		}
+		for _, m := range c.Messages {
+			if !holds(strings.ToLower(strings.Join(m.searched(), "\n")), words) {
+				continue
+			}
+			all = append(all, found{message: m, hit: Hit{AssistantID: c.ID, Title: c.Title, MessageID: m.ID, Role: m.Role, Note: m.IsNote(), CreatedAt: m.CreatedAt}})
+		}
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].hit.CreatedAt.After(all[j].hit.CreatedAt) })
+	hits := make([]Hit, 0, min(len(all), MaxSearchHits))
+	for _, f := range all[:min(len(all), MaxSearchHits)] {
+		heads := f.message.searched()[1:]
+		join := func(body string) string { return strings.Join(append(heads[:len(heads):len(heads)], body), "\n") }
+		text := join(f.message.Content)
+		if f.message.Role != RoleUser {
+			if plain := join(markdown.Plain(f.message.Content)); holds(strings.ToLower(plain), words) {
+				text = plain
+			}
+		}
+		f.hit.Parts = excerpt(text, marks(text, words))
+		hits = append(hits, f.hit)
+	}
+	return hits, len(all)
+}
+
+func TestHitsAnswerAsIfEveryHitWasSorted(t *testing.T) {
+	svc, store, _ := newTestService(t, nil)
+	random := rand.New(rand.NewPCG(3, 50))
+	said := []string{"alpha", "Beta", "GAMMA", "release", "Notes", "über", "Straße", "deploy", "**bold** alpha", "see [the docs](https://example.com/alpha)", "`tmux` coder", "\u212a and İstanbul", "日本語 🎉"}
+	roles := []Role{RoleUser, RoleAssistant, RoleCockpit}
+	var ids []string
+	for a := range 6 {
+		c := Instance{Summary: Summary{ID: fmt.Sprintf("%08d-bbbb-4bbb-8bbb-bbbbbbbbbbbb", a), Title: fmt.Sprintf("Thread %d", a), CoderID: "claude"}}
+		for i := range 120 {
+			m := Message{ID: fmt.Sprintf("m%d", i), Role: roles[random.IntN(len(roles))], State: StateComplete, CreatedAt: time.Unix(int64(random.IntN(8))*60, 0)}
+			for range 1 + random.IntN(4) {
+				m.Content += said[random.IntN(len(said))] + " " + strings.Repeat("filler ", random.IntN(30))
+			}
+			switch random.IntN(5) {
+			case 0:
+				m.Role, m.Note = RoleCockpit, &Note{Source: NoteCheck, Headline: "Job done: " + said[random.IntN(len(said))]}
+			case 1:
+				m.Auto, m.Origin = true, &Note{Source: NoteEvent, Headline: said[random.IntN(len(said))]}
+			}
+			c.Messages = append(c.Messages, m)
+		}
+		store.Save(c)
+		ids = append(ids, c.ID)
+	}
+	queries := []string{"a", "e", " ", "alpha", "ALPHA beta", "beta alpha", "release notes", "über straße", "example.com", "docs alpha", "tmux", "k", "istanbul", "🎉", "job done", "filler", "nowhere", "alpha nowhere"}
+	same := func(when string) {
+		t.Helper()
+		for _, query := range queries {
+			hits, total := svc.Hits(query)
+			want, wantTotal := sortedWhole(store, query)
+			if total != wantTotal || !reflect.DeepEqual(hits, want) {
+				t.Fatalf("%s, %q: got %d hits of %d, want %d of %d\ngot  %+v\nwant %+v", when, query, len(hits), total, len(want), wantTotal, hits, want)
+			}
+		}
+	}
+	same("first search")
+	same("second search")
+	slices.Reverse(ids)
+	store.Reorder(ids)
+	same("after a reorder")
+}
+
+func TestHitsReadATranscriptAgainOnlyWhenItChanged(t *testing.T) {
+	svc, store, _ := newTestService(t, nil)
+	other := NewStoreAt(store.indexPath, store.dir)
+	message := func(id, text string, at int64) Message {
+		return Message{ID: id, Role: RoleUser, State: StateComplete, CreatedAt: time.Unix(at, 0), Content: text}
+	}
+	one := Instance{Summary: Summary{ID: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", Title: "One", CoderID: "claude"}, Messages: []Message{message("a", "first word", 1)}}
+	two := Instance{Summary: Summary{ID: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", Title: "Two", CoderID: "claude"}, Messages: []Message{message("b", "second word", 2)}}
+	store.Save(one)
+	store.Save(two)
+	found := func(query string) []string {
+		t.Helper()
+		hits, _ := svc.Hits(query)
+		var got []string
+		for _, hit := range hits {
+			got = append(got, hit.Title+"/"+hit.MessageID)
+		}
+		return got
+	}
+	if got := found("word"); !slices.Equal(got, []string{"Two/b", "One/a"}) {
+		t.Fatalf("want both messages, got %v", got)
+	}
+	kept := store.threads[two.ID]
+	found("nothing")
+	if store.threads[two.ID] != kept {
+		t.Fatal("a transcript nobody wrote was read again")
 	}
 
-	hits, total = svc.Hits("deploy")
-	if total != 2 || hits[0].AssistantID != both.ID || hits[1].AssistantID != both.ID {
-		t.Fatalf("want the name and the message of one assistant, got %d: %+v", total, hits)
+	one.Messages = append(one.Messages, message("c", "fresh", 3))
+	store.Save(one)
+	one.Messages[1].Content = "fresher"
+	store.Save(one)
+	if got := found("fresher"); !slices.Equal(got, []string{"One/c"}) || store.threads[two.ID] != kept {
+		t.Fatalf("want the saved message from the one transcript read again, got %v", got)
 	}
-	if hits[0].MessageID != "" || hits[1].MessageID != "d" {
-		t.Fatalf("want one name hit and one message hit, got %q and %q", hits[0].MessageID, hits[1].MessageID)
+	one.Messages[1].Content = "frisch!"
+	store.Save(one)
+	if got := found("frisch"); !slices.Equal(got, []string{"One/c"}) {
+		t.Fatalf("a save of the same size right after a search shows, got %v", got)
 	}
+
+	two.Messages = append(two.Messages, message("d", "outside", 4))
+	other.Save(two)
+	if got := found("outside"); !slices.Equal(got, []string{"Two/d"}) {
+		t.Fatalf("a save by another store shows, got %v", got)
+	}
+	if err := svc.Rename(two.ID, "Renamed"); err != nil {
+		t.Fatal(err)
+	}
+	if got := found("outside"); !slices.Equal(got, []string{"Renamed/d"}) {
+		t.Fatalf("a hit carries the new name, got %v", got)
+	}
+
+	if err := svc.Delete(one.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := store.threads[one.ID]; ok {
+		t.Fatal("a deleted assistant stays in memory")
+	}
+	if got := found("word"); !slices.Equal(got, []string{"Renamed/b"}) {
+		t.Fatalf("a deleted assistant still answers, got %v", got)
+	}
+	if err := other.Delete(two.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := found("word"); got != nil {
+		t.Fatalf("an assistant another store deleted still answers, got %v", got)
+	}
+	if len(store.threads) != 0 {
+		t.Fatalf("an assistant another store deleted stays in memory: %v", store.threads)
+	}
+}
+
+func TestHitsWhileThreadsAreWritten(t *testing.T) {
+	svc, store, _ := newTestService(t, nil)
+	var wg sync.WaitGroup
+	for w := range 3 {
+		c := Instance{Summary: Summary{ID: fmt.Sprintf("%08d-eeee-4eee-8eee-eeeeeeeeeeee", w), Title: "Busy", CoderID: "claude"}}
+		wg.Go(func() {
+			for i := range 40 {
+				c.Messages = append(c.Messages, Message{ID: fmt.Sprintf("m%d", i), Role: RoleAssistant, State: StateComplete, CreatedAt: time.Unix(int64(i), 0), Content: fmt.Sprintf("chunk %d", i)})
+				store.Save(c)
+			}
+			if w == 0 {
+				store.Delete(c.ID)
+			}
+		})
+		wg.Go(func() {
+			for range 40 {
+				svc.Hits("chunk")
+			}
+		})
+	}
+	wg.Go(func() {
+		for range 200 {
+			store.mu.Lock()
+			search := store.searches
+			store.mu.Unlock()
+			store.forgetThreads(search)
+		}
+	})
+	wg.Wait()
+	if hits, total := svc.Hits("chunk 39"); total != 2 || len(hits) != 2 {
+		t.Fatalf("want the last chunk of both assistants left, got %d", total)
+	}
+}
+
+func TestHitsForgetTheThreadsFiveMinutesAfterTheLastSearch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		store := NewStore(dir)
+		svc := newService(store, NewRunStore(dir), fakeCoders{}, &fakeWorkdirs{root: filepath.Join(dir, "projects")})
+		c := Instance{Summary: Summary{ID: "ffffffff-ffff-4fff-8fff-ffffffffffff", Title: "Kept", CoderID: "claude"}, Messages: []Message{{ID: "a", Role: RoleUser, State: StateComplete, CreatedAt: time.Unix(1, 0), Content: "kept word"}}}
+		store.Save(c)
+		held := func() int {
+			synctest.Wait()
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			return len(store.threads)
+		}
+		found := func() int {
+			hits, _ := svc.Hits("word")
+			return len(hits)
+		}
+		if found() != 1 || held() != 1 {
+			t.Fatal("the first search keeps no thread")
+		}
+		time.Sleep(threadsKept - time.Second)
+		if found() != 1 || held() != 1 {
+			t.Fatal("the threads went before five minutes passed")
+		}
+		time.Sleep(threadsKept - time.Second)
+		if held() != 1 {
+			t.Fatal("a search did not start the five minutes again")
+		}
+		time.Sleep(time.Second)
+		if held() != 0 {
+			t.Fatal("the threads stay five minutes after the last search")
+		}
+		c.Messages[0].Content = "kept word again"
+		store.Save(c)
+		if hits, _ := svc.Hits("again"); len(hits) != 1 || held() != 1 {
+			t.Fatalf("the search after the drop reads the threads again, got %d hits", len(hits))
+		}
+		time.Sleep(threadsKept)
+		if held() != 0 {
+			t.Fatal("the threads read again stay five minutes after that search")
+		}
+	})
 }
 
 func BenchmarkHits(b *testing.B) {
@@ -168,10 +464,10 @@ func BenchmarkHits(b *testing.B) {
 		}
 		store.Save(c)
 	}
-	for _, word := range []string{"xylophone", "the", "e"} {
-		b.Run(word, func(b *testing.B) {
+	for _, query := range []string{"xylophone", "the", "e", "tmux coder"} {
+		b.Run(query, func(b *testing.B) {
 			for b.Loop() {
-				svc.Hits(word)
+				svc.Hits(query)
 			}
 		})
 	}

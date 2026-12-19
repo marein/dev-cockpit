@@ -3,7 +3,6 @@ package assistant
 import (
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 // Role distinguishes the three message authors: the user, the assistant, and
@@ -325,25 +324,22 @@ func (m Message) Speakable() bool {
 // one trigger a hit on every answer it ever pushed, which is not what tells
 // two of them apart; it is searched where it is written, on the trigger.
 func (m Message) carries(word string) bool {
-	_, _, ok := m.find(word)
-	return ok
+	for _, field := range m.searched() {
+		if strings.Contains(strings.ToLower(field), word) {
+			return true
+		}
+	}
+	return false
 }
 
-// ToLower keeps every rune in place, so the offset holds in the field as written.
-func (m Message) find(word string) (string, int, bool) {
+func (m Message) searched() []string {
 	fields := []string{m.Content}
 	for _, note := range []*Note{m.Note, m.Origin} {
 		if note != nil {
 			fields = append(fields, note.Headline)
 		}
 	}
-	for _, field := range fields {
-		lower := strings.ToLower(field)
-		if at := strings.Index(lower, word); at >= 0 {
-			return field, utf8.RuneCountInString(lower[:at]), true
-		}
-	}
-	return "", 0, false
+	return fields
 }
 
 // noteFromWake turns a report stored before notes existed into the note it
