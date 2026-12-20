@@ -8,7 +8,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/chatbot"
 	"golang.org/x/net/websocket"
 )
@@ -405,16 +405,16 @@ func (f *fakeSlack) snapshot() ([]posted, map[string]bool) {
 // written as the adapter would hand it over. The first message of an
 // assistant counts as its start.
 type fakeApps struct {
-	mu      sync.Mutex
-	threads map[string]*chatbot.Thread
-	stamps  map[string]int
-	starts  []string
-	sends   []string
-	prompts []chatbot.Prompt
-	files   map[string]string
-	dir     string
-	next    int
-	kick    func()
+	mu        sync.Mutex
+	threads   map[string]*chatbot.Thread
+	stamps    map[string]int
+	starts    []string
+	sends     []string
+	prompts   []chatbot.Prompt
+	files     map[string]string
+	workspace *assistant.Workspace
+	next      int
+	kick      func()
 	// waiting are the approvals that wait, decided how each was decided.
 	waiting []chatbot.Approval
 	decided []string
@@ -471,17 +471,24 @@ func (a *fakeApps) Send(id string, p chatbot.Prompt) (string, error) {
 	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: p.Text, Files: p.Files, Settled: true}, true)
 }
 
-// File answers a link under the fake's directory, the way the adapter
-// resolves one in a workspace.
-func (a *fakeApps) File(id, link string) (string, error) {
-	if a.dir == "" || strings.Contains(link, "://") || strings.HasPrefix(link, "/") {
+const fileAssistant = "11111111-1111-4111-8111-111111111111"
+
+func (a *fakeApps) fileDir(t *testing.T) string {
+	t.Helper()
+	_, workspace, err := assistant.New(t.TempDir(), nil, assistant.Cockpit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.workspace = workspace
+	return workspace.Dir(fileAssistant)
+}
+
+func (a *fakeApps) File(_, link string) (string, error) {
+	_, real, ok := a.workspace.ResolveWorkspaceLink(fileAssistant, link)
+	if !ok {
 		return "", errors.New("no file")
 	}
-	path, err := filepath.EvalSymlinks(filepath.Join(a.dir, link))
-	if err != nil || !strings.HasPrefix(path, a.dir+string(filepath.Separator)) {
-		return "", errors.New("no file")
-	}
-	return path, nil
+	return real, nil
 }
 
 // write appends m to the thread of id, working says a turn runs after it.

@@ -79,3 +79,12 @@ func TestLinkTargetsNameEveryLinkAndImageOnce(t *testing.T) {
 		t.Fatalf("LinkTargets = %q", got)
 	}
 }
+
+func TestAbsoluteWorkspaceTargets(t *testing.T) {
+	const file = "/workspace/assistant-files/proof.txt"
+	const image = "/workspace/assistant-files/shot.png"
+	src := "[proof](" + file + ") ![shot](" + image + ") [again](" + file + ")"
+	if got := strings.Join(LinkTargets(src), " "); got != file+" "+image {
+		t.Fatalf("targets %q", got)
+	}
+}

@@ -539,3 +539,91 @@ func TestACoderIsLinkedByItsIdOrShortID(t *testing.T) {
 		t.Fatalf("an empty linker reads %q", got)
 	}
 }
+
+func TestGuestWorkspacePaths(t *testing.T) {
+	sa := newSharedAssistant(t)
+	base := sa.link(t, nil, sa.id) + "/assistants/" + sa.id
+	media := base + "/media/"
+	root := sa.s.workspace.Dir(sa.id)
+	other := sa.s.workspace.Dir(sa.other)
+	writeFiles(t, other, "foreign.txt")
+	writeFiles(t, root, "CLAUDE.md", "AGENTS.md", "cockpit", "bare.txt", "assistant-files/plan.md", "assistant-files/unmentioned.txt")
+	writeShot(t, root+"/bare.png", 64, 32)
+	writeShot(t, root+"/shot.png", 64, 32)
+	writeShot(t, root+"/assistant-files/relshot.png", 64, 32)
+	if err := os.Symlink(other+"/foreign.txt", root+"/away.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(other+"/foreign.txt", root+"/assistant-files/away.txt"); err != nil {
+		t.Fatal(err)
+	}
+	rejected := []string{"assistant-files/../bare.txt", "assistant-files/%2e%2e/bare.txt", "away.txt", "CLAUDE.md", "AGENTS.md", "cockpit"}
+	relRejected := []string{"assistant-files/../bare.txt", "assistant-files/away.txt", "assistant-files/missing.txt"}
+	store := assistant.NewStore(sa.s.cfg.StateDir)
+	inst, _ := store.Load(sa.id)
+	content := "[proof](" + root + "/assistant-files/proof.txt) ![shot](" + root + "/shot.png)\n\n"
+	for _, name := range []string{"bare.txt", "bare.png"} {
+		content += root + "/" + name + " `" + root + "/" + name + "`\n\n"
+	}
+	content += "assistant-files/plan.md `assistant-files/plan.md` ./assistant-files/plan.md `./assistant-files/plan.md` assistant-files/relshot.png `assistant-files/relshot.png`\n\n"
+	content += other + "/foreign.txt\n\n"
+	for _, name := range rejected {
+		content += root + "/" + name + " [private](" + root + "/" + name + ")\n\n"
+	}
+	content += strings.Join(relRejected, " ") + "\n"
+	inst.Messages[1].Content = content
+	store.Save(inst)
+	page := sa.guest(base).Body.String()
+	for _, want := range []string{`href="` + media + `assistant-files/proof.txt"`, `<img src="` + media + `shot.png" alt="shot" class="dc-assistant-media"`} {
+		if !strings.Contains(page, want) {
+			t.Errorf("missing %s", want)
+		}
+	}
+	for name, attr := range map[string]string{"bare.txt": "download", "bare.png": `target="_blank" rel="noopener"`} {
+		anchor := `<a href="` + media + name + `" ` + attr + ">" + root + "/" + name + "</a>"
+		if strings.Count(page, anchor) != 2 || !strings.Contains(page, "<code>"+anchor+"</code>") {
+			t.Errorf("want %s in prose and code", anchor)
+		}
+	}
+	for _, tc := range []struct {
+		rel, shown, attr string
+	}{
+		{"assistant-files/plan.md", "assistant-files/plan.md", "download"},
+		{"assistant-files/plan.md", "./assistant-files/plan.md", "download"},
+		{"assistant-files/relshot.png", "assistant-files/relshot.png", `target="_blank" rel="noopener"`},
+	} {
+		anchor := `<a href="` + media + tc.rel + `" ` + tc.attr + ">" + tc.shown + "</a>"
+		if strings.Count(page, anchor) != 2 || !strings.Contains(page, "<code>"+anchor+"</code>") {
+			t.Errorf("want %s in prose and code", anchor)
+		}
+	}
+	for _, name := range []string{"assistant-files/proof.txt", "shot.png", "bare.txt", "bare.png", "assistant-files/plan.md", "assistant-files/relshot.png"} {
+		rec := sa.guest(media + name)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Security-Policy") != "sandbox" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("GET %s = %d %v", name, rec.Code, rec.Header())
+		}
+	}
+	for _, name := range rejected {
+		if !strings.Contains(page, root+"/"+name) || strings.Contains(page, `href="`+media+name+`"`) || strings.Contains(page, root+"/"+name+"</a>") {
+			t.Errorf("expected plain text for %s", name)
+		}
+		sa.notFound(t, name, media+name)
+	}
+	for _, name := range relRejected {
+		if !strings.Contains(page, name) || strings.Contains(page, ">"+name+"</a>") {
+			t.Errorf("expected plain text for %s", name)
+		}
+		sa.notFound(t, name, media+name)
+	}
+	sa.notFound(t, "unmentioned file", media+"assistant-files/unmentioned.txt")
+	if !strings.Contains(page, other+"/foreign.txt") || strings.Contains(page, other+"/foreign.txt</a>") {
+		t.Error("another workspace must stay text")
+	}
+	sa.notFound(t, "foreign file", media+other+"/foreign.txt")
+	sa.notFound(t, "foreign assistant", strings.Replace(media, sa.id, sa.other, 1)+"foreign.txt")
+	inst.Messages = inst.Messages[:1]
+	store.Save(inst)
+	for _, name := range []string{"bare.txt", "bare.png", "assistant-files/plan.md", "assistant-files/relshot.png"} {
+		sa.notFound(t, "removed "+name, media+name)
+	}
+}

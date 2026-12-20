@@ -225,3 +225,92 @@ func TestACheckRunsInTheAssistantsWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanWorkspaceRel(t *testing.T) {
+	for raw, want := range map[string]string{
+		" ./assistant-files/proof.txt ":   "assistant-files/proof.txt",
+		"assistant-files//./my..file.txt": "assistant-files/my..file.txt",
+		"own.txt":                         "own.txt", "assistant-files/AGENTS.md": "assistant-files/AGENTS.md",
+	} {
+		if got, ok := CleanWorkspaceRel(raw); !ok || got != want {
+			t.Errorf("clean %q = %q, %t", raw, got, ok)
+		}
+	}
+	for _, raw := range []string{"", " ", ".", "./", "..", "/own.txt", "//host", "#here", "https://example.com", "a\\b", "a\x00b", "../transcript.json", "assistant-files/../CLAUDE.md", "assistant-files/../assistant-files/proof.txt"} {
+		if got, ok := CleanWorkspaceRel(raw); ok || got != "" {
+			t.Errorf("accepted %q as %q", raw, got)
+		}
+	}
+}
+
+func TestWorkspaceLinksStayWithTheirAssistant(t *testing.T) {
+	state := t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(state, alias); err != nil {
+		t.Fatal(err)
+	}
+	_, w, err := New(alias, nil, Cockpit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "11111111-1111-4111-8111-111111111111"
+	const other = "22222222-2222-4222-8222-222222222222"
+	const proof = "assistant-files/proof.txt"
+	ws := w.Dir(id)
+	foreign := w.Dir(other) + "/" + proof
+	sibling := ws + "2/" + proof
+	for _, file := range []string{foreign, sibling, filepath.Dir(ws) + "/transcript.json"} {
+		mustWrite(t, file, "private")
+	}
+	for _, name := range []string{proof, "own.txt", "assistant-files/my..file.txt", "assistant-files/AGENTS.md", "assistant-files/claude.md", "user-upload/pic.png"} {
+		abs := ws + "/" + name
+		mustWrite(t, abs, "file")
+		real, err := filepath.EvalSymlinks(abs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, raw := range []string{name, "./" + name, abs, real} {
+			rel, got, ok := w.ResolveWorkspaceLink(id, raw)
+			if !ok || rel != name || got != real {
+				t.Errorf("link %q = %q, %q, %t", raw, rel, got, ok)
+			}
+			rel, got, ok = w.ResolveWorkspaceAbsolute(id, raw)
+			if filepath.IsAbs(raw) {
+				if !ok || rel != name || got != real {
+					t.Errorf("absolute %q = %q, %q, %t", raw, rel, got, ok)
+				}
+			} else if ok {
+				t.Errorf("treated %q as absolute", raw)
+			} else if file, err := w.ResolveWorkspaceFile(id, raw); err != nil || file != real {
+				t.Errorf("file %q = %q, %v", raw, file, err)
+			}
+		}
+	}
+	rejected := []string{"", ".", "../transcript.json", "assistant-files/../CLAUDE.md", "assistant-files/../assistant-files/proof.txt", "../../" + other + "/workspace/" + proof, "assistant-files", "missing", "bad\\name", "bad\x00name", "assistant-files/etc/passwd"}
+	links := map[string]string{"away": "/etc/passwd", "foreign": foreign, "etc": "/etc"}
+	for _, name := range []string{"CLAUDE.md", "AGENTS.md", "cockpit", "claude.md", "agents.md", "COCKPIT"} {
+		mustWrite(t, ws+"/"+name, "generated")
+		links["to"+name] = "../" + name
+		rejected = append(rejected, name)
+	}
+	for name, target := range links {
+		rel := "assistant-files/" + name
+		if err := os.Symlink(target, ws+"/"+rel); err != nil {
+			t.Fatal(err)
+		}
+		rejected = append(rejected, rel)
+	}
+	for _, raw := range append(rejected, foreign, sibling, ws, "/etc/passwd", "/"+ws+"/"+proof, "https://example.com", "#anchor") {
+		if file, err := w.ResolveWorkspaceFile(id, raw); err == nil || file != "" {
+			t.Errorf("served %q as %q", raw, file)
+		}
+		for _, dest := range []string{raw, ws + "/" + raw} {
+			if rel, file, ok := w.ResolveWorkspaceLink(id, dest); ok || rel != "" || file != "" {
+				t.Errorf("linked %q as %q, %q", dest, rel, file)
+			}
+			if rel, file, ok := w.ResolveWorkspaceAbsolute(id, dest); ok || rel != "" || file != "" {
+				t.Errorf("resolved %q as %q, %q", dest, rel, file)
+			}
+		}
+	}
+}

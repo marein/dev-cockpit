@@ -46,7 +46,9 @@ import (
 	"io"
 	"log"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/marein/dev-cockpit/internal/filesystem"
@@ -301,6 +303,24 @@ func MediaKind(name string) string {
 	return "file"
 }
 
+func CleanWorkspaceRel(raw string) (string, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.HasPrefix(raw, "/") || strings.Contains(raw, "://") || strings.HasPrefix(raw, "#") || strings.ContainsAny(raw, "\\\x00") || slices.Contains(strings.Split(raw, "/"), "..") {
+		return "", false
+	}
+	rel := path.Clean(raw)
+	if rel == "" || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") {
+		return "", false
+	}
+	return rel, true
+}
+
+func isGeneratedWorkspaceFile(rel string) bool {
+	return slices.ContainsFunc(generatedFiles, func(name string) bool {
+		return strings.EqualFold(name, rel)
+	})
+}
+
 // ResolveWorkspaceFile turns a path an answer mentions into an absolute path
 // inside that instance's workspace. Anything pointing outside is refused, so a
 // rendered answer can never link to a file the assistant does not own: a link
@@ -310,9 +330,15 @@ func (s *Workspace) ResolveWorkspaceFile(instanceID, rel string) (string, error)
 	if !ValidID(instanceID) {
 		return "", errors.New("Invalid assistant.")
 	}
-	clean := strings.TrimSpace(rel)
-	if clean == "" {
+	if strings.TrimSpace(rel) == "" {
 		return "", errors.New("A file is required.")
+	}
+	clean, ok := CleanWorkspaceRel(rel)
+	if !ok {
+		return "", errors.New("Refusing to access a file outside the assistant workspace.")
+	}
+	if isGeneratedWorkspaceFile(clean) {
+		return "", errors.New("File not found.")
 	}
 	workspace := s.Dir(instanceID)
 	target := filepath.Join(workspace, filepath.FromSlash(clean))
@@ -331,12 +357,77 @@ func (s *Workspace) ResolveWorkspaceFile(instanceID, rel string) (string, error)
 	if err != nil {
 		root = workspace
 	}
-	if !filesystem.IsUnder(real, root) {
+	if !filesystem.IsUnder(real, root) || real == root {
 		return "", errors.New("Refusing to access a file outside the assistant workspace.")
+	}
+	realRel, err := filepath.Rel(root, real)
+	if err != nil || isGeneratedWorkspaceFile(filepath.ToSlash(realRel)) {
+		return "", errors.New("File not found.")
 	}
 	info, err := os.Stat(real)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New("File not found.")
 	}
 	return real, nil
+}
+
+func relInside(root, target string) (string, bool) {
+	rel, err := filepath.Rel(root, target)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return CleanWorkspaceRel(filepath.ToSlash(rel))
+}
+
+func (s *Workspace) workspaceAbsToRel(instanceID, abs string) (string, bool) {
+	if s == nil || !ValidID(instanceID) {
+		return "", false
+	}
+	raw := strings.TrimSpace(abs)
+	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.Contains(raw, "://") || strings.ContainsAny(raw, "\\\x00") || slices.Contains(strings.Split(raw, "/"), "..") {
+		return "", false
+	}
+	cleaned := filepath.Clean(raw)
+	cleanWS := filepath.Clean(s.Dir(instanceID))
+	if rel, ok := relInside(cleanWS, cleaned); ok {
+		return rel, true
+	}
+	if realRoot, err := filepath.EvalSymlinks(cleanWS); err == nil && realRoot != cleanWS {
+		return relInside(realRoot, cleaned)
+	}
+	return "", false
+}
+
+func (s *Workspace) ResolveWorkspaceLink(instanceID, destination string) (rel, real string, ok bool) {
+	if s == nil {
+		return "", "", false
+	}
+	raw := strings.TrimSpace(destination)
+	if raw == "" || strings.Contains(raw, "://") || strings.HasPrefix(raw, "#") || strings.HasPrefix(raw, "//") {
+		return "", "", false
+	}
+	if strings.HasPrefix(raw, "/") {
+		return s.ResolveWorkspaceAbsolute(instanceID, raw)
+	}
+	rel, ok = CleanWorkspaceRel(raw)
+	if !ok {
+		return "", "", false
+	}
+	real, err := s.ResolveWorkspaceFile(instanceID, rel)
+	if err != nil {
+		return "", "", false
+	}
+	return rel, real, true
+}
+
+func (s *Workspace) ResolveWorkspaceAbsolute(instanceID, target string) (rel, real string, ok bool) {
+	rel, ok = s.workspaceAbsToRel(instanceID, target)
+	if !ok {
+		return "", "", false
+	}
+	real, err := s.ResolveWorkspaceFile(instanceID, rel)
+	if err != nil {
+		return "", "", false
+	}
+	return rel, real, true
 }

@@ -228,3 +228,51 @@ func expire(t *testing.T, dir, id string) {
 	}
 	t.Fatalf("no link %s under %s", id, dir)
 }
+
+func TestGuestFindsBarePathsBeforeTheWindow(t *testing.T) {
+	sa := newSharedAssistant(t)
+	longSharedThread(t, sa)
+	base := sa.link(t, nil, sa.id) + "/assistants/" + sa.id
+	media := base + "/media/"
+	store := assistant.NewStore(sa.s.cfg.StateDir)
+	inst, _ := store.Load(sa.id)
+	root := sa.s.workspace.Dir(sa.id)
+	writeFiles(t, root, "CLAUDE.md", "assistant-files/early.txt", "assistant-files/dot.txt", "assistant-files/unmentioned.txt")
+	writeShot(t, root+"/early.png", 64, 32)
+	writeShot(t, root+"/assistant-files/earlyshot.png", 64, 32)
+	inst.Messages[5].Content = "See " + root + "/assistant-files/proof.txt, `" + root + "/early.png`, assistant-files/early.txt, ./assistant-files/dot.txt, `assistant-files/earlyshot.png` and assistant-files/../CLAUDE.md."
+	store.Save(inst)
+	if page := sa.guest(base).Body.String(); strings.Contains(page, "early.png") || strings.Contains(page, "early.txt") {
+		t.Fatal("the old message is in the window")
+	}
+	for _, name := range []string{"assistant-files/proof.txt", "early.png", "assistant-files/early.txt", "assistant-files/dot.txt", "assistant-files/earlyshot.png"} {
+		rec := sa.guest(media + name)
+		if rec.Code != http.StatusOK || rec.Header().Get("Content-Security-Policy") != "sandbox" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+			t.Errorf("GET %s = %d %v", name, rec.Code, rec.Header())
+		}
+	}
+	sa.notFound(t, "unmentioned file", media+"assistant-files/unmentioned.txt")
+	sa.notFound(t, "traversal path", media+"assistant-files/../CLAUDE.md")
+	batch := sa.guest(base + "/messages?before=m010").Body.String()
+	for _, want := range []string{
+		`<a href="` + media + `assistant-files/early.txt" download>assistant-files/early.txt</a>`,
+		`<a href="` + media + `assistant-files/dot.txt" download>./assistant-files/dot.txt</a>`,
+		`<code><a href="` + media + `assistant-files/earlyshot.png" target="_blank" rel="noopener">assistant-files/earlyshot.png</a></code>`,
+		"assistant-files/../CLAUDE.md",
+	} {
+		if !strings.Contains(batch, want) {
+			t.Errorf("earlier batch lacks %s", want)
+		}
+	}
+	if strings.Contains(batch, ">assistant-files/../CLAUDE.md</a>") {
+		t.Error("traversal path was linked in earlier batch")
+	}
+	inst.Messages[5].Content = "See " + root + "/early.png"
+	store.Save(inst)
+	for _, name := range []string{"assistant-files/proof.txt", "assistant-files/early.txt", "assistant-files/dot.txt", "assistant-files/earlyshot.png"} {
+		sa.notFound(t, "edited message "+name, media+name)
+	}
+	inst.Messages = inst.Messages[6:]
+	store.Save(inst)
+	sa.notFound(t, "removed message", media+"early.png")
+}

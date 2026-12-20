@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/gin-gonic/gin"
+	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/project"
@@ -64,19 +65,31 @@ func projectLinker(p project.Project) *fileLinker {
 // its project itself. A guest's linker links only the projects of its link,
 // a path of any other stays text.
 type pathLinker struct {
-	projects *project.Repository
-	linkers  map[string]*fileLinker // by project name, nil for a name that is no project
-	base     string
-	allowed  func(string) bool
+	workspace *assistant.Workspace
+	assistant string
+	media     chatMedia
+	projects  *project.Repository
+	linkers   map[string]*fileLinker // by project name, nil for a name that is no project
+	base      string
+	allowed   func(string) bool
 }
 
 func (s *Server) pathLinker() *pathLinker {
 	return &pathLinker{projects: s.projects, linkers: map[string]*fileLinker{}}
 }
 
+func (s *Server) assistantPathLinker(instanceID string, media chatMedia) *pathLinker {
+	l := s.pathLinker()
+	l.workspace, l.assistant, l.media = s.workspace, instanceID, media
+	return l
+}
+
 // projectOf answers the linker of the project an absolute path lies in, nil
 // outside every project it may link. Each project is looked up once.
 func (l *pathLinker) projectOf(path string) *fileLinker {
+	if l.projects == nil {
+		return nil
+	}
 	name := l.projects.ProjectNameFor(path)
 	if name == "" || (l.allowed != nil && !l.allowed(name)) {
 		return nil
@@ -91,27 +104,61 @@ func (l *pathLinker) projectOf(path string) *fileLinker {
 	return linker
 }
 
-// linkedText escapes text with an anchor around every absolute path of a
-// project's file.
+func isAssistantFilesToken(s string) bool {
+	s = strings.TrimPrefix(s, "./")
+	return strings.HasPrefix(s, assistant.FilesDirName+"/")
+}
+
+func (l *pathLinker) workspaceLink(token string) (string, int, bool) {
+	if l.workspace == nil || l.assistant == "" {
+		return "", 0, false
+	}
+	trimmed := strings.TrimRight(token, ".,:;!?")
+	var (
+		rel string
+		ok  bool
+	)
+	if filepath.IsAbs(trimmed) {
+		rel, _, ok = l.workspace.ResolveWorkspaceAbsolute(l.assistant, trimmed)
+	} else if isAssistantFilesToken(trimmed) {
+		rel, _, ok = l.workspace.ResolveWorkspaceLink(l.assistant, trimmed)
+	}
+	if !ok {
+		return "", 0, false
+	}
+	href := l.media.url(rel)
+	return workspaceAnchor(href, assistant.MediaKind(rel), trimmed), len(trimmed), true
+}
+
+func workspaceAnchor(href, kind, shown string) string {
+	attr := " download"
+	switch kind {
+	case "image", "video", "audio":
+		attr = ` target="_blank" rel="noopener"`
+	}
+	return `<a href="` + template.HTMLEscapeString(href) + `"` + attr + ">" + template.HTMLEscapeString(shown) + "</a>"
+}
+
 func (l *pathLinker) linkedText(text string) string {
 	var b strings.Builder
 	at := 0
 	for start, token := range filesystem.Tokens(text) {
-		if !filepath.IsAbs(token) {
-			continue
+		if filepath.IsAbs(token) {
+			if linker := l.projectOf(token); linker != nil {
+				if ref, ok := linker.refs.Mention(token); ok {
+					end := start + ref.End
+					b.WriteString(template.HTMLEscapeString(text[at:start]))
+					b.WriteString(fileAnchor(l.base+editorFileURL(linker.project, ref), text[start:end]))
+					at = end
+					continue
+				}
+			}
 		}
-		linker := l.projectOf(token)
-		if linker == nil {
-			continue
+		if anchor, endLen, ok := l.workspaceLink(token); ok {
+			b.WriteString(template.HTMLEscapeString(text[at:start]))
+			b.WriteString(anchor)
+			at = start + endLen
 		}
-		ref, ok := linker.refs.Mention(token)
-		if !ok {
-			continue
-		}
-		end := start + ref.End
-		b.WriteString(template.HTMLEscapeString(text[at:start]))
-		b.WriteString(fileAnchor(l.base+editorFileURL(linker.project, ref), text[start:end]))
-		at = end
 	}
 	b.WriteString(template.HTMLEscapeString(text[at:]))
 	return b.String()
@@ -203,11 +250,14 @@ func (l *fileLinker) linkCopyViews(views []render.ChatMessageView) {
 func linkChatViews(views []render.ChatMessageView, linkText func(string) string) {
 	budget := copyLinkBudget
 	for i := len(views) - 1; i >= 0; i-- {
-		view := &views[i]
-		view.HTML = linkedHTML(view.HTML, &budget, linkText)
-		for j := range view.Parts {
-			view.Parts[j].HTML = linkedHTML(view.Parts[j].HTML, &budget, linkText)
-		}
+		linkChatView(&views[i], &budget, linkText)
+	}
+}
+
+func linkChatView(view *render.ChatMessageView, budget *int, linkText func(string) string) {
+	view.HTML = linkedHTML(view.HTML, budget, linkText)
+	for j := range view.Parts {
+		view.Parts[j].HTML = linkedHTML(view.Parts[j].HTML, budget, linkText)
 	}
 }
 

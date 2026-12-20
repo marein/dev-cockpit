@@ -144,29 +144,95 @@ func TestMediaAddressServesItsOwnAssistantsWorkspace(t *testing.T) {
 	s := &Server{assistants: conversations, workspace: workspace}
 	r := gin.New()
 	r.GET("/assistants/:id/media/*path", s.handleAssistantMedia)
-	get := func(id, rel string) int {
+	fetch := func(id, rel string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/assistants/"+id+"/media/"+rel, nil))
-		return rec.Code
+		return rec
 	}
 
 	for _, rel := range []string{
 		assistant.FilesDirName + "/mine.txt",
 		"drafts/note.txt",
 	} {
-		if code := get(mine, rel); code != http.StatusOK {
-			t.Fatalf("%s is not served to its own assistant: %d", rel, code)
+		rec := fetch(mine, rel)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s is not served to its own assistant: %d", rel, rec.Code)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Errorf("%s X-Content-Type-Options = %q, want nosniff", rel, got)
 		}
 	}
 	for _, rel := range []string{
 		assistant.FilesDirName + "/theirs.txt",
 		"user-upload/pic.txt",
 	} {
-		if code := get(mine, rel); code != http.StatusNotFound {
-			t.Fatalf("%s was served under another assistant's address: %d", rel, code)
+		if rec := fetch(mine, rel); rec.Code != http.StatusNotFound {
+			t.Fatalf("%s was served under another assistant's address: %d", rel, rec.Code)
 		}
-		if code := get(theirs, rel); code != http.StatusOK {
-			t.Fatalf("%s is not served to the assistant it belongs to: %d", rel, code)
+		if rec := fetch(theirs, rel); rec.Code != http.StatusOK {
+			t.Fatalf("%s is not served to the assistant it belongs to: %d", rel, rec.Code)
+		}
+	}
+	root := workspace.Dir(mine)
+	writeFiles(t, root, "CLAUDE.md", "AGENTS.md", "cockpit")
+	if err := os.Symlink(workspace.Dir(theirs)+"/assistant-files/theirs.txt", root+"/away"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"assistant-files/../drafts/note.txt", "assistant-files/%2e%2e/drafts/note.txt", "/drafts/note.txt", "drafts%5Cnote.txt", "away", "CLAUDE.md", "AGENTS.md", "cockpit"} {
+		if rec := fetch(mine, rel); rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d", rel, rec.Code)
+		}
+	}
+}
+
+func workspaceLinkServer(t *testing.T) (*Server, string, string, []string) {
+	t.Helper()
+	s, projects, outside := pathServer(t)
+	_, workspace, err := assistant.New(t.TempDir(), nil, assistant.Cockpit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.workspace = workspace
+	const id = "11111111-1111-4111-8111-111111111111"
+	root := workspace.Dir(id)
+	other := workspace.Dir("22222222-2222-4222-8222-222222222222")
+	writeFiles(t, root, "assistant-files/proof.txt", "shot.png", "clip.mp4", "voice.mp3", "assistant-files/雪#&.txt", "CLAUDE.md", "AGENTS.md", "cockpit")
+	writeFiles(t, other, "foreign.txt")
+	writeFiles(t, root+"2", "sibling.txt")
+	if err := os.Symlink(outside, root+"/away.txt"); err != nil {
+		t.Fatal(err)
+	}
+	rejected := []string{root + "/assistant-files/../shot.png", root + "/../transcript.json", root + "/away.txt", other + "/foreign.txt", root + "2/sibling.txt", root + "/CLAUDE.md", root + "/AGENTS.md", root + "/cockpit", root + "/assistant-files", root + "/missing", "/etc/passwd"}
+	return s, id, projects, rejected
+}
+
+func TestMarkdownWithAbsoluteWorkspaceMedia(t *testing.T) {
+	s, id, _, rejected := workspaceLinkServer(t)
+	root := s.workspace.Dir(id) + "/"
+	media := ownerMedia(id)
+	for name, tag := range map[string]string{
+		"assistant-files/proof.txt": `<a href="`,
+		"shot.png":                  `<img src="`,
+		"clip.mp4":                  `<video src="`,
+		"voice.mp3":                 `<audio src="`,
+	} {
+		src := "[proof](" + root + name + ")"
+		if name == "shot.png" {
+			src = "!" + src
+		}
+		got, _ := s.markdownWithMedia(id, src, media, -1)
+		want := tag + media.base + name + `"`
+		if name == "assistant-files/proof.txt" {
+			want += " download>proof</a>"
+		}
+		if !strings.Contains(string(got), want) {
+			t.Errorf("want %s in %s", want, got)
+		}
+	}
+	for _, dest := range rejected {
+		got, _ := s.markdownWithMedia(id, "[private]("+dest+")", media, -1)
+		if strings.Contains(string(got), media.base) {
+			t.Errorf("served %s as %s", dest, got)
 		}
 	}
 }

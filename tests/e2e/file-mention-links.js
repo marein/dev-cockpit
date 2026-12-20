@@ -83,7 +83,23 @@ module.exports = async function fileMentionLinks({ page, run, id, AUX, PROJECTS,
     { text: `${abs(NOTES, "plan.txt")}:4`, href: editorHref(NOTES, "plan.txt", 4) },
     { text: abs(NOTES, "ideas/cart-redesign.md"), href: editorHref(NOTES, "ideas/cart-redesign.md"), code: true, pre: true },
   ];
+  const instances = path.join(STATE, "assistant", "instances");
+  const workspace = path.join(instances, id, "workspace");
+  const proofPath = path.join(workspace, "assistant-files", "proof.txt");
+  const shotPath = path.join(workspace, "assistant-files", "shot.png");
+  const relProof = "assistant-files/proof.txt";
+  const dotProof = "./assistant-files/proof.txt";
+  const relShot = "assistant-files/shot.png";
+  const sibling = fs.mkdtempSync(path.join(instances, "other"));
+  const foreign = path.join(sibling, "workspace", "assistant-files", "proof.txt");
   const plain = [
+    `${workspace}/assistant-files/../CLAUDE.md`,
+    `${workspace}/../transcript.json`,
+    `${workspace}/assistant-files/away.txt`,
+    `${workspace}/CLAUDE.md`,
+    "assistant-files/../CLAUDE.md",
+    "assistant-files/away.txt",
+    foreign,
     "src/api/orders.go",
     "README.md",
     "/etc/hostname",
@@ -97,18 +113,55 @@ module.exports = async function fileMentionLinks({ page, run, id, AUX, PROJECTS,
     `and \`${linked[1].text}\`.`,
     `A range \`${linked[2].text}\`, the worktree ${linked[3].text} and the notes ${linked[4].text}.`,
     `Stay text: ${plain.join(", ")}.`,
+    `See ${proofPath} and ${shotPath} or \`${proofPath}\` and \`${shotPath}\`.`,
+    `Relative ${relProof}, ${dotProof} and ${relShot} or \`${relProof}\`, \`${dotProof}\` and \`${relShot}\`.`,
+    `[abs proof](${proofPath}) and ![abs shot](${shotPath})`,
     `Carried: [${carried}](https://example.com/x) and [the proof](assistant-files/proof.txt) and ![shot](assistant-files/shot.png)`,
     "",
     "```",
-    `cat ${linked[5].text}`,
+    `cat ${linked[5].text} ${proofPath} ${relProof} ${dotProof} ${relShot}`,
     "```",
   ].join("\n");
   const message = `ECHO_ANSWER\nLook at ${cart} ${rest}`;
-  const workspace = path.join(STATE, "assistant", "instances", id, "workspace");
   let streamed = null;
 
   const checkPlain = (bubble, where) => {
-    for (const word of plain) assert(bubble.outside.includes(word), `${where} links ${word} or lost it: ${bubble.outside}`);
+    for (const word of plain) {
+      assert(bubble.outside.includes(word), `${where} links ${word} or lost it: ${bubble.outside}`);
+      assert(!bubble.anchors.some((a) => a.text === word), `${where} linked ${word}`);
+    }
+  };
+
+  const checkWorkspace = async (bubble, role) => {
+    checkPlain(bubble, role);
+    const base = `/assistants/${id}/media/assistant-files/`;
+    const body = page.locator(`[data-assistant-message][data-role="${role}"]`).last();
+    const file = body.locator(`a[href="${base}proof.txt"][download]:not([data-file-link])`);
+    const image = body.locator(`a[href="${base}shot.png"][target="_blank"][rel="noopener"]:not([data-file-link])`);
+    const locations = async (anchors, text) => anchors.evaluateAll((nodes, word) => nodes
+      .filter((a) => a.textContent === word && a.getClientRects().length && getComputedStyle(a).visibility === "visible")
+      .map((a) => a.closest("pre") ? "fence" : a.closest("code") ? "code" : "prose").join(","), text);
+    const files = await locations(file, proofPath);
+    const relFiles = await locations(file, relProof);
+    const dotFiles = await locations(file, dotProof);
+    const images = await locations(image, shotPath);
+    const relImages = await locations(image, relShot);
+    if (role === "user") {
+      assert(files.split(",").length >= 3 && relFiles.split(",").length >= 3 && dotFiles.split(",").length >= 3
+        && images.split(",").length >= 2 && relImages.split(",").length >= 3,
+      `missing user links ${files} | ${relFiles} | ${dotFiles} | ${images} | ${relImages}`);
+      return;
+    }
+    assert(files === "prose,code,fence" && relFiles === "prose,code,fence" && dotFiles === "prose,code,fence"
+      && images === "prose,code" && relImages === "prose,code,fence",
+    `wrong workspace links ${files} | ${relFiles} | ${dotFiles} | ${images} | ${relImages}`);
+    assert((await file.allTextContents()).includes("abs proof"), "missing Markdown download");
+    const shot = body.locator(`img.dc-assistant-media[alt="abs shot"][src="${base}shot.png"]`);
+    assert(await shot.isVisible(), "missing Markdown image");
+    const download = await page.request.get(BASE + base + "proof.txt");
+    assert(download.status() === 200 && await download.text() === "proof\n", "wrong download");
+    const picture = await page.request.get(BASE + base + "shot.png");
+    assert(picture.status() === 200 && (await picture.body()).equals(Buffer.from(PNG, "base64")), "wrong picture");
   };
 
   await run("chat links: a message written with the @ links its absolute paths in the user's bubble, with lines, columns and ranges, per project", async () => {
@@ -116,6 +169,9 @@ module.exports = async function fileMentionLinks({ page, run, id, AUX, PROJECTS,
     fs.mkdirSync(path.join(workspace, "assistant-files"), { recursive: true });
     fs.writeFileSync(path.join(workspace, "assistant-files", "proof.txt"), "proof\n");
     fs.writeFileSync(path.join(workspace, "assistant-files", "shot.png"), Buffer.from(PNG, "base64"));
+    fs.symlinkSync("/etc/hostname", path.join(workspace, "assistant-files", "away.txt"));
+    fs.mkdirSync(path.dirname(foreign), { recursive: true });
+    fs.writeFileSync(foreign, "private");
     fs.writeFileSync(abs(CHECKOUT, "steps.txt"), lines(12));
     fs.writeFileSync(abs(NOTES, "plan.txt"), lines(12));
     fs.rmSync(abs(NOTES, "leak.md"), { force: true });
@@ -155,7 +211,7 @@ module.exports = async function fileMentionLinks({ page, run, id, AUX, PROJECTS,
     const want = [linked[0], linked[1], linked[2], linked[3], linked[4], { text: carried, href: editorHref(SHOP, "README.md") }, { text: linked[5].text, href: linked[5].href }];
     assert(JSON.stringify(user.files.map((f) => [f.text, f.href])) === JSON.stringify(want.map((f) => [f.text, f.href])), `the user's bubble links ${JSON.stringify(user.files)}`);
     assert(user.files.every((f) => f.shown && !f.nested), `a link of the user's bubble is hidden or nested: ${JSON.stringify(user.files)}`);
-    checkPlain(user, "the user's bubble");
+    await checkWorkspace(user, "user");
     streamed = await watch;
     return `${user.files.length} links, the @ path first`;
   });
@@ -167,7 +223,7 @@ module.exports = async function fileMentionLinks({ page, run, id, AUX, PROJECTS,
     assert(JSON.stringify(answer.files.map((f) => [f.text, f.href, Boolean(f.code), Boolean(f.pre)])) === JSON.stringify(linked.map((f) => [f.text, f.href, Boolean(f.code), Boolean(f.pre)])), `the answer links ${JSON.stringify(answer.files)}`);
     assert(answer.files.every((f) => f.shown && !f.nested), `a link of the answer is hidden or nested: ${JSON.stringify(answer.files)}`);
     for (const f of linked) assert(answer.text.split(f.text).length === 2, `${f.text} stands ${answer.text.split(f.text).length - 1} times in the answer`);
-    checkPlain(answer, "the answer");
+    await checkWorkspace(answer, "assistant");
     return `${answer.files.length} links, ${streamed.first.length} chars seen streaming with ${streamed.files} links`;
   });
 
@@ -212,6 +268,9 @@ module.exports = async function fileMentionLinks({ page, run, id, AUX, PROJECTS,
     const answer = await bubbleLinks(page, "assistant");
     assert(user.files.length === linked.length + 1, `the user's bubble links ${JSON.stringify(user.files)} after a reload`);
     assert(JSON.stringify(answer.files.map((f) => f.href)) === JSON.stringify(linked.map((f) => f.href)), `the answer links ${JSON.stringify(answer.files)} after a reload`);
+    await checkWorkspace(user, "user");
+    await checkWorkspace(answer, "assistant");
     return "same links";
   });
+  fs.rmSync(sibling, { recursive: true, force: true });
 };

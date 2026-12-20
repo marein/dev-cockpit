@@ -6,7 +6,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -283,8 +282,8 @@ func guestFrame(_ assistant.Instance, ev assistant.StreamEvent) (assistant.Strea
 // it is served from the cockpit's own origin, so a guest's copy is sandboxed.
 func (s *Server) handleShareAssistantMedia(c *gin.Context) {
 	g, _ := guestOf(c)
-	rel := path.Clean(strings.TrimPrefix(c.Param("path"), "/"))
-	if !s.guestLinksFile(g.assistant, rel) {
+	rel, ok := assistant.CleanWorkspaceRel(strings.TrimPrefix(c.Param("path"), "/"))
+	if !ok || !s.guestLinksFile(g.assistant, rel) {
 		s.handleNotFound(c)
 		return
 	}
@@ -308,7 +307,11 @@ func (s *Server) guestLinksFile(inst assistant.Instance, rel string) bool {
 			set.files = old.files
 		} else {
 			set.files = map[string]bool{}
-			s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{linked: set.files})
+			view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{linked: set.files})
+			guestViewAnchors(&view, "", nil)
+			paths := &pathLinker{workspace: s.workspace, assistant: inst.ID, media: chatMedia{linked: set.files}}
+			budget := copyLinkBudget
+			linkChatView(&view, &budget, paths.linkedText)
 		}
 		now[m.ID] = set
 		found = found || set.files[rel]
@@ -392,12 +395,14 @@ func messagePrint(m assistant.Message) uint64 {
 // for guestLinksFile.
 func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int) []render.AssistantMessageView {
 	views := make([]render.AssistantMessageView, 0, to-from)
+	sets := make([]chatFileSet, 0, to-from)
+	mediaBase := guestAssistantURL(g, inst.ID) + "/media/"
 	pins := s.assistants.Pins(inst)
 	for i := from; i < to; i++ {
 		m := inst.Messages[i]
 		set := chatFileSet{sum: messagePrint(m), files: map[string]bool{}}
-		view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{base: guestAssistantURL(g, inst.ID) + "/media/", linked: set.files, lazy: true})
-		s.guestFiles.put(inst.ID, m.ID, set)
+		view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{base: mediaBase, linked: set.files, lazy: true})
+		sets = append(sets, set)
 		view.AudioURL = ""
 		view.Pin = pinView(m, pins, false)
 		answerChoices(&view, inst.Messages, i, choicesAnswering{})
@@ -405,18 +410,27 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 	}
 	reach := s.guestReach(g)
 	for i := range views {
-		views[i].HTML = guestAnchors(views[i].HTML, g.base, reach)
-		for j := range views[i].Parts {
-			views[i].Parts[j].HTML = guestAnchors(views[i].Parts[j].HTML, g.base, reach)
-		}
+		guestViewAnchors(&views[i], g.base, reach)
 	}
 	on := guestProjectNames(s.guestProjects(g))
-	paths := s.pathLinker()
+	paths := s.assistantPathLinker(inst.ID, chatMedia{base: mediaBase, lazy: true})
 	paths.base = g.base
 	paths.allowed = func(name string) bool { return slices.Contains(on, name) }
-	linkChatViews(views, paths.linkedText)
+	budget := copyLinkBudget
+	for i := len(views) - 1; i >= 0; i-- {
+		paths.media.linked = sets[i].files
+		linkChatView(&views[i], &budget, paths.linkedText)
+		s.guestFiles.put(inst.ID, inst.Messages[from+i].ID, sets[i])
+	}
 	linkChatViews(views, newCoderLinker(s.guestShownCoders(g), g.base).linkedText)
 	return views
+}
+
+func guestViewAnchors(view *render.AssistantMessageView, base string, reach func(string) (string, bool)) {
+	view.HTML = guestAnchors(view.HTML, base, reach)
+	for j := range view.Parts {
+		view.Parts[j].HTML = guestAnchors(view.Parts[j].HTML, base, reach)
+	}
 }
 
 // guestReach leads an owner's address into the share where the guest's link

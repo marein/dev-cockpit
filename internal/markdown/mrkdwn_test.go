@@ -16,6 +16,7 @@ func TestMrkdwnSpeaksSlacksMarkup(t *testing.T) {
 		{"bare address", "see https://example.com now", []string{"see <https://example.com> now"}},
 		{"mail", "<a@b.example>", []string{"<mailto:a@b.example|a@b.example>"}},
 		{"a workspace path keeps its address beside the words", "[the proof](assistant-files/proof.txt)", []string{"the proof (assistant-files/proof.txt)"}},
+		{"absolute workspace file", "[proof](/workspace/assistant-files/proof.txt)", []string{"proof (/workspace/assistant-files/proof.txt)"}},
 		{"lists", "- one\n- two\n  1. a\n  2. b", []string{"• one\n• two\n  1. a\n  2. b"}},
 		{"tasks", "- [x] done\n- [ ] open", []string{"• ☑ done\n• ☐ open"}},
 		{"quote", "> said\n> twice", []string{"> said twice"}},

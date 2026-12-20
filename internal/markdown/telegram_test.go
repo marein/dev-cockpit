@@ -16,6 +16,7 @@ func TestTelegramSpeaksTelegramsHTML(t *testing.T) {
 		{"bare address", "see https://example.com now", []string{`see <a href="https://example.com">https://example.com</a> now`}},
 		{"mail stays text", "<a@b.example>", []string{"a@b.example"}},
 		{"a workspace path keeps its address beside the words", "[the proof](assistant-files/proof.txt)", []string{"the proof (assistant-files/proof.txt)"}},
+		{"absolute workspace file", "[proof](/workspace/assistant-files/proof.txt)", []string{"proof (/workspace/assistant-files/proof.txt)"}},
 		{"a script address opens nothing", "[click](javascript:alert(1))", []string{"click (javascript:alert(1))"}},
 		{"lists", "- one\n- two\n  1. a\n  2. b", []string{"• one\n• two\n  1. a\n  2. b"}},
 		{"quote, a quote in it flat", "> said\n>\n> > before", []string{"<blockquote>said\n&gt; before</blockquote>"}},

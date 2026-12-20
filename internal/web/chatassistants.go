@@ -151,11 +151,11 @@ func (a chatAssistants) Hear(ctx context.Context, clip []byte) (string, error) {
 }
 
 func (a chatAssistants) File(id, link string) (string, error) {
-	rel, ok := workspaceLink(link)
+	_, real, ok := a.s.workspace.ResolveWorkspaceLink(id, link)
 	if !ok {
 		return "", errors.New("No file of the workspace.")
 	}
-	return a.s.workspace.ResolveWorkspaceFile(id, rel)
+	return real, nil
 }
 
 func (a chatAssistants) Title(id string) string {

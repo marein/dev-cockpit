@@ -5,7 +5,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,7 +51,15 @@ func (m chatMedia) url(rel string) string {
 	if m.linked != nil {
 		m.linked[rel] = true
 	}
-	return m.base + rel
+	return m.base + escapeMediaPath(rel)
+}
+
+func escapeMediaPath(rel string) string {
+	parts := strings.Split(rel, "/")
+	for i, part := range parts {
+		parts[i] = url.PathEscape(part)
+	}
+	return strings.Join(parts, "/")
 }
 
 func ownerMedia(instanceID string) chatMedia {
@@ -200,8 +207,11 @@ func (s *Server) assistantMediaURL(instanceID, absolute string) string {
 // workspaceRel is an absolute path inside one assistant's workspace as the
 // path its media addresses carry, and false for a path outside it.
 func (s *Server) workspaceRel(instanceID, absolute string) (string, bool) {
+	if s.workspace == nil {
+		return "", false
+	}
 	rel, err := filepath.Rel(s.workspace.Dir(instanceID), absolute)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", false
 	}
 	return filepath.ToSlash(rel), true
@@ -209,24 +219,20 @@ func (s *Server) workspaceRel(instanceID, absolute string) (string, bool) {
 
 // markdownWithMedia renders an answer, cut around its top level fenced block
 // at cut, which is where the questions it asks stand: what comes before them
-// and what after, all of it before for a cut no block holds. A relative path
+// and what after, all of it before for a cut no block holds. A path
 // in it is resolved against that assistant's workspace and embedded, so a
 // picture, a recording or a clip the assistant points at plays in the answer
 // instead of being a dead link. Raw HTML stays disabled in the renderer.
 func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut int) (template.HTML, template.HTML) {
 	before, after, err := markdown.RenderGFMWithMediaAround(src, func(destination string) (markdown.Media, bool) {
-		rel, ok := workspaceLink(destination)
+		rel, absolute, ok := s.workspace.ResolveWorkspaceLink(instanceID, destination)
 		if !ok {
-			return markdown.Media{}, false
-		}
-		absolute, err := s.workspace.ResolveWorkspaceFile(instanceID, rel)
-		if err != nil {
 			return markdown.Media{}, false
 		}
 		kind := assistant.MediaKind(rel)
 		width, height := assistantMediaSize(kind, absolute)
 		return markdown.Media{
-			URL:    media.url(path.Clean(filepath.ToSlash(rel))),
+			URL:    media.url(rel),
 			Kind:   kind,
 			Width:  width,
 			Height: height,
@@ -237,16 +243,6 @@ func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut 
 		return "", ""
 	}
 	return template.HTML(before), template.HTML(after)
-}
-
-// workspaceLink is a link of an answer as the path in its assistant's
-// workspace it names, false for an address, an absolute path or an anchor.
-func workspaceLink(destination string) (string, bool) {
-	rel := strings.TrimSpace(destination)
-	if rel == "" || strings.Contains(rel, "://") || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "#") {
-		return "", false
-	}
-	return rel, true
 }
 
 // handleAssistantMessage serves one rendered message, pulled by the browser
@@ -472,7 +468,7 @@ func (s *Server) serveAssistantMedia(c *gin.Context, id, rel string, sandboxed b
 // linkOwnerChat links the owner's bubbles of an assistant's chat: the files of
 // every project its absolute paths name, and the coders of its jobs.
 func (s *Server) linkOwnerChat(views []render.AssistantMessageView, owner string) {
-	linkChatViews(views, s.pathLinker().linkedText)
+	linkChatViews(views, s.assistantPathLinker(owner, ownerMedia(owner)).linkedText)
 	linkChatViews(views, newCoderLinker(s.runningJobCoders(owner), "").linkedText)
 }
 

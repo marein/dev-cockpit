@@ -102,11 +102,7 @@ func TestAVoiceMessageReachesTheAssistantAsItsWordsOrAsAFileThatSaysWhy(t *testi
 func TestTheFilesAnAnswerLinksGoUpFromItsWorkspaceAlone(t *testing.T) {
 	f := newFakeTelegram(t)
 	apps := newFakeApps()
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	apps.dir = dir
+	dir := apps.fileDir(t)
 	files := filepath.Join(dir, "assistant-files")
 	if err := os.MkdirAll(files, 0o755); err != nil {
 		t.Fatal(err)
@@ -130,7 +126,7 @@ func TestTheFilesAnAnswerLinksGoUpFromItsWorkspaceAlone(t *testing.T) {
 	big.Close()
 	started(t, f, apps, t.TempDir(), true)
 	topic := topicWith(t, f, apps)
-	apps.answer("a1", "Here: [notes](assistant-files/notes.txt), ![shot](assistant-files/shot.png), [away](assistant-files/away.txt), [big](assistant-files/big.iso) and [up](../../etc/passwd).")
+	apps.answer("a1", "Here: [notes](assistant-files/notes.txt), ![shot]("+files+"/shot.png), [copy]("+files+"/notes.txt), [outside]("+outside+"), [private]("+files+"/../assistant-files/two.png), [away](assistant-files/away.txt), [big](assistant-files/big.iso) and [up](../../etc/passwd).")
 	eventually(t, "the files", func() bool { return len(f.sentUp()) == 1 })
 	up := f.sentUp()[0]
 	if up.Method != "sendMediaGroup" || up.Thread != topic || !slices.Equal(up.Names, []string{"notes.txt", "shot.png"}) || !slices.Equal(up.Bodies, []string{"the notes", "\x89PNG picture"}) {

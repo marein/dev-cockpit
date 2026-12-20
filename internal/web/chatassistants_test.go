@@ -129,3 +129,27 @@ func TestTheBotHearsAVoiceMessageThatCameBeforeTheDockerCache(t *testing.T) {
 		t.Fatalf("speech to text switched off heard %v after %s", err, time.Since(start))
 	}
 }
+
+func TestChatFilesResolveToOneWorkspaceFile(t *testing.T) {
+	s, id, _, rejected := workspaceLinkServer(t)
+	bot := chatAssistants{s: s}
+	const name = "assistant-files/proof.txt"
+	abs := s.workspace.Dir(id) + "/" + name
+	if err := os.Symlink(name, s.workspace.Dir(id)+"/copy"); err != nil {
+		t.Fatal(err)
+	}
+	want, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dest := range []string{name, "./" + name, abs, "copy"} {
+		if file, err := bot.File(id, dest); err != nil || file != want {
+			t.Errorf("file %q = %q, %v", dest, file, err)
+		}
+	}
+	for _, dest := range append(rejected, "assistant-files/../shot.png", "CLAUDE.md", "AGENTS.md", "cockpit", "away.txt") {
+		if file, err := bot.File(id, dest); err == nil || file != "" {
+			t.Errorf("forwarded %q as %q", dest, file)
+		}
+	}
+}

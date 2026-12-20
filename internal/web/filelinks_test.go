@@ -319,3 +319,84 @@ func TestBareNames(t *testing.T) {
 		t.Fatalf("a terminal outside every project has the names %+v", names)
 	}
 }
+
+func TestAssistantPathLinks(t *testing.T) {
+	s, id, projects, rejected := workspaceLinkServer(t)
+	media := ownerMedia(id)
+	media.linked = map[string]bool{}
+	paths := s.assistantPathLinker(id, media)
+	dir := s.workspace.Dir(id)
+	writeFiles(t, dir, "assistant-files/plan.md", "assistant-files/shot.png", "user-upload/pic.png", "README.md")
+	outside := filepath.Join(t.TempDir(), "escape.txt")
+	writeFiles(t, filepath.Dir(outside), filepath.Base(outside))
+	if err := os.Symlink(outside, filepath.Join(dir, "assistant-files/away.txt")); err != nil {
+		t.Fatal(err)
+	}
+	root := dir + "/"
+	const name = "assistant-files/proof.txt"
+	const plan = "assistant-files/plan.md"
+	const dotPlan = "./assistant-files/plan.md"
+	const relShot = "assistant-files/shot.png"
+	file := root + name
+	download := `<a href="` + media.base + name + `" download>` + file + "</a>"
+	planLink := `<a href="` + media.base + plan + `" download>` + plan + "</a>"
+	dotPlanLink := `<a href="` + media.base + plan + `" download>` + dotPlan + "</a>"
+	shotLink := `<a href="` + media.base + relShot + `" target="_blank" rel="noopener">` + relShot + "</a>"
+	existing := `<a href="https://example.com">` + file + "</a>"
+	existingRel := `<a href="https://example.com">` + plan + "</a>"
+	projectFile := projects + "/shop/a.go"
+	for _, tc := range []struct {
+		in   template.HTML
+		want string
+	}{
+		{plainTextHTML("See " + file + ".\n" + file), "See " + download + ".<br>" + download},
+		{template.HTML("<p>See " + file + "</p>"), "<p>See " + download + "</p>"},
+		{template.HTML("<code>" + file + "</code>"), "<code>" + download + "</code>"},
+		{template.HTML("<pre><code>" + file + "\n</code></pre>"), "<pre><code>" + download + "\n</code></pre>"},
+		{template.HTML(existing), existing},
+		{plainTextHTML(projectFile + " " + file), `<a href="/projects/shop/editor?file=a.go" data-file-link>` + projectFile + "</a> " + download},
+		{plainTextHTML(root + "assistant-files/雪#&.txt"), `<a href="` + media.base + `assistant-files/%E9%9B%AA%23&amp;.txt" download>` + root + "assistant-files/雪#&amp;.txt</a>"},
+		{plainTextHTML("See " + plan + ", " + dotPlan + " and " + relShot + ".\n" + plan), "See " + planLink + ", " + dotPlanLink + " and " + shotLink + ".<br>" + planLink},
+		{template.HTML("<p>See " + plan + ", " + dotPlan + " and " + relShot + ".</p>"), "<p>See " + planLink + ", " + dotPlanLink + " and " + shotLink + ".</p>"},
+		{template.HTML("<code>" + plan + "</code> <code>" + dotPlan + "</code> <code>" + relShot + ".</code>"), "<code>" + planLink + "</code> <code>" + dotPlanLink + "</code> <code>" + shotLink + ".</code>"},
+		{template.HTML("<pre><code>" + plan + " " + dotPlan + " " + relShot + ".\n</code></pre>"), "<pre><code>" + planLink + " " + dotPlanLink + " " + shotLink + ".\n</code></pre>"},
+		{template.HTML(existingRel), existingRel},
+	} {
+		budget := copyLinkBudget
+		if got := linkedHTML(tc.in, &budget, paths.linkedText); string(got) != tc.want {
+			t.Errorf("linked %s, want %s", got, tc.want)
+		}
+	}
+	for _, rel := range []string{"assistant-files/雪#&.txt", plan, relShot} {
+		if !media.linked[rel] {
+			t.Errorf("missing linked file %s", rel)
+		}
+	}
+	for _, mark := range ".,:;!?" {
+		if got := paths.linkedText(file + string(mark)); got != download+string(mark) {
+			t.Errorf("punctuation in %s", got)
+		}
+		if got := paths.linkedText(plan + string(mark)); got != planLink+string(mark) {
+			t.Errorf("punctuation in %s", got)
+		}
+	}
+	for _, name := range []string{"shot.png", "clip.mp4", "voice.mp3"} {
+		want := `<a href="` + media.base + name + `" target="_blank" rel="noopener">` + root + name + "</a>"
+		if got := paths.linkedText(root + name); got != want {
+			t.Errorf("linked %s, want %s", got, want)
+		}
+	}
+	relRejected := []string{
+		"assistant-files/../CLAUDE.md",
+		"assistant-files/away.txt",
+		"assistant-files/missing.txt",
+		"assistant-files/",
+		"README.md",
+		"user-upload/pic.png",
+	}
+	for _, dest := range append(rejected, relRejected...) {
+		if got := paths.linkedText(dest); got != dest {
+			t.Errorf("linked %q as %s", dest, got)
+		}
+	}
+}

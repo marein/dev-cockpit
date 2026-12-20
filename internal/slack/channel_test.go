@@ -146,10 +146,9 @@ func TestTheOwnersFilesReachTheAssistantWithinItsLimit(t *testing.T) {
 
 func TestFilesAnAnswerLinksInItsWorkspaceReachTheThread(t *testing.T) {
 	f, apps := newFakeSlack(t), newFakeApps()
-	workspace := t.TempDir()
-	apps.dir, _ = filepath.EvalSymlinks(workspace)
+	workspace := apps.fileDir(t)
 	outside := filepath.Join(t.TempDir(), "secret.txt")
-	for path, body := range map[string]string{"assistant-files/notes.txt": "the notes", "assistant-files/shot.png": "png", "assistant-files/empty.txt": ""} {
+	for path, body := range map[string]string{"assistant-files/notes.txt": "the notes", "assistant-files/shot.png": "png", "assistant-files/empty.txt": "", "private.txt": "private"} {
 		_ = os.MkdirAll(filepath.Join(workspace, filepath.Dir(path)), 0o700)
 		_ = os.WriteFile(filepath.Join(workspace, path), []byte(body), 0o600)
 	}
@@ -160,7 +159,8 @@ func TestFilesAnAnswerLinksInItsWorkspaceReachTheThread(t *testing.T) {
 	eventually(t, "connected", func() bool { return s.Status().State == StateConnected })
 	dm(t, ws, testOwner, "files please", "1700000000.000100", "", nil)
 	eventually(t, "started", func() bool { return promptCount(apps) == 1 })
-	answer := "Here: [notes](assistant-files/notes.txt), ![shot](assistant-files/shot.png), [again](./assistant-files/notes.txt), [empty](assistant-files/empty.txt), [away](assistant-files/away.txt), [up](../secret.txt), [web](https://example.com/x)"
+	answer := "Here: [notes](assistant-files/notes.txt), ![shot](" + workspace + "/assistant-files/shot.png), [again](./assistant-files/notes.txt), [empty](assistant-files/empty.txt), [away](assistant-files/away.txt), [up](../secret.txt), [web](https://example.com/x)"
+	answer += " [copy](" + workspace + "/assistant-files/notes.txt) [outside](" + outside + ") [private](" + workspace + "/assistant-files/../private.txt)"
 	apps.answer("a1", answer)
 	eventually(t, "the files", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.shared) == 2 })
 	posts, _ := f.snapshot()

@@ -313,11 +313,7 @@ func TestTheInstructionsKeepOnlyTheChatSideOfACheck(t *testing.T) {
 	}
 }
 
-// A file in the workspace reaches the user as a relative link: the render
-// layer resolves it against that assistant's workspace and the extension
-// decides whether it embeds, plays or downloads, while an absolute path
-// renders as a dead link. Pinned so the assistant keeps handing files over
-// instead of naming paths.
+// A relative link still works when the workspace moves.
 func TestTheInstructionsTellHowToHandOverAFile(t *testing.T) {
 	pinned(t,
 		"Link them relative to this workspace",
@@ -325,8 +321,10 @@ func TestTheInstructionsTellHowToHandOverAFile(t *testing.T) {
 		"`![shot](assistant-files/shot.png)` shows the image",
 		"video and audio play in the answer",
 		"The extension decides which, not the link syntax",
-		"An absolute path reaches nobody",
 	)
+	if strings.Contains(instructionsText(t), "An absolute path reaches nobody") {
+		t.Fatal("the instructions rule out absolute paths")
+	}
 }
 
 // The chat links a project's file only by its absolute path, never by a

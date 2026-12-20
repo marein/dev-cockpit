@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
+	"testing"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/chatbot"
 )
 
@@ -19,17 +19,17 @@ import (
 // brought, the picks and answers of questions, the approvals that wait and
 // how each was decided, and hears a voice message as heard says.
 type fakeApps struct {
-	mu      sync.Mutex
-	threads map[string]*chatbot.Thread
-	stamps  map[string]int
-	prompts map[string][]chatbot.Prompt
-	files   map[string]string
-	dir     string
-	made    int
-	next    int
-	kick    func()
-	waiting []chatbot.Approval
-	decided []string
+	mu        sync.Mutex
+	threads   map[string]*chatbot.Thread
+	stamps    map[string]int
+	prompts   map[string][]chatbot.Prompt
+	files     map[string]string
+	workspace *assistant.Workspace
+	made      int
+	next      int
+	kick      func()
+	waiting   []chatbot.Approval
+	decided   []string
 	// heard is what a voice message says, deaf the sentence it cannot be
 	// heard with, clips what was heard.
 	heard string
@@ -123,17 +123,24 @@ func (a *fakeApps) ask(id string, questions ...chatbot.Question) string {
 	return message
 }
 
-// File answers a link under the fake's directory, the way the adapter
-// resolves one in a workspace.
+const fileAssistant = "11111111-1111-4111-8111-111111111111"
+
+func (a *fakeApps) fileDir(t *testing.T) string {
+	t.Helper()
+	_, workspace, err := assistant.New(t.TempDir(), nil, assistant.Cockpit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.workspace = workspace
+	return workspace.Dir(fileAssistant)
+}
+
 func (a *fakeApps) File(_, link string) (string, error) {
-	if a.dir == "" || strings.Contains(link, "://") || strings.HasPrefix(link, "/") {
+	_, real, ok := a.workspace.ResolveWorkspaceLink(fileAssistant, link)
+	if !ok {
 		return "", errors.New("no file")
 	}
-	path, err := filepath.EvalSymlinks(filepath.Join(a.dir, link))
-	if err != nil || !strings.HasPrefix(path, a.dir+string(filepath.Separator)) {
-		return "", errors.New("no file")
-	}
-	return path, nil
+	return real, nil
 }
 
 func (a *fakeApps) Read(id string) (chatbot.Thread, bool) {
