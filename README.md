@@ -175,6 +175,8 @@ The UI edits each coder's config under the home directory:
 | `codex`    | `~/.codex/AGENTS.md`                 | `~/.codex/agents`          | `~/.codex/skills`           |
 | `agy`      | `~/.gemini/config/AGENTS.md`         | `~/.gemini/config/agents`  | `~/.gemini/config/skills`   |
 
+The agent and skill editors also show `tools`, `allowed-tools` and `model` where that CLI reads the key. A save leaves every other line of the file as it was.
+
 Claude coders and assistants can run on models served by Ollama through `ollama launch`.
 Pick `ollama/<name>` as the model. Needs ollama installed, and `ollama signin` for cloud models.
 

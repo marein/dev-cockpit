@@ -52,7 +52,7 @@ func TestCodexStartsNoSessionWithAnAgent(t *testing.T) {
 	if note := coder.NoAgentStartNote(New(nil)); note != "Not available for Codex, it runs its agents only as subagents." {
 		t.Fatalf("want the form told that codex starts no session as an agent, and why, got %q", note)
 	}
-	if _, ok := coder.NewStandardAgentRepository(t.TempDir(), ".md").(coder.NoAgentStart); ok {
+	if _, ok := coder.NewStandardAgentRepository(t.TempDir(), ".md", coder.FieldKeys{}).(coder.NoAgentStart); ok {
 		t.Fatal("the agents of claude, copilot and opencode start a session")
 	}
 }

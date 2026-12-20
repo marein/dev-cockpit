@@ -28,6 +28,9 @@ type SkillsFormData struct {
 	ID           string
 	Description  string
 	Instructions string
+	Keys         coder.FieldKeys
+	Fields       coder.Fields
+	Error        string
 	FormAction   string
 	SubmitLabel  string
 	Heading      string

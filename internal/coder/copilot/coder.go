@@ -38,9 +38,9 @@ func New(store *settings.Store) *Coder {
 	stateRoot := filepath.Join(home, ".copilot", "session-state")
 	c := &Coder{
 		tools:        []string{"copilot"},
-		agents:       coder.NewStandardAgentRepository(filepath.Join(home, ".copilot", "agents"), ".agent.md"),
+		agents:       coder.NewStandardAgentRepository(filepath.Join(home, ".copilot", "agents"), ".agent.md", coder.FieldKeys{Tools: "tools", Model: true}),
 		sessions:     &sessionRepository{stateRoot: stateRoot},
-		skills:       coder.NewStandardSkillRepository(filepath.Join(home, ".copilot", "skills")),
+		skills:       coder.NewStandardSkillRepository(filepath.Join(home, ".copilot", "skills"), coder.FieldKeys{Tools: "allowed-tools"}),
 		instructions: coder.NewFileGlobalInstructions(filepath.Join(home, ".copilot", "copilot-instructions.md")),
 		runtime:      runtime{},
 		controls:     terminal.DefaultControlMapper(),

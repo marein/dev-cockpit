@@ -43,7 +43,7 @@ func New(store *settings.Store) *Coder {
 		tools:        []string{"codex"},
 		agents:       agentRepository{dir: filepath.Join(home, "agents")},
 		sessions:     sessions,
-		skills:       coder.NewStandardSkillRepository(filepath.Join(home, "skills")),
+		skills:       coder.NewStandardSkillRepository(filepath.Join(home, "skills"), coder.FieldKeys{}),
 		instructions: coder.NewFileGlobalInstructions(filepath.Join(home, "AGENTS.md")),
 		runtime:      runtime{sessions: sessions},
 		controls:     terminal.DefaultControlMapper(),

@@ -58,9 +58,9 @@ func New(stateDir, notifyInbox string, store *settings.Store, launcher *ollama.C
 	launched := newOllamaSessions(stateDir)
 	c := &Coder{
 		tools:        []string{"claude"},
-		agents:       coder.NewStandardAgentRepository(filepath.Join(home, ".claude", "agents"), ".md"),
+		agents:       coder.NewStandardAgentRepository(filepath.Join(home, ".claude", "agents"), ".md", coder.FieldKeys{Tools: "tools", Model: true}),
 		sessions:     &sessionRepository{stateRoot: stateRoot, ollama: launched},
-		skills:       coder.NewStandardSkillRepository(filepath.Join(home, ".claude", "skills")),
+		skills:       coder.NewStandardSkillRepository(filepath.Join(home, ".claude", "skills"), coder.FieldKeys{Tools: "allowed-tools", Model: true}),
 		instructions: coder.NewFileGlobalInstructions(filepath.Join(home, ".claude", "CLAUDE.md")),
 		controls:     controlMapper{base: terminal.DefaultControlMapper()},
 		launcher:     launcher,

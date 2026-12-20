@@ -193,7 +193,7 @@ func EnsureManagedSkills(repo SkillRepository, inst CockpitInstance) error {
 		}
 		original = existing.ID
 	}
-	_, err := repo.Save(original, CockpitGitSkillID, description, instructions)
+	_, err := repo.Save(original, CockpitGitSkillID, description, instructions, Fields{})
 	return err
 }
 

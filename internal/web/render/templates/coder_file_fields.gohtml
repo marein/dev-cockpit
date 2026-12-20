@@ -1,0 +1,28 @@
+{{define "coder_file_fields.gohtml"}}
+{{if .Keys.Tools}}
+<div class="mb-3">
+  <div class="form-label">{{if eq .Keys.Tools "tools"}}Tools{{else}}Allowed tools{{end}}</div>
+  <dc-rows class="d-block">
+    <div data-rows>{{range .Fields.Tools}}{{template "coder_tool_row.gohtml" (dict "Name" .Name "On" .On "Switch" $.Keys.Switch)}}{{end}}</div>
+    <template>{{template "coder_tool_row.gohtml" (dict "Name" "" "On" true "Switch" .Keys.Switch)}}</template>
+    <button type="button" class="btn btn-sm btn-outline-secondary" data-row-add><i class="ti ti-plus me-1"></i> Add tool</button>
+  </dc-rows>
+  {{with .Keys.ToolsHint}}<div class="form-hint">{{.}}</div>{{end}}
+</div>
+{{end}}
+{{if .Keys.Model}}
+<div class="mb-3">
+  <label class="form-label" for="model">Model</label>
+  <input class="form-control font-monospace" id="model" name="model" value="{{.Fields.Model}}" maxlength="200" autocomplete="off" autocapitalize="off" spellcheck="false">
+  {{with .Keys.ModelHint}}<div class="form-hint">{{.}}</div>{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{define "coder_tool_row.gohtml"}}
+<div class="input-group mb-2" data-row>
+  <input class="form-control font-monospace" name="tool" value="{{.Name}}" maxlength="200" aria-label="Tool" autocomplete="off" autocapitalize="off" spellcheck="false">
+  {{if .Switch}}<select class="form-select flex-grow-0 w-auto" name="tool_on" aria-label="On or off"><option value="on">on</option><option value="off"{{if not .On}} selected{{end}}>off</option></select>{{end}}
+  <button type="button" class="btn btn-icon btn-outline-secondary" data-row-remove aria-label="Remove tool" title="Remove"><i class="ti ti-x"></i></button>
+</div>
+{{end}}

@@ -17,8 +17,9 @@ import (
 type SkillRepository interface {
 	List() []Skill
 	Find(rawID string) (Skill, error)
-	Save(originalRawID, rawID, rawDesc, rawInstr string) (SkillSaveResult, error)
+	Save(originalRawID, rawID, rawDesc, rawInstr string, fields Fields) (SkillSaveResult, error)
 	Delete(rawID string) (Skill, error)
+	Keys() FieldKeys
 }
 
 // Skill is a stored coder-specific global skill definition.
@@ -27,6 +28,7 @@ type Skill struct {
 	Description  string
 	Instructions string
 	Path         string
+	Fields
 }
 
 // SkillSaveResult conveys what happened when saving a skill.
@@ -43,12 +45,15 @@ type standardSkillFrontMatter struct {
 }
 
 type standardSkillRepository struct {
-	dir string
+	dir  string
+	keys FieldKeys
 }
 
-func NewStandardSkillRepository(dir string) SkillRepository {
-	return standardSkillRepository{dir: dir}
+func NewStandardSkillRepository(dir string, keys FieldKeys) SkillRepository {
+	return standardSkillRepository{dir: dir, keys: keys}
 }
+
+func (r standardSkillRepository) Keys() FieldKeys { return r.keys }
 
 func SanitizeSkillID(raw string) (string, error) {
 	out := filesystem.ToDirectoryName(raw)
@@ -91,9 +96,13 @@ func (r standardSkillRepository) Find(rawID string) (Skill, error) {
 	return Skill{}, fmt.Errorf(`No skill "%s" was found.`, id)
 }
 
-func (r standardSkillRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (SkillSaveResult, error) {
+func (r standardSkillRepository) Save(originalRawID, rawID, rawDesc, rawInstr string, rawFields Fields) (SkillSaveResult, error) {
 	originalID := strings.TrimSpace(originalRawID)
 	id, err := SanitizeSkillID(rawID)
+	if err != nil {
+		return SkillSaveResult{}, err
+	}
+	fields, err := r.keys.Check(rawFields)
 	if err != nil {
 		return SkillSaveResult{}, err
 	}
@@ -106,18 +115,28 @@ func (r standardSkillRepository) Save(originalRawID, rawID, rawDesc, rawInstr st
 		return SkillSaveResult{}, errors.New("Skill instructions are required.")
 	}
 	var originalSkill *Skill
+	var data []byte
+	var was Entry
 	if originalID != "" {
 		skill, err := r.Find(originalID)
 		if err != nil {
 			return SkillSaveResult{}, err
 		}
 		originalSkill = &skill
+		if data, err = os.ReadFile(skill.Path); err != nil {
+			return SkillSaveResult{}, err
+		}
+		was = Entry{Name: skill.ID, Description: skill.Description, Instructions: skill.Instructions, Fields: skill.Fields}
 	}
 	target := filepath.Join(r.dir, id, standardSkillFileName)
 	absDir, _ := filepath.Abs(r.dir)
 	absTarget, _ := filepath.Abs(target)
 	if !filesystem.IsUnder(absTarget, absDir) {
 		return SkillSaveResult{}, fmt.Errorf("Refusing to write a skill outside %s.", r.dir)
+	}
+	content, err := EditMarkdown(data, r.keys, was, Entry{Name: id, Description: desc, Instructions: instructions, Fields: fields})
+	if err != nil {
+		return SkillSaveResult{}, err
 	}
 	if originalSkill != nil && originalSkill.Path != absTarget {
 		oldDir := filepath.Dir(originalSkill.Path)
@@ -142,10 +161,6 @@ func (r standardSkillRepository) Save(originalRawID, rawID, rawDesc, rawInstr st
 		if originalSkill == nil || originalSkill.Path != absTarget {
 			return SkillSaveResult{}, fmt.Errorf(`Skill "%s" already exists.`, id)
 		}
-	}
-	content, err := markdown.WriteFrontMatter(standardSkillFrontMatter{Name: id, Description: desc}, instructions)
-	if err != nil {
-		return SkillSaveResult{}, err
 	}
 	tmp := absTarget + ".tmp"
 	if err := os.WriteFile(tmp, content, 0o644); err != nil {
@@ -204,5 +219,6 @@ func (r standardSkillRepository) parseFile(path string) (Skill, error) {
 		Description:  strings.TrimSpace(fm.Description),
 		Instructions: strings.TrimSpace(string(body)),
 		Path:         abs,
+		Fields:       r.keys.Read(meta),
 	}, nil
 }

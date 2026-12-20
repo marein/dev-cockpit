@@ -11,6 +11,7 @@
     <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
     <div class="card-body">
       {{if .IsEdit}}<input type="hidden" name="original_skill_id" value="{{.OriginalID}}">{{end}}
+      {{with .Error}}<div class="alert alert-danger" role="alert">{{.}}</div>{{end}}
       <div class="mb-3">
         <label class="form-label required" for="skill_id">Identifier</label>
         <input class="form-control" id="skill_id" name="skill_id" value="{{.ID}}" required maxlength="120" autocomplete="off">
@@ -19,6 +20,7 @@
         <label class="form-label required" for="skill_description">Description</label>
         <input class="form-control" id="skill_description" name="skill_description" value="{{.Description}}" required maxlength="200" autocomplete="off">
       </div>
+      {{template "coder_file_fields.gohtml" .}}
       <div class="mb-0">
         <label class="form-label required" for="skill_instructions">Instructions</label>
         <textarea class="form-control font-monospace" id="skill_instructions" name="skill_instructions" rows="12" required>{{.Instructions}}</textarea>

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -25,14 +26,22 @@ type agentRepository struct {
 
 const nestedAgentFile = "agent.md"
 
-// agentToolsKey is the front matter key that names an agent's tools. An agent
-// without it gets almost none (verified on 1.5.30: no run_command, also with
-// --dangerously-skip-permissions), and a wildcard is no tool name agy knows,
-// so the cockpit writes the tools agy's default agent has into an agent saved
-// without the key. They are agy's own names: an unknown one, or an alias of
-// one already listed, keeps the agent from loading at all (all verified on
-// 1.5.30). A list the user wrote stays as it is.
-const agentToolsKey = "tools"
+// An agent without tools gets almost none (verified on 1.5.30: no
+// run_command, also with --dangerously-skip-permissions), and a wildcard is no
+// tool name agy knows, so the editor starts an agent whose file names no tools
+// with the tools agy's default agent has. They are agy's own names: an unknown
+// one, or an alias of one already listed, keeps the agent from loading at all
+// (all verified on 1.5.30). An empty list is written as [], which agy loads,
+// so the editor tells it from a file that names no tools (verified on 1.6.1).
+// agy loads an agent whose model is empty or one of agentModels and silently
+// leaves out one with a name `agy models` lists. It uses the model only when
+// the agent runs as a subagent (verified on 1.6.1).
+var agentKeys = coder.FieldKeys{
+	Tools: "tools", DefaultTools: defaultAgentTools, ToolsHint: "An empty list leaves the agent almost no tools.",
+	Model: true, ModelHint: "agy uses it only for subagents.",
+}
+
+var agentModels = []string{"inherit", "flash_lite", "flash", "pro"}
 
 var defaultAgentTools = []string{
 	"run_command", "read_file", "write_file", "edit_file", "search_web",
@@ -40,6 +49,8 @@ var defaultAgentTools = []string{
 	"invoke_subagent", "manage_subagents", "send_message", "schedule",
 	"run_workflow", "generate_image",
 }
+
+func (r agentRepository) Keys() coder.FieldKeys { return agentKeys }
 
 func (r agentRepository) root() string {
 	if resolved, err := filepath.EvalSymlinks(r.dir); err == nil {
@@ -62,7 +73,7 @@ func (r agentRepository) List() []coder.Agent {
 		if info, err := os.Lstat(path); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		agent, _, err := readAgent(path)
+		agent, err := readAgent(path)
 		if err != nil || seen[agent.ID] {
 			continue
 		}
@@ -105,13 +116,22 @@ func (r agentRepository) ValidateSelected(rawID string) (string, error) {
 }
 
 // Save writes an agent the way agy reads it. An edit keeps the file it found
-// the agent in, the name the agent has when the identifier only spells it
-// the cockpit's way, and every other front matter key the file holds. A new
-// agent and a renamed one land in <name>.md.
-func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (coder.AgentSaveResult, error) {
+// the agent in and the name the agent has when the identifier only spells it
+// the cockpit's way. A new agent and a renamed one land in <name>.md.
+func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string, rawFields coder.Fields) (coder.AgentSaveResult, error) {
 	id, err := coder.SanitizeAgentID(rawID)
 	if err != nil {
 		return coder.AgentSaveResult{}, err
+	}
+	fields, err := agentKeys.Check(rawFields)
+	if err != nil {
+		return coder.AgentSaveResult{}, err
+	}
+	if fields.Model != "" && !slices.Contains(agentModels, fields.Model) {
+		return coder.AgentSaveResult{}, errors.New("A model is inherit, flash_lite, flash or pro.")
+	}
+	if fields.Tools == nil {
+		fields.Tools = []coder.Tool{}
 	}
 	desc := strings.TrimSpace(rawDesc)
 	if desc == "" {
@@ -123,7 +143,8 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 	}
 	root := r.root()
 	var original *coder.Agent
-	var rest []*yaml.Node
+	var data []byte
+	var was coder.Entry
 	if originalID := strings.TrimSpace(originalRawID); originalID != "" {
 		agent, err := r.Find(originalID)
 		if err != nil {
@@ -133,9 +154,10 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 		if sanitized, err := coder.SanitizeAgentID(agent.ID); err == nil && sanitized == id {
 			id = agent.ID
 		}
-		if _, rest, err = readAgent(agent.Path); err != nil {
+		if data, err = os.ReadFile(agent.Path); err != nil {
 			return coder.AgentSaveResult{}, err
 		}
+		was = coder.Entry{Name: agent.ID, Description: agent.Description, Instructions: agent.Instructions, Fields: agent.Fields}
 	}
 	target := filepath.Join(root, id+".md")
 	if original != nil && original.ID == id {
@@ -152,7 +174,7 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 	if _, err := os.Lstat(target); err == nil && (original == nil || original.Path != target) {
 		return coder.AgentSaveResult{}, fmt.Errorf(`Agent "%s" already exists.`, id)
 	}
-	content, err := writeAgent(id, desc, instructions, withTools(rest))
+	content, err := coder.EditMarkdown(data, agentKeys, was, coder.Entry{Name: id, Description: desc, Instructions: instructions, Fields: fields})
 	if err != nil {
 		return coder.AgentSaveResult{}, err
 	}
@@ -207,22 +229,20 @@ func removeEmptyAgentDir(path, root string) {
 	}
 }
 
-// readAgent reads one agent file: the agent as the cockpit shows it and the
-// front matter pairs beside name and description, in their order. A file
+// readAgent reads one agent file: the agent as the cockpit shows it. A file
 // whose name or description is missing, empty or no string is no agent.
-func readAgent(path string) (coder.Agent, []*yaml.Node, error) {
+func readAgent(path string) (coder.Agent, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return coder.Agent{}, nil, err
+		return coder.Agent{}, err
 	}
 	meta, body := markdown.SplitFrontMatter(data)
 	var doc yaml.Node
 	if err := yaml.Unmarshal(meta, &doc); err != nil || len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return coder.Agent{}, nil, fmt.Errorf("agent file has no front matter: %s", path)
+		return coder.Agent{}, fmt.Errorf("agent file has no front matter: %s", path)
 	}
 	pairs := doc.Content[0].Content
 	var name, description string
-	var rest []*yaml.Node
 	for i := 0; i+1 < len(pairs); i += 2 {
 		key, value := pairs[i], pairs[i+1]
 		switch key.Value {
@@ -230,19 +250,18 @@ func readAgent(path string) (coder.Agent, []*yaml.Node, error) {
 			name = scalar(value)
 		case "description":
 			description = scalar(value)
-		default:
-			rest = append(rest, key, value)
 		}
 	}
 	if name == "" || description == "" {
-		return coder.Agent{}, nil, fmt.Errorf("agent file has no name or description: %s", path)
+		return coder.Agent{}, fmt.Errorf("agent file has no name or description: %s", path)
 	}
 	return coder.Agent{
 		ID:           name,
 		Description:  description,
 		Instructions: strings.TrimSpace(string(body)),
 		Path:         path,
-	}, rest, nil
+		Fields:       agentKeys.Read(meta),
+	}, nil
 }
 
 func scalar(node *yaml.Node) string {
@@ -250,32 +269,4 @@ func scalar(node *yaml.Node) string {
 		return ""
 	}
 	return strings.TrimSpace(node.Value)
-}
-
-// withTools adds the default tools to front matter pairs that name none.
-func withTools(rest []*yaml.Node) []*yaml.Node {
-	for i := 0; i+1 < len(rest); i += 2 {
-		if rest[i].Value == agentToolsKey {
-			return rest
-		}
-	}
-	tools := &yaml.Node{Kind: yaml.SequenceNode}
-	for _, name := range defaultAgentTools {
-		tools.Content = append(tools.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: name})
-	}
-	return append(append([]*yaml.Node{}, rest...), &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: agentToolsKey}, tools)
-}
-
-// writeAgent renders name and description first and the other front matter
-// keys after them as they were read, so a setting agy knows and the cockpit
-// does not edit survives an edit.
-func writeAgent(name, description, instructions string, rest []*yaml.Node) ([]byte, error) {
-	mapping := &yaml.Node{Kind: yaml.MappingNode}
-	for _, pair := range [][2]string{{"name", name}, {"description", description}} {
-		mapping.Content = append(mapping.Content,
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: pair[0]},
-			&yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: pair[1]})
-	}
-	mapping.Content = append(mapping.Content, rest...)
-	return markdown.WriteFrontMatter(mapping, instructions)
 }

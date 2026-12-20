@@ -56,7 +56,7 @@ func New(stateDir string, store *settings.Store) *Coder {
 		tools:        []string{"agy"},
 		agents:       agentRepository{dir: filepath.Join(config, "agents")},
 		sessions:     sessions,
-		skills:       coder.NewStandardSkillRepository(filepath.Join(config, "skills")),
+		skills:       coder.NewStandardSkillRepository(filepath.Join(config, "skills"), coder.FieldKeys{}),
 		instructions: coder.NewFileGlobalInstructions(filepath.Join(config, "AGENTS.md")),
 		runtime:      runtime{binary: clirun.Executable(), stateDir: stateDir, life: newLife, sessions: sessions},
 		controls:     controlMapper{base: terminal.DefaultControlMapper()},

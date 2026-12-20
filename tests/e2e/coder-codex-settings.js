@@ -299,10 +299,11 @@ const CODEX_HOME = process.env.CODEX_HOME || "";
 
       await phone.goto(`${BASE}/settings/coders/codex/agents/pr_explorer/edit`, { waitUntil: "domcontentloaded" });
       assert((await phone.inputValue('input[name="agent_id"]')) === "pr_explorer", "the edit is not prefilled with codex's name");
+      assert((await phone.inputValue('input[name="model"]')) === "gpt-fake-luna" && !(await phone.$("[data-row-add]")), "the edit shows no model or a tool list");
       await phone.fill('input[name="agent_description"]', "Explores a PR, read only.");
       await Promise.all([phone.waitForURL(/\/settings\/coders\/codex\/agents$/, { timeout: 10000 }), L.submitBtn(phone, 'input[name="agent_id"]').tap()]);
       const edited = read("agents", "pr-explorer.toml");
-      assert(edited.includes("name = 'pr_explorer'") && edited.includes("read only") && edited.includes("model = 'gpt-fake-luna'"), `the edit lost the name or a setting: ${edited}`);
+      assert(edited === `name = "pr_explorer"\ndescription = 'Explores a PR, read only.'\ndeveloper_instructions = "Read the diff."\nmodel = "gpt-fake-luna"\n`, `the edit changed more than the description: ${edited}`);
 
       await phone.goto(`${BASE}/settings/coders/codex/agents/${id}/edit`, { waitUntil: "domcontentloaded" });
       await phone.fill('input[name="agent_id"]', `${id}-x`);

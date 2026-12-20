@@ -7,12 +7,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	toml "github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2/unstable"
 )
 
 // codex's custom agents are TOML files below agents/ in its home, one agent
@@ -33,15 +35,20 @@ var errNoAgentStart = errors.New("Codex starts no session as an agent, it runs i
 
 const agentFileSuffix = ".toml"
 
-// agentFile is the part of an agent file the cockpit edits, written first so
-// a person reading the file finds it on top.
+// agentFile renders the one key a save sets, the instructions as a multi
+// line string a person can read in the file.
 type agentFile struct {
-	Name                  string `toml:"name"`
-	Description           string `toml:"description"`
-	DeveloperInstructions string `toml:"developer_instructions,multiline"`
+	Name                  string `toml:"name,omitempty"`
+	Description           string `toml:"description,omitempty"`
+	DeveloperInstructions string `toml:"developer_instructions,multiline,omitempty"`
+	Model                 string `toml:"model,omitempty"`
 }
 
+var errAgentFile = errors.New("Codex could not read the agent file after this change, nothing was saved.")
+
 var agentKeys = []string{"name", "description", "developer_instructions"}
+
+func (r agentRepository) Keys() coder.FieldKeys { return coder.FieldKeys{Model: true} }
 
 // root is the agents folder with a link in its own path resolved, so a home
 // that keeps its agents elsewhere through a link is read there. Nothing
@@ -71,7 +78,7 @@ func (r agentRepository) List() []coder.Agent {
 		if !d.Type().IsRegular() || !strings.HasSuffix(d.Name(), agentFileSuffix) {
 			return nil
 		}
-		agent, _, err := readAgent(path)
+		agent, err := readAgent(path)
 		if err != nil || seen[agent.ID] {
 			return nil
 		}
@@ -116,10 +123,14 @@ func (r agentRepository) Find(rawID string) (coder.Agent, error) {
 // the same rule as every coder's agents, except that an edit keeps the name
 // an agent has when the identifier only spells it the way that rule does:
 // codex calls an agent by its name, so `pr_explorer` stays `pr_explorer`.
-// An edit keeps the file it found the agent in and every other setting the
-// file holds, a rename moves it to <name>.toml in the agents folder.
-func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (coder.AgentSaveResult, error) {
+// An edit keeps the file it found the agent in, a rename moves it to
+// <name>.toml in the agents folder.
+func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string, rawFields coder.Fields) (coder.AgentSaveResult, error) {
 	id, err := coder.SanitizeAgentID(rawID)
+	if err != nil {
+		return coder.AgentSaveResult{}, err
+	}
+	fields, err := r.Keys().Check(rawFields)
 	if err != nil {
 		return coder.AgentSaveResult{}, err
 	}
@@ -135,7 +146,8 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 	}
 	root := r.root()
 	var original *coder.Agent
-	rest := map[string]any{}
+	var data []byte
+	var was coder.Agent
 	if originalID := strings.TrimSpace(originalRawID); originalID != "" {
 		agent, err := r.Find(originalID)
 		if err != nil {
@@ -145,9 +157,10 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 		if sanitized, err := coder.SanitizeAgentID(agent.ID); err == nil && sanitized == id {
 			id = agent.ID
 		}
-		if _, rest, err = readAgent(agent.Path); err != nil {
+		if data, err = os.ReadFile(agent.Path); err != nil {
 			return coder.AgentSaveResult{}, err
 		}
+		was = agent
 	}
 	target := filepath.Join(root, id+agentFileSuffix)
 	if original != nil && original.ID == id {
@@ -164,9 +177,20 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 	if _, err := os.Lstat(target); err == nil && (original == nil || original.Path != target) {
 		return coder.AgentSaveResult{}, fmt.Errorf(`Agent "%s" already exists.`, id)
 	}
-	content, err := writeAgent(agentFile{Name: id, Description: desc, DeveloperInstructions: instructions}, rest)
-	if err != nil {
-		return coder.AgentSaveResult{}, err
+	content := data
+	for _, set := range []struct {
+		key, was, now string
+		entry         agentFile
+	}{
+		{"name", was.ID, id, agentFile{Name: id}},
+		{"description", was.Description, desc, agentFile{Description: desc}},
+		{"developer_instructions", was.Instructions, instructions, agentFile{DeveloperInstructions: instructions}},
+		{"model", was.Model, fields.Model, agentFile{Model: fields.Model}},
+	} {
+		if set.was != set.now {
+			entry, _ := toml.Marshal(set.entry)
+			content = setKey(content, set.key, entry)
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return coder.AgentSaveResult{}, err
@@ -174,6 +198,10 @@ func (r agentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (c
 	tmp := target + ".tmp"
 	if err := os.WriteFile(tmp, content, 0o644); err != nil {
 		return coder.AgentSaveResult{}, err
+	}
+	if _, err := readAgent(tmp); err != nil {
+		_ = os.Remove(tmp)
+		return coder.AgentSaveResult{}, errAgentFile
 	}
 	if err := os.Rename(tmp, target); err != nil {
 		_ = os.Remove(tmp)
@@ -203,45 +231,55 @@ func (r agentRepository) Delete(rawID string) (coder.Agent, error) {
 	return agent, nil
 }
 
-// readAgent reads one agent file: the agent as the cockpit shows it and the
-// settings beside the three it edits. A file that is no TOML table, or whose
-// name, description or developer_instructions is missing, empty or no
-// string, is no agent, the way codex leaves it out.
-func readAgent(path string) (coder.Agent, map[string]any, error) {
+// readAgent reads one agent file: the agent as the cockpit shows it. A file
+// that is no TOML table, or whose name, description or developer_instructions
+// is missing, empty or no string, is no agent, the way codex leaves it out.
+func readAgent(path string) (coder.Agent, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return coder.Agent{}, nil, err
+		return coder.Agent{}, err
 	}
 	var fields map[string]any
 	if err := toml.Unmarshal(data, &fields); err != nil {
-		return coder.Agent{}, nil, fmt.Errorf("agent file is no TOML table: %s", path)
+		return coder.Agent{}, fmt.Errorf("agent file is no TOML table: %s", path)
 	}
 	values := make([]string, len(agentKeys))
 	for i, key := range agentKeys {
 		value, _ := fields[key].(string)
 		values[i] = strings.TrimSpace(value)
 		if values[i] == "" {
-			return coder.Agent{}, nil, fmt.Errorf("agent file has no %s: %s", key, path)
+			return coder.Agent{}, fmt.Errorf("agent file has no %s: %s", key, path)
 		}
-		delete(fields, key)
 	}
-	return coder.Agent{ID: values[0], Description: values[1], Instructions: values[2], Path: path}, fields, nil
+	model, _ := fields["model"].(string)
+	return coder.Agent{ID: values[0], Description: values[1], Instructions: values[2], Path: path, Fields: coder.Fields{Model: model}}, nil
 }
 
-// writeAgent renders the three edited settings first and the others after
-// them as they were read, so a model or a reasoning effort set in the file
-// survives an edit. Comments do not, TOML keeps them nowhere a reader sees.
-func writeAgent(agent agentFile, rest map[string]any) ([]byte, error) {
-	head, err := toml.Marshal(agent)
-	if err != nil {
-		return nil, err
+// setKey keeps a new key above the first table header, below it the key
+// would belong to that table.
+func setKey(data []byte, key string, entry []byte) []byte {
+	var p unstable.Parser
+	p.Reset(data)
+	from, to, last := -1, -1, 0
+	for p.NextExpression() && p.Expression().Kind == unstable.KeyValue {
+		e := p.Expression()
+		start := bytes.LastIndexByte(data[:e.Raw.Offset], '\n') + 1
+		end := int(e.Raw.Offset + e.Raw.Length)
+		if i := bytes.IndexByte(data[end:], '\n'); i >= 0 {
+			end += i + 1
+		} else {
+			end = len(data)
+		}
+		last = end
+		if k := e.Key(); k.Next() && string(k.Node().Data) == key && k.IsLast() {
+			from, to = start, end
+		}
 	}
-	if len(rest) == 0 {
-		return head, nil
+	if from < 0 {
+		from, to = last, last
+		if last > 0 && data[last-1] != '\n' {
+			entry = append([]byte("\n"), entry...)
+		}
 	}
-	tail, err := toml.Marshal(rest)
-	if err != nil {
-		return nil, err
-	}
-	return bytes.Join([][]byte{head, tail}, []byte("\n")), nil
+	return slices.Concat(data[:from], entry, data[to:])
 }

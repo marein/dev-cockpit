@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"sort"
 
@@ -42,15 +43,7 @@ func (s *Server) handleSkillsList(co *coder.Manager) gin.HandlerFunc {
 
 func (s *Server) handleSkillNew(co *coder.Manager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		base := s.coderBase(co)
-		c.HTML(http.StatusOK, "skills_form.gohtml", render.SkillsFormData{
-			Page:        s.page(c, "Create skill", "settings"),
-			SettingsNav: s.coderSettingsNav("coder", co, "skills"),
-			Base:        base,
-			FormAction:  base + "/skills",
-			SubmitLabel: "Create skill",
-			Heading:     "Create skill",
-		})
+		c.HTML(http.StatusOK, "skills_form.gohtml", s.skillFormData(c, co, "", coder.Skill{}, ""))
 	}
 }
 
@@ -67,55 +60,55 @@ func (s *Server) handleSkillEdit(co *coder.Manager) gin.HandlerFunc {
 			s.redirectWithFlash(c, base+"/skills", "", err.Error())
 			return
 		}
-		c.HTML(http.StatusOK, "skills_form.gohtml", render.SkillsFormData{
-			Page:         s.page(c, "Edit skill", "settings"),
-			SettingsNav:  s.coderSettingsNav("coder", co, "skills"),
-			Base:         base,
-			IsEdit:       true,
-			OriginalID:   skill.ID,
-			ID:           skill.ID,
-			Description:  skill.Description,
-			Instructions: skill.Instructions,
-			FormAction:   base + "/skills/" + skill.ID,
-			SubmitLabel:  "Save skill",
-			Heading:      "Edit skill",
-		})
+		c.HTML(http.StatusOK, "skills_form.gohtml", s.skillFormData(c, co, skill.ID, skill, ""))
 	}
 }
 
-func (s *Server) saveSkill(c *gin.Context, co *coder.Manager, originalID, redirectBack string) {
-	var form skillForm
-	if !s.decodeForm(c, &form, redirectBack) {
-		return
+func (s *Server) skillFormData(c *gin.Context, co *coder.Manager, originalID string, skill coder.Skill, refusal string) render.SkillsFormData {
+	base, heading, action, submit := s.coderBase(co), "Create skill", "/skills", "Create skill"
+	if originalID != "" {
+		heading, action, submit = "Edit skill", "/skills/"+originalID, "Save skill"
 	}
+	return render.SkillsFormData{Page: s.page(c, heading, "settings"), SettingsNav: s.coderSettingsNav("coder", co, "skills"), Base: base,
+		IsEdit: originalID != "", OriginalID: originalID, ID: skill.ID, Description: skill.Description, Instructions: skill.Instructions,
+		Keys: co.Coder().SkillRepository().Keys(), Fields: skill.Fields, Error: refusal, FormAction: base + action, SubmitLabel: submit, Heading: heading}
+}
+
+// saveSkill answers a refusal with the form and what was typed in it.
+func (s *Server) saveSkill(c *gin.Context, co *coder.Manager, originalID string) {
+	var form skillForm
+	err := c.ShouldBind(&form)
 	// Neither of the managed skill's names may be touched from here: not as
 	// the skill being edited, not as the name another one is saved under.
 	if coder.IsManagedSkill(originalID) || coder.IsManagedSkill(form.SkillID.String()) {
 		s.redirectWithFlash(c, s.coderBase(co)+"/skills", "", managedSkillNote)
 		return
 	}
-	res, err := co.Coder().SkillRepository().Save(originalID, form.SkillID.String(), form.Description, form.Instructions)
+	typed := coder.Skill{ID: c.PostForm("skill_id"), Description: form.Description, Instructions: form.Instructions, Fields: postedFields(c)}
 	if err != nil {
-		s.redirectWithFlash(c, redirectBack, "", err.Error())
+		err = errors.New("Please check the form and try again.")
+	} else if res, saveErr := co.Coder().SkillRepository().Save(originalID, form.SkillID.String(), form.Description, form.Instructions, typed.Fields); saveErr != nil {
+		err = saveErr
+	} else {
+		msg := "Skill \"" + res.Saved.ID + "\" saved."
+		if res.Created {
+			msg = "Skill \"" + res.Saved.ID + "\" created."
+		}
+		s.redirectWithFlash(c, s.coderBase(co)+"/skills", msg, "")
 		return
 	}
-	msg := "Skill \"" + res.Saved.ID + "\" saved."
-	if res.Created {
-		msg = "Skill \"" + res.Saved.ID + "\" created."
-	}
-	s.redirectWithFlash(c, s.coderBase(co)+"/skills", msg, "")
+	c.HTML(http.StatusUnprocessableEntity, "skills_form.gohtml", s.skillFormData(c, co, originalID, typed, err.Error()))
 }
 
 func (s *Server) handleSkillCreate(co *coder.Manager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		s.saveSkill(c, co, "", s.coderBase(co)+"/skills/new")
+		s.saveSkill(c, co, "")
 	}
 }
 
 func (s *Server) handleSkillUpdate(co *coder.Manager) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		id := c.Param("id")
-		s.saveSkill(c, co, id, s.coderBase(co)+"/skills/"+id+"/edit")
+		s.saveSkill(c, co, c.Param("id"))
 	}
 }
 

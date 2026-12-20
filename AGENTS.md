@@ -464,7 +464,8 @@ templates plus ES modules.
 - **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
-  (`@dc/rowdrag`), one edit in place of a list's row that says a refusal at
+  (`@dc/rowdrag`), one list of form rows a user adds and removes
+  (`dc-rows`), one edit in place of a list's row that says a refusal at
   its field (`@dc/row-edit`), one placement and hit marking of a popup over
   a message box, the @ list's and the template picker's
   (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),

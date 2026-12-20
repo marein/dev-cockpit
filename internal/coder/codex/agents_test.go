@@ -76,7 +76,7 @@ func TestTheAgentsAreWhatCodexLoads(t *testing.T) {
 func TestASavedAgentIsReadByCodexAsWritten(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "agents")
 	r := agentRepository{dir: dir}
-	res, err := r.Save("", "  Reviewer ", " Reviews a diff. ", "Review like an owner.\r\nDo not edit \"files\" \\ ever.\r\n")
+	res, err := r.Save("", "  Reviewer ", " Reviews a diff. ", "Review like an owner.\r\nDo not edit \"files\" \\ ever.\r\n", coder.Fields{})
 	if err != nil || !res.Created || res.Saved.ID != "reviewer" {
 		t.Fatalf("save = %+v, %v", res, err)
 	}
@@ -94,7 +94,7 @@ func TestASavedAgentIsReadByCodexAsWritten(t *testing.T) {
 	if !strings.Contains(string(data), "\"\"\"") || !strings.HasPrefix(string(data), "name = ") || strings.Contains(string(data), `\r`) {
 		t.Fatalf("want the name first and the instructions as a multi line string without the form's CR:\n%s", data)
 	}
-	if _, err := r.Save("", "reviewer", "Again.", "x"); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if _, err := r.Save("", "reviewer", "Again.", "x", coder.Fields{}); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("want a second agent of the name refused, got %v", err)
 	}
 	for _, tc := range []struct{ id, desc, instr, want string }{
@@ -102,7 +102,7 @@ func TestASavedAgentIsReadByCodexAsWritten(t *testing.T) {
 		{"a", " ", "i", "description is required"},
 		{"a", "d", " \n ", "instructions are required"},
 	} {
-		if _, err := r.Save("", tc.id, tc.desc, tc.instr); err == nil || !strings.Contains(err.Error(), tc.want) {
+		if _, err := r.Save("", tc.id, tc.desc, tc.instr, coder.Fields{}); err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Fatalf("save %+v = %v, want %q", tc, err, tc.want)
 		}
 	}
@@ -118,7 +118,7 @@ func TestAnEditKeepsTheAgentsFileNameAndSettings(t *testing.T) {
 	writeFile(t, nested, "# mine\nname = \"pr_explorer\"\ndescription = \"Old.\"\ndeveloper_instructions = \"Old.\"\nmodel = \"gpt-6-luna\"\nnickname_candidates = [\"Ada\", \"Bo\"]\n\n[mcp_servers.docs]\ncommand = \"docs-server\"\n")
 	r := agentRepository{dir: dir}
 
-	res, err := r.Save("pr_explorer", "pr-explorer", "New.", "New instructions.")
+	res, err := r.Save("pr_explorer", "pr-explorer", "New.", "New instructions.", coder.Fields{Model: "gpt-6-luna"})
 	if err != nil || res.Created || res.Saved.ID != "pr_explorer" || res.Saved.Path != nested {
 		t.Fatalf("edit = %+v, %v", res, err)
 	}
@@ -133,7 +133,7 @@ func TestAnEditKeepsTheAgentsFileNameAndSettings(t *testing.T) {
 		t.Fatalf("want the name and the other settings kept, got %#v", fields)
 	}
 
-	res, err = r.Save("pr_explorer", "scout", "Renamed.", "x")
+	res, err = r.Save("pr_explorer", "scout", "Renamed.", "x", coder.Fields{Model: "gpt-6-luna"})
 	if err != nil || res.Saved.ID != "scout" || res.Saved.Path != filepath.Join(dir, "scout.toml") {
 		t.Fatalf("rename = %+v, %v", res, err)
 	}
@@ -146,7 +146,7 @@ func TestAnEditKeepsTheAgentsFileNameAndSettings(t *testing.T) {
 	if got := agentIDs(r.List()); got != "scout" {
 		t.Fatalf("agents = %s", got)
 	}
-	if _, err := r.Save("nobody", "x", "d", "i"); err == nil {
+	if _, err := r.Save("nobody", "x", "d", "i", coder.Fields{}); err == nil {
 		t.Fatal("want an edit of an agent that is not there refused")
 	}
 }
@@ -159,7 +159,7 @@ func TestARenameOntoAnotherAgentIsRefusedAndADeleteRemovesTheFile(t *testing.T) 
 	writeFile(t, filepath.Join(dir, "b.toml"), "name = \"b\"\ndescription = \"B.\"\ndeveloper_instructions = \"x\"\n")
 	writeFile(t, filepath.Join(dir, "notes.txt"), "kept")
 	r := agentRepository{dir: dir}
-	if _, err := r.Save("a", "b", "A.", "x"); err == nil || !strings.Contains(err.Error(), "already exists") {
+	if _, err := r.Save("a", "b", "A.", "x", coder.Fields{}); err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("want the rename refused, got %v", err)
 	}
 	if got := agentIDs(r.List()); got != "a,b" {
@@ -190,7 +190,7 @@ func TestAnAgentsFolderBehindALinkIsUsed(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := agentRepository{dir: link}
-	if _, err := r.Save("", "linked", "Linked.", "x"); err != nil {
+	if _, err := r.Save("", "linked", "Linked.", "x", coder.Fields{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(real, "linked.toml")); err != nil {
@@ -198,5 +198,57 @@ func TestAnAgentsFolderBehindALinkIsUsed(t *testing.T) {
 	}
 	if got := agentIDs(r.List()); got != "linked" {
 		t.Fatalf("agents = %s", got)
+	}
+}
+
+// model is the one key the editor adds for codex. A save writes only what
+// changed: an edit of the model replaces its line alone, comments and tables
+// stay, a new model stands above the first table, where codex reads it for
+// the agent, and an empty one takes the line away.
+func TestASaveChangesOnlyTheModelLine(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "scout.toml")
+	file := "# mine\nname = 'scout'\ndescription = \"Scouts.\" # short\ndeveloper_instructions = \"\"\"\nLook.\n\"\"\"\nmodel = \"gpt-6-luna\"\n\n[mcp_servers.docs]\ncommand = \"docs\"\n"
+	writeFile(t, path, file)
+	r := agentRepository{dir: dir}
+	if agent, _ := r.Find("scout"); agent.Model != "gpt-6-luna" {
+		t.Fatalf("model = %q", agent.Model)
+	}
+	for _, step := range []struct{ model, want string }{
+		{"gpt-6-luna", file},
+		{"o4-mini", strings.Replace(file, "model = \"gpt-6-luna\"\n", "model = 'o4-mini'\n", 1)},
+		{"", strings.Replace(file, "model = \"gpt-6-luna\"\n", "", 1)},
+		{"gpt-6-sol", strings.Replace(file, "model = \"gpt-6-luna\"\n", "model = 'gpt-6-sol'\n", 1)},
+	} {
+		if _, err := r.Save("scout", "scout", "Scouts.", "Look.", coder.Fields{Model: step.model}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := os.ReadFile(path); string(got) != step.want {
+			t.Fatalf("model %q: file =\n%s\nwant\n%s", step.model, got, step.want)
+		}
+	}
+	if agent, _ := r.Find("scout"); agent.Model != "gpt-6-sol" {
+		t.Fatalf("read back %q", agent.Model)
+	}
+}
+
+// A model codex could not read is refused and the file stays: a table of the
+// same name would make the key twice, a line break would end the string.
+func TestAModelCodexCouldNotReadIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "scout.toml")
+	file := "name = \"scout\"\ndescription = \"D.\"\ndeveloper_instructions = \"x\"\n\n[model]\nname = \"other\"\n"
+	writeFile(t, path, file)
+	r := agentRepository{dir: dir}
+	for _, model := range []string{"o4", "o4\nname = 'evil'"} {
+		if _, err := r.Save("scout", "scout", "D.", "x", coder.Fields{Model: model}); err == nil {
+			t.Fatalf("model %q was saved", model)
+		}
+		if got, _ := os.ReadFile(path); string(got) != file {
+			t.Fatalf("the file changed:\n%s", got)
+		}
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Fatalf("a refused save left its temp file: %v", err)
 	}
 }

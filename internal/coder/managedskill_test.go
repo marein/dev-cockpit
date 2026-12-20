@@ -32,7 +32,7 @@ func flatten(text string) string {
 
 func TestEnsureManagedSkillsWritesTheGitSkillFromTheConfiguration(t *testing.T) {
 	dir := t.TempDir()
-	repo := NewStandardSkillRepository(dir)
+	repo := NewStandardSkillRepository(dir, FieldKeys{})
 
 	if err := EnsureManagedSkills(repo, testInstance("/var/dc-state")); err != nil {
 		t.Fatalf("ensure: %v", err)
@@ -79,7 +79,7 @@ func TestEnsureManagedSkillsWritesTheGitSkillFromTheConfiguration(t *testing.T) 
 // not a file anybody maintains.
 func TestEnsureManagedSkillsKeepsTheSkillCurrent(t *testing.T) {
 	dir := t.TempDir()
-	repo := NewStandardSkillRepository(dir)
+	repo := NewStandardSkillRepository(dir, FieldKeys{})
 	if err := EnsureManagedSkills(repo, testInstance("/var/dc-state")); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -135,8 +135,8 @@ func TestEnsureManagedSkillsKeepsTheSkillCurrent(t *testing.T) {
 // text, and the stop would delete the folder with everything else in it.
 func TestEnsureManagedSkillsLeavesSomebodyElsesSkillAlone(t *testing.T) {
 	dir := t.TempDir()
-	repo := NewStandardSkillRepository(dir)
-	if _, err := repo.Save("", CockpitGitSkillID, "my own git helper", "do it my way"); err != nil {
+	repo := NewStandardSkillRepository(dir, FieldKeys{})
+	if _, err := repo.Save("", CockpitGitSkillID, "my own git helper", "do it my way", Fields{}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 
@@ -166,7 +166,7 @@ func TestEnsureManagedSkillsLeavesSomebodyElsesSkillAlone(t *testing.T) {
 // its own socket nor take the skill away when it stops.
 func TestManagedSkillsBelongToTheInstanceThatWroteThem(t *testing.T) {
 	dir := t.TempDir()
-	repo := NewStandardSkillRepository(dir)
+	repo := NewStandardSkillRepository(dir, FieldKeys{})
 	if err := EnsureManagedSkills(repo, testInstance("/var/dc-state")); err != nil {
 		t.Fatalf("ensure: %v", err)
 	}
@@ -219,8 +219,8 @@ func TestGitProxyCommandQuotesWhatAShellWouldSplit(t *testing.T) {
 // cannot answer. Removing it must leave everybody else's skills alone.
 func TestRemoveManagedSkillsTakesOnlyTheCockpitsOwn(t *testing.T) {
 	dir := t.TempDir()
-	repo := NewStandardSkillRepository(dir)
-	if _, err := repo.Save("", "mine", "a skill of my own", "do the thing"); err != nil {
+	repo := NewStandardSkillRepository(dir, FieldKeys{})
+	if _, err := repo.Save("", "mine", "a skill of my own", "do the thing", Fields{}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	if err := EnsureManagedSkills(repo, testInstance("/var/dc-state")); err != nil {

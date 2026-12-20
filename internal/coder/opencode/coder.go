@@ -56,9 +56,9 @@ func New(notifyInbox string, store *settings.Store) *Coder {
 	}
 	c := &Coder{
 		tools:        []string{"opencode"},
-		agents:       coder.NewStandardAgentRepository(filepath.Join(config, "agent"), ".md"),
+		agents:       coder.NewStandardAgentRepository(filepath.Join(config, "agent"), ".md", coder.FieldKeys{Tools: "tools", Switch: true, Model: true}),
 		sessions:     sessions,
-		skills:       coder.NewStandardSkillRepository(filepath.Join(config, "skills")),
+		skills:       coder.NewStandardSkillRepository(filepath.Join(config, "skills"), coder.FieldKeys{}),
 		instructions: coder.NewFileGlobalInstructions(filepath.Join(config, "AGENTS.md")),
 		runtime: runtime{
 			sessions: sessions, create: createSession,

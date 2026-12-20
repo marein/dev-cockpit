@@ -19,8 +19,9 @@ type AgentRepository interface {
 	Options() []AgentOption
 	Find(rawID string) (Agent, error)
 	ValidateSelected(rawID string) (string, error)
-	Save(originalRawID, rawID, rawDesc, rawInstr string) (AgentSaveResult, error)
+	Save(originalRawID, rawID, rawDesc, rawInstr string, fields Fields) (AgentSaveResult, error)
 	Delete(rawID string) (Agent, error)
+	Keys() FieldKeys
 }
 
 // NoAgentStart is an AgentRepository whose coder never starts a session as
@@ -45,6 +46,7 @@ type Agent struct {
 	Description  string
 	Instructions string
 	Path         string
+	Fields
 }
 
 // AgentOption is a UI-friendly choice for the agent dropdown.
@@ -67,11 +69,14 @@ type standardAgentFrontMatter struct {
 type standardAgentRepository struct {
 	dir        string
 	fileSuffix string
+	keys       FieldKeys
 }
 
-func NewStandardAgentRepository(dir, fileSuffix string) AgentRepository {
-	return standardAgentRepository{dir: dir, fileSuffix: fileSuffix}
+func NewStandardAgentRepository(dir, fileSuffix string, keys FieldKeys) AgentRepository {
+	return standardAgentRepository{dir: dir, fileSuffix: fileSuffix, keys: keys}
 }
+
+func (r standardAgentRepository) Keys() FieldKeys { return r.keys }
 
 func SanitizeAgentID(raw string) (string, error) {
 	out := filesystem.ToDirectoryName(raw)
@@ -145,9 +150,13 @@ func (r standardAgentRepository) ValidateSelected(rawID string) (string, error) 
 	return "", fmt.Errorf(`Selected agent is not available: "%s".`, id)
 }
 
-func (r standardAgentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string) (AgentSaveResult, error) {
+func (r standardAgentRepository) Save(originalRawID, rawID, rawDesc, rawInstr string, rawFields Fields) (AgentSaveResult, error) {
 	originalID := strings.TrimSpace(originalRawID)
 	id, err := SanitizeAgentID(rawID)
+	if err != nil {
+		return AgentSaveResult{}, err
+	}
+	fields, err := r.keys.Check(rawFields)
 	if err != nil {
 		return AgentSaveResult{}, err
 	}
@@ -160,12 +169,18 @@ func (r standardAgentRepository) Save(originalRawID, rawID, rawDesc, rawInstr st
 		return AgentSaveResult{}, errors.New("Agent instructions are required.")
 	}
 	var originalAgent *Agent
+	var data []byte
+	var was Entry
 	if originalID != "" {
 		agent, err := r.Find(originalID)
 		if err != nil {
 			return AgentSaveResult{}, err
 		}
 		originalAgent = &agent
+		if data, err = os.ReadFile(agent.Path); err != nil {
+			return AgentSaveResult{}, err
+		}
+		was = Entry{Name: agent.ID, Description: agent.Description, Instructions: agent.Instructions, Fields: agent.Fields}
 	}
 	if err := os.MkdirAll(r.dir, 0o755); err != nil {
 		return AgentSaveResult{}, err
@@ -186,7 +201,7 @@ func (r standardAgentRepository) Save(originalRawID, rawID, rawDesc, rawInstr st
 			return AgentSaveResult{}, fmt.Errorf(`Agent "%s" already exists.`, id)
 		}
 	}
-	content, err := markdown.WriteFrontMatter(standardAgentFrontMatter{Name: id, Description: desc}, instructions)
+	content, err := EditMarkdown(data, r.keys, was, Entry{Name: id, Description: desc, Instructions: instructions, Fields: fields})
 	if err != nil {
 		return AgentSaveResult{}, err
 	}
@@ -252,5 +267,6 @@ func (r standardAgentRepository) parseFile(path string) (Agent, error) {
 		Description:  strings.TrimSpace(fm.Description),
 		Instructions: strings.TrimSpace(string(body)),
 		Path:         abs,
+		Fields:       r.keys.Read(meta),
 	}, nil
 }
