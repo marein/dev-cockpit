@@ -531,6 +531,27 @@ func runNewAssistant(out io.Writer, opts inspectOptions, coderID, name, message 
 	return nil
 }
 
+func newRenameAssistantCommand(opts *inspectOptions) *cobra.Command {
+	return &cobra.Command{
+		Use:   "assistant-rename <id> <name>",
+		Short: "Rename an assistant only at the user's request",
+		Long: "Rename yourself or another assistant only when the user explicitly asks. " +
+			"Find the id with `assistant-list`. Quote names with spaces. " +
+			"The command prints the old and new names.",
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			id := strings.TrimSpace(args[0])
+			renamed, err := postAssistantAction(*opts, id, url.Values{"form": {"rename"}, "title": {args[1]}})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "renamed assistant %s from %s to %s\n", id,
+				quoted(plaintext.Visible(text(renamed["oldTitle"]))), quoted(plaintext.Visible(text(renamed["title"]))))
+			return nil
+		},
+	}
+}
+
 // newSendPromptAssistantCommand sends a prompt to an assistant that already
 // runs. Like assistant-new, the help repeats the rule of the instructions,
 // because a turn reads this right before it runs it; the server refuses no
@@ -556,14 +577,7 @@ func newSendPromptAssistantCommand(opts *inspectOptions) *cobra.Command {
 
 func runSendPromptAssistant(out io.Writer, opts inspectOptions, id, message string) error {
 	id = strings.TrimSpace(id)
-	if !assistant.ValidID(id) {
-		return fmt.Errorf("No assistant %q. `assistant-list` names the ones there are.", id)
-	}
-	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
-	if err != nil {
-		return err
-	}
-	sent, err := client.PostForm("/assistants/"+id, url.Values{"form": {"message"}, "message": {message}}, actionTimeout)
+	sent, err := postAssistantAction(opts, id, url.Values{"form": {"message"}, "message": {message}})
 	if err != nil {
 		return err
 	}
@@ -575,6 +589,17 @@ func runSendPromptAssistant(out io.Writer, opts inspectOptions, id, message stri
 	}
 	fmt.Fprintln(out, line)
 	return nil
+}
+
+func postAssistantAction(opts inspectOptions, id string, form url.Values) (map[string]any, error) {
+	if !assistant.ValidID(id) {
+		return nil, fmt.Errorf("Invalid assistant id %q. Run `assistant-list` to see valid ids.", id)
+	}
+	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
+	if err != nil {
+		return nil, err
+	}
+	return client.PostForm("/assistants/"+id, form, actionTimeout)
 }
 
 func newProjectCommand(opts *inspectOptions) *cobra.Command {

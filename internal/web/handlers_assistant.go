@@ -426,12 +426,13 @@ func (s *Server) assistantNew(c *gin.Context, coderID string) {
 // the name is how the user tells them apart, so it is not derived from the
 // first prompt forever.
 func (s *Server) assistantRename(c *gin.Context, id string) {
-	if err := s.assistants.Rename(id, c.PostForm("title")); err != nil {
+	oldTitle, title, err := s.assistants.RenameWithTitles(id, c.PostForm("title"))
+	if err != nil {
 		s.assistantActionError(c, id, err)
 		return
 	}
 	if wantsJSON(c.Request) {
-		c.JSON(http.StatusOK, gin.H{"renamed": true})
+		c.JSON(http.StatusOK, gin.H{"renamed": true, "oldTitle": oldTitle, "title": title})
 		return
 	}
 	c.Redirect(http.StatusSeeOther, "/assistants/"+id)

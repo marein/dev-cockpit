@@ -483,9 +483,14 @@ func (s *Service) dropSessionLocked(c Instance) {
 // user renames it from there, which is what makes a list of several of them
 // readable.
 func (s *Service) Rename(id, rawTitle string) error {
+	_, _, err := s.RenameWithTitles(id, rawTitle)
+	return err
+}
+
+func (s *Service) RenameWithTitles(id, rawTitle string) (string, string, error) {
 	title := strings.TrimSpace(rawTitle)
 	if title == "" {
-		return errors.New("An assistant needs a name.")
+		return "", "", errors.New("Enter an assistant name.")
 	}
 	title = truncateRunes(oneLine(title), MaxTitleRunes)
 
@@ -493,8 +498,9 @@ func (s *Service) Rename(id, rawTitle string) error {
 	c, ok := s.store.Load(id)
 	if !ok {
 		s.mu.Unlock()
-		return ErrNotFound
+		return "", "", ErrNotFound
 	}
+	oldTitle := c.Title
 	c.Title = title
 	c.Named = true
 	c.UpdatedAt = s.now().UTC()
@@ -503,7 +509,7 @@ func (s *Service) Rename(id, rawTitle string) error {
 
 	s.changed()
 	s.retitled(id)
-	return nil
+	return oldTitle, title, nil
 }
 
 // ModelChoice is what a save of the ring's three model selects names: the

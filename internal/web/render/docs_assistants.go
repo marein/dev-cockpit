@@ -110,7 +110,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "As many as you want",
 				Tag:      "Side by side",
 				TagClass: "bg-blue-lt",
-				Desc:     `The new-assistant button <i class="ti ti-message-plus align-text-bottom" aria-hidden="true"></i> starts another one, asking which coder answers when more than one is installed. Ask an assistant to start one, with a name and a first message, or to prompt one that already runs, itself included, in its chat or in the task of a trigger, and it does: the message goes in as if you had sent it, answered at once or waiting in the queue while that one is busy. It never does either on its own idea. Each keeps its own thread and its own steered coders and they all stay live. Its row says the name, how many coders it holds and when it last spoke; its menu renames, shares and deletes it, thread and files included.`,
+				Desc:     `Use New assistant <i class="ti ti-message-plus align-text-bottom" aria-hidden="true"></i> to start another assistant. If you have more than one coder installed, choose which one answers. In a chat or a trigger, you can ask an assistant to start another with a name and a first message. You can also ask it to rename itself or another assistant, or to send a message to either. Assistants take these actions only when you ask. The recipient treats the message as yours and queues it if busy. Each assistant has its own thread and can steer its own coders. The list shows each assistant's name, how many coders it steers and the time of its last message. Use the row menu to rename, share or delete it. Deleting it also removes its thread and files.`,
 			},
 			{
 				Title:    "Say the next thing right away",

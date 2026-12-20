@@ -524,6 +524,12 @@ sys.stdout.buffer.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBB
     spawned=$("$PWD/cockpit" assistant-new --name "$spawn" --message MAGIC 2>&1) || spawned="failed: $spawned"
     answer=$(printf '```\n%s\n```' "$spawned")
     ;;
+  *RENAME_TO:*)
+    target=$(printf '%s' "$prompt" | grep -o 'RENAME_TO:[A-Za-z0-9-]*:[A-Za-z0-9-]*' | head -1)
+    IFS=: read -r _ to word <<< "$target"
+    renamed=$("$PWD/cockpit" assistant-rename "$to" "$word" 2>&1) || renamed="Rename failed, $renamed"
+    answer=$(printf '```\n%s\n```' "$renamed")
+    ;;
   *PROMPT_TO:*)
     # assistant-send-prompt run the way the instructions spell it: PROMPT_TO:<id>:<word>
     # sends MAGIC <word> to that assistant, which answers AIRPORT. The answer is

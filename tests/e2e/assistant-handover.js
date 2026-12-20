@@ -182,6 +182,31 @@ async function chatChecks({ page, run, browser, engine }) {
     }
   });
 
+  await run("renaming another assistant updates its open thread and both lists", async () => {
+    const asker = (await post(page, "/assistants/new", { form: "new", coder: "claude" })).body.id;
+    const target = (await post(page, "/assistants/new", { form: "new", coder: "claude" })).body.id;
+    const other = await L.newDesktop(browser, engine);
+    try {
+      const watcher = await other.newPage();
+      await L.login(watcher);
+      await open(watcher, target);
+      await open(page, asker);
+      const name = `Release${stamp()}`;
+      const answer = await ask(page, `RENAME_TO:${target}:${name}`);
+      assert(answer.includes(`renamed assistant ${target} from "New assistant" to "${name}"`), answer);
+      await watcher.locator("[data-assistant-title]").filter({ hasText: name }).waitFor({ state: "visible", timeout: 15000 });
+      for (const tab of [page, watcher]) {
+        await tab.locator(`.dc-app > .dc-ctx [data-assistant-instance="${target}"]`).filter({ hasText: name }).waitFor({ state: "visible", timeout: 15000 });
+        assert((await row(tab, target))?.name === name, "the list still shows the old name");
+      }
+      return answer;
+    } finally {
+      await other.close().catch(() => {});
+      await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+      for (const id of [target, asker].filter(Boolean)) await post(page, `/assistants/${id}`, { form: "delete" });
+    }
+  });
+
   await run("an assistant asked in its chat prompts one that already runs, itself included, and it reads as the user's own message", async () => {
     const asker = (await post(page, "/assistants/new", { form: "new", coder: "claude" })).body.id;
     const target = (await post(page, "/assistants/new", { form: "new", coder: "claude" })).body.id;
@@ -256,7 +281,7 @@ async function chatChecks({ page, run, browser, engine }) {
     }
   });
 
-  await run("the instructions start or prompt an assistant only on the user's word", async () => {
+  await run("the instructions require a user request to start, rename or prompt an assistant", async () => {
     const made = await post(page, "/assistants/new", { form: "new", coder: "claude" });
     const id = made.body.id;
     assert(id, `no assistant to read the instructions: ${made.status}`);
@@ -268,8 +293,9 @@ async function chatChecks({ page, run, browser, engine }) {
         "answered at once or waiting in its queue while it answers something else",
         "assistant-new [--name <name>] [--message <text>]",
         "answers its first message as if the user had sent it",
-        "Run each only when the user asks for exactly that, never on your own idea",
-        "a trigger or a sequel whose task the user asked for counts as their word",
+        "assistant-rename <id> <name> renames you or another assistant and prints the old and new names",
+        "Run these commands only when the user explicitly asks",
+        "A request in a trigger or a sequel counts only if the user specified the task",
       ]) assert(lines.includes(want), `the instructions miss ${JSON.stringify(want)}: ${lines}`);
       assert(!lines.includes("There is no way to message another assistant"), `the instructions still forbid it: ${lines}`);
       return "the rule stands in CLAUDE.md";

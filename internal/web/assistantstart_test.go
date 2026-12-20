@@ -153,3 +153,33 @@ func TestAnAssistantStartsAnotherWithANameAndAFirstMessage(t *testing.T) {
 		t.Fatalf("the busy assistant holds %+v last", last)
 	}
 }
+
+func TestAnAssistantRenamesItselfOrAnotherWithThePageForm(t *testing.T) {
+	f := newComposeFixture(t)
+	f.router.POST("/assistants/:id", f.s.handleAssistantAction)
+	other, err := f.s.assistants.Create("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rename := func(id, title string) (int, map[string]any) {
+		rec := f.post(t, "/assistants/"+id, url.Values{"form": {"rename"}, "title": {title}}, true, f.owner)
+		return rec.Code, decodeJSON(t, rec)
+	}
+	for _, id := range []string{f.owner, other.ID} {
+		code, answer := rename(id, "  Release\n notes  ")
+		if code != http.StatusOK || answer["renamed"] != true || answer["oldTitle"] != assistant.DefaultTitle || answer["title"] != "Release notes" {
+			t.Fatalf("rename returned %d and %v", code, answer)
+		}
+		for _, blank := range []string{"", " \t\n "} {
+			if code, answer := rename(id, blank); code != http.StatusBadRequest || answer["error"] != "Enter an assistant name." {
+				t.Fatalf("rename to %q returned %d and %v", blank, code, answer)
+			}
+		}
+	}
+	if code, answer := rename("no-such-assistant", "Helper"); code != http.StatusBadRequest || answer["error"] != assistant.ErrNotFound.Error() {
+		t.Fatalf("rename of unknown assistant returned %d and %v", code, answer)
+	}
+	if got := f.s.assistants.Search("Release notes"); len(got) != 2 || got[0].Title != "Release notes" || got[1].Title != "Release notes" {
+		t.Fatalf("expected two assistants named Release notes, got %v", got)
+	}
+}

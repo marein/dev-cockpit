@@ -196,6 +196,8 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			"reads nothing of your thread", "Prints the new id and its name",
 			"only when the user asked for exactly that, never on your own idea",
 			"a trigger or a sequel whose task the user asked for counts as their word", "One call starts one assistant"}},
+		{"assistant-rename", nil, []string{"assistant-rename <id> <name>", "Rename yourself or another assistant",
+			"only when the user explicitly asks", "Find the id with `assistant-list`", "Quote names with spaces", "prints the old and new names"}},
 		// A prompt into a running assistant stands under the same rule, and
 		// the asking turn has to know it reads as the user's own there.
 		{"assistant-send-prompt", nil, []string{"another one or yourself", "the way the user types into its composer",

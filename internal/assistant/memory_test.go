@@ -271,9 +271,10 @@ func TestTheInstructionsExplainSeveralAssistants(t *testing.T) {
 		"answered at once or waiting in its queue while it answers something else, and prints which assistant got it",
 		"`./cockpit assistant-new [--name <name>] [--message <text>]` makes one the way the page's New does",
 		"answers its first message as if the user had sent it, and prints its id and name; tell the user both",
-		"Run each only when the user asks for exactly that, never on your own idea",
-		"a trigger or a sequel whose task the user asked for counts as their word, a task you thought of yourself does not",
-		"One call is one assistant.",
+		"`./cockpit assistant-rename <id> <name>` renames you or another assistant and prints the old and new names.",
+		"Quote names with spaces. Run these commands only when the user explicitly asks.",
+		"A request in a trigger or a sequel counts only if the user specified the task.",
+		"Never use these commands to delegate your own work. Each call affects one assistant.",
 		// A self delete ends the turn mid answer, so the goodbye has to be
 		// written before the command runs.
 		"Your own id deletes you, only on the user's explicit request",
