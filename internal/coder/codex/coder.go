@@ -27,7 +27,7 @@ type Coder struct {
 	controls     terminal.ControlMapper
 	// modelCache is what `codex debug models` printed, cached, and models the
 	// repository over it, see models.go.
-	modelCache *coder.ModelList[string]
+	modelCache *coder.ModelList[catalogEntry]
 	models     coder.ModelRepository
 	// runner is the conversation capability, set once the probe passed.
 	runner         *runner

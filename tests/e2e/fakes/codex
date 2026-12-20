@@ -6,8 +6,9 @@
 # names in session_index.jsonl, and answers `resume`, `delete --force`, the
 # `thread/start`, `thread/name/set`, `thread/resume` and `thread/compact/start`
 # calls of `app-server` over stdio (see compact_thread) and `debug models`
-# with a catalog of codex's shape: two listed models and a hidden one.
-# `exec resume --json` is one turn of an assistant, see turn().
+# with a catalog of codex's shape: two listed models and a hidden one, each
+# with its supported_reasoning_levels. `exec resume --json` is one turn of an
+# assistant, see turn().
 #
 # The pane says what the cockpit has to pin: ARGV (the arguments as JSON),
 # CWD, TRUST (whether the -c projects override trusts the working directory),
@@ -15,7 +16,8 @@
 # COLORS (TERM and COLORTERM, unset when absent), THEME (the syntax theme
 # of the -c tui.theme override, none without one) and BELL (on with the three
 # -c tui.notification overrides that make codex ring the plain bell on every
-# turn end and question, else off).
+# turn end and question, else off), and `effort: <level>` for the
+# -c model_reasoning_effort override of a start at a level.
 #
 # A line typed into it is a message, and a message is a turn in the rollout
 # the way codex records one: task_started, the user's words and the answer as
@@ -96,11 +98,26 @@ def delete(args):
     return 0
 
 
+def levels(*names):
+    return [{"effort": name, "description": "Reasoning at " + name} for name in names]
+
+
 CATALOG = [
-    {"slug": "gpt-fake-sol", "display_name": "GPT-Fake-Sol", "visibility": "list", "priority": 1},
-    {"slug": "gpt-fake-hidden", "display_name": "GPT-Fake-Hidden", "visibility": "hide", "priority": 2},
-    {"slug": "gpt-fake-luna", "display_name": "GPT-Fake-Luna", "visibility": "list", "priority": 3},
+    {"slug": "gpt-fake-sol", "display_name": "GPT-Fake-Sol", "visibility": "list", "priority": 1,
+     "default_reasoning_level": "low", "supported_reasoning_levels": levels("low", "medium", "high", "xhigh", "max", "ultra")},
+    {"slug": "gpt-fake-hidden", "display_name": "GPT-Fake-Hidden", "visibility": "hide", "priority": 2,
+     "default_reasoning_level": "medium", "supported_reasoning_levels": levels("low", "medium")},
+    {"slug": "gpt-fake-luna", "display_name": "GPT-Fake-Luna", "visibility": "list", "priority": 3,
+     "default_reasoning_level": "medium", "supported_reasoning_levels": levels("minimal", "low", "medium", "high", "xhigh", "max")},
 ]
+
+
+def override(value, key):
+    """The value of one -c override of key, read as TOML the way codex reads
+    it, None for another key."""
+    if not value.startswith(key + "="):
+        return None
+    return tomllib.loads("v = " + value.split("=", 1)[1])["v"]
 
 
 def debug_models():
@@ -368,7 +385,7 @@ def interactive(args):
     resume = bool(args) and args[0] == "resume"
     if resume:
         args = args[1:]
-    mode, trust, theme, positional = "ask", "", "none", []
+    mode, trust, theme, effort, positional = "ask", "", "none", "", []
     bells = set()
     i = 0
     while i < len(args):
@@ -383,6 +400,8 @@ def interactive(args):
                 theme = args[i + 1][len("tui.theme="):]
             elif args[i + 1].startswith("tui.notification"):
                 bells.add(args[i + 1])
+            elif override(args[i + 1], "model_reasoning_effort") is not None:
+                effort = override(args[i + 1], "model_reasoning_effort")
             i += 2
             continue
         if arg == "--dangerously-bypass-approvals-and-sandbox":
@@ -401,6 +420,8 @@ def interactive(args):
     say("THEME " + theme)
     bell = bells == {"tui.notifications=true", 'tui.notification_method="bel"', 'tui.notification_condition="always"'}
     say("BELL " + ("on" if bell else "off"))
+    if effort:
+        say("effort: " + effort)
     if not trusted:
         say("Trust this folder?")
         sys.stdin.readline()
@@ -529,7 +550,8 @@ def turn(args):
     what the context holds, 68 of 100 thousand tokens, 96 with CONTEXT_HIGH
     and 95 for a check. Prompts steer it like the other fakes: MAGIC, TURNS
     (which turn of the session this is), TOOL, SLOW, FAIL (once per session),
-    MODEL, RESTART_CHAT, ECHO_ANSWER (the answer is the rest of the prompt),
+    MODEL, EFFORT (the level of the -c model_reasoning_effort override, or
+    default), RESTART_CHAT, ECHO_ANSWER (the answer is the rest of the prompt),
     FILELINK (writes assistant-files/proof.txt into the workspace and links it),
     IMAGE (writes assistant-files/pic.png, 40 by 30 pixels, and shows it),
     COCKPIT:<words> (runs `./cockpit <words>` and answers what it printed),
@@ -538,7 +560,9 @@ def turn(args):
     tool, with RESTART_WAIT the cockpit restarts while it waits), COMPACTIONS
     (how many compactions reached codex with the model of each, whether the
     rollout holds a summary and how many app servers of this fake still run)
-    and the WAKE_ and EVENT_ words of a check and a reaction."""
+    and the WAKE_ and EVENT_ words of a check and a reaction. A turn at
+    minimal on gpt-fake-luna fails with the API's 400 the way codex passes it
+    on, a level its catalog lists and its API does not take."""
     if "--help" in args:
         print(EXEC_HELP)
         return 0
@@ -546,7 +570,7 @@ def turn(args):
     os.makedirs(notes, exist_ok=True)
     with open(os.path.join(notes, "%d.json" % time.time_ns()), "w") as f:
         json.dump(["exec", "resume"] + args, f)
-    model, hooks, trust_bypassed, positional = "", [], False, []
+    model, effort, hooks, trust_bypassed, positional = "", "", [], False, []
     i = 0
     while i < len(args):
         arg = args[i]
@@ -555,7 +579,9 @@ def turn(args):
             break
         if arg == "-c" and i + 1 < len(args):
             if args[i + 1].startswith("hooks.PreToolUse="):
-                hooks = tomllib.loads("v = " + args[i + 1].split("=", 1)[1])["v"]
+                hooks = override(args[i + 1], "hooks.PreToolUse")
+            elif override(args[i + 1], "model_reasoning_effort") is not None:
+                effort = override(args[i + 1], "model_reasoning_effort")
             i += 2
             continue
         if arg.startswith("--model="):
@@ -579,6 +605,13 @@ def turn(args):
     emit({"type": "turn.started"})
     if model == "no-such-model":
         words = "The 'no-such-model' model is not supported when using Codex with a ChatGPT account."
+        emit({"type": "error", "message": words})
+        emit({"type": "turn.failed", "error": {"message": words}})
+        return 1
+    if model == "gpt-fake-luna" and effort == "minimal":
+        words = json.dumps({"type": "error", "error": {"type": "invalid_request_error", "code": None,
+                            "message": "[ReasoningEffortParam] [reasoning.effort] [invalid_enum_value] Invalid value: 'minimal'. Supported values are: 'low', 'medium', 'high', 'xhigh', and 'max'.",
+                            "param": None}, "status": 400}, indent=2)
         emit({"type": "error", "message": words})
         emit({"type": "turn.failed", "error": {"message": words}})
         return 1
@@ -673,6 +706,8 @@ def turn(args):
     elif "OWNER" in prompt:
         listed = subprocess.run([os.path.join(session.cwd, "cockpit"), "assistant-list"], capture_output=True, text=True)
         answer_text = "```\n%s\n```" % (listed.stdout + listed.stderr).strip()
+    elif "EFFORT" in prompt:
+        answer_text = "effort: " + (effort or "default")
     elif "MODEL" in prompt:
         answer_text = "model: " + (model or "default")
     elif "COMPACTIONS" in prompt:

@@ -195,12 +195,17 @@ func (s *Service) beginLocked(c *Instance, co CoderInfo, kind RunKind, prompt st
 	}
 	runID := statefile.NewID()
 	model := ModelFor(RunChat, c.Summary, "", co.ModelDefaults())
+	effort := EffortOrigin(RunChat, c.Summary, ModelPick{}, co.ModelDefaults())
+	if kind == RunCompact && !compactsAtEffort(co.Runner) {
+		effort = EffortReading{}
+	}
 	msg := Message{
 		ID:        statefile.NewID(),
 		Role:      RoleAssistant,
 		CreatedAt: s.now().UTC(),
 		RunID:     runID,
 		Model:     model,
+		Effort:    effort.Effort,
 		State:     StateStreaming,
 	}
 	if kind == RunCompact {
@@ -219,21 +224,24 @@ func (s *Service) beginLocked(c *Instance, co CoderInfo, kind RunKind, prompt st
 		Workdir:   workdir,
 		Prompt:    prompt,
 		Model:     model,
+		Effort:    effort.Effort,
 	}
 	rec := RunRecord{
-		ID:        runID,
-		Kind:      kind,
-		Instance:  c.ID,
-		MessageID: msg.ID,
-		CoderID:   co.ID,
-		SessionID: c.NativeSessionID,
-		Model:     req.Model,
-		StartedAt: s.now().UTC(),
+		ID:         runID,
+		Kind:       kind,
+		Instance:   c.ID,
+		MessageID:  msg.ID,
+		CoderID:    co.ID,
+		SessionID:  c.NativeSessionID,
+		Model:      req.Model,
+		Effort:     req.Effort,
+		EffortFrom: effort.From,
+		StartedAt:  s.now().UTC(),
 	}
 	for _, id := range announce {
 		s.hub.publish(c.ID, StreamEvent{Kind: FrameMessage, MessageID: id})
 	}
-	s.hub.publish(c.ID, StreamEvent{Kind: FrameStart, RunID: runID, MessageID: msg.ID, Model: model, State: string(StateStreaming), Since: rec.StartedAt.UnixMilli(), Compact: kind == RunCompact})
+	s.hub.publish(c.ID, StreamEvent{Kind: FrameStart, RunID: runID, MessageID: msg.ID, Model: model, Effort: effort.Effort, State: string(StateStreaming), Since: rec.StartedAt.UnixMilli(), Compact: kind == RunCompact})
 
 	a := &activeRun{rec: rec, done: make(chan struct{})}
 	s.running[runID] = a

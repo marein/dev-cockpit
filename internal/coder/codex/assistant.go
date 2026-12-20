@@ -10,6 +10,7 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/clirun"
+	"github.com/marein/dev-cockpit/internal/coder"
 )
 
 // assistantFlags are what a turn cannot work without, checked once against
@@ -30,6 +31,9 @@ var assistantFlags = []string{"--json", "--skip-git-repo-check", "--dangerously-
 type runner struct {
 	sessions *sessionRepository
 	create   func(workdir, name, cockpitID string) (string, error)
+	// efforts checks a turn's level against its model's, out of the same
+	// catalog the selects read (Coder.efforts).
+	efforts coder.ModelEfforts
 }
 
 // AssistantRunner returns the conversation capability, or nil when the
@@ -47,7 +51,7 @@ func (p *Coder) probeAssistant() bool {
 		log.Printf("codex conversations disabled, the installed CLI has no %s", strings.Join(missing, ", "))
 		return false
 	}
-	p.runner = &runner{sessions: p.sessions, create: startThread}
+	p.runner = &runner{sessions: p.sessions, create: startThread, efforts: p.efforts()}
 	return true
 }
 
@@ -96,8 +100,13 @@ func (r *runner) DeleteSession(sessionID string) error {
 // The workspace is no repository, which codex refuses without its flag. The
 // session id and the prompt go last, behind the end of options, so a prompt
 // that starts with a dash stays text; the model rides in the equals form for
-// the same reason.
+// the same reason. A level rides as its config override, and only for a
+// model the catalog lists it for, so one the model does not take and one
+// without a model are refused here, before a session exists.
 func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
+	if err := r.efforts.CheckTurn(req.Model, req.Effort); err != nil {
+		return assistant.Command{}, err
+	}
 	native := ""
 	if req.Resume {
 		native = r.sessions.nativeID(req.SessionID)
@@ -123,6 +132,9 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	}
 	if req.Model != "" {
 		args = append(args, "--model="+req.Model)
+	}
+	if req.Effort != "" {
+		args = append(args, "-c", effortOverride(req.Effort))
 	}
 	args = append(args, "--", native, req.Prompt)
 	return assistant.Command{Name: "codex", Args: args}, nil
@@ -283,13 +295,24 @@ func (p *parser) emitText(text string) {
 // Codex with a ChatGPT account." (0.172.0).
 var unsupportedModel = regexp.MustCompile(`^The '([^']*)' model is not supported`)
 
+// unsupportedEffort is the API's 400 for a level it does not know, which
+// codex passes on as the failed turn's message without a check of its own,
+// `[reasoning.effort] [invalid_enum_value] Invalid value: 'bogus'.` in the
+// JSON body it quotes (0.172.0). A level the catalog lists reaches it only
+// where the catalog is wrong about it.
+var unsupportedEffort = regexp.MustCompile(`\[reasoning\.effort\][^']*Invalid value: '([^']*)'`)
+
 // failure names what a failed turn's own record says. A codex nobody logged
 // in fails with the API's 401 in that record (verified on 0.172.0 with an
-// empty home), a model it does not have with the sentence above; everything
-// else, a usage limit among it, is quoted behind the cockpit's sentence.
+// empty home), a model it does not have with the sentence above, a level the
+// API does not take with its 400; everything else, a usage limit among it,
+// is quoted behind the cockpit's sentence.
 func failure(message string) error {
 	if match := unsupportedModel.FindStringSubmatch(strings.TrimSpace(message)); match != nil {
 		return assistant.UnknownModel(match[1])
+	}
+	if match := unsupportedEffort.FindStringSubmatch(message); match != nil {
+		return assistant.UnknownEffort(match[1], "")
 	}
 	if assistant.LooksLikeLogin(message) {
 		return assistant.ErrNotLoggedIn

@@ -235,12 +235,14 @@ type preparingRunner struct {
 	workspace *Workspace
 }
 
-// preparingCompactor keeps the Compactor of a runner that has one visible
-// through the wrapper.
+// preparingCompactor keeps the Compactor of a runner that has one, and how it
+// compacts, visible through the wrapper.
 type preparingCompactor struct {
 	preparingRunner
 	compactor Compactor
 }
+
+func (r preparingCompactor) CompactsAtEffort() bool { return compactsAtEffort(r.Runner) }
 
 func (r preparingCompactor) CompactCommand(req TurnRequest) (Command, error) {
 	if err := r.prepare(req); err != nil {

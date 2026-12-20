@@ -56,6 +56,45 @@ func (m *ModelList[T]) Entries(now time.Time) []T {
 	return append([]T(nil), m.cached...)
 }
 
+// Fetch is one refresh waited on, under the same deadline, for a caller that
+// has to know what the CLI answers now and not what stands. What it brought
+// replaces the cache, a failure leaves the cache as it was.
+func (m *ModelList[T]) Fetch() ([]T, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
+	defer cancel()
+	entries, err := m.fetch(ctx)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cached, m.at = entries, time.Now()
+	return append([]T(nil), entries...), nil
+}
+
+// Find answers the cached entry match takes and, where the cache holds none,
+// the one of a list fetched and waited on: a start or a turn that depends on
+// one model's entry has to know what the CLI answers, where a page only shows
+// what stands, and the cache can be behind the CLI. ok is whether the list
+// holds such an entry, an error that the list could not be read.
+func (m *ModelList[T]) Find(match func(T) bool) (entry T, ok bool, err error) {
+	for _, e := range m.Entries(time.Now()) {
+		if match(e) {
+			return e, true, nil
+		}
+	}
+	entries, err := m.Fetch()
+	if err != nil {
+		return entry, false, err
+	}
+	for _, e := range entries {
+		if match(e) {
+			return e, true, nil
+		}
+	}
+	return entry, false, nil
+}
+
 func (m *ModelList[T]) refresh() {
 	ctx, cancel := context.WithTimeout(context.Background(), m.timeout)
 	defer cancel()

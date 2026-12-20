@@ -563,7 +563,7 @@ func TestTheJobsOfTheReleaseBeforeOweNoReport(t *testing.T) {
 	}
 	f.oldRelease(t, []map[string]any{}, jobs)
 	reported, _ := f.reactor.jobs.Find("term-before-0")
-	f.svc.recordWake(reported, "reported-before", VerdictDone, "the whole report of before-0", "")
+	f.svc.recordWake(reported, "reported-before", VerdictDone, "the whole report of before-0", ModelPick{})
 	*f.rang = 0
 
 	next := newReportFixture(t, f.dir, f.owner, f.clock.now(), 0)

@@ -47,7 +47,7 @@ func (f *eventFixture) endJob(t *testing.T, name string, state JobState) Job {
 func (f *eventFixture) report(t *testing.T, job Job) {
 	t.Helper()
 	verdict, _ := jobEndVerdict(job.State)
-	f.svc.recordWake(job, statefile.NewID(), verdict, "the whole report of "+job.Name, "")
+	f.svc.recordWake(job, statefile.NewID(), verdict, "the whole report of "+job.Name, ModelPick{})
 	for {
 		select {
 		case <-f.news:

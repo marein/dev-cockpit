@@ -24,6 +24,7 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 		Timezone: trigger.Timezone,
 		Task:     trigger.Task,
 		Model:    trigger.Model,
+		Effort:   trigger.Effort,
 		Once:     trigger.Once,
 		State:    string(trigger.State),
 		Open:     trigger.Open(),

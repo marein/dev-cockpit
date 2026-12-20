@@ -77,6 +77,49 @@ func TestACompactionCarriesNoPromptAndTheNotesWaitForTheNextTurn(t *testing.T) {
 	}
 }
 
+// A compaction runs at the chat's level and its line names it, one of a
+// coder that compacts without a level runs at none and names none.
+func TestACompactionNamesOnlyTheEffortItRanAt(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		levelless bool
+		want      string
+	}{
+		{"at the chat's level", false, "high"},
+		{"without a level", true, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			runner := compactingRunner(compactReport(CompactApplied, ""))
+			runner.levellessCompaction = tc.levelless
+			if prepared := (preparingCoders{coders: fakeCoders{runner: runner}}).Available(); compactsAtEffort(prepared[0].Runner) == tc.levelless {
+				t.Fatal("the workspace's wrapper hides how the runner compacts")
+			}
+			svc, _, _ := newTestService(t, runner)
+			c := withAnswer(t, svc)
+			if _, err := svc.SetModels(c.ID, ModelChoice{ChatEffort: "high", ChatEffortSet: true}); err != nil {
+				t.Fatal(err)
+			}
+			frames := collectFrames(svc, c.ID)
+			line := compacted(t, svc, c.ID)
+			if len(runner.compactions) != 1 || runner.compactions[0].Effort != tc.want || line.Effort != tc.want {
+				t.Fatalf("want the compaction and its line at %q, got %+v and %q", tc.want, runner.compactions, line.Effort)
+			}
+			starts := 0
+			for _, f := range frames.stop() {
+				if f.Kind == FrameStart {
+					starts++
+					if f.Effort != tc.want {
+						t.Fatalf("want the start frame at %q, got %q", tc.want, f.Effort)
+					}
+				}
+			}
+			if starts != 1 {
+				t.Fatalf("want one start frame, got %d", starts)
+			}
+		})
+	}
+}
+
 // A message sent while the compaction runs waits like one sent during an
 // answer, and goes out on its own once the compaction is through.
 func TestAMessageSentWhileCompactingWaitsAndGoesAlone(t *testing.T) {

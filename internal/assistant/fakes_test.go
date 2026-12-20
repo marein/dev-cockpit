@@ -50,7 +50,10 @@ type fakeRunner struct {
 	// compactErr what CompactCommand answers instead of a process.
 	compactions []TurnRequest
 	compactErr  error
-	commandErr  error
+	// levellessCompaction compacts without the chat's level, the way
+	// opencode's does.
+	levellessCompaction bool
+	commandErr          error
 	// commandGate makes Command wait, the way opencode's first turn does
 	// while it boots a server to create its provider session: a test holds
 	// the gate to look at the service mid launch.
@@ -210,6 +213,8 @@ func (r *fakeRunner) CompactCommand(req TurnRequest) (Command, error) {
 
 const fakeCompactPrompt = "/compact"
 
+func (r *fakeRunner) CompactsAtEffort() bool { return !r.levellessCompaction }
+
 // envSeen reads what the process of turn seq found in its environment: the
 // value under DC_FAKE_TURN, and whether PATH was inherited.
 func (r *fakeRunner) envSeen(t *testing.T, seq int) (value string, inherited bool) {
@@ -324,7 +329,7 @@ func (c fakeCoders) Available() []CoderInfo {
 	if c.runner == nil {
 		return nil
 	}
-	return []CoderInfo{{ID: "claude", Label: "Claude", Runner: c.runner, Defaults: func() ModelDefaults { return c.defaults }}}
+	return []CoderInfo{{ID: "claude", Label: "Claude", Runner: c.runner, Defaults: func() ModelDefaults { return c.defaults }, CheckEffort: fakeCheckEffort}}
 }
 
 // mustWorkdir is the workspace of one instance, the directory a turn of its

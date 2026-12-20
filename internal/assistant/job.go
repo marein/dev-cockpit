@@ -145,6 +145,7 @@ type JobReport struct {
 	Verdict   Verdict `json:"verdict"`
 	Text      string  `json:"text"`
 	Model     string  `json:"model,omitempty"`
+	Effort    string  `json:"effort,omitempty"`
 }
 
 // closedAt is when a closed job ended. An entry the release before ClosedAt
@@ -1169,7 +1170,7 @@ func (w *Watcher) wake(job Job) {
 		return
 	}
 	seen.MessageID = run.rec.MessageID
-	seen.Model = run.rec.Model
+	seen.Model, seen.Effort = run.rec.Model, run.rec.Effort
 	outcome, err := w.service.awaitWake(run)
 	w.conclude(job, seen, outcome, err)
 }
@@ -1202,7 +1203,7 @@ func (w *Watcher) adopt(check AdoptedCheck) {
 	w.mu.Unlock()
 
 	seen := check.Context
-	seen.Model = check.run.rec.Model
+	seen.Model, seen.Effort = check.run.rec.Model, check.run.rec.Effort
 	outcome, err := w.service.awaitWake(check.run)
 	w.conclude(job, seen, outcome, err)
 

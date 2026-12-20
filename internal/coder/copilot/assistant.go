@@ -86,7 +86,8 @@ func (r *runner) TrustWorkdir(dir string) error {
 // Copilot CLI 1.0.78, `copilot -p --output-format json` takes the flag itself as
 // the prompt). An end of options separator would therefore become the prompt, so
 // this argv deliberately carries none. A model the turn names rides behind
-// --model, and nothing else about the command moves for it.
+// --model and an effort behind --reasoning-effort, and nothing else about the
+// command moves for them.
 func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	args := []string{"-p", req.Prompt}
 	if req.Resume {
@@ -112,6 +113,9 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	)
 	if req.Model != "" {
 		args = append(args, "--model", req.Model)
+	}
+	if req.Effort != "" {
+		args = append(args, "--reasoning-effort", req.Effort)
 	}
 	return assistant.Command{Name: "copilot", Args: args}, nil
 }
@@ -290,10 +294,14 @@ func (p *copilotParser) Finish() error {
 // on standard error, so the general path is the only one there is here. A
 // model copilot does not have goes the same way, one line on standard error
 // and only ephemeral records on standard output, and that line names the
-// refusal.
+// refusal; so does an effort the model does not take. The effort is read
+// first: one of its lines opens the way the model's line does.
 func (p *copilotParser) Diagnose(err error, stderr string) error {
 	if assistant.LooksLikeLogin(stderr) {
 		return assistant.ErrNotLoggedIn
+	}
+	if effort, model, ok := effortRefusal(stderr); ok {
+		return assistant.UnknownEffort(effort, model)
 	}
 	if name, ok := modelRefusal(stderr); ok {
 		return assistant.UnknownModel(name)
@@ -301,14 +309,67 @@ func (p *copilotParser) Diagnose(err error, stderr string) error {
 	return nil
 }
 
+// effortRefusal reads the lines copilot prints for an effort it refuses,
+// measured on GitHub Copilot CLI 1.0.128: `Error: Reasoning effort "xhigh"
+// is not supported for model "mai-code-1.1-flash".`, `Error: Model "auto"
+// does not support reasoning effort configuration (requested: "high").` and
+// the argument parser's `error: invalid value 'x' for '--reasoning-effort
+// <level>'`. Its runtime also carries single quoted sentences, `Model 'm'
+// does not support reasoning effort 'x'.` among them, so either quote is
+// read. It answers the level and the model out of their quotes, either empty
+// where the line names none, the run's own pick stands in for it; false where
+// standard error carries no such line, which leaves the turn to fail with
+// copilot's last line quoted.
+func effortRefusal(stderr string) (effort, model string, ok bool) {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		switch {
+		case strings.HasPrefix(line, "Error: Reasoning effort "):
+			quoted := quotedValues(line)
+			return at(quoted, 0), at(quoted, 1), true
+		case strings.HasPrefix(line, "Error: Model ") && strings.Contains(line, "reasoning effort"):
+			quoted := quotedValues(line)
+			return at(quoted, 1), at(quoted, 0), true
+		case strings.HasPrefix(line, "error: invalid value ") && strings.Contains(line, "--reasoning-effort"):
+			return at(quotedValues(line), 0), "", true
+		}
+	}
+	return "", "", false
+}
+
+// quotedValues are the stretches of text between pairs of double quotes, or
+// of single quotes in a line without a pair of double ones.
+func quotedValues(text string) []string {
+	quote := "\""
+	if strings.Count(text, quote) < 2 {
+		quote = "'"
+	}
+	parts := strings.Split(text, quote)
+	var out []string
+	for i := 1; i < len(parts); i += 2 {
+		out = append(out, parts[i])
+	}
+	return out
+}
+
+func at(values []string, i int) string {
+	if i < len(values) {
+		return values[i]
+	}
+	return ""
+}
+
 // modelRefusal reads the line copilot prints for a model it does not have,
 // `Error: Model "no-such-model" from --model flag is not available.` (GitHub
-// Copilot CLI 1.0.88), and answers the name between its quotes; false where
-// standard error carries no such line.
+// Copilot CLI 1.0.88, 1.0.128 drops `from --model flag`), and answers the
+// name between its quotes; false where
+// standard error carries no such line. A line about an effort is never read
+// as one: worded in a way effortRefusal does not know, it would name a model
+// copilot has.
 func modelRefusal(stderr string) (string, bool) {
 	for _, line := range strings.Split(stderr, "\n") {
 		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "Error: Model ")
-		if !ok {
+		if !ok || strings.Contains(strings.ToLower(rest), "effort") {
 			continue
 		}
 		name := rest

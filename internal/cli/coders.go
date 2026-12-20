@@ -117,8 +117,8 @@ func selectProviders(registry *coder.Registry) ([]coder.Coder, error) {
 // assistantCoders adapts the installed coders to what the assistant needs,
 // keeping internal/assistant free of any dependency on internal/coder.
 // assistantCoders hands the assistant the coders that can answer a turn, each
-// with the reading of its stored model defaults, the purpose fallback behind
-// an assistant's own pick, read fresh on every turn out of the settings store.
+// with its effort levels and the reading of its stored model defaults, the
+// purpose fallback behind a pick, read fresh on every turn from the settings.
 type assistantCoders struct {
 	coders []coder.Coder
 	store  *settings.Store
@@ -133,8 +133,8 @@ func (c assistantCoders) Available() []assistant.CoderInfo {
 		}
 		id := co.ID()
 		out = append(out, assistant.CoderInfo{ID: id, Label: render.CoderLabel(id), Runner: runner, Defaults: func() assistant.ModelDefaults {
-			return assistant.ModelDefaultsFor(c.store, id)
-		}})
+			return coder.ModelDefaultsFor(co, c.store)
+		}, CheckEffort: func(model, level string) error { return coder.CheckEffortFor(co, model, level) }})
 	}
 	return out
 }

@@ -69,6 +69,11 @@ func (r *runner) CompactCommand(req assistant.TurnRequest) (assistant.Command, e
 	return assistant.Command{Name: self, Args: args}, nil
 }
 
+// CompactsAtEffort implements assistant.EffortCompacting: the summarize call
+// takes no variant, only the provider and the model (1.19.0), so opencode
+// compacts at none whatever the chat runs at.
+func (r *runner) CompactsAtEffort() bool { return false }
+
 // CompactSession is the body of CompactHelper: it compacts one session through
 // a throwaway server in the directory it runs in, the session's own, and
 // writes how it went as one record on out. It answers the exit code, zero

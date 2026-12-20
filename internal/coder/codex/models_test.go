@@ -23,15 +23,20 @@ const catalogFixture = `{"models":[
 {"slug":"gpt-next","visibility":"none"}
 ]}`
 
-// The catalog's listed models are offered in codex's order, once each; a
-// hidden one is not, and neither is a slug no session could carry.
+// The catalog is read in codex's order, once each and without a slug no
+// session could carry, and only its listed models are offered; a hidden one
+// is not.
 func TestTheCatalogOffersWhatCodexsPickerLists(t *testing.T) {
-	names, err := parseCatalog([]byte(catalogFixture))
+	entries, err := parseCatalog([]byte(catalogFixture))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(names, ","); got != "gpt-6.2-sol,gpt-6-luna" {
-		t.Fatalf("names = %s", got)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name+":"+map[bool]string{true: "list", false: "hide"}[e.Listed])
+	}
+	if got := strings.Join(names, ","); got != "gpt-6.2-sol:list,gpt-reserve:hide,gpt-6-luna:list,codex-auto-review:hide,gpt-next:hide" {
+		t.Fatalf("entries = %s", got)
 	}
 	if _, err := parseCatalog([]byte("not json")); err == nil {
 		t.Fatal("want an answer that is no catalog refused")
@@ -41,7 +46,7 @@ func TestTheCatalogOffersWhatCodexsPickerLists(t *testing.T) {
 // The repository lists the catalog as the CLI's own names, after its first
 // fetch, and names that somebody added after them.
 func TestTheModelsAreTheCatalogsAndTheAddedOnes(t *testing.T) {
-	c := &Coder{modelCache: coder.NewModelList(modelListTTL, func(context.Context) ([]string, error) {
+	c := &Coder{modelCache: coder.NewModelList(modelListTTL, func(context.Context) ([]catalogEntry, error) {
 		return parseCatalog([]byte(catalogFixture))
 	})}
 	c.models = coder.NewModelRepository(nil, "codex", codexModelsNote, c.cliModels)

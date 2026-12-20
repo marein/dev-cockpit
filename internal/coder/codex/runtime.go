@@ -76,18 +76,25 @@ func (runtime) Env() map[string]string { return nil }
 
 // StartCommand builds the interactive session. The task is the positional
 // prompt behind the end of options, so one that starts with a dash stays
-// text. The model rides in the equals form for the same reason.
+// text. The model rides in the equals form for the same reason, and an
+// effort as its config override, see effortOverride.
 func (runtime) StartCommand(start coder.SessionStart) string {
 	command := fmt.Sprintf("cd %s && exec %s%s",
 		clirun.ShellQuote(start.Workdir), sixteenColors, flags(start.Workdir, start.AutomaticApproval))
 	if model := strings.TrimSpace(start.Model); model != "" {
 		command += " --model=" + clirun.ShellQuote(model)
 	}
+	if level := strings.TrimSpace(start.Effort); level != "" {
+		command += " -c " + clirun.ShellQuote(effortOverride(level))
+	}
 	if task := strings.TrimSpace(start.Task); task != "" {
 		command += " -- " + clirun.ShellQuote(task)
 	}
 	return command
 }
+
+// StartsAtEffort implements coder.EffortStarting.
+func (runtime) StartsAtEffort() bool { return true }
 
 func (r runtime) ResumeCommand(sessionID, workdir string, automaticApproval bool) string {
 	if r.sessions != nil {
@@ -128,6 +135,15 @@ func flags(workdir string, automaticApproval bool) string {
 		flags.WriteString(" --dangerously-bypass-approvals-and-sandbox")
 	}
 	return flags.String()
+}
+
+// effortOverride is how a level reaches codex, which has no effort flag: as
+// the config value for this one process, in a terminal and in a turn alike,
+// so config.toml stays as the user wrote it (verified on 0.172.0). The level
+// was checked against its model's levels before, it stands as a TOML string
+// all the same.
+func effortOverride(level string) string {
+	return "model_reasoning_effort=" + tomlString(level)
 }
 
 func trustOverride(workdir string) string {

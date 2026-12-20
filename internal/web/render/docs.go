@@ -709,7 +709,13 @@ func DocsTopics() []DocsTopic {
 					Title:    "Default models",
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
-					Desc:     `Settings &rarr; Coder &rarr; Models holds a coder's start default, what a new coder and an assistant's chat run on when nothing is picked. Settings &rarr; Assistants &rarr; Models holds the Chat, Checks and Triggers picks a new assistant is made with, empty meaning the coder's default and Same as chat.`,
+					Desc:     `Settings &rarr; Coder &rarr; Models holds a coder's start default, what a new coder and an assistant's chat run on when nothing is picked. Settings &rarr; Assistants &rarr; Models holds the Chat, Checks and Triggers picks a new assistant is made with, empty meaning the coder's default and Same as chat. A coder that takes a level has an effort beside each model, see Effort.`,
+				},
+				{
+					Title:    "Effort",
+					Tag:      "Coder",
+					TagClass: "bg-secondary-lt",
+					Desc:     `Claude, Codex, Copilot and OpenCode take an effort level on assistant turns, checks and triggers. The ring, the trigger form and Settings &rarr; Assistants &rarr; Models show an effort under each model. A new coder starts at a level on Claude and Codex only, set in the New coder dialog or as the start effort under Settings &rarr; Coder &rarr; Models. Other terminals start at the CLI's level. Antigravity takes no level, its model names carry it. An empty effort follows the same way as an empty model, beside a model of its own it is the CLI's level. A resume passes no level. A level the model does not take is refused when it is picked, where the cockpit knows the model's levels. Claude takes low to max. It caps a level at what the model supports and sends none for a model without effort. Copilot takes none to max, auto takes none only. A level a Copilot model does not take fails the answer with copilot's message. OpenCode and Codex take a level only with a model, one of those <code>opencode models</code> and <code>codex debug models</code> list for it. Codex gets the level as a config override for that run only. Compaction on OpenCode and Codex runs without a level.`,
 				},
 				{
 					Title:    "Claude through Ollama",

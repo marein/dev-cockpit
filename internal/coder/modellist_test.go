@@ -163,3 +163,29 @@ func TestRunListCommandRefusesAnOutputPastTheCap(t *testing.T) {
 		t.Fatalf("want what the command printed, got %q and %v", out, err)
 	}
 }
+
+// A fetch waited on answers what the command answers now and puts it in the
+// cache, and one that failed keeps what stood.
+func TestAFetchReplacesTheCacheAndAFailedOneKeepsIt(t *testing.T) {
+	answer, fail := "older", false
+	list := NewModelList(time.Hour, func(context.Context) ([]string, error) {
+		if fail {
+			return nil, errors.New("offline")
+		}
+		return []string{answer}, nil
+	})
+	if got, err := list.Fetch(); err != nil || strings.Join(got, ",") != "older" {
+		t.Fatalf("want the first answer, got %v and %v", got, err)
+	}
+	answer = "newer"
+	if got, err := list.Fetch(); err != nil || strings.Join(got, ",") != "newer" {
+		t.Fatalf("want the fresh answer, got %v and %v", got, err)
+	}
+	fail = true
+	if _, err := list.Fetch(); err == nil {
+		t.Fatal("want a failed fetch to say so")
+	}
+	if got := list.Entries(time.Now()); strings.Join(got, ",") != "newer" {
+		t.Fatalf("want the cache kept inside the TTL, got %v", got)
+	}
+}

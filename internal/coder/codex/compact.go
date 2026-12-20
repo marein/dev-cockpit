@@ -72,6 +72,11 @@ func (r *runner) CompactCommand(req assistant.TurnRequest) (assistant.Command, e
 	return assistant.Command{Name: self, Args: args}, nil
 }
 
+// CompactsAtEffort implements assistant.EffortCompacting: the compaction
+// resumes the thread on the chat's model alone, so it runs at the level
+// codex's own configuration gives it, and its line names none.
+func (r *runner) CompactsAtEffort() bool { return false }
+
 // CompactSession is the body of CompactHelper. It answers the exit code, zero
 // whenever the record went out.
 func CompactSession(sessionID, model string, out io.Writer) int {

@@ -327,9 +327,8 @@ func runServe(opts serveOptions) error {
 		}
 		// A session that picks no model starts on the coder's stored start
 		// default, read on every start so the settings page applies at once.
-		coderID := c.ID()
 		manager.SetModelDefaults(func() assistant.ModelDefaults {
-			return assistant.ModelDefaultsFor(settingsStore, coderID)
+			return coder.ModelDefaultsFor(c, settingsStore)
 		})
 		coders = append(coders, manager)
 		// The model list of a coder that fetches it in the background starts

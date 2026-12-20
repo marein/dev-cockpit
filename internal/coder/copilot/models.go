@@ -2,6 +2,7 @@ package copilot
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -9,6 +10,34 @@ import (
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/coder"
 )
+
+// copilotEfforts are the levels `copilot --reasoning-effort` takes, from its
+// own help (GitHub Copilot CLI 1.0.98, the same on 1.0.126). Which model takes
+// which level only copilot knows: a turn refuses a level the model does not
+// take, see effortRefusal, while the terminal runs such a model at its own
+// level without a word (1.0.104), so the terminal takes no level.
+var copilotEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
+
+// autoModel is copilot's own pick of the model, and autoEffort the one level
+// it takes: a turn on it refuses every other level (1.0.104, `Model "auto"
+// does not support reasoning effort configuration`).
+const (
+	autoModel  = "auto"
+	autoEffort = "none"
+)
+
+// Efforts implements coder.EffortKeeper.
+func (p *Coder) Efforts() []string { return slices.Clone(copilotEfforts) }
+
+// CheckEffort implements coder.EffortKeeper over the whole list, and for
+// auto over autoEffort, the one model whose levels are known here.
+func (p *Coder) CheckEffort(model, level string) error {
+	level, err := assistant.CleanEffortIn(level, copilotEfforts)
+	if err != nil || level == "" || model != autoModel || level == autoEffort {
+		return err
+	}
+	return errors.New("Copilot's auto takes only the effort level none.")
+}
 
 // copilotModelsNote is the line under every select over copilot's list.
 const copilotModelsNote = "auto, your recent Copilot models, and what you add here."
@@ -21,13 +50,11 @@ func (p *Coder) ModelRepository() coder.ModelRepository { return p.models }
 // models the user ran recently, which is what copilot's own config remembers.
 // There is no list command, so every other name is typed.
 func (p *Coder) cliModels() []coder.Model {
-	names := []string{"auto"}
+	models := []coder.Model{{Name: autoModel, Efforts: []string{autoEffort}}}
 	if data, err := os.ReadFile(p.config); err == nil {
-		names = append(names, recentModels(data)...)
-	}
-	models := make([]coder.Model, len(names))
-	for i, name := range names {
-		models[i] = coder.Model{Name: name}
+		for _, name := range recentModels(data) {
+			models = append(models, coder.Model{Name: name})
+		}
 	}
 	return models
 }
@@ -54,7 +81,7 @@ func recentModels(data []byte) []string {
 	var out []string
 	for _, raw := range config.Recent {
 		name, err := assistant.CleanModel(raw)
-		if err != nil || name == "" || name == "auto" || slices.Contains(out, name) {
+		if err != nil || name == "" || name == autoModel || slices.Contains(out, name) {
 			continue
 		}
 		out = append(out, name)

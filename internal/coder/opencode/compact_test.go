@@ -28,10 +28,13 @@ func compactOf(events []assistant.Event) *assistant.CompactReport {
 
 // A compaction is no turn of opencode: it runs the cockpit's own helper on
 // opencode's id of the session, behind the end of options, and never creates
-// a session.
+// a session. It takes no level, so the line of it names none.
 func TestACompactionRunsTheHelperOnTheNativeSession(t *testing.T) {
 	r := testRunner(t)
-	cmd, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Prompt: "ignored", Model: "opencode/big-pickle"})
+	if r.CompactsAtEffort() {
+		t.Fatal("opencode's compaction takes no level and must not claim the chat's")
+	}
+	cmd, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Prompt: "ignored", Model: "opencode/big-pickle", Effort: "high"})
 	if err != nil {
 		t.Fatalf("command: %v", err)
 	}

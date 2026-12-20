@@ -12,7 +12,7 @@ import (
 // so the second step survives a process that dies between the two, see
 // deliver.
 func (w *Watcher) report(job Job, seen checkContext, outcome wakeOutcome) {
-	owed := &JobReport{MessageID: seen.MessageID, Verdict: outcome.Verdict, Text: outcome.Text, Model: seen.Model}
+	owed := &JobReport{MessageID: seen.MessageID, Verdict: outcome.Verdict, Text: outcome.Text, Model: seen.Model, Effort: seen.Effort}
 	if owed.MessageID == "" {
 		owed.MessageID = statefile.NewID()
 	}
@@ -61,7 +61,7 @@ func (w *Watcher) deliver(job Job) {
 	if owed == nil {
 		return
 	}
-	w.service.recordWake(job, owed.MessageID, owed.Verdict, owed.Text, owed.Model)
+	w.service.recordWake(job, owed.MessageID, owed.Verdict, owed.Text, ModelPick{Model: owed.Model, Effort: owed.Effort})
 	w.jobs.Of(job.Owner).Update(job.Terminal, func(entry *Job) bool {
 		if entry.Report == nil || entry.Report.MessageID != owed.MessageID {
 			return false

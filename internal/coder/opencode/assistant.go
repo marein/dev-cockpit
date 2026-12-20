@@ -43,6 +43,9 @@ type runner struct {
 	// cached model list (modelWindow in models.go); nil where no list stands,
 	// which reads as unknown.
 	window func(model string) int
+	// variants answers the levels a model takes and whether the list holds
+	// it, out of the same list (modelVariants in models.go).
+	variants func(model string) ([]string, bool, error)
 }
 
 // AssistantRunner returns the conversation capability, or nil when the
@@ -60,7 +63,7 @@ func (p *Coder) probeAssistant() bool {
 		log.Printf("opencode conversations disabled, the installed CLI has no %s", strings.Join(missing, ", "))
 		return false
 	}
-	p.runner = &runner{sessions: p.sessions, create: createSession, serve: startServe, window: p.modelWindow}
+	p.runner = &runner{sessions: p.sessions, create: createSession, serve: startServe, window: p.modelWindow, variants: p.modelVariants}
 	return true
 }
 
@@ -103,7 +106,15 @@ func (r *runner) DeleteSession(sessionID string) error {
 // provider/model form `opencode models` prints, and nothing else moves for it.
 // A resumed turn first clears what an unfinished compaction left, which the
 // run would otherwise finish in place of the answer, see leftover.go.
+// An effort rides behind --variant, and only for a model that lists it as a
+// variant: opencode runs a variant its model does not have as no variant at
+// all, without a word (1.19.0, `--variant bogus` answers like a run without
+// one), so a level the model does not take, and one without a model to
+// belong to, is refused here, before a session exists.
 func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
+	if err := variantEfforts(r.variants).CheckTurn(req.Model, req.Effort); err != nil {
+		return assistant.Command{}, err
+	}
 	native := ""
 	if req.Resume {
 		native = r.sessions.nativeID(req.SessionID)
@@ -127,6 +138,9 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	}
 	if req.Model != "" {
 		args = append(args, "-m", req.Model)
+	}
+	if req.Effort != "" {
+		args = append(args, "--variant", req.Effort)
 	}
 	args = append(args, "--", req.Prompt)
 	return assistant.Command{
