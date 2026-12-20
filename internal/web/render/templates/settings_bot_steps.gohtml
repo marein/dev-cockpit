@@ -1,3 +1,11 @@
+{{define "settings_bot_disabled"}}
+{{template "app_start.gohtml" .}}
+{{template "assistant_settings_start.gohtml" .}}
+<div class="alert alert-info mb-0" role="alert">{{.Label}} is turned off in this distribution. Ask its maintainer to turn it on.</div>
+{{template "assistant_settings_end.gohtml"}}
+{{template "app_end.gohtml" .}}
+{{end}}
+
 {{/* The line a step of a chat bot's tab folds to, Slack's or Telegram's,
      its data attributes named by Prefix: its number or mark, its title,
      what it holds and its state. A step that waits for one before it has

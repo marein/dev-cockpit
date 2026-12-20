@@ -2,6 +2,7 @@ package cli
 
 import (
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
@@ -26,18 +27,28 @@ func apiRoot(env, fallback string, dev bool) string {
 	return fallback
 }
 
-// newChatBots builds the Slack and the Telegram bot on the assistants as the
-// page drives them. Every change of an assistant's thread kicks both, beside
-// the open lists.
-func newChatBots(stateDir string, dev bool, srv *web.Server, conversations *assistant.Service, onDone func(string)) (*slack.Service, *telegram.Service) {
-	slackBot := slack.New(stateDir, apiRoot(slackAPIURLEnv, slack.DefaultAPI, dev), srv.ChatAssistants(assistant.FromSlack))
-	srv.SetSlack(slackBot)
-	telegramBot := telegram.New(stateDir, apiRoot(telegramAPIURLEnv, telegram.DefaultAPI, dev), srv.ChatAssistants(assistant.FromTelegram))
-	srv.SetTelegram(telegramBot)
+type chatBot interface {
+	Start()
+	Kick()
+}
+
+func newChatBots(stateDir string, dev bool, disabled []string, srv *web.Server, conversations *assistant.Service, onDone func(string)) []chatBot {
+	var bots []chatBot
+	if !slices.Contains(disabled, assistant.FromSlack) {
+		bot := slack.New(stateDir, apiRoot(slackAPIURLEnv, slack.DefaultAPI, dev), srv.ChatAssistants(assistant.FromSlack))
+		srv.SetSlack(bot)
+		bots = append(bots, bot)
+	}
+	if !slices.Contains(disabled, assistant.FromTelegram) {
+		bot := telegram.New(stateDir, apiRoot(telegramAPIURLEnv, telegram.DefaultAPI, dev), srv.ChatAssistants(assistant.FromTelegram))
+		srv.SetTelegram(bot)
+		bots = append(bots, bot)
+	}
 	conversations.SetHooks(func() {
 		srv.PublishConversations()
-		slackBot.Kick()
-		telegramBot.Kick()
+		for _, bot := range bots {
+			bot.Kick()
+		}
 	}, onDone)
-	return slackBot, telegramBot
+	return bots
 }

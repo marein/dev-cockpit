@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/approval"
 	"github.com/marein/dev-cockpit/internal/askpass"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/chatbot"
+	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
 // ChatAssistants is the assistants as the chat bot of source uses them: a
@@ -34,6 +36,25 @@ type chatAssistants struct {
 func (a chatAssistants) New(coder string) (string, error) {
 	created, _, err := a.s.startAssistant(assistant.Handover{CoderID: coder})
 	return created.ID, err
+}
+
+func (s *Server) renderDisabledBot(c *gin.Context, path, source string) {
+	label := assistant.SourceOf(source).Label
+	if c.FullPath() != path {
+		s.renderError(c, http.StatusNotFound, "Not found", label+" is not available here.")
+		return
+	}
+	code := http.StatusOK
+	if c.Request.Method == http.MethodPost {
+		code = http.StatusForbidden
+	}
+	c.Header("Cache-Control", "no-store")
+	c.HTML(code, "settings_bot_disabled", render.DisabledBotData{
+		Page:        s.page(c, "Settings", "settings"),
+		SettingsNav: s.settingsNav("assistant"),
+		Section:     source,
+		Label:       label,
+	})
 }
 
 // coderRefusal is the status a refused coder of a chat bot's tab answers

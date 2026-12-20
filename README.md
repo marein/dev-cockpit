@@ -269,6 +269,8 @@ func main() {
 repository: semver tags, `dev-cockpit_<version>_<os>_<arch>.tar.gz` containing `dev-cockpit`, and
 `dev-cockpit_<version>_checksums.txt`.
 
+`DisabledChatPlatforms` turns off the listed bots, `"slack"`, `"telegram"` or both. Each bot's settings page says when it is off.
+
 > Plugins are experimental and not part of the stable contract. A distribution adds them through the
 > `ServePlugins` field of `distro.Build`, see the [plugin package](https://github.com/marein/dev-cockpit/tree/master/plugin).
 > A pair marked `Optional` ships switched off, see [Optional compiled plugins](#optional-compiled-plugins).

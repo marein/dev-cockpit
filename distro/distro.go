@@ -14,10 +14,10 @@ import (
 	"github.com/marein/dev-cockpit/plugin"
 )
 
-// Build describes the distribution a binary belongs to: the release version,
-// the web page of its repository, the release feed update checks read, in
-// github or gitlab format, and the plugins compiled in. A zero field keeps
-// the compiled default.
+// Build sets the distribution's version, repository URL, update feed
+// and compiled plugins. The feed uses GitHub or GitLab format.
+// DisabledChatPlatforms lists the chat bots to omit.
+// A zero field keeps the compiled default.
 type Build struct {
 	Version          string
 	RepoURL          string
@@ -29,6 +29,9 @@ type Build struct {
 	// read is loaded, and a pair marked Optional at every switch on instead.
 	// The surface is experimental, see the plugin package.
 	ServePlugins []plugin.Named[plugin.ServePlugin]
+	// DisabledChatPlatforms lists the bots to omit, "slack", "telegram" or both.
+	// An empty list keeps both. Unknown names are ignored.
+	DisabledChatPlatforms []string
 }
 
 // Main runs the dev-cockpit CLI and exits the process on an error. It is the
@@ -43,11 +46,12 @@ func Main(b Build) {
 		os.Exit(1)
 	}
 	cli.Main(cli.Build{
-		Version:          b.Version,
-		RepoURL:          b.RepoURL,
-		UpdateFeedURL:    b.UpdateFeedURL,
-		UpdateFeedFormat: b.UpdateFeedFormat,
-		ServePlugins:     b.ServePlugins,
+		Version:               b.Version,
+		RepoURL:               b.RepoURL,
+		UpdateFeedURL:         b.UpdateFeedURL,
+		UpdateFeedFormat:      b.UpdateFeedFormat,
+		ServePlugins:          b.ServePlugins,
+		DisabledChatPlatforms: b.DisabledChatPlatforms,
 	})
 }
 

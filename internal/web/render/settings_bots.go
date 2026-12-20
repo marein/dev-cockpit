@@ -5,6 +5,13 @@ import (
 	"strings"
 )
 
+type DisabledBotData struct {
+	Page
+	SettingsNav SettingsNav
+	Section     string
+	Label       string
+}
+
 // BotPerson is the owner or an invited user of a chat bot as its platform
 // names them now, by their id there, which a removal posts.
 type BotPerson struct {

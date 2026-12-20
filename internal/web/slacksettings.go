@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/eventbus"
 	"github.com/marein/dev-cockpit/internal/slack"
@@ -25,15 +26,13 @@ func (s *Server) SetSlack(bot *slack.Service) {
 	bot.SetOnChange(func() { s.bus.Publish(eventbus.Event{Type: "slack"}) })
 }
 
-// refuseSlack answers a request the tab does not serve: one over the local
-// socket, and any while no bot is wired.
 func (s *Server) refuseSlack(c *gin.Context) bool {
 	if s.localCall(c) {
 		c.JSON(http.StatusForbidden, gin.H{"error": slackLocalRefusal})
 		return true
 	}
 	if s.slack == nil {
-		s.renderError(c, http.StatusNotFound, "Not found", "Slack is not available here.")
+		s.renderDisabledBot(c, slackSettingsPath, assistant.FromSlack)
 		return true
 	}
 	return false

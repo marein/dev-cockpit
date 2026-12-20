@@ -1,11 +1,19 @@
 package distro
 
 import (
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/marein/dev-cockpit/plugin"
 )
+
+func TestTheCLIStartsWithAnUnknownChatPlatform(t *testing.T) {
+	args := os.Args
+	defer func() { os.Args = args }()
+	os.Args = []string{args[0], "--version"}
+	Main(Build{DisabledChatPlatforms: []string{"unknown"}})
+}
 
 type testPlugin struct{}
 

@@ -349,6 +349,8 @@ The layers are listed top down, a layer imports only the layers below it.
   `chatbot.Platform`: the core keeps the ties, members, requests and what a
   thread is owed, the platform connects, reads and formats. Do not add a
   platform check to `internal/chatbot`.
+  `newChatBots` skips bots listed in `distro.Build.DisabledChatPlatforms`.
+  Their settings tabs stay visible and show an alert.
 - Every question has one place that answers it. Before writing a helper,
   search for the existing one (paths, names, search matching, model
   names, time parsing). Two implementations of one rule drift apart.

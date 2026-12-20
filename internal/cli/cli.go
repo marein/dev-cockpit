@@ -88,6 +88,8 @@ var updateFeedFormat = "github"
 // plugins themselves configure at serve start, see runServe.
 var servePlugins []plugin.Named[plugin.ServePlugin]
 
+var disabledChatPlatforms []string
+
 type serveOptions struct {
 	config.Options
 }
@@ -125,11 +127,12 @@ func resolveVersion() string {
 // Build mirrors distro.Build. A zero field keeps this package's compiled
 // default.
 type Build struct {
-	Version          string
-	RepoURL          string
-	UpdateFeedURL    string
-	UpdateFeedFormat string
-	ServePlugins     []plugin.Named[plugin.ServePlugin]
+	Version               string
+	RepoURL               string
+	UpdateFeedURL         string
+	UpdateFeedFormat      string
+	ServePlugins          []plugin.Named[plugin.ServePlugin]
+	DisabledChatPlatforms []string
 }
 
 // Main runs the dev-cockpit CLI and exits the process on an error.
@@ -147,6 +150,7 @@ func Main(b Build) {
 		updateFeedFormat = b.UpdateFeedFormat
 	}
 	servePlugins = b.ServePlugins
+	disabledChatPlatforms = b.DisabledChatPlatforms
 	// The update feed format is validated before cobra runs: a binary built
 	// with an unknown feed format must fail every invocation, --version
 	// included, because the smoke test a running updater gives a downloaded
@@ -534,7 +538,7 @@ func runServe(opts serveOptions) error {
 	// A finished answer is normal cockpit news, and a change refreshes the open
 	// lists and reaches the chat bots. Neither hook may run while the service
 	// holds its lock, both are called after it is released.
-	slackBot, telegramBot := newChatBots(cfg.StateDir, version == "dev", srv, conversations, notifier.Add)
+	bots := newChatBots(cfg.StateDir, version == "dev", disabledChatPlatforms, srv, conversations, notifier.Add)
 	conversations.OnReport(notifier.AddOnce)
 	srv.SetPostScriptFailed(func(name string, run project.PostScriptRun) {
 		info := notify.TargetInfo{Name: name, Project: name, URL: "/projects#project-" + name, Failed: true}
@@ -689,8 +693,9 @@ func runServe(opts serveOptions) error {
 	go events.Run(0)
 	// The bots start once the turns they could start can run, and forward
 	// what the assistants wrote while the cockpit was down.
-	slackBot.Start()
-	telegramBot.Start()
+	for _, bot := range bots {
+		bot.Start()
+	}
 
 	for _, c := range selected {
 		go notifier.RunInbox(notify.InboxDir(cfg.StateDir, c.ID()), c.ID(), time.Second)
