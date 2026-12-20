@@ -216,7 +216,7 @@ class UpdateCheck extends HTMLElement {
       icon: "arrow-up-circle",
       confirmText: "Update & restart",
     });
-    dialog.fire({ ...view, width: "42rem" }).then((result) => {
+    dialog.fire({ ...view, width: "42rem", deferConfirm: dialog.DEFER_CONFIRM_MS }).then((result) => {
       if (result.isConfirmed) this.apply(status);
     });
   }

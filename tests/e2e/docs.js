@@ -121,6 +121,7 @@ L.runFeature("DOCS", async ({ page, run }) => {
     await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
     const row = await page.evaluate(() => [...document.querySelectorAll(".list-group-item")].find((item) => item.textContent.includes("Questions before an action"))?.textContent || "");
     assert(row.includes("where more goes along with it, a red box spells it out"), "the questions entry does not make the red box conditional");
+    assert(row.includes("In the update, approval and SSH signing dialogs, the main button starts disabled and takes focus only after a short delay so a stray Enter cannot confirm them."), "the questions entry omits the dialog delay");
     assert(!row.includes("a red box spells out what happens"), "the questions entry promises a red box on every destructive question");
   });
 

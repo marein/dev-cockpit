@@ -1,4 +1,4 @@
-import { CLOSED_EVENT, fire, isVisible } from "@dc/dialog";
+import { CLOSED_EVENT, DEFER_CONFIRM_MS, fire, isVisible } from "@dc/dialog";
 import { onServerEvent } from "@dc/events";
 import { getJSON, postJSON, postForm } from "@dc/http";
 import { windowSeen } from "@dc/dom";
@@ -16,7 +16,7 @@ function markSeen() {
 }
 
 async function showApproval(question) {
-  const result = await fire({ ...approvalView(question), reverseButtons: true, allowOutsideClick: false });
+  const result = await fire({ ...approvalView(question), reverseButtons: true, allowOutsideClick: false, deferConfirm: DEFER_CONFIRM_MS });
   const reason = window.Swal.DismissReason || {};
   const denied = result.isDenied || result.dismiss === reason.cancel || result.dismiss === reason.esc;
   await settle(question, result.isConfirmed || denied, {
@@ -26,7 +26,12 @@ async function showApproval(question) {
 }
 
 async function showSSHKey(question) {
-  const result = await fire({ ...sshKeyView(question), reverseButtons: true, allowOutsideClick: false });
+  const result = await fire({
+    ...sshKeyView(question),
+    reverseButtons: true,
+    allowOutsideClick: false,
+    ...(question.unlock ? {} : { deferConfirm: DEFER_CONFIRM_MS }),
+  });
   const reason = window.Swal.DismissReason || {};
   const denied = result.isDenied || result.dismiss === reason.cancel || result.dismiss === reason.esc;
   await settle(question, result.isConfirmed || denied, {

@@ -169,6 +169,161 @@ const MODE = process.env.MODE || "available";
         return `error='${j.error}' latest=${j.status.latest}`;
       });
 
+      let applies = 0;
+      const countApply = (request) => {
+        if (request.method() === "POST" && new URL(request.url()).pathname === "/update/apply") applies++;
+      };
+      const noApply = () => assert(applies === 0, `unexpected apply requests: ${applies}`);
+      const autoPrompt = () => page.evaluate(() => {
+        const state = JSON.parse(localStorage.getItem("dc-update"));
+        delete state.prompted;
+        delete state.promptedVersion;
+        localStorage.setItem("dc-update", JSON.stringify(state));
+        return document.querySelector("dc-update-check").doCheck(false);
+      });
+      const waitForUpdate = (p) => p.locator(".swal2-popup .dc-ask-title", { hasText: /Update to/i }).waitFor({ timeout: 8000 });
+      const popupFocused = (p) => p.evaluate(() => document.activeElement === document.querySelector(".swal2-popup"));
+      const checkDeferred = async (p) => {
+        const confirm = p.locator(".swal2-confirm");
+        const cancel = p.locator(".swal2-cancel");
+        assert((await confirm.boundingBox())?.width > 0 && await confirm.isDisabled(), "confirm must be visible and disabled");
+        assert((await cancel.boundingBox())?.width > 0 && await cancel.isEnabled(), "Cancel must be visible and enabled");
+        assert(await popupFocused(p), "popup did not take focus");
+      };
+      const waitEnabled = (p) => p.waitForFunction(() => document.querySelector(".swal2-confirm")?.disabled === false, null, { timeout: 5000 });
+      const waitClosed = async (p) => {
+        await p.waitForSelector(".swal2-container", { state: "detached", timeout: 5000 });
+        noApply();
+      };
+      const stillOpen = async () => {
+        assert(await page.isVisible(".swal2-popup") && /Update to/i.test(await page.textContent(".dc-ask-title")), "update dialog changed");
+        noApply();
+      };
+      const pressEnter = async () => {
+        await page.keyboard.press("Enter");
+        await sleep(40);
+        await stillOpen();
+      };
+      page.on("request", countApply);
+
+      await run("update: auto prompt defers confirm, keeps focus on popup, blocks Enter, Escape restores focus", async () => {
+        const status = await (await ctx.request.get(`${L.BASE}/update/check`)).json();
+        await page.evaluate((status) => {
+          localStorage.setItem("dc-update", JSON.stringify({ status, promptedVersion: status.latest, prompted: Date.now() }));
+        }, status);
+        await page.goto(`${L.BASE}/projects`, { waitUntil: "domcontentloaded" });
+        const filter = page.locator("[data-project-filter]");
+        const scratch = await filter.count() ? null : `update${Date.now()}`;
+        if (scratch) await L.createProject(page, scratch);
+        try {
+          await page.waitForSelector("dc-update-check:defined");
+          await filter.focus();
+          assert(await filter.evaluate((el) => document.activeElement === el), "project filter did not take focus");
+          await autoPrompt();
+          await waitForUpdate(page);
+          await checkDeferred(page);
+          const label = await page.locator(".swal2-popup").evaluate((popup) => document.getElementById(popup.getAttribute("aria-labelledby"))?.textContent);
+          assert(/Update to/i.test(label), `popup label: ${label}`);
+          await pressEnter();
+          await page.locator(".swal2-confirm:disabled").evaluate((button) => button.click());
+          await sleep(40);
+          await stillOpen();
+          for (let i = 0; i < 3; i++) {
+            await page.keyboard.press("Tab");
+            assert(await page.evaluate(() => {
+              const button = document.querySelector(".swal2-confirm");
+              return button.disabled && document.activeElement !== button && document.querySelector(".swal2-popup").contains(document.activeElement);
+            }), `Tab ${i + 1} left the popup or reached confirm`);
+          }
+          await page.keyboard.press("Escape");
+          await waitClosed(page);
+          await page.waitForSelector("[data-project-filter]:focus", { timeout: 500 });
+        } finally {
+          if (scratch) await L.deleteProject(page, scratch);
+        }
+      });
+
+      await run("update: deferred confirm focuses main button after delay without stealing user focus", async () => {
+        await autoPrompt();
+        await waitForUpdate(page);
+        const openedAt = Date.now();
+        await checkDeferred(page);
+        await waitEnabled(page);
+        const elapsed = Date.now() - openedAt;
+        assert(elapsed >= 300 && elapsed < 2500, `confirm enabled after ${elapsed} ms`);
+        assert(await page.evaluate(() => document.activeElement === document.querySelector(".swal2-confirm")), "confirm did not take focus after unlock");
+        await page.click(".swal2-cancel");
+        await waitClosed(page);
+
+        await autoPrompt();
+        await waitForUpdate(page);
+        await checkDeferred(page);
+        let cancelFocused = false;
+        for (let i = 0; i < 10; i++) {
+          await page.keyboard.press("Tab");
+          if (await page.evaluate(() => document.activeElement === document.querySelector(".swal2-cancel"))) {
+            cancelFocused = true;
+            break;
+          }
+        }
+        assert(cancelFocused, "Tab did not reach Cancel before unlock");
+        assert(await page.isDisabled(".swal2-confirm"), "confirm unlocked before Tab reached Cancel");
+        await waitEnabled(page);
+        assert(await page.evaluate(() => document.activeElement === document.querySelector(".swal2-cancel")), "unlocking confirm stole focus from Cancel");
+        await page.click(".swal2-cancel");
+        await waitClosed(page);
+        return `enabled after ${elapsed} ms`;
+      });
+
+      await run("update: manual open and 390px phone viewport defer confirm cleanly", async () => {
+        await page.click("dc-update-check a[data-update-open]");
+        await waitForUpdate(page);
+        await checkDeferred(page);
+        await pressEnter();
+        assert(await page.isDisabled(".swal2-confirm"), "confirm enabled before Cancel");
+        await page.click(".swal2-cancel");
+        await waitClosed(page);
+
+        const mobile = await L.newMobile(browser);
+        try {
+          const mp = await mobile.newPage();
+          L.wirePage(mp, bag);
+          mp.on("request", countApply);
+          await L.login(mp);
+          await mp.addInitScript(() => localStorage.removeItem("dc-update"));
+          await mp.goto(`${L.BASE}/projects`, { waitUntil: "domcontentloaded" });
+          await waitForUpdate(mp);
+          await checkDeferred(mp);
+          await mp.locator(".swal2-popup").evaluate((popup) => Promise.all(popup.getAnimations().map((a) => a.finished)));
+          const popup = await mp.locator(".swal2-popup").boundingBox();
+          const confirm = await mp.locator(".swal2-confirm").boundingBox();
+          const cancel = await mp.locator(".swal2-cancel").boundingBox();
+          assert(await mp.evaluate(() => document.documentElement.scrollWidth <= 390), "page overflows");
+          assert(popup.x >= 0 && popup.x + popup.width <= 390, "popup overflows");
+          for (const box of [confirm, cancel]) {
+            assert(box.x >= popup.x && box.x + box.width <= popup.x + popup.width &&
+              box.y >= popup.y && box.y + box.height <= popup.y + popup.height, "button outside popup");
+          }
+          assert(cancel.x + cancel.width <= confirm.x || confirm.x + confirm.width <= cancel.x, "buttons overlap");
+          await waitEnabled(mp);
+          const after = await mp.locator(".swal2-confirm").boundingBox();
+          assert(Math.abs(after.width - confirm.width) <= 1, `confirm width changed from ${confirm.width} to ${after.width}`);
+          await mp.tap(".swal2-cancel");
+          await waitClosed(mp);
+
+          await mp.tap('.dc-tabbar button[data-ctx-area="cockpit"]');
+          await mp.tap("dc-ctx-sheet:not([hidden]) [data-cockpit-update]");
+          await waitForUpdate(mp);
+          await checkDeferred(mp);
+          await mp.tap(".swal2-cancel");
+          await waitClosed(mp);
+          return `confirm width ${confirm.width} then ${after.width} px, ${applies} apply requests`;
+        } finally {
+          await mobile.close();
+        }
+      });
+
+      page.off("request", countApply);
       await run("update: apply through the dialog pins the version, swaps, re-execs as the new version", async () => {
         const before = await (await ctx.request.get(`${L.BASE}/update/check?force=1`)).json();
         assert(before.available && before.latest, `no pending update before apply: ${JSON.stringify(before)}`);
@@ -179,7 +334,8 @@ const MODE = process.env.MODE || "available";
           null,
           { timeout: 8000 },
         );
-        await page.click(".swal2-confirm");
+        await page.waitForSelector(".swal2-confirm:focus", { timeout: 5000 });
+        await page.keyboard.press("Enter");
         await page.waitForFunction(
           () => /^updating/i.test((document.querySelector(".dc-ask-title") || {}).textContent || ""),
           null,

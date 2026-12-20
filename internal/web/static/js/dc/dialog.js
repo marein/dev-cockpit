@@ -44,6 +44,7 @@ for (const type of ["hide.bs.modal", "hide.bs.offcanvas"]) {
 }
 
 export const CLOSED_EVENT = "dc:dialog-closed";
+export const DEFER_CONFIRM_MS = 500;
 
 function announcingClose(options) {
   const own = options.didClose;
@@ -62,7 +63,62 @@ function plainTitle({ title, ...options }) {
   return { ...options, titleText: title };
 }
 
-export function fire({ native, ...options } = {}) {
+function labelPopup(options) {
+  return {
+    ...options,
+    didRender(popup) {
+      options.didRender?.call(this, popup);
+      const heading = popup.querySelector(".dc-ask-title");
+      const title = popup.querySelector(".swal2-title");
+      if (heading && (!title || !title.textContent.trim())) {
+        if (!heading.id) heading.id = "dc-ask-title";
+        popup.setAttribute("aria-labelledby", heading.id);
+      }
+    },
+  };
+}
+
+function deferringConfirm(options, delay) {
+  let timer = null;
+  function cancelTimer() {
+    clearTimeout(timer);
+    timer = null;
+  }
+  return {
+    ...options,
+    focusConfirm: false,
+    inputAutoFocus: false,
+    didRender(popup) {
+      options.didRender?.call(this, popup);
+      const button = popup.querySelector(".swal2-confirm");
+      if (!button) return;
+      button.disabled = true;
+      cancelTimer();
+      timer = setTimeout(() => {
+        timer = null;
+        if (!popup.isConnected) return;
+        button.disabled = false;
+        if (document.activeElement === popup) {
+          button.focus({ preventScroll: true });
+        }
+      }, delay);
+    },
+    willClose(popup) {
+      cancelTimer();
+      options.willClose?.call(this, popup);
+    },
+    didClose() {
+      cancelTimer();
+      options.didClose?.call(this);
+    },
+    didDestroy() {
+      cancelTimer();
+      options.didDestroy?.call(this);
+    },
+  };
+}
+
+export function fire({ native, deferConfirm, ...options } = {}) {
   if (!window.Swal) {
     const message = nativeMessage(native || options);
     if (options.showCancelButton) {
@@ -71,13 +127,20 @@ export function fire({ native, ...options } = {}) {
     if (message) window.alert(message);
     return Promise.resolve({ isConfirmed: true });
   }
+  const delay = Number(deferConfirm) > 0 ? Number(deferConfirm) : 0;
+  let settings = labelPopup(announcingClose(plainTitle(options)));
+  if (delay > 0) settings = deferringConfirm(settings, delay);
   const host = options.target || popupHost();
-  if (!host) return window.Swal.fire(announcingClose(plainTitle(options)));
-  const settings = announcingClose({ ...plainTitle(options), target: host });
-  // heightAuto is about the page behind the popup and means nothing with a
-  // target of its own; SweetAlert warns about the pair.
-  if (settings.heightAuto === undefined) settings.heightAuto = false;
-  return window.Swal.fire(settings);
+  if (host) {
+    settings.target = host;
+    if (settings.heightAuto === undefined) settings.heightAuto = false;
+  }
+  const promise = window.Swal.fire(settings);
+  // SweetAlert otherwise gives Enter to the first link or Cancel.
+  if (delay > 0 && !options.focusCancel && !options.focusDeny) {
+    window.Swal.getPopup()?.focus({ preventScroll: true });
+  }
+  return promise;
 }
 
 export async function confirm({
