@@ -11,8 +11,6 @@ const ROLES = { owner: "Owner", invited: "Invited" };
 class SlackPick extends HTMLElement {
   connectedCallback() {
     if (this.abort) return;
-    this.abort = new AbortController();
-    const signal = this.abort.signal;
     const value = this.querySelector("[data-slack-pick-value]");
     const input = this.querySelector("[data-slack-pick-search]");
     const menu = this.querySelector("[data-slack-pick-menu]");
@@ -20,7 +18,9 @@ class SlackPick extends HTMLElement {
     const form = this.closest("form");
     const button = form?.querySelector("[data-slack-pick-button]");
     if (!value || !input || !menu || !listEl || !button) return;
-    const state = { entries: [], failure: "", searching: false, seq: 0, timer: 0, request: null };
+    this.abort = new AbortController();
+    const signal = this.abort.signal;
+    const state = { entries: [], failure: "", searching: false, seq: 0, timer: 0, blurTimer: 0, request: null };
     let open = false;
     let active = "";
     let picked = "";
@@ -108,11 +108,15 @@ class SlackPick extends HTMLElement {
     };
     const cancel = () => {
       clearTimeout(state.timer);
+      state.timer = 0;
       state.seq += 1;
       state.request?.abort();
+      state.request = null;
       state.searching = false;
     };
     const hide = () => {
+      clearTimeout(state.blurTimer);
+      state.blurTimer = 0;
       cancel();
       open = false;
       active = "";
@@ -184,6 +188,8 @@ class SlackPick extends HTMLElement {
     };
 
     input.addEventListener("focus", () => {
+      clearTimeout(state.blurTimer);
+      state.blurTimer = 0;
       input.select();
       show();
       schedule(true);
@@ -216,13 +222,23 @@ class SlackPick extends HTMLElement {
       }
     }, { signal });
     this.addEventListener("focusout", () => {
-      setTimeout(() => {
-        if (this.contains(document.activeElement)) return;
+      clearTimeout(state.blurTimer);
+      state.blurTimer = setTimeout(() => {
+        state.blurTimer = 0;
+        if (signal.aborted || this.contains(document.activeElement)) return;
         input.value = picked;
         hide();
       }, 0);
     }, { signal });
-    signal.addEventListener("abort", cancel);
+    signal.addEventListener("abort", () => {
+      clearTimeout(state.blurTimer);
+      state.blurTimer = 0;
+      cancel();
+    });
+    if (document.activeElement === input) {
+      show();
+      schedule(true);
+    }
   }
 
   disconnectedCallback() {

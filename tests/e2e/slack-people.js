@@ -12,8 +12,9 @@ const { logSince, TAB, until, postTo, openTab, saveTokens, status, unfold, pickI
 // members over three pages of users.list, bots, an app user, Slackbot, a
 // deactivated user and a guest of another workspace: no picker while Slack is
 // not set up; the owner's step waiting for the connection and the search
-// saying why while the bot is not connected; the
-// owner's picker searching by handle, name and real name with a picture,
+// saying why while the bot is not connected; the owner's picker loading live
+// once Slack connects without a reload, searching by handle, name and real
+// name with a picture,
 // the real name and the handle of each hit, the list read once in three pages
 // with a 429 waited out, a word typed key by key asking the cockpit less
 // often than it was typed and Slack never again, no bot, app, Slackbot,
@@ -94,6 +95,12 @@ async function search(p, form, words) {
   return until(`the hits of ${words}`, async () => { const h = await hits(p, form); return h.shown && !h.searching && h; }, 30000);
 }
 
+async function choose(p, form, words, user) {
+  await search(p, form, words);
+  await p.click(`${form} [data-slack-pick-option="${user}"]`, { timeout: 15000 });
+  await p.click(`${form} [data-slack-pick-button]`);
+}
+
 L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
   const fake = await startFakeSlack({ port: PORT, bot: BOT, app: APP });
   const ownLog = logSince(SERVE_LOG);
@@ -125,13 +132,24 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
       } finally {
         await setState(fake, { badBot: false });
       }
-      await saveTokens(page, "", "");
-      await until("connected", async () => (await status(page)).state === "connected", 20000);
+      await setState(fake, { delayAuth: 600 });
+      try {
+        await saveTokens(page, "", "");
+        assert(await page.evaluate(() => !customElements.get("dc-slack-pick") && !document.querySelector("dc-slack-pick")), "the picker loaded before Slack connected");
+        await page.evaluate(() => { window.dcLiveConnect = true; });
+        await until("connected", async () => (await status(page)).state === "connected", 20000);
+      } finally {
+        await setState(fake, { delayAuth: 0 });
+      }
     });
 
-    await run("the owner's picker finds people by handle, name and real name with picture, name and handle, the list read once in three pages, a 429 waited out", async () => {
+    await run("the owner's picker loads live on connect and finds people by handle, name and real name with picture, name and handle, the list read once in three pages, a 429 waited out", async () => {
+      const live = await page.evaluate((sel) => {
+        const el = document.querySelector(`${sel} dc-slack-pick`);
+        return { samePage: !!window.dcLiveConnect, defined: !!customElements.get("dc-slack-pick"), upgraded: !!el && !el.matches(":not(:defined)") };
+      }, OWNER_PICK);
+      assert(live.samePage && live.defined && live.upgraded, `the owner picker did not load live: ${JSON.stringify(live)}`);
       await setState(fake, { limitList: 1 });
-      await openTab(page);
       const before = asked.length;
       await page.click(`${OWNER_PICK} [data-slack-pick-search]`);
       await page.keyboard.type("number 41", { delay: 40 });
@@ -152,11 +170,12 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
     });
 
     await run("picking Markus binds him by his id alone and tells him in his direct message", async () => {
-      await pickIn(page, "owner", "marein", OWNER);
+      await choose(page, OWNER_PICK, "marein", OWNER);
       await page.waitForFunction(() => document.body.innerText.includes("Owner set."), null, { timeout: 10000 });
       await fixCoder(page, TAB, "claude");
       const st = await status(page);
-      assert(st.owner === "Markus" && st.pick === "Change", `the tab reads ${JSON.stringify(st)}`);
+      assert(st.owner === "Markus" && st.pick === "Change" && st.open === "people", `the tab reads ${JSON.stringify(st)}`);
+      assert(await page.evaluate(() => !!window.dcLiveConnect), "picking Markus reloaded the page");
       const dm = await until("Markus told", () => told(fake, OWNER, "You own this bot now.")[0], 10000);
       assert(dm.text === "You own this bot now. A message here starts a new assistant in your cockpit, a reply in its thread goes to that assistant.", `Markus heard ${dm.text}`);
       assert(STATE_DIR, "STATE_DIR is not set: mount the instance's state directory");
@@ -175,7 +194,12 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
     });
 
     await run("Invite picks Anna, she is told whose cockpit she reaches and starts a turn without asking", async () => {
-      await pickIn(page, "invite", "anna", ANNA);
+      const inviteLive = await page.evaluate((sel) => {
+        const el = document.querySelector(`${sel} dc-slack-pick`);
+        return { samePage: !!window.dcLiveConnect, defined: !!customElements.get("dc-slack-pick"), upgraded: !!el && !el.matches(":not(:defined)") };
+      }, INVITE_PICK);
+      assert(inviteLive.samePage && inviteLive.defined && inviteLive.upgraded, `the invite picker is not live: ${JSON.stringify(inviteLive)}`);
+      await choose(page, INVITE_PICK, "anna", ANNA);
       await page.waitForFunction(() => document.body.innerText.includes("User invited."), null, { timeout: 10000 });
       const row = await page.textContent(`[data-slack-member="${ANNA}"] [data-slack-person-name]`);
       assert(row.trim() === "Anna" && (await status(page)).summary.people === "Anna", `the row reads ${row}`);
@@ -276,7 +300,7 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
       assert((await assistants(page)).filter((a) => !theirs.has(a.id)).length === 0, "assistants of the run are left");
     });
   } finally {
-    await setState(fake, { badBot: false, limitList: 0 }).catch(() => {});
+    await setState(fake, { badBot: false, limitList: 0, delayAuth: 0 }).catch(() => {});
     await fake.close();
   }
 });

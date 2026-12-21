@@ -115,7 +115,7 @@ const MENTION = /(^|[^\w@-])@(eax-cockpit|anna-cockpit|anna|ben|clara|dora|marei
 const IDS = { "eax-cockpit": BOT_USER, "anna-cockpit": "U0BOT2", anna: "U0ANNA", ben: "U0BEN", clara: "U0CLARA", dora: "U0DORA", marein: "U0OWNER" };
 
 function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAKE_SLACK_BOT || "xoxb-fake-e2e-bot", app = process.env.FAKE_SLACK_APP || "xapp-fake-e2e-app" } = {}) {
-  const state = { refuseBlocks: false, badBot: false, badApp: false, appID: APP_ID, team: TEAM, scopes: SCOPES, groupEvents: "both", limitList: 0 };
+  const state = { refuseBlocks: false, badBot: false, badApp: false, appID: APP_ID, team: TEAM, scopes: SCOPES, groupEvents: "both", limitList: 0, delayAuth: 0 };
   const messages = [];
   const calls = [];
   const acks = [];
@@ -461,6 +461,9 @@ function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAK
     const json = (code, obj, head = {}) => { res.writeHead(code, { "Content-Type": "application/json", ...head }); res.end(JSON.stringify(obj)); };
     if (url.pathname.startsWith("/api/") && req.method === "POST") {
       const form = new URLSearchParams(await body(req));
+      if (url.pathname === "/api/auth.test" && state.delayAuth > 0) {
+        await new Promise((r) => setTimeout(r, state.delayAuth));
+      }
       const token = (req.headers.authorization || "").replace(/^Bearer /, "");
       const answer = api(url.pathname.slice(5), token, form);
       if (answer.status === 429) return json(429, { ok: false, error: "ratelimited" }, { "Retry-After": String(answer.retryAfter) });
@@ -504,7 +507,7 @@ function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAK
         case "reset":
           messages.length = 0; calls.length = 0; acks.length = 0; unacked.clear(); events.clear(); files.clear(); slots.clear();
           ephemerals.length = 0; views.length = 0; triggers.clear(); dms.clear();
-          Object.assign(state, { refuseBlocks: false, badBot: false, badApp: false, appID: APP_ID, team: TEAM, scopes: SCOPES, groupEvents: "both", limitList: 0 });
+          Object.assign(state, { refuseBlocks: false, badBot: false, badApp: false, appID: APP_ID, team: TEAM, scopes: SCOPES, groupEvents: "both", limitList: 0, delayAuth: 0 });
           return json(200, snapshot());
       }
       const own = what.match(/^file\/(F[A-Z0-9]+)$/);

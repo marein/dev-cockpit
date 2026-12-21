@@ -25,20 +25,28 @@ class BotSteps extends HTMLElement {
   }
 
   refresh() {
+    if (!this.ac) return;
     if (this.inFlight) {
       this.dirty = true;
       return;
     }
     this.inFlight = true;
-    const signal = this.ac?.signal;
+    const signal = this.ac.signal;
     getText(this.getAttribute("status-url"), { signal })
-      .then((html) => {
-        if (!this.ac) return;
-        const fresh = new DOMParser().parseFromString(html, "text/html").querySelector(`[data-${this.kind}-status]`);
-        if (fresh) this.take(fresh);
+      .then(async (html) => {
+        if (!this.ac || signal.aborted) return;
+        // Parse in the live document so loadElements sees undefined custom elements before swap.
+        const holder = document.createElement("div");
+        holder.innerHTML = html;
+        const fresh = holder.querySelector(`[data-${this.kind}-status]`);
+        if (!fresh) return;
+        await window.app?.loadElements?.(fresh);
+        if (!this.ac || signal.aborted) return;
+        this.take(fresh);
       })
       .catch(() => {})
       .finally(() => {
+        if (signal.aborted) return;
         this.inFlight = false;
         if (this.dirty && this.ac) {
           this.dirty = false;
