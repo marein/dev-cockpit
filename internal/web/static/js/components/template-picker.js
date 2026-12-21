@@ -120,6 +120,7 @@ class TemplatePicker extends HTMLElement {
   open(typing) {
     if (!this.ac || this.shown || this.input.disabled) return;
     this.form.querySelector("dc-file-mention")?.close?.();
+    this.form.querySelector("dc-skill-mention")?.close?.();
     const end = this.input.value.length;
     this.selection = this.placed ? [this.input.selectionStart, this.input.selectionEnd] : [end, end];
     this.typing = typing;

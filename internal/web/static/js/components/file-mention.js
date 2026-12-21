@@ -79,6 +79,8 @@ class FileMention extends HTMLElement {
   }
 
   open(anchor) {
+    this.form.querySelector("dc-skill-mention")?.close?.();
+    this.form.querySelector("dc-template-picker")?.close?.();
     this.anchor = anchor;
     this.step = "";
     this.project = "";

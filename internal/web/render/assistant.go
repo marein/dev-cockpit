@@ -212,7 +212,8 @@ type AssistantData struct {
 	DraftFiles string
 	// DraftURL serves the stored draft on its own, which is how a second device
 	// catches up after a save somewhere else and after a reconnect.
-	DraftURL string
+	DraftURL  string
+	SkillsURL string
 	// ContextPercent is how full the coder's context window stood at the end of
 	// the last turn, drawn as the ring around the new assistant button. Zero
 	// means there is nothing to show, either because no turn reported a reading

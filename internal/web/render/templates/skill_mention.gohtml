@@ -1,0 +1,28 @@
+{{define "skill_mention.gohtml"}}
+<dc-skill-mention input="[data-assistant-input]" bound=".dc-assistant-main" skills-url="{{.SkillsURL}}">
+  <div class="card dc-mention" data-skill-panel hidden>
+    <div class="d-flex align-items-center gap-1 ps-2 pe-3 py-1 border-bottom position-relative dc-mention-head">
+      <span class="d-flex align-items-center gap-2 min-w-0 ps-1 small fw-medium">
+        <i class="ti ti-slash text-primary" aria-hidden="true"></i><span class="text-truncate">Skills</span>
+      </span>
+      <span class="ms-auto ps-2 small text-secondary text-nowrap" data-skill-count aria-live="polite"></span>
+      <div class="progress progress-sm rounded-0 position-absolute start-0 bottom-0 w-100 dc-mention-busy" data-skill-busy hidden><div class="progress-bar progress-bar-indeterminate"></div></div>
+    </div>
+    <div class="dc-mention-list" role="listbox" id="{{.DOMID}}-skill-list" aria-label="Skills" data-skill-list></div>
+    <div class="d-flex flex-wrap gap-3 px-3 py-1 border-top small text-secondary dc-mention-foot" aria-hidden="true">
+      <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> move</span>
+      <span><kbd>Enter</kbd> or <kbd>Tab</kbd> pick</span>
+      <span><kbd>Esc</kbd> close</span>
+    </div>
+  </div>
+  <template data-skill-row-template>
+    <div class="editor-palette-row" role="option" aria-selected="false">
+      <span class="editor-palette-line"><i class="ti ti-tool" aria-hidden="true"></i><span class="text-truncate" data-skill-name></span></span>
+      <span class="editor-palette-sub" data-skill-desc></span>
+    </div>
+  </template>
+  <template data-skill-note-template>
+    <div class="editor-palette-empty small text-secondary" role="status" data-skill-note></div>
+  </template>
+</dc-skill-mention>
+{{end}}

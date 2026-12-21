@@ -31,6 +31,7 @@ type runner struct {
 	sessions *sessionRepository
 	// signedOut answers whether agy says nobody is signed in.
 	signedOut func() bool
+	skills    coder.AssistantSkills
 }
 
 // AssistantRunner returns the conversation capability, or nil when the
@@ -128,7 +129,21 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	if err != nil {
 		return assistant.Command{}, err
 	}
-	return assistant.Command{Name: "agy", Args: append(args, "--disable-slash-commands", "--print="+req.Prompt)}, nil
+	if !r.allowSlashExpansion(req.Prompt) {
+		args = append(args, "--disable-slash-commands")
+	}
+	return assistant.Command{Name: "agy", Args: append(args, "--print="+req.Prompt)}, nil
+}
+
+// Only a known invocable skill outside agy's own CLI commands omits
+// --disable-slash-commands, so /clear and plain slash text stay literal.
+func (r *runner) allowSlashExpansion(prompt string) bool {
+	name, _, ok := coder.ParseSlashSkill(prompt)
+	if !ok || reservedSlashCommands[strings.ToLower(name)] {
+		return false
+	}
+	_, found := coder.FindAssistantSkill(r.skills, name)
+	return found
 }
 
 func (r *runner) turnArgs(req assistant.TurnRequest) ([]string, error) {
@@ -181,6 +196,7 @@ type parser struct {
 	usage      *assistant.ContextUsage
 	usageStep  *int
 	result     *resultRecord
+	compacted  bool
 }
 
 type recordHead struct {
@@ -257,6 +273,8 @@ func (p *parser) Line(line []byte) error {
 			return nil
 		}
 		p.result = &rec.Result
+	case compactRecordEvent:
+		return p.readCompaction(line)
 	}
 	return nil
 }
@@ -337,6 +355,9 @@ func (p *parser) skipUnreadable(line []byte, err error) {
 }
 
 func (p *parser) Finish() error {
+	if p.compacted {
+		return nil
+	}
 	if p.native == "" {
 		if err := p.sessions.assistant.unminted(p.sessionID); err != nil {
 			log.Printf("antigravity assistant: session %s without a conversation stays written down: %v", p.sessionID, err)
@@ -371,24 +392,38 @@ func (p *parser) Diagnose(err error, stderr string) error {
 	return nil
 }
 
-// unknownModel is how agy refuses a model it does not have, "invalid model
-// selection (--model \"x\" --effort \"\"): model x is not recognized ..."
-// (verified on 1.5.30).
-const unknownModel = `invalid model selection (--model "`
+// unknownModel is how agy print mode refuses a model it does not have, and
+// unknownACPModel is how agy acp session/set_model refuses one (verified on
+// 1.5.30 and 1.6.1).
+const (
+	unknownModel    = `invalid model selection (--model "`
+	unknownACPModel = `Unknown model ID:`
+)
 
-// failure names what agy's result record says. A login that is gone ends in
-// "authentication failed or timed out" after agy waited a minute for a new one
-// (verified on 1.5.30). Everything else is quoted behind the cockpit's
-// sentence.
-func failure(message string) error {
+func refusal(message string) error {
 	message = strings.TrimSpace(message)
 	if rest, ok := strings.CutPrefix(message, unknownModel); ok {
 		if name, _, found := strings.Cut(rest, `"`); found {
 			return assistant.UnknownModel(name)
 		}
 	}
+	if rest, ok := strings.CutPrefix(message, unknownACPModel); ok {
+		name, _, _ := strings.Cut(strings.TrimSpace(rest), "\n")
+		return assistant.UnknownModel(name)
+	}
 	if assistant.LooksLikeLogin(message) {
 		return assistant.ErrNotLoggedIn
 	}
-	return assistant.Quote(errors.New("The coder could not finish this answer."), message)
+	return nil
+}
+
+// failure names what agy's result record says. A login that is gone ends in
+// "authentication failed or timed out" after agy waited a minute for a new one
+// (verified on 1.5.30). Everything else is quoted behind the cockpit's
+// sentence.
+func failure(message string) error {
+	if err := refusal(message); err != nil {
+		return err
+	}
+	return assistant.Quote(errors.New("The coder could not finish this answer."), strings.TrimSpace(message))
 }

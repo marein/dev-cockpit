@@ -11,13 +11,14 @@ import (
 )
 
 type Coder struct {
-	tools        []string
-	agents       coder.AgentRepository
-	sessions     *sessionRepository
-	skills       coder.SkillRepository
-	instructions coder.GlobalInstructions
-	runtime      coder.SessionRuntime
-	controls     terminal.ControlMapper
+	tools           []string
+	agents          coder.AgentRepository
+	sessions        *sessionRepository
+	skills          coder.SkillRepository
+	assistantSkills coder.AssistantSkills
+	instructions    coder.GlobalInstructions
+	runtime         coder.SessionRuntime
+	controls        terminal.ControlMapper
 	// runner is probed on first use, see assistant.go. A CLI without the flags
 	// a turn needs loses the conversations only, never its terminal.
 	assistantProbe *coder.CapabilityProbe
@@ -37,14 +38,15 @@ func New(store *settings.Store) *Coder {
 	}
 	stateRoot := filepath.Join(home, ".copilot", "session-state")
 	c := &Coder{
-		tools:        []string{"copilot"},
-		agents:       coder.NewStandardAgentRepository(filepath.Join(home, ".copilot", "agents"), ".agent.md", coder.FieldKeys{Tools: "tools", Model: true}),
-		sessions:     &sessionRepository{stateRoot: stateRoot},
-		skills:       coder.NewStandardSkillRepository(filepath.Join(home, ".copilot", "skills"), coder.FieldKeys{Tools: "allowed-tools"}),
-		instructions: coder.NewFileGlobalInstructions(filepath.Join(home, ".copilot", "copilot-instructions.md")),
-		runtime:      runtime{},
-		controls:     terminal.DefaultControlMapper(),
-		config:       filepath.Join(home, ".copilot", "config.json"),
+		tools:           []string{"copilot"},
+		agents:          coder.NewStandardAgentRepository(filepath.Join(home, ".copilot", "agents"), ".agent.md", coder.FieldKeys{Tools: "tools", Model: true}),
+		sessions:        &sessionRepository{stateRoot: stateRoot},
+		skills:          coder.NewStandardSkillRepository(filepath.Join(home, ".copilot", "skills"), coder.FieldKeys{Tools: "allowed-tools"}),
+		assistantSkills: assistantSkills{home: home},
+		instructions:    coder.NewFileGlobalInstructions(filepath.Join(home, ".copilot", "copilot-instructions.md")),
+		runtime:         runtime{},
+		controls:        terminal.DefaultControlMapper(),
+		config:          filepath.Join(home, ".copilot", "config.json"),
 	}
 	c.models = coder.NewModelRepository(store, "copilot", copilotModelsNote, c.cliModels)
 	c.assistantProbe = coder.NewCapabilityProbe(c.probeAssistant, 10*time.Second)
@@ -56,6 +58,7 @@ func (p *Coder) RequiredTools() []string                      { return p.tools }
 func (p *Coder) AgentRepository() coder.AgentRepository       { return p.agents }
 func (p *Coder) SessionRepository() coder.SessionRepository   { return p.sessions }
 func (p *Coder) SkillRepository() coder.SkillRepository       { return p.skills }
+func (p *Coder) AssistantSkills() coder.AssistantSkills       { return p.assistantSkills }
 func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instructions }
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }

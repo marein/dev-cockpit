@@ -70,10 +70,12 @@
 # ./cockpit with --dangerously-skip-permissions, else deny it and end the
 # turn without an answer like agy), FAIL (agy's error once per conversation), TIMEOUT
 # (an error as long as a stack trace), a check's prompt (WAKE_DONE in the
-# criterion says DONE) and /compact, which compacts unless
-# --disable-slash-commands makes it words. `login --status` says nobody is
-# signed in while ~/.gemini/fake-signed-out exists, and `--help` lists the
-# flags on standard error, where agy writes them.
+# criterion says DONE) and ACP_LEFT (count of running fake agy acp processes).
+# `agy acp` serves stdio JSON RPC (initialize, session/load advertising
+# compact, session/set_model, session/prompt for /compact, steered by
+# COMPACT_LONG, COMPACT_RESTART and COMPACT_REFUSE). `login --status` says
+# nobody is signed in while ~/.gemini/fake-signed-out exists, and `--help`
+# lists the flags on standard error, where agy writes them.
 import datetime
 import fcntl
 import json
@@ -587,6 +589,26 @@ class Turn:
         self.conversation.step("GENERIC", output or "")
 
 
+def note_argv(args):
+    notes = os.path.join(ROOT, "fake-argv")
+    os.makedirs(notes, exist_ok=True)
+    with open(os.path.join(notes, "%d-%d.json" % (time.time_ns(), os.getpid())), "w") as f:
+        json.dump(args, f)
+
+
+def load_acp():
+    sys.dont_write_bytecode = True
+    here = os.path.dirname(os.path.realpath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    import agy_acp
+    return agy_acp
+
+
+def acp(args):
+    return load_acp().serve(args, ROOT, MODELS, database, Conversation, emit, note_argv, restart_server)
+
+
 def headless(args):
     options = {}
     for arg in args:
@@ -594,10 +616,7 @@ def headless(args):
         if match:
             options[match.group(1)] = match.group(2) if match.group(2) is not None else True
     cwd = os.environ.get("PWD") or os.getcwd()
-    notes = os.path.join(ROOT, "fake-argv")
-    os.makedirs(notes, exist_ok=True)
-    with open(os.path.join(notes, "%d-%d.json" % (time.time_ns(), os.getpid())), "w") as f:
-        json.dump(args, f)
+    note_argv(args)
     prompt = options.get("print")
     model = options.get("model")
     if isinstance(model, str) and model not in [slug for slug, _ in MODELS]:
@@ -633,18 +652,6 @@ def play(turn, prompt, options, model):
     conversation = turn.conversation
     cid = conversation.id
     steering = "you are steering" in prompt
-    if prompt == "/compact" and not options.get("disable-slash-commands"):
-        index = turn.index
-        turn.update(step_index=index, state="DONE", step_type="system_message", duration_seconds=0.001)
-        turn.update(step_index=index + 1, state="DONE", step_type="checkpoint", duration_seconds=1.2,
-                    usage={"input_tokens": 11835, "output_tokens": 1453, "thinking_tokens": 437, "cache_read_tokens": 0, "total_tokens": 13288})
-        conversation.step("SYSTEM_MESSAGE", "")
-        conversation.step("CHECKPOINT", "# Resuming from a compaction")
-        with open(os.path.join(ROOT, "fake-compactions"), "a") as f:
-            f.write(cid + "\n")
-        result(cid, "SUCCESS")
-        sys.stderr.write("warning: run ended with no output and no recorded error\n")
-        return 0
     if prompt.startswith("/"):
         turn.answer("words: " + prompt)
     elif steering:
@@ -690,6 +697,8 @@ def play(turn, prompt, options, model):
         turn.answer("turn %d of conversation %s" % (asked, cid))
     elif "MODEL" in prompt:
         turn.answer("model: " + (model if isinstance(model, str) else "default"))
+    elif "ACP_LEFT" in prompt:
+        turn.answer("acp servers: %d" % load_acp().acp_servers(__file__))
     elif "MAGIC" in prompt:
         turn.answer("AIRPORT")
     else:
@@ -719,6 +728,8 @@ def main():
         return 0
     if args[:2] == ["login", "--status"]:
         return login_status()
+    if args[:1] == ["acp"]:
+        return acp(args[1:])
     if any(a == "-p" or a.startswith("--print=") for a in args):
         return headless(args)
     if args[:2] == ["conversations", "clean"]:

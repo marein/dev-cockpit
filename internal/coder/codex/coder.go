@@ -18,13 +18,14 @@ import (
 // below sessions/.
 
 type Coder struct {
-	tools        []string
-	agents       coder.AgentRepository
-	sessions     *sessionRepository
-	skills       coder.SkillRepository
-	instructions coder.GlobalInstructions
-	runtime      coder.SessionRuntime
-	controls     terminal.ControlMapper
+	tools           []string
+	agents          coder.AgentRepository
+	sessions        *sessionRepository
+	skills          coder.SkillRepository
+	assistantSkills coder.AssistantSkills
+	instructions    coder.GlobalInstructions
+	runtime         coder.SessionRuntime
+	controls        terminal.ControlMapper
 	// modelCache is what `codex debug models` printed, cached, and models the
 	// repository over it, see models.go.
 	modelCache *coder.ModelList[catalogEntry]
@@ -40,14 +41,15 @@ func New(store *settings.Store) *Coder {
 	home := codexHome()
 	sessions := newSessionRepository(home)
 	c := &Coder{
-		tools:        []string{"codex"},
-		agents:       agentRepository{dir: filepath.Join(home, "agents")},
-		sessions:     sessions,
-		skills:       coder.NewStandardSkillRepository(filepath.Join(home, "skills"), coder.FieldKeys{}),
-		instructions: coder.NewFileGlobalInstructions(filepath.Join(home, "AGENTS.md")),
-		runtime:      runtime{sessions: sessions},
-		controls:     terminal.DefaultControlMapper(),
-		modelCache:   coder.NewModelList(modelListTTL, listModels),
+		tools:           []string{"codex"},
+		agents:          agentRepository{dir: filepath.Join(home, "agents")},
+		sessions:        sessions,
+		skills:          coder.NewStandardSkillRepository(filepath.Join(home, "skills"), coder.FieldKeys{}),
+		assistantSkills: assistantSkills{home: userHomeDir(), codexHome: home},
+		instructions:    coder.NewFileGlobalInstructions(filepath.Join(home, "AGENTS.md")),
+		runtime:         runtime{sessions: sessions},
+		controls:        terminal.DefaultControlMapper(),
+		modelCache:      coder.NewModelList(modelListTTL, listModels),
 	}
 	c.models = coder.NewModelRepository(store, "codex", codexModelsNote, c.cliModels)
 	c.assistantProbe = coder.NewCapabilityProbe(c.probeAssistant, 10*time.Second)
@@ -59,6 +61,7 @@ func (p *Coder) RequiredTools() []string                      { return p.tools }
 func (p *Coder) AgentRepository() coder.AgentRepository       { return p.agents }
 func (p *Coder) SessionRepository() coder.SessionRepository   { return p.sessions }
 func (p *Coder) SkillRepository() coder.SkillRepository       { return p.skills }
+func (p *Coder) AssistantSkills() coder.AssistantSkills       { return p.assistantSkills }
 func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instructions }
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }

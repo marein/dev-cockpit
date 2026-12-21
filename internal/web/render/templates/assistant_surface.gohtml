@@ -77,6 +77,7 @@
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="message">
   {{template "file_mention.gohtml" .DOMID}}
+  {{template "skill_mention.gohtml" .}}
   {{template "template_picker.gohtml" .DOMID}}
   <input type="file" class="d-none" multiple data-assistant-file accept="image/*,video/*,audio/*,.pdf,.txt,.md,.json,.csv,.log,.zip">
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2 d-none" data-assistant-attachments aria-label="Attached files"></div>

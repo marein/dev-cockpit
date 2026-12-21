@@ -91,3 +91,21 @@ func TestAgysStatusLineNeverFails(t *testing.T) {
 		t.Fatalf("the state directory holds %v", entries)
 	}
 }
+
+func TestTheAntigravityCompactionArgvReachesItsHelper(t *testing.T) {
+	argv := append(append([]string{}, coderantigravity.CompactHelper...), "--model=gemini-4-hydrogen-low", "--", agyConversation)
+	found, rest, err := newRootCommand().Find(argv)
+	if err != nil {
+		t.Fatalf("find: %v", err)
+	}
+	if found.Name() != coderantigravity.CompactHelper[1] || found.Parent().Name() != coderantigravity.CompactHelper[0] || !found.Parent().Hidden {
+		t.Fatalf("the argv reaches %s", found.CommandPath())
+	}
+	if err := found.ParseFlags(rest); err != nil {
+		t.Fatalf("flags: %v", err)
+	}
+	model, _ := found.Flags().GetString("model")
+	if args := found.Flags().Args(); len(args) != 1 || args[0] != agyConversation || model != "gemini-4-hydrogen-low" || found.ValidateArgs(args) != nil {
+		t.Fatalf("the helper reads %v on %q", args, model)
+	}
+}

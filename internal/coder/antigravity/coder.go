@@ -26,13 +26,14 @@ const (
 )
 
 type Coder struct {
-	tools        []string
-	agents       coder.AgentRepository
-	sessions     *sessionRepository
-	skills       coder.SkillRepository
-	instructions coder.GlobalInstructions
-	runtime      coder.SessionRuntime
-	controls     terminal.ControlMapper
+	tools           []string
+	agents          coder.AgentRepository
+	sessions        *sessionRepository
+	skills          coder.SkillRepository
+	assistantSkills coder.AssistantSkills
+	instructions    coder.GlobalInstructions
+	runtime         coder.SessionRuntime
+	controls        terminal.ControlMapper
 	// modelCache is what `agy models` printed, cached, and models the
 	// repository over it, see models.go.
 	modelCache *coder.ModelList[string]
@@ -53,18 +54,19 @@ func New(stateDir string, store *settings.Store) *Coder {
 	app := filepath.Join(root, appDir)
 	sessions := newSessionRepository(app, newAssistantSessions(stateDir))
 	c := &Coder{
-		tools:        []string{"agy"},
-		agents:       agentRepository{dir: filepath.Join(config, "agents")},
-		sessions:     sessions,
-		skills:       coder.NewStandardSkillRepository(filepath.Join(config, "skills"), coder.FieldKeys{}),
-		instructions: coder.NewFileGlobalInstructions(filepath.Join(config, "AGENTS.md")),
-		runtime:      runtime{binary: clirun.Executable(), stateDir: stateDir, life: newLife, sessions: sessions},
-		controls:     controlMapper{base: terminal.DefaultControlMapper()},
-		modelCache:   coder.NewModelList(modelListTTL, listModels),
+		tools:           []string{"agy"},
+		agents:          agentRepository{dir: filepath.Join(config, "agents")},
+		sessions:        sessions,
+		skills:          coder.NewStandardSkillRepository(filepath.Join(config, "skills"), coder.FieldKeys{}),
+		assistantSkills: assistantSkills{root: root},
+		instructions:    coder.NewFileGlobalInstructions(filepath.Join(config, "AGENTS.md")),
+		runtime:         runtime{binary: clirun.Executable(), stateDir: stateDir, life: newLife, sessions: sessions},
+		controls:        controlMapper{base: terminal.DefaultControlMapper()},
+		modelCache:      coder.NewModelList(modelListTTL, listModels),
 	}
 	c.models = coder.NewModelRepository(store, "antigravity", modelsNote, c.cliModels)
 	if sessions.assistant != nil {
-		c.runner = &runner{sessions: sessions, signedOut: agySignedOut}
+		c.runner = &runner{sessions: sessions, signedOut: agySignedOut, skills: c.assistantSkills}
 		c.assistantProbe = coder.NewCapabilityProbe(probeAssistant, 10*time.Second)
 	}
 	return c
@@ -75,6 +77,7 @@ func (p *Coder) RequiredTools() []string                      { return p.tools }
 func (p *Coder) AgentRepository() coder.AgentRepository       { return p.agents }
 func (p *Coder) SessionRepository() coder.SessionRepository   { return p.sessions }
 func (p *Coder) SkillRepository() coder.SkillRepository       { return p.skills }
+func (p *Coder) AssistantSkills() coder.AssistantSkills       { return p.assistantSkills }
 func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instructions }
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }

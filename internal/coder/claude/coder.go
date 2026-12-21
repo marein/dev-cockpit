@@ -31,14 +31,15 @@ type Coder struct {
 	agents coder.AgentRepository
 	// sessions is held as its own type, not as the interface: a session's
 	// transcript is also what says whether its turn is over, see activity.go.
-	sessions     *sessionRepository
-	skills       coder.SkillRepository
-	instructions coder.GlobalInstructions
-	runtime      coder.SessionRuntime
-	controls     terminal.ControlMapper
-	models       coder.ModelRepository
-	launcher     *ollama.Client
-	launched     *ollamaSessions
+	sessions        *sessionRepository
+	skills          coder.SkillRepository
+	assistantSkills coder.AssistantSkills
+	instructions    coder.GlobalInstructions
+	runtime         coder.SessionRuntime
+	controls        terminal.ControlMapper
+	models          coder.ModelRepository
+	launcher        *ollama.Client
+	launched        *ollamaSessions
 	// runner is probed on first use, see assistant.go. A CLI without the flags
 	// a turn needs loses the conversations only, never its terminal.
 	assistantProbe *coder.CapabilityProbe
@@ -58,14 +59,15 @@ func New(stateDir, notifyInbox string, store *settings.Store, launcher *ollama.C
 	stateRoot := filepath.Join(home, ".claude", "projects")
 	launched := newOllamaSessions(stateDir)
 	c := &Coder{
-		tools:        []string{"claude"},
-		agents:       coder.NewStandardAgentRepository(filepath.Join(home, ".claude", "agents"), ".md", coder.FieldKeys{Tools: "tools", Model: true}),
-		sessions:     &sessionRepository{stateRoot: stateRoot, ollama: launched},
-		skills:       coder.NewStandardSkillRepository(filepath.Join(home, ".claude", "skills"), coder.FieldKeys{Tools: "allowed-tools", Model: true}),
-		instructions: coder.NewFileGlobalInstructions(filepath.Join(home, ".claude", "CLAUDE.md")),
-		controls:     controlMapper{base: terminal.DefaultControlMapper()},
-		launcher:     launcher,
-		launched:     launched,
+		tools:           []string{"claude"},
+		agents:          coder.NewStandardAgentRepository(filepath.Join(home, ".claude", "agents"), ".md", coder.FieldKeys{Tools: "tools", Model: true}),
+		sessions:        &sessionRepository{stateRoot: stateRoot, ollama: launched},
+		skills:          coder.NewStandardSkillRepository(filepath.Join(home, ".claude", "skills"), coder.FieldKeys{Tools: "allowed-tools", Model: true}),
+		assistantSkills: assistantSkills{home: home},
+		instructions:    coder.NewFileGlobalInstructions(filepath.Join(home, ".claude", "CLAUDE.md")),
+		controls:        controlMapper{base: terminal.DefaultControlMapper()},
+		launcher:        launcher,
+		launched:        launched,
 	}
 	run := runtime{
 		notifyInbox:  notifyInbox,
@@ -198,6 +200,7 @@ func (p *Coder) RequiredTools() []string                      { return p.tools }
 func (p *Coder) AgentRepository() coder.AgentRepository       { return p.agents }
 func (p *Coder) SessionRepository() coder.SessionRepository   { return p.sessions }
 func (p *Coder) SkillRepository() coder.SkillRepository       { return p.skills }
+func (p *Coder) AssistantSkills() coder.AssistantSkills       { return p.assistantSkills }
 func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instructions }
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }

@@ -1,4 +1,5 @@
 dc-file-mention { display: contents; }
+dc-skill-mention { display: contents; }
 
 .dc-mention {
   position: absolute;

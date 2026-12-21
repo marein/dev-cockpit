@@ -280,6 +280,7 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		Draft:           draft.Text,
 		DraftFiles:      s.assistantDraftFiles(current.ID, draft),
 		DraftURL:        base + "/draft",
+		SkillsURL:       base + "/skills",
 		ContextPercent:  assistantContextPercent(current),
 		ContextPending:  current.Context != nil && current.Context.Pending,
 		Compact:         s.assistantCompactData(current, blocked != ""),

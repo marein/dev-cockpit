@@ -71,6 +71,12 @@ func docsAssistantsTopic() DocsTopic {
 				Desc:     `<kbd>@</kbd> at the start of a word in the message box lists the projects, worktrees included, and a picked project its files and folders, both narrowed as you type like the editor's palettes; picking a folder walks into it. The arrows move, <kbd>Enter</kbd> or <kbd>Tab</kbd> picks, <kbd>Esc</kbd> closes, and <kbd>Backspace</kbd> right after a folder's slash or the arrow <i class="ti ti-chevron-left align-text-bottom" aria-hidden="true"></i> goes up one folder, from the project's own folder back to the projects; on a phone tap a row. The first row before you type is the current folder, the project's or the one you walked into, and lands as its absolute path with a trailing slash; a file lands as its absolute path. An absolute path of a project's file links to that file in its project's editor, in your messages and in the answers, code included, and <code>:line</code>, <code>:line:column</code> or <code>:line-line</code> after it places the cursor; <kbd>Ctrl</kbd>, <kbd>Cmd</kbd> or <kbd>Shift</kbd> opens a new tab. An absolute path in the assistant's own workspace, or a path under <code>assistant-files/</code>, links to that file as a download or opens media in a new tab. Any other relative path, a bare name and a quoted path with a blank stay text, and an answer links once it is complete. The id of a running coder the assistant steers or steered, in full or its first eight characters, links to that coder.`,
 			},
 			{
+				Title:    "Use a skill",
+				Tag:      "Skills",
+				TagClass: "bg-blue-lt",
+				Desc:     `<kbd>/</kbd> at the start of the message box lists the skills of the assistant's coder, narrowed by name and description as you type. The arrows move. <kbd>Enter</kbd> or <kbd>Tab</kbd> inserts the skill name with a space and sends nothing. <kbd>Esc</kbd>, a space or a second <kbd>/</kbd> closes the list. On a phone, tap a row. The list reloads on every <kbd>/</kbd>, so a skill added under Settings shows right away. A <kbd>/</kbd> later in the message or after a space stays text.`,
+			},
+			{
 				Title:    "Quote a passage",
 				Tag:      "Quote",
 				TagClass: "bg-blue-lt",

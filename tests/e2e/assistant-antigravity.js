@@ -321,7 +321,7 @@ L.runFeature("ASSISTANT ANTIGRAVITY", async ({ page, run, mobilePage }) => {
     await waitFor(() => conversations().length === 1, "the reaction's conversation to go");
   });
 
-  await run("Compact from the ring compacts once, and right after there is nothing to compact", async () => {
+  await run("Compact from the ring compacts once through agy acp, and right after there is nothing to compact", async () => {
     assert((await postForm(phone, `/assistants/${id}`, { form: "model", model: "gemini-fake-flash" })).status === 200, "the chat model was refused");
     await open(phone, id);
     assert((await answer(phone, "MAGIC on a model whose window is unknown")).text === "AIRPORT", "the turn on the fake's model did not answer");
@@ -333,19 +333,42 @@ L.runFeature("ASSISTANT ANTIGRAVITY", async ({ page, run, mobilePage }) => {
     assert(first.trim() === "Conversation compacted.", `the compaction's line reads "${first}"`);
     const compactedRing = await gauge(phone);
     assert(emptyRing(compactedRing), `after the compaction the ring reads ${JSON.stringify(compactedRing)}`);
-    assert(JSON.stringify(compactions()) === JSON.stringify([native]), `agy compacted ${JSON.stringify(compactions())}`);
+    assert(JSON.stringify(compactions()) === JSON.stringify([`${native} gemini-fake-flash`]), `agy compacted ${JSON.stringify(compactions())}`);
     const argv = turns().pop();
-    assert(argv[argv.length - 1] === "--print=/compact" && !argv.includes("--disable-slash-commands") && option(argv, "conversation") === native, `the compaction ran as ${JSON.stringify(argv)}`);
+    assert(JSON.stringify(argv) === JSON.stringify(["acp", "--dangerously-skip-permissions"]), `the compaction ran as ${JSON.stringify(argv)}`);
     const second = await compact(phone, "nothing");
     assert(second.trim() === "Nothing to compact.", `the second line reads "${second}"`);
     assert(compactions().length === 1, "agy was asked to compact a summary");
-    const next = await answer(phone, "MAGIC after the compaction");
-    assert(next.text === "AIRPORT", `the answer after the compaction: ${JSON.stringify(next)}`);
+    const next = await answer(phone, "ACP_LEFT after the compaction");
+    assert(next.text === "acp servers: 0", `the answer after the compaction: ${JSON.stringify(next)}`);
     const answered = await gauge(phone);
     assert(emptyRing(answered), `after the next answer the ring reads ${JSON.stringify(answered)}`);
     await open(phone, id);
     const reloaded = await gauge(phone);
     assert(emptyRing(reloaded), `after a reload the ring reads ${JSON.stringify(reloaded)}`);
+
+    await answer(phone, "MAGIC COMPACT_REFUSE");
+    const refusedLine = await compact(phone, "failed");
+    const refusedErr = await phone.locator(LINE).last().locator("[data-assistant-error]").innerText();
+    assert(refusedLine.trim() === "The conversation was not compacted." && refusedErr.includes("Compaction failed: the summary was too long."), `refusal read "${refusedLine}" / "${refusedErr}"`);
+
+    await answer(phone, "MAGIC COMPACT_RESTART");
+    await phone.evaluate(() => { window.__dcSamePage = true; });
+    const count = (await phone.locator(LINE).count()) + 1;
+    await phone.locator(RING).first().tap();
+    await phone.waitForSelector("dc-assistant .dc-model-menu.show", { timeout: 8000 });
+    await phone.locator(COMPACT).first().tap();
+    await phone.waitForSelector(`${DIALOG} .swal2-confirm`, { state: "visible", timeout: 8000 });
+    await sleep(150);
+    await phone.tap(`${DIALOG} .swal2-confirm`);
+    await phone.waitForSelector(DIALOG, { state: "detached", timeout: 8000 });
+    await phone.waitForFunction(([sel, n]) => {
+      const nodes = document.querySelectorAll(sel);
+      return nodes.length === n && nodes[n - 1].getAttribute("data-assistant-compaction") === "compacted";
+    }, [LINE, count], { timeout: 60000 });
+    await idle(phone, 30000);
+    assert(await phone.evaluate(() => window.__dcSamePage === true), "the page reloaded across the compaction restart");
+    assert((await answer(phone, "ACP_LEFT after restart")).text === "acp servers: 0", "an agy acp process survived compaction");
     return first;
   });
 

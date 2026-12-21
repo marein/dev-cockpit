@@ -74,6 +74,7 @@ func TestARecordWordIsDatedByItsMessage(t *testing.T) {
 type lifeCoder struct{ Coder }
 
 func (lifeCoder) ActivityProfile() ActivityProfile { return ActivityProfile{} }
+func (lifeCoder) AssistantSkills() AssistantSkills { return nil }
 
 // A coder stopped and resumed between two ticks of the watch is back under
 // its id on a new pane before the watch could see it leave. That pane is a

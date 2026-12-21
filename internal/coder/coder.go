@@ -21,6 +21,10 @@ type Coder interface {
 	// decision, and a new coder has to make it in the open rather than
 	// inherit whatever happened to be wired.
 	ActivityProfile() ActivityProfile
+	// AssistantSkills lists the skills a coder exposes for assistant slash
+	// autocomplete. It is required so every new coder declares its own roots
+	// and frontmatter rules instead of being silently left out.
+	AssistantSkills() AssistantSkills
 }
 
 // AssistantCapable is the optional conversation capability. A coder implements

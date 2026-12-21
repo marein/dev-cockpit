@@ -517,9 +517,13 @@ func withNotes(lines []noteLine, prompt string) string {
 	if rest := len(lines) - len(shown); rest > 0 {
 		fmt.Fprintf(&b, "  and %d older\n", rest)
 	}
-	b.WriteString("\n")
-	b.WriteString(prompt)
-	return b.String()
+	summary := b.String()
+	// Slash skills only expand when / is byte 0, so a leading slash prompt
+	// stays first and carries the note summary after it.
+	if _, _, ok := ParseSlashSkill(prompt); ok {
+		return strings.TrimRight(prompt, "\n") + "\n\n" + strings.TrimRight(summary, "\n")
+	}
+	return summary + "\n" + prompt
 }
 
 func plural(n int) string {

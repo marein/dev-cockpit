@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/clirun"
 )
 
 const (
@@ -136,14 +137,14 @@ func TestAResumedTurnOmitsModelWhenDefaultEvenWithTranscript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(compactDefault.Args, "--conversation="+agyID) || hasModel(compactDefault.Args) {
+	if !slices.Equal(compactDefault.Args, []string{"antigravity", "session-compact", "--", agyID}) || hasModel(compactDefault.Args) {
 		t.Fatalf("compact without explicit model = %q", compactDefault.Args)
 	}
 	compactPicked, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: "/ws", Model: "gemini-4-neon-high"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(compactPicked.Args, "--model=gemini-4-neon-high") || slices.Contains(compactPicked.Args, "--model=gemini-4-carbon-low") {
+	if !slices.Equal(compactPicked.Args, []string{"antigravity", "session-compact", "--model=gemini-4-neon-high", "--", agyID}) {
 		t.Fatalf("compact with explicit model = %q", compactPicked.Args)
 	}
 }
@@ -318,8 +319,9 @@ func TestACompactionRunsOnlyAfterAnAnswer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cmd.Args[len(cmd.Args)-1] != "--print=/compact" || slices.Contains(cmd.Args, "--disable-slash-commands") || !slices.Contains(cmd.Args, "--conversation="+agyID) || !slices.Contains(cmd.Args, "--model=gemini-4-hydrogen-low") {
-		t.Fatalf("compaction = %q", cmd.Args)
+	want := []string{"antigravity", "session-compact", "--model=gemini-4-hydrogen-low", "--", agyID}
+	if cmd.Name != clirun.Executable() || !slices.Equal(cmd.Args, want) {
+		t.Fatalf("compaction = %s %q, want %q", cmd.Name, cmd.Args, want)
 	}
 	writeTranscript(t, root, agyID, user, answer, checkpoint)
 	if _, err := r.CompactCommand(req); !errors.Is(err, assistant.ErrNothingToCompact) {

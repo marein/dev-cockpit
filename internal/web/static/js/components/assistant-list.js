@@ -16,7 +16,7 @@ import { RowDrag } from "@dc/rowdrag";
 import { notifyError } from "@dc/toast";
 import { refuseField, wireRowEdits } from "@dc/row-edit";
 
-const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not([hidden]), [data-template-panel]:not([hidden])";
+const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not([hidden]), [data-skill-panel]:not([hidden]), [data-template-panel]:not([hidden])";
 
 // A self-refreshing assistant list: the projects and the steered jobs of an
 // assistant, the assistants in the list column, the memory and the message

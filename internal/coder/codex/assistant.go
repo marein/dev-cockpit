@@ -34,6 +34,7 @@ type runner struct {
 	// efforts checks a turn's level against its model's, out of the same
 	// catalog the selects read (Coder.efforts).
 	efforts coder.ModelEfforts
+	skills  coder.AssistantSkills
 }
 
 // AssistantRunner returns the conversation capability, or nil when the
@@ -51,7 +52,7 @@ func (p *Coder) probeAssistant() bool {
 		log.Printf("codex conversations disabled, the installed CLI has no %s", strings.Join(missing, ", "))
 		return false
 	}
-	p.runner = &runner{sessions: p.sessions, create: startThread, efforts: p.efforts()}
+	p.runner = &runner{sessions: p.sessions, create: startThread, efforts: p.efforts(), skills: p.assistantSkills}
 	return true
 }
 
@@ -136,8 +137,23 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 	if req.Effort != "" {
 		args = append(args, "-c", effortOverride(req.Effort))
 	}
-	args = append(args, "--", native, req.Prompt)
+	args = append(args, "--", native, r.translateSlashSkill(req.Prompt))
 	return assistant.Command{Name: "codex", Args: args}, nil
+}
+
+// Codex invokes skills with $name, not /name, so only a leading slash
+// matching a known Codex skill is rewritten while paths and unknown text
+// stay as typed.
+func (r *runner) translateSlashSkill(prompt string) string {
+	name, rest, ok := coder.ParseSlashSkill(prompt)
+	if !ok {
+		return prompt
+	}
+	skill, found := coder.FindAssistantSkill(r.skills, name)
+	if !found {
+		return prompt
+	}
+	return "$" + skill.Name + rest
 }
 
 // toolApprovalTools is what a turn asks the user about: the tools of MCP

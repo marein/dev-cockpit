@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"io"
+	"os"
 
 	coderantigravity "github.com/marein/dev-cockpit/internal/coder/antigravity"
 	"github.com/marein/dev-cockpit/internal/config"
@@ -21,7 +22,7 @@ const antigravityStatusLimit = 1 << 20
 // change.
 func newAntigravityCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:    "antigravity",
+		Use:    coderantigravity.CompactHelper[0],
 		Short:  "Helpers the cockpit's agy sessions run",
 		Hidden: true,
 		Args:   cobra.NoArgs,
@@ -30,7 +31,23 @@ func newAntigravityCommand() *cobra.Command {
 			return errors.New("command required")
 		},
 	}
-	cmd.AddCommand(newAntigravityStatusLineCommand())
+	cmd.AddCommand(newAntigravityStatusLineCommand(), newAntigravitySessionCompactCommand())
+	return cmd
+}
+
+func newAntigravitySessionCompactCommand() *cobra.Command {
+	var model string
+	cmd := &cobra.Command{
+		Use:           coderantigravity.CompactHelper[1] + " [--model=<model>] -- <session>",
+		Short:         "Compact one antigravity session and print how it went",
+		Args:          cobra.ExactArgs(1),
+		SilenceErrors: true,
+		SilenceUsage:  true,
+		Run: func(cmd *cobra.Command, args []string) {
+			os.Exit(coderantigravity.CompactSession(args[0], model, os.Stdout))
+		},
+	}
+	cmd.Flags().StringVar(&model, "model", "", "the model the compaction runs on")
 	return cmd
 }
 
