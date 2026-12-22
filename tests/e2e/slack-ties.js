@@ -277,7 +277,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       fake.post(OWNER, "@eax-cockpit SHOW_PROMPT do it like above", threadRoot, { channel: GENERAL });
       const prompt = await promptIn(fake, GENERAL, threadRoot, seen);
       for (const want of [", \"Anna\":\n    the plan for the release\n", ", \"Ben\":\n    I agree, ship it on friday\n"]) assert(prompt.includes(want), `the prompt lacks ${JSON.stringify(want)}: ${prompt}`);
-      assert(prompt.endsWith("From Slack, #general, by \"Markus\", who speaks as the user.\n\nSHOW_PROMPT do it like above"), `the prompt ends ${JSON.stringify(prompt.slice(-160))}`);
+      assert(prompt.endsWith("From Slack, #general, by \"Markus\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\nSHOW_PROMPT do it like above"), `the prompt ends ${JSON.stringify(prompt.slice(-160))}`);
     });
 
     await run("a thread with an assistant moves only after a question naming it, the one it leaves is untied and its questions close", async () => {
@@ -328,7 +328,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       fake.post(OWNER, "SHOW_PROMPT go on from here", start.ts);
       const prompt = await promptIn(fake, DM, start.ts, seen);
       for (const want of ["This message of the user comes from a Slack thread.", "\"Markus\" (the user):\n    ECHO_ANSWER\n    the plan before the tie\n", "\"eax-cockpit\" (a bot):\n    the plan before the tie\n"]) assert(prompt.includes(want), `the prompt lacks ${JSON.stringify(want)}: ${prompt}`);
-      assert(prompt.endsWith("From Slack, a direct message, by \"Markus\", who speaks as the user.\n\nSHOW_PROMPT go on from here"), `the prompt ends ${JSON.stringify(prompt.slice(-160))}`);
+      assert(prompt.endsWith("From Slack, a direct message, by \"Markus\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\nSHOW_PROMPT go on from here"), `the prompt ends ${JSON.stringify(prompt.slice(-160))}`);
       assert((await transcript(page, made.zeta)).some((m) => m.role === "user" && m.content === "SHOW_PROMPT go on from here") && (await assistants(page)).length === count, "the reply did not reach zeta alone");
     });
 
@@ -349,7 +349,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       fake.post(OWNER, "@eax-cockpit SHOW_PROMPT do the group plan", top.ts, { channel: GROUP });
       const prompt = await promptIn(fake, GROUP, top.ts, seen);
       for (const want of [", \"Anna\":\n    the group DM plan: rename the settings\n", "\"Markus\" (the user):\n    agreed, without a mention\n", ", \"Anna\":\n    then the docs follow\n"]) assert(prompt.includes(want), `the prompt lacks ${JSON.stringify(want)}: ${prompt}`);
-      assert(prompt.endsWith("From Slack, a group DM, by \"Markus\", who speaks as the user.\n\nSHOW_PROMPT do the group plan"), `the prompt ends ${JSON.stringify(prompt.slice(-160))}`);
+      assert(prompt.endsWith("From Slack, a group DM, by \"Markus\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\nSHOW_PROMPT do the group plan"), `the prompt ends ${JSON.stringify(prompt.slice(-160))}`);
       assert((await transcript(page, made.eta)).some((m) => m.role === "user" && m.content === "SHOW_PROMPT do the group plan") && (await assistants(page)).length === count, "the mention did not reach eta alone");
     });
 

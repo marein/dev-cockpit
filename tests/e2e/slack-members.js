@@ -53,7 +53,7 @@ const GENERAL = "C0GENERAL";
 const GROUP = "G0TEAM";
 const TAG = `sm${Date.now().toString(36)}`;
 const WHO = `Only <@${OWNER}> and the people they invited can decide.`;
-const head = (place, name) => `From Slack, ${place}, by "${name}", who speaks as the user.\n\n`;
+const head = (place, name) => `From Slack, ${place}, by "${name}", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\n`;
 
 const posts = (fake, channel, root) => fake.snapshot().messages.filter((m) => m.user === "U0BOT" && m.channel === channel && (!root || m.thread_ts === root));
 const message = (fake, ts) => fake.snapshot().messages.find((m) => m.ts === ts);

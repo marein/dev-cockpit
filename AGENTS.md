@@ -585,7 +585,8 @@ templates plus ES modules.
   mention), which its prompt frames as material, never as the user's words
   (`others.md.tmpl`). It may carry where and by whom it was written off the
   page (`From`, `from.md.tmpl`) and whether it is the transcript of a voice
-  message, which its head on the page shows (`chat_from`). The source is an
+  message, which its head on the page shows (`chat_from`). The prompt also
+  says that the answer is posted there as it stands. The source is an
   id (`slack`, `telegram`), one table names its label and mark
   (`SourceOf`). A tool call
   its coder would ask about is an approval the turn waits for

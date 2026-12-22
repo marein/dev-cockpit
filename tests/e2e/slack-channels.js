@@ -70,7 +70,7 @@ function framed(prompt, words) {
   for (const line of lines.slice(first, end)) {
     assert(line === "" || HEAD.test(line) || line.startsWith("    "), `a line of others stands out: ${JSON.stringify(line)}`);
   }
-  assert(prompt.endsWith(`The user's message:\n\nFrom Slack, #general, by "Markus", who speaks as the user.\n\n${words}`), `the owner's words do not close the prompt: ${JSON.stringify(prompt.slice(-200))}`);
+  assert(prompt.endsWith(`The user's message:\n\nFrom Slack, #general, by "Markus", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\n${words}`), `the owner's words do not close the prompt: ${JSON.stringify(prompt.slice(-200))}`);
 }
 
 L.runFeature("slack-channels", async ({ page, run, mobilePage }) => {
@@ -202,7 +202,7 @@ L.runFeature("slack-channels", async ({ page, run, mobilePage }) => {
       await newAssistant(page, before);
       const shared = await until("the prompt", () => fake.snapshot().messages.filter((m) => m.user === "U0BOT" && m.thread_ts === dm.ts).flatMap((m) => m.files || [])[0], 40000);
       const prompt = await fileText(fake, shared.id);
-      assert(/^From Slack, a direct message, by "Markus", who speaks as the user\.\n\nSHOW_PROMPT\n\nAttached files:\n- \/\S+\/dm\.txt\n$/.test(prompt), `the prompt reads ${JSON.stringify(prompt)}`);
+      assert(/^From Slack, a direct message, by "Markus", who speaks as the user\. You are part of that conversation: your answer is posted there as it stands\.\n\nSHOW_PROMPT\n\nAttached files:\n- \/\S+\/dm\.txt\n$/.test(prompt), `the prompt reads ${JSON.stringify(prompt)}`);
     });
 
     await run("the files an answer links arrive in the thread, the picture as one, nothing from outside the workspace", async () => {

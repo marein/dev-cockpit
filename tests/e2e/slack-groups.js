@@ -147,7 +147,7 @@ L.runFeature("slack-groups", async ({ page, run, mobilePage }) => {
         "This message of the user comes from a Slack group DM.",
         ", \"Anna\":\n    Login page: we should switch to OAuth\n    Files: \"spec.txt\"\n",
         ", \"Markus\" (the user):\n    agreed, plan B\n",
-        "End of the Slack group DM. The user's message:\n\nFrom Slack, a group DM, by \"Markus\", who speaks as the user.\n\nSHOW_PROMPT do it like above",
+        "End of the Slack group DM. The user's message:\n\nFrom Slack, a group DM, by \"Markus\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\nSHOW_PROMPT do it like above",
       ]) assert(prompt.includes(want), `the prompt lacks ${JSON.stringify(want)}: ${prompt}`);
       assert(message(fake, top.ts).reacted >= 1, "the hourglass never stood on the mention");
       await sleep(2000);
@@ -237,7 +237,7 @@ L.runFeature("slack-groups", async ({ page, run, mobilePage }) => {
       click(fake, OWNER, ask.ts, "request-approve");
       const prompt = await promptAfter(fake, anna.ts, 0);
       assert(prompt.includes("comes from a Slack group DM.") && prompt.includes("\"Anna\":\n    the logout hangs too\n") && prompt.includes("\"Anna\":\n    @eax-cockpit SHOW_PROMPT check the <logout>\n") && !prompt.includes("OAuth"), `the prompt reads ${prompt}`);
-      assert(prompt.endsWith("The user's message:\n\nFrom Slack, a group DM, by \"Markus\", who speaks as the user.\n\nI approve the request of \"Anna\" in Slack, the last message above. Act on it."), `the prompt ends ${prompt.slice(-200)}`);
+      assert(prompt.endsWith("The user's message:\n\nFrom Slack, a group DM, by \"Markus\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\nI approve the request of \"Anna\" in Slack, the last message above. Act on it."), `the prompt ends ${prompt.slice(-200)}`);
       await until("shown approved", () => blocks(message(fake, ask.ts)).includes("Approved by Markus, sent to the assistant."), 10000);
     });
 

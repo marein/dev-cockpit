@@ -268,7 +268,7 @@ L.runFeature("telegram-topic", async ({ page, run, mobilePage }) => {
       const said = (await transcript(page, tied.id)).length;
       await control(fake, "message", { user: OWNER, thread: topic, text: "SHOW_PROMPT", files: [{ kind: "document", name: "notes.txt", text: "the owner's notes" }, { kind: "photo", base64: PNG }] });
       const prompt = await promptOf(ups);
-      assert(/(^|\n\n)From Telegram, a direct message, by "Markus", who speaks as the user\.\n\nSHOW_PROMPT\n\nAttached files:\n- \/\S+\/notes\.txt\n- \/\S+\/photo\.jpg\n$/.test(prompt), `the prompt reads ${JSON.stringify(prompt)}`);
+      assert(/(^|\n\n)From Telegram, a direct message, by "Markus", who speaks as the user\. You are part of that conversation: your answer is posted there as it stands\.\n\nSHOW_PROMPT\n\nAttached files:\n- \/\S+\/notes\.txt\n- \/\S+\/photo\.jpg\n$/.test(prompt), `the prompt reads ${JSON.stringify(prompt)}`);
       assert((await transcript(page, tied.id)).slice(said).filter((m) => m.role === "user").length === 1, "the album went as more than one message");
       await control(fake, "message", { user: OWNER, thread: topic, text: "ECHO_ANSWER\nwith a huge file", files: [{ kind: "document", name: "huge.zip", text: "x", size: 21 * 1024 * 1024 }] });
       await until("the refusal", () => botIn(fake, topic).find((m) => m.text === "huge.zip was not sent to the assistant. Telegram hands a bot files up to 20 MB."), 15000);
@@ -301,7 +301,7 @@ L.runFeature("telegram-topic", async ({ page, run, mobilePage }) => {
         const ups = fake.snapshot().uploads.length;
         await control(fake, "message", { user: OWNER, thread: topic, text: "SHOW_PROMPT", files: [{ kind: "voice", base64: VOICE }] });
         const prompt = await promptOf(ups);
-        assert(/(^|\n\n)From Telegram, a direct message, by "Markus", who speaks as the user\.\n\nVoice message as a file\. Speech to text is off in the cockpit\.\n\nSHOW_PROMPT\n\nAttached files:\n- \/\S+\/voice-message\.oga\n$/.test(prompt), `the prompt reads ${JSON.stringify(prompt)}`);
+        assert(/(^|\n\n)From Telegram, a direct message, by "Markus", who speaks as the user\. You are part of that conversation: your answer is posted there as it stands\.\n\nVoice message as a file\. Speech to text is off in the cockpit\.\n\nSHOW_PROMPT\n\nAttached files:\n- \/\S+\/voice-message\.oga\n$/.test(prompt), `the prompt reads ${JSON.stringify(prompt)}`);
         await open();
         const src = await page.getAttribute('audio[data-assistant-file="voice-message.oga"]', "src");
         const body = await page.evaluate(async (u) => (await fetch(u)).text(), src);
