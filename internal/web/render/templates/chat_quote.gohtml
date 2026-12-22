@@ -1,0 +1,29 @@
+{{define "chat_quotes"}}
+{{if .}}
+<div class="dc-quote-stack" data-quote-stack>
+  {{range .}}
+  <div class="dc-quote-entry" data-quote-entry>
+    <div class="dc-quote-card" data-quote-card data-quote-id="{{.MessageID}}" data-quote-tone="{{.Tone}}"{{if .Whole}} data-quote-whole{{end}}{{if .Long}} data-quote-long{{end}}>
+      {{if .URL}}
+      <a class="dc-quote-head" href="{{.URL}}" data-quote-jump="{{.MessageID}}" title="Jump to message">
+        <i class="ti {{.Icon}} dc-quote-icon" aria-hidden="true"></i>
+        <span class="dc-quote-author">{{.Author}}</span>
+        {{if .Headline}}<span class="dc-quote-sep" aria-hidden="true">·</span><span class="dc-quote-headline">{{.Headline}}</span>{{end}}
+        <i class="ti ti-arrow-up-right dc-quote-jump" aria-hidden="true"></i>
+      </a>
+      {{else}}
+      <div class="dc-quote-head">
+        <i class="ti {{.Icon}} dc-quote-icon" aria-hidden="true"></i>
+        <span class="dc-quote-author">{{.Author}}</span>
+        {{if .Headline}}<span class="dc-quote-sep" aria-hidden="true">·</span><span class="dc-quote-headline">{{.Headline}}</span>{{end}}
+      </div>
+      {{end}}
+      <div class="dc-quote-body" data-quote-body>{{.Text}}</div>
+      <button type="button" class="dc-quote-toggle" data-quote-toggle aria-expanded="false"{{if not .Long}} hidden{{end}}>Show more</button>
+    </div>
+    {{if .CommentHTML}}<div class="dc-quote-reply text-break" data-quote-reply>{{.CommentHTML}}</div>{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+{{end}}

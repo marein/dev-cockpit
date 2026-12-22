@@ -141,19 +141,25 @@ type Instance struct {
 type Draft struct {
 	Text        string            `json:"text,omitempty"`
 	Attachments []Attachment      `json:"attachments,omitempty"`
+	Quotes      []MessageQuote    `json:"quotes,omitempty"`
 	UpdatedAt   time.Time         `json:"updatedAt,omitempty"`
 	Answers     map[string][]Pick `json:"answers,omitempty"`
 }
 
-// sameText reports whether the composer's part would store exactly what is
+// sameComposer reports whether the composer's part would store exactly what is
 // already stored, which is how a repeated flush writes nothing and wakes
 // nobody.
-func (d Draft) sameText(text string, attachments []Attachment) bool {
-	if d.Text != text || len(d.Attachments) != len(attachments) {
+func (d Draft) sameComposer(text string, attachments []Attachment, quotes []MessageQuote) bool {
+	if d.Text != text || len(d.Attachments) != len(attachments) || len(d.Quotes) != len(quotes) {
 		return false
 	}
 	for i := range attachments {
 		if d.Attachments[i].Path != attachments[i].Path {
+			return false
+		}
+	}
+	for i := range quotes {
+		if d.Quotes[i] != quotes[i] {
 			return false
 		}
 	}
@@ -175,11 +181,12 @@ type Attachment struct {
 
 // Message is one turn half, a user prompt or an assistant answer.
 type Message struct {
-	ID          string       `json:"id"`
-	Role        Role         `json:"role"`
-	Content     string       `json:"content"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	CreatedAt   time.Time    `json:"createdAt"`
+	ID          string         `json:"id"`
+	Role        Role           `json:"role"`
+	Content     string         `json:"content"`
+	Attachments []Attachment   `json:"attachments,omitempty"`
+	Quotes      []MessageQuote `json:"quotes,omitempty"`
+	CreatedAt   time.Time      `json:"createdAt"`
 	// RunID ties an assistant message to the generation that produced it, so a
 	// stale stream cannot write into a newer retry.
 	RunID  string `json:"runId,omitempty"`
@@ -353,6 +360,17 @@ func (m Message) searched() []string {
 	for _, note := range []*Note{m.Note, m.Origin} {
 		if note != nil {
 			fields = append(fields, note.Headline)
+		}
+	}
+	for _, q := range m.Quotes {
+		if q.Headline != "" {
+			fields = append(fields, q.Headline)
+		}
+		if q.Text != "" {
+			fields = append(fields, q.Text)
+		}
+		if q.Comment != "" {
+			fields = append(fields, q.Comment)
 		}
 	}
 	return fields

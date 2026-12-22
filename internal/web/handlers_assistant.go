@@ -279,6 +279,7 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		PasteFileChars:  assistantPaste.chars(s.settings),
 		Draft:           draft.Text,
 		DraftFiles:      s.assistantDraftFiles(current.ID, draft),
+		DraftQuotes:     s.assistantDraftQuotes(current, draft),
 		DraftURL:        base + "/draft",
 		SkillsURL:       base + "/skills",
 		ContextPercent:  assistantContextPercent(current),

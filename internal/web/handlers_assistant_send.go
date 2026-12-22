@@ -59,7 +59,12 @@ func (s *Server) assistantSend(c *gin.Context, id string) {
 		s.assistantActionError(c, id, err)
 		return
 	}
-	run, err := s.assistants.Send(id, c.PostForm("message"), attachments)
+	quotes, err := parseQuoteInputs(c.PostForm("quotes"))
+	if err != nil {
+		s.assistantActionError(c, id, err)
+		return
+	}
+	run, err := s.assistants.SendWithQuotes(id, c.PostForm("message"), attachments, quotes)
 	if err != nil {
 		s.assistantActionError(c, id, err)
 		return
@@ -102,7 +107,12 @@ func (s *Server) assistantDraft(c *gin.Context, id string) {
 		}
 		attachments = append(attachments, one[0])
 	}
-	draft, changed, err := s.assistants.SaveDraft(id, c.PostForm("message"), attachments)
+	quotes, err := parseQuoteInputs(c.PostForm("quotes"))
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	draft, changed, err := s.assistants.SaveDraftWithQuotes(id, c.PostForm("message"), attachments, quotes)
 	if err != nil {
 		s.assistantActionError(c, id, err)
 		return
@@ -139,6 +149,7 @@ func (s *Server) handleAssistantDraft(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"text":      draft.Text,
 		"files":     s.assistantDraftViews(current.ID, draft),
+		"quotes":    s.assistantDraftQuoteViews(current, draft),
 		"updatedAt": draft.UpdatedAt,
 		"answers":   draft.Answers,
 	})

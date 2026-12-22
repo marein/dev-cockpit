@@ -272,12 +272,12 @@ func TestAnAssistantAnswerNamesItsModelInItsHead(t *testing.T) {
 	}
 	launched := bubble("ollama/nemotron-3-ultra:cloud")
 	name := `<span class="text-secondary small text-truncate" title="nemotron-3-ultra" data-assistant-model="ollama/nemotron-3-ultra:cloud">nemotron-3-ultra</span>`
-	at, stamp, speaker, body := strings.Index(launched, name), strings.Index(launched, `<dc-time datetime="2026-09-30T12:00:00Z"`), strings.Index(launched, speakerButton), strings.Index(launched, `data-assistant-text`)
-	if at < 0 || stamp < 0 || speaker < 0 || !(stamp < at && at < speaker && speaker < body) {
+	at, stamp, tools, speaker, body := strings.Index(launched, name), strings.Index(launched, `<dc-time datetime="2026-09-30T12:00:00Z"`), strings.Index(launched, `<span class="dc-head-tools">`), strings.Index(launched, speakerButton), strings.Index(launched, `data-assistant-text`)
+	if at < 0 || stamp < 0 || tools < 0 || speaker < 0 || !(stamp < at && at < tools && tools < speaker && speaker < body) {
 		t.Fatalf("want the model in the head after the time and before the speaker, got %s", launched)
 	}
-	if between := strings.TrimSpace(launched[at+len(name) : speaker]); between != "" {
-		t.Fatalf("want the model right before the speaker, got %q between them", between)
+	if between := strings.TrimSpace(launched[at+len(name) : tools]); between != "" {
+		t.Fatalf("want the model right before the head tools, got %q between them", between)
 	}
 	if strings.Contains(launched, "dc-msg-model") || strings.Contains(launched, "<svg") || strings.Contains(launched, "data-launcher") {
 		t.Fatalf("want text only in the head and no line of its own, got %s", launched)
@@ -306,9 +306,9 @@ func TestANoteNamesItsModelInTheHeadWideAndInTheFoldNarrow(t *testing.T) {
 	folded := note("ollama/gpt-oss:120b-cloud", long)
 	head := folded[strings.Index(folded, `data-assistant-note="check"`):]
 	head = head[:strings.Index(head, "</div>")]
-	at, speaker := strings.Index(head, wide), strings.Index(head, speakerButton)
-	if at < 0 || speaker < 0 || strings.TrimSpace(head[at+len(wide):speaker]) != "" {
-		t.Fatalf("want the model in the note's head right before the speaker with the wide class, got %s", head)
+	at, tools, speaker := strings.Index(head, wide), strings.Index(head, `<span class="dc-head-tools">`), strings.Index(head, speakerButton)
+	if at < 0 || tools < 0 || speaker < 0 || tools > speaker || strings.TrimSpace(head[at+len(wide):tools]) != "" {
+		t.Fatalf("want the model in the note's head right before the head tools with the wide class, got %s", head)
 	}
 	rest := folded[strings.Index(folded, "data-assistant-note-rest"):]
 	rest = rest[:strings.Index(rest, "data-assistant-text")]

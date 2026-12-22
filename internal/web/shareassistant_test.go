@@ -146,6 +146,7 @@ func TestAGuestReadsTheAssistantOfItsLinkBesideItsProjects(t *testing.T) {
 	for _, never := range []string{
 		`/projects/blog/editor`, `href="/settings"`, `/docker/runs/`, `href="/projects/shop/editor`,
 		"data-assistant-input", "data-assistant-speak", "data-assistant-menu", "assistant-memory", "data-assistant-trigger-new",
+		"data-assistant-quote-pop", "data-assistant-quotes",
 		"/assistants/" + sa.other, "/draft", "/user-upload", "/stt",
 	} {
 		if strings.Contains(page, never) {

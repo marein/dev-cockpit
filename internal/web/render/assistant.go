@@ -205,11 +205,13 @@ type AssistantData struct {
 	// file, zero while off.
 	PasteFileChars int
 	// Draft is the unsent message this assistant holds, rendered straight into
-	// the message box, and DraftFiles are the files that were uploaded for it,
-	// as the JSON the composer rebuilds its chips from. Both come from the
-	// stored assistant, so the draft is there on the next device too.
-	Draft      string
-	DraftFiles string
+	// the message box, and DraftFiles and DraftQuotes are the files and quotes
+	// kept with it, as JSON the composer rebuilds its trays from. All three
+	// come from the stored assistant, so the draft is there on the next device
+	// too.
+	Draft       string
+	DraftFiles  string
+	DraftQuotes string
 	// DraftURL serves the stored draft on its own, which is how a second device
 	// catches up after a save somewhere else and after a reconnect.
 	DraftURL  string

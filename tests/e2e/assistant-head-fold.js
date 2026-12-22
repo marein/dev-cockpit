@@ -5,7 +5,7 @@ const { assert, BASE, sleep } = L;
 // chat_message.gohtml, `dc-head-fold`, chat-head.css): where the thread is
 // narrower than 30rem the head holds only the dots, a copy of the "..." of an
 // Assistants row, and they open the cockpit's row menu (@dc/contextmenu) with
-// Pin or Unpin and Speak by name. An orange dot on them marks a pinned
+// Pin or Unpin, Quote and Speak by name. An orange dot on them marks a pinned
 // message. Speak keeps the menu open, its row shows the loading and then
 // Stop, a tap on Stop ends it and the row reads Speak again; a tap
 // outside, Escape and the dots close the menu. Who, when and the model stay
@@ -86,6 +86,7 @@ function head(page, id, scope = "body") {
     return {
       width: Math.round(scroller.clientWidth),
       dots: shown(line.querySelector("dc-head-fold")),
+      quote: shown(line.querySelector("[data-assistant-quote-msg]")),
       pin: shown(line.querySelector("[data-assistant-pin]")),
       speak: shown(line.querySelector("[data-assistant-speak]")),
       mark: shown(line.querySelector("dc-head-fold [data-pin-on]")),
@@ -120,16 +121,35 @@ L.runFeature("assistant-head-fold", async ({ engine, browser, page, run, bag }) 
     await postAs(page, `/assistants/${fx.id}`, { form: "message", message: "MODEL" });
     await page.waitForFunction(() => document.querySelector('[data-assistant-log] [data-role="assistant"][data-state="complete"] [data-assistant-speak]'), null, { timeout: 30000 });
     await openThread(page, thread());
+    fx.user = await page.evaluate(() => [...document.querySelectorAll('[data-assistant-log] [data-role="user"]')].at(-1).dataset.messageId);
     fx.answer = await page.evaluate(() => [...document.querySelectorAll('[data-assistant-log] [data-role="assistant"]')].at(-1).dataset.messageId);
-    assert(fx.answer, "no answer");
+    assert(fx.user && fx.answer, "no user message or answer");
   });
   if (!fx.answer) return;
 
   try {
-    await run("desktop: a wide thread keeps the pin and Speak in the head, no dots", async () => {
+    await run("desktop: a wide thread keeps Quote, Pin and Speak in the head, no dots, and Quote works", async () => {
       const seen = await head(page, fx.answer);
-      assert(!seen.dots && seen.pin && seen.speak && !seen.mark && !seen.cut && seen.inside, `the wide head reads ${JSON.stringify(seen)}`);
+      const user = await head(page, fx.user);
+      assert(!seen.dots && seen.quote && seen.pin && seen.speak && !seen.mark && !seen.cut && seen.inside, `the wide answer head reads ${JSON.stringify(seen)}`);
+      assert(!user.dots && user.quote && user.pin && !user.speak && !user.mark && !user.cut && user.inside, `the wide user head reads ${JSON.stringify(user)}`);
       fx.height = seen.height;
+      fx.userHeight = user.height;
+      await page.locator(`[data-message-id="${fx.user}"] [data-assistant-quote-msg]`).click();
+      const quoted = await page.evaluate(() => {
+        const input = document.querySelector("dc-assistant [data-assistant-input]");
+        const card = document.querySelector("dc-assistant [data-quote-tray-card]");
+        return {
+          id: card?.getAttribute("data-quote-id") || "",
+          text: card?.querySelector("[data-quote-tray-body]")?.textContent || "",
+          value: input.value,
+          focused: document.activeElement === input,
+        };
+      });
+      assert(quoted.id === fx.user && quoted.text === "MODEL" && quoted.value === "" && quoted.focused, `wide Quote produced ${JSON.stringify(quoted)}`);
+      await page.locator("dc-assistant [data-quote-tray-remove]").click();
+      await page.waitForFunction(() => !document.querySelector("dc-assistant [data-quote-tray-card]"), null, { timeout: 5000 });
+      await page.evaluate(() => document.activeElement?.blur());
       return `${seen.width}px wide`;
     });
 
@@ -164,13 +184,19 @@ L.runFeature("assistant-head-fold", async ({ engine, browser, page, run, bag }) 
       await page.evaluate(() => { window.__stayed = true; });
       await page.setViewportSize({ width: 460, height: 900 });
       await waitFolded(page, fx.answer, true);
+      await waitFolded(page, fx.user, true);
       const narrow = await head(page, fx.answer);
+      const userNarrow = await head(page, fx.user);
       await shot(page, "narrow");
       await page.setViewportSize({ width: 1360, height: 900 });
       await waitFolded(page, fx.answer, false);
+      await waitFolded(page, fx.user, false);
       const wide = await head(page, fx.answer);
-      assert(narrow.dots && !narrow.pin && !narrow.speak && !narrow.cut && narrow.inside && narrow.height === fx.height && narrow.end, `narrow reads ${JSON.stringify(narrow)}`);
-      assert(!wide.dots && wide.pin && wide.speak && wide.height === fx.height && wide.end, `wide again reads ${JSON.stringify(wide)}`);
+      const userWide = await head(page, fx.user);
+      assert(narrow.dots && !narrow.quote && !narrow.pin && !narrow.speak && !narrow.cut && narrow.inside && narrow.height === fx.height && narrow.end, `narrow reads ${JSON.stringify(narrow)}`);
+      assert(userNarrow.dots && !userNarrow.quote && !userNarrow.pin && !userNarrow.speak && !userNarrow.cut && userNarrow.inside && userNarrow.height === fx.userHeight, `narrow user reads ${JSON.stringify(userNarrow)}`);
+      assert(!wide.dots && wide.quote && wide.pin && wide.speak && wide.height === fx.height && wide.end, `wide again reads ${JSON.stringify(wide)}`);
+      assert(!userWide.dots && userWide.quote && userWide.pin && !userWide.speak && userWide.height === fx.userHeight, `wide user again reads ${JSON.stringify(userWide)}`);
       assert(await page.evaluate(() => window.__stayed === true), "the page loaded again");
       return `${narrow.width}px and ${wide.width}px`;
     });
@@ -205,17 +231,19 @@ L.runFeature("assistant-head-fold", async ({ engine, browser, page, run, bag }) 
           return node ? [...node.querySelectorAll(".dropdown-item")].map((row) => `${row.textContent.trim()}|${row.querySelector("i").className}`) : null;
         });
         const before = await head(phone, fx.answer);
-        assert(before.dots && !before.pin && !before.speak && !before.mark && !before.cut && before.inside, `the phone's head reads ${JSON.stringify(before)}`);
+        const userBefore = await head(phone, fx.user);
+        assert(before.dots && !before.quote && !before.pin && !before.speak && !before.mark && !before.cut && before.inside, `the phone's head reads ${JSON.stringify(before)}`);
+        assert(userBefore.dots && !userBefore.quote && !userBefore.pin && !userBefore.speak && !userBefore.mark && !userBefore.cut && userBefore.inside, `the phone's user head reads ${JSON.stringify(userBefore)}`);
         await dots.tap();
         await phone.waitForSelector(".dc-context-menu", { timeout: 5000 });
         const items = await menu();
-        assert(items.length === 2 && items[0].startsWith("Pin|") && items[1].startsWith("Speak|"), `the menu reads ${JSON.stringify(items)}`);
+        assert(items.length === 3 && items[0].startsWith("Pin|") && items[1].startsWith("Quote|") && items[2].startsWith("Speak|"), `the menu reads ${JSON.stringify(items)}`);
         await shot(phone, "phone-menu");
         await phone.locator(".dc-context-menu .dropdown-item", { hasText: "Pin" }).tap();
         await phone.waitForFunction((id) => document.querySelector(`[data-message-id="${id}"]`).hasAttribute("data-pinned"), fx.answer, { timeout: 8000 });
         await sleep(300);
         const pinned = await head(phone, fx.answer);
-        assert(pinned.mark && pinned.dots && !pinned.pin && !pinned.speak && !pinned.cut && pinned.inside && pinned.height === before.height && !(await menu()), `the pinned head reads ${JSON.stringify(pinned)}`);
+        assert(pinned.mark && pinned.dots && !pinned.quote && !pinned.pin && !pinned.speak && !pinned.cut && pinned.inside && pinned.height === before.height && !(await menu()), `the pinned head reads ${JSON.stringify(pinned)}`);
         await shot(phone, "phone-pinned");
         await dots.tap();
         await phone.waitForSelector(".dc-context-menu", { timeout: 5000 });
@@ -237,10 +265,34 @@ L.runFeature("assistant-head-fold", async ({ engine, browser, page, run, bag }) 
         await phone.waitForFunction(() => !document.querySelector(".dc-context-menu"), null, { timeout: 5000 });
         await sleep(400);
         assert(!(await menu()), "a tap on the dots opened the menu again");
+        const userDots = phone.locator(`[data-message-id="${fx.user}"] dc-head-fold`);
+        await userDots.tap();
+        await phone.waitForSelector(".dc-context-menu", { timeout: 5000 });
+        const userItems = await menu();
+        assert(userItems.length === 2 && userItems[0].startsWith("Pin|") && userItems[1].startsWith("Quote|"), `the user menu reads ${JSON.stringify(userItems)}`);
+        await phone.locator(".dc-context-menu .dropdown-item", { hasText: "Quote" }).tap();
+        await phone.waitForFunction(() => !document.querySelector(".dc-context-menu"), null, { timeout: 5000 });
+        const quoted = await phone.evaluate(() => {
+          const input = document.querySelector("dc-assistant [data-assistant-input]");
+          const card = document.querySelector("dc-assistant [data-quote-tray-card]");
+          return {
+            id: card?.getAttribute("data-quote-id") || "",
+            text: card?.querySelector("[data-quote-tray-body]")?.textContent || "",
+            value: input.value,
+            focused: document.activeElement === input,
+          };
+        });
+        assert(quoted.id === fx.user && quoted.text === "MODEL" && quoted.value === "" && quoted.focused, `phone Quote produced ${JSON.stringify(quoted)}`);
+        await phone.locator("dc-assistant [data-quote-tray-remove]").tap();
+        await phone.waitForFunction(() => !document.querySelector("dc-assistant [data-quote-tray-card]"), null, { timeout: 5000 });
+        await phone.evaluate(() => document.activeElement?.blur());
         await phone.setViewportSize({ width: 844, height: 390 });
         await waitFolded(phone, fx.answer, false);
+        await waitFolded(phone, fx.user, false);
         const wide = await head(phone, fx.answer);
-        assert(wide.pin && wide.speak && !wide.mark && !wide.dots, `landscape reads ${JSON.stringify(wide)}`);
+        const userWide = await head(phone, fx.user);
+        assert(wide.quote && wide.pin && wide.speak && !wide.mark && !wide.dots, `landscape reads ${JSON.stringify(wide)}`);
+        assert(userWide.quote && userWide.pin && !userWide.speak && !userWide.dots && userWide.height === userBefore.height, `landscape user reads ${JSON.stringify(userWide)}`);
         await shot(phone, "phone-landscape");
       } finally {
         await ctx.close().catch(() => {});
@@ -280,7 +332,7 @@ L.runFeature("assistant-head-fold", async ({ engine, browser, page, run, bag }) 
       const narrow = await head(page, fx.answer, host);
       await page.setViewportSize({ width: 1360, height: 900 });
       await waitFolded(page, fx.answer, false, host);
-      assert(!wide.dots && wide.mark === false && narrow.dots && narrow.mark && !narrow.cut, `the tab reads ${JSON.stringify({ wide, narrow })}`);
+      assert(!wide.dots && wide.quote && wide.mark === false && narrow.dots && !narrow.quote && narrow.mark && !narrow.cut, `the tab reads ${JSON.stringify({ wide, narrow })}`);
       return `${wide.width}px and ${narrow.width}px`;
     });
 
@@ -293,12 +345,18 @@ L.runFeature("assistant-head-fold", async ({ engine, browser, page, run, bag }) 
         const guest = await ctx.newPage();
         L.wirePage(guest, bag);
         await openThread(guest, `${BASE}${link.pathname}/assistants/${fx.id}`);
-        const seen = await guest.evaluate((id) => {
-          const line = document.querySelector(`[data-share-log] [data-message-id="${id}"] > div`);
+        const seen = await guest.evaluate(({ answer, user }) => {
+          const line = document.querySelector(`[data-share-log] [data-message-id="${answer}"] > div`);
+          const userLine = document.querySelector(`[data-share-log] [data-message-id="${user}"] > div`);
           const mark = line.querySelector("[data-pin-on]");
-          return { dots: !!line.querySelector("dc-head-fold"), mark: !!mark && mark.checkVisibility(), cut: [...line.querySelectorAll("span.fw-medium, dc-time")].some((el) => el.scrollWidth > el.clientWidth + 1) };
-        }, fx.answer);
-        assert(!seen.dots && seen.mark && !seen.cut, `the guest's head reads ${JSON.stringify(seen)}`);
+          return {
+            dots: !!line.querySelector("dc-head-fold") || !!userLine.querySelector("dc-head-fold"),
+            quote: !!document.querySelector("[data-share-log] [data-assistant-quote-msg]"),
+            mark: !!mark && mark.checkVisibility(),
+            cut: [...line.querySelectorAll("span.fw-medium, dc-time")].some((el) => el.scrollWidth > el.clientWidth + 1),
+          };
+        }, { answer: fx.answer, user: fx.user });
+        assert(!seen.dots && !seen.quote && seen.mark && !seen.cut, `the guest's head reads ${JSON.stringify(seen)}`);
         await shot(guest, "guest");
       } finally {
         await ctx.close().catch(() => {});

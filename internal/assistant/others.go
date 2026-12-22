@@ -148,7 +148,7 @@ func fitOthers(o *Others) *Others {
 // before it, where and by whom it was written, its words and the files it
 // carries.
 func promptOf(m Message) string {
-	return withOthers(m.Others, withFrom(m.From, withAttachments(m.Content, m.Attachments)))
+	return withOthers(m.Others, withFrom(m.From, withQuotes(m.Quotes, withAttachments(m.Content, m.Attachments))))
 }
 
 // withFrom opens the user's message with the cockpit's line of where it was

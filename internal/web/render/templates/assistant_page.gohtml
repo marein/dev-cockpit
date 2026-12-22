@@ -53,7 +53,7 @@
      keep theirs apart, and its aside waits hidden for the editor's sheet,
      which the head's eye opens on every width. */}}
 {{define "assistant_work.gohtml"}}
-<dc-assistant class="dc-work position-relative{{if .InTab}} flex-fill{{end}}"{{if .InTab}} tab page-url="{{.TabURL}}"{{end}} data-assistant-coder="{{.CoderID}}" assistant-id="{{.ID}}" coder-label="{{.CoderLabel}}" stream-url="{{.StreamURL}}" post-url="{{.PostURL}}" message-url="{{.MessageURL}}" upload-url="{{.UploadURL}}" stt-url="{{.SttURL}}"{{if .AutoSubmit}} auto-submit{{end}}{{if .TTS}} tts{{end}} max-bytes="{{.MaxPromptBytes}}" max-file-bytes="{{.MaxUploadBytes}}"{{with .PasteFileChars}} paste-file-chars="{{.}}"{{end}} draft-url="{{.DraftURL}}" draft-files="{{.DraftFiles}}"{{with .PullFrom}} pull-from="{{.}}"{{end}}{{if .Running}} running{{end}}{{if .Blocked}} blocked{{end}}>
+<dc-assistant class="dc-work position-relative{{if .InTab}} flex-fill{{end}}"{{if .InTab}} tab page-url="{{.TabURL}}"{{end}} data-assistant-coder="{{.CoderID}}" assistant-id="{{.ID}}" coder-label="{{.CoderLabel}}" stream-url="{{.StreamURL}}" post-url="{{.PostURL}}" message-url="{{.MessageURL}}" upload-url="{{.UploadURL}}" stt-url="{{.SttURL}}"{{if .AutoSubmit}} auto-submit{{end}}{{if .TTS}} tts{{end}} max-bytes="{{.MaxPromptBytes}}" max-file-bytes="{{.MaxUploadBytes}}"{{with .PasteFileChars}} paste-file-chars="{{.}}"{{end}} draft-url="{{.DraftURL}}" draft-files="{{.DraftFiles}}"{{with .DraftQuotes}} draft-quotes="{{.}}"{{end}}{{with .PullFrom}} pull-from="{{.}}"{{end}}{{if .Running}} running{{end}}{{if .Blocked}} blocked{{end}}>
   <div class="dc-work-head" data-assistant-head>
     {{if not .InTab}}{{template "list_fold.gohtml"}}{{end}}
     <span class="dc-term-icon assistant d-lg-none{{if .Running}} working{{end}}"{{with .Running}} data-working-since="{{.}}"{{end}} data-assistant-head-icon aria-hidden="true"><i class="ti ti-sparkles"></i></span>
@@ -93,7 +93,11 @@
         {{/* Quote, over the thread while text inside one message is selected
              (@dc/chat-quote). The owner's alone: a guest sends nothing. */}}
         <div class="position-relative">
-          <button type="button" class="btn shadow position-absolute z-3 text-nowrap" title="Insert the selection as a quote" data-assistant-quote hidden><i class="ti ti-quote me-1" aria-hidden="true"></i>Quote</button>
+          <div class="dc-quote-pop shadow position-absolute z-3" role="toolbar" aria-label="Selection actions" data-assistant-quote-pop hidden>
+            <span class="dc-quote-pop-preview" data-assistant-quote-preview hidden></span>
+            <button type="button" class="btn btn-sm dc-quote-pop-btn" title="Quote (Q)" data-assistant-quote><i class="ti ti-quote" aria-hidden="true"></i><span>Quote</span><kbd class="dc-quote-pop-kbd" aria-hidden="true">Q</kbd></button>
+            <button type="button" class="btn btn-sm btn-ghost-secondary dc-quote-pop-copy" title="Copy" aria-label="Copy" data-assistant-quote-copy><i class="ti ti-copy" aria-hidden="true"></i></button>
+          </div>
         </div>
         {{template "assistant_composer.gohtml" .}}
       </div>

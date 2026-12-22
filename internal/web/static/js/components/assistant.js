@@ -12,6 +12,7 @@ import { ChatEarlier, pullPath, threadMoved } from "@dc/chat-earlier";
 import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
+import { QuoteTray, buildUserBubble, serializeQuotes } from "@dc/chat-quote-tray";
 import { ChatPins } from "@dc/chat-pins";
 import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile, watchTray } from "@dc/assistant-attach";
 
@@ -44,7 +45,8 @@ function composerHoldsUnsavedWords(surface, fresh) {
   const input = surface.querySelector("[data-assistant-input]");
   const freshInput = fresh.querySelector("[data-assistant-input]");
   if (!input || !freshInput) return false;
-  return input.value !== freshInput.value;
+  if (input.value !== freshInput.value) return true;
+  return Boolean(surface.quotes?.hasFocus() || surface.quotes?.differsFromAttr(fresh.getAttribute("draft-quotes")));
 }
 
 // One assistant's surface: the work column of its page, or with the tab
@@ -84,8 +86,10 @@ class Assistant extends HTMLElement {
     // link and the paperclip stops working for the rest of the thread.
     this.fileInput = this.querySelector("input[data-assistant-file]");
     this.attachTray = this.querySelector("[data-assistant-attachments]");
+    this.quoteTray = this.querySelector("[data-assistant-quotes]");
     this.attached = [];
     if (!this.log || !this.postUrl) return;
+    this.quotes = new QuoteTray({ container: this.quoteTray, input: this.input, earlier: () => this.earlier, scroller: this.scroller, signal, onChange: ({ immediate } = {}) => this.onQuotesChanged(immediate), onSubmit: () => void this.send() });
     this.restoreDraft();
 
     this.running = this.hasAttribute("running");
@@ -134,7 +138,7 @@ class Assistant extends HTMLElement {
       }
     }, { signal });
     this.setupVoice(signal);
-    watchQuote(this, { log: this.log, scroller: this.scroller, input: this.input, button: this.querySelector("[data-assistant-quote]"), signal });
+    watchQuote(this, { log: this.log, scroller: this.scroller, earlier: this.earlier, input: this.input, pop: this.querySelector("[data-assistant-quote-pop]"), hears: () => this.hearsKeys(), busy: () => this.talkActive(), onQuote: (entry) => this.quotes?.add(entry), signal });
     document.addEventListener("visibilitychange", () => {
       this.stream?.check();
       void this.catchUp();
@@ -499,17 +503,11 @@ class Assistant extends HTMLElement {
   // it until the next save: the page renders it back into the box, the chips
   // come from the files the draft carried.
   restoreDraft() {
-    this.draftSaved = { text: this.input?.value || "", files: this.attachmentNames([]) };
+    this.draftSaved = { text: this.input?.value || "", files: this.attachmentNames([]), quotes: this.quotes?.restoreAttr(this.getAttribute("draft-quotes")) || "" };
     this.draftAt = "";
-    // Counts the saves of this device, so a slow answer a newer save has
-    // already overtaken stays quiet. See saveDraft.
     this.draftSeq = 0;
     let files = [];
-    try {
-      files = JSON.parse(this.getAttribute("draft-files") || "[]");
-    } catch {
-      files = [];
-    }
+    try { files = JSON.parse(this.getAttribute("draft-files") || "[]"); } catch { files = []; }
     if (!Array.isArray(files) || !files.length) return;
     this.attached = files.map((file) => ({ ...file, progress: 1 }));
     this.renderAttachments();
@@ -549,26 +547,24 @@ class Assistant extends HTMLElement {
     if (at && this.draftAt && at <= this.draftAt) return;
     const files = (draft.files || []).map((file) => ({ ...file, progress: 1 }));
     const names = this.attachmentNames(files);
-    if (draft.text === this.input.value && names === this.attachmentNames(this.attached)) {
+    const quotes = Array.isArray(draft.quotes) ? draft.quotes : [];
+    const quoteSig = this.quotes?.signatureOf(quotes) || "";
+    const curQuotes = this.quotes?.signature() || "";
+    if (draft.text === this.input.value && names === this.attachmentNames(this.attached) && quoteSig === curQuotes) {
       this.draftAt = at;
       return;
     }
-    const typing = !this.draftSaved
-      || this.draftSaved.text !== this.input.value
-      || this.draftSaved.files !== this.attachmentNames(this.attached);
-    if (typing) {
-      // Words in the box win until this device has written them. Once it has,
-      // it looks again, so the two devices end on the same draft instead of
-      // each keeping what the other one replaced.
+    if (!this.draftSaved || this.draftSaved.text !== this.input.value || this.draftSaved.files !== this.attachmentNames(this.attached) || this.draftSaved.quotes !== curQuotes) {
       this.draftMissed = true;
       return;
     }
     this.draftAt = at;
-    this.draftSaved = { text: draft.text || "", files: names };
+    this.draftSaved = { text: draft.text || "", files: names, quotes: quoteSig };
     this.input.value = draft.text || "";
     this.attached = files;
     this.renderAttachments();
-    this.autoGrow();
+    this.quotes?.set(quotes, { silent: true });
+    this.refreshComposer();
   }
 
   // A hand off from the aside or a quote from the thread puts its text under
@@ -609,12 +605,15 @@ class Assistant extends HTMLElement {
     const ready = this.attached.filter((file) => file.progress >= 1);
     const text = this.input.value;
     const names = this.attachmentNames(ready);
-    if (this.draftSaved && this.draftSaved.text === text && this.draftSaved.files === names) return;
-    this.draftSaved = { text, files: names };
+    const quoteSig = this.quotes?.signature() || "";
+    if (this.draftSaved && this.draftSaved.text === text && this.draftSaved.files === names && this.draftSaved.quotes === quoteSig) return;
+    this.draftSaved = { text, files: names, quotes: quoteSig };
     const body = new URLSearchParams();
     body.set("form", "draft");
     body.set("message", text);
     ready.forEach((file) => body.append("attachment", file.name));
+    const quotePayload = this.quotes?.payload() || [];
+    if (quotePayload.length) body.set("quotes", JSON.stringify(quotePayload));
     // Saves pause after 200ms of rest, so two of them can be in the air at
     // once and they can land in either order. Only the answer to the newest
     // one may speak: an older one setting draftAt would move this device's
@@ -646,12 +645,23 @@ class Assistant extends HTMLElement {
     await this.pullDraft();
   }
 
+  onQuotesChanged(immediate) {
+    this.refreshComposer();
+    if (immediate) void this.saveDraft();
+    else this.queueDraft();
+  }
+
   onInput() {
+    this.quotes?.onMainInput();
     this.queueDraft();
+    this.refreshComposer();
+  }
+
+  refreshComposer() {
     this.autoGrow();
     this.syncSendFace();
     if (!this.input || !this.counter) return;
-    const used = new TextEncoder().encode(this.input.value).length;
+    const used = this.quotes ? this.quotes.framedBytes(this.input.value) : new TextEncoder().encode(this.input.value).length;
     const over = used > this.maxBytes;
     this.counter.classList.toggle("d-none", used < this.maxBytes * 0.8);
     this.counter.classList.toggle("text-danger", over);
@@ -1029,29 +1039,10 @@ class Assistant extends HTMLElement {
     this.renderHeld();
   }
 
-  appendUserMessage(text, attachments = []) {
+  appendUserMessage(text, attachments = [], quotes = []) {
     this.empty?.remove();
     this.empty = null;
-    const node = document.createElement("div");
-    node.className = "dc-msg dc-msg-user";
-    node.setAttribute("data-assistant-message", "");
-    node.setAttribute("data-no-pe", "");
-    node.setAttribute("data-role", "user");
-    node.setAttribute("data-state", "complete");
-    node.innerHTML = `<div class="d-flex align-items-baseline gap-2 mb-1">
-        <span class="text-secondary small fw-medium text-truncate">You</span>
-        <dc-time datetime="${new Date().toISOString()}" class="text-secondary small flex-shrink-0"></dc-time>
-      </div>
-      <div class="text-break" data-assistant-text></div>
-      <div class="d-flex flex-column gap-2 mt-2 d-none" data-assistant-files></div>`;
-    const body = node.querySelector("[data-assistant-text]");
-    if (body) writeUserText(body, text);
-    const files = node.querySelector("[data-assistant-files]");
-    if (files && attachments.length) {
-      files.classList.remove("d-none");
-      files.append(...attachments.map((file) => renderAttachment(file)));
-    }
-    // Asking something is asking to follow the answer, wherever the reader was.
+    const node = buildUserBubble({ text, attachments, quotes, renderAttachment, writeUserText });
     this.follow?.pin();
     this.toEnd(node);
     window.app?.loadElements?.(node);
@@ -1193,7 +1184,7 @@ class Assistant extends HTMLElement {
   }
 
   composerFilled() {
-    return Boolean(this.input?.value.trim()) || (this.attached || []).some((file) => file.progress >= 1);
+    return Boolean(this.input?.value.trim()) || (this.attached || []).some((file) => file.progress >= 1) || Boolean(this.quotes?.hasComments());
   }
 
   // A finger held on the send face records too while auto submit is off, so
@@ -1804,19 +1795,20 @@ class Assistant extends HTMLElement {
     }
     const text = this.input.value.trim();
     const ready = this.attached.filter((file) => file.progress >= 1);
-    if (!text && !ready.length) return;
-    if (new TextEncoder().encode(text).length > this.maxBytes) {
-      notifyError("That message is too long.");
+    const quoted = this.quotes ? this.quotes.snapshot() : [];
+    if (!text && !ready.length && !this.quotes?.hasComments()) return;
+    const used = this.quotes ? this.quotes.framedBytes(text) : new TextEncoder().encode(text).length;
+    if (used > this.maxBytes) {
+      notifyError(quoted.length ? "That message with its quotes is too long." : "That message is too long.");
       return;
     }
     this.input.value = "";
-    // The send takes the draft with it, server side and here: a save still
-    // waiting on its timer would otherwise write the sent words back.
     window.clearTimeout(this.draftTimer);
-    this.draftSaved = { text: "", files: "" };
-    this.onInput();
+    this.draftSaved = { text: "", files: "", quotes: "" };
+    this.quotes?.clear({ silent: true });
+    this.refreshComposer();
     if (!COARSE) this.input.focus();
-    const bubble = this.appendUserMessage(text, ready);
+    const bubble = this.appendUserMessage(text, ready, quoted);
     this.attached = [];
     this.renderAttachments();
     try {
@@ -1824,6 +1816,7 @@ class Assistant extends HTMLElement {
       body.set("form", "message");
       body.set("message", text);
       ready.forEach((file) => body.append("attachment", file.name));
+      if (quoted.length) body.set("quotes", JSON.stringify(serializeQuotes(quoted)));
       const response = await postForm(this.postUrl, body);
       await ensureOk(response, "The message could not be sent.");
       const payload = await response.json().catch(() => ({}));
@@ -1841,6 +1834,7 @@ class Assistant extends HTMLElement {
       this.input.value = text;
       this.attached = ready;
       this.renderAttachments();
+      this.quotes?.restore(quoted);
       this.onInput();
       notifyError(error.message || "The message could not be sent.");
     }

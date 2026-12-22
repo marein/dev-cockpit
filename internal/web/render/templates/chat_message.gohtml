@@ -19,6 +19,8 @@
      impact. */}}
 {{define "assistant_speaker"}}{{if .}}<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary px-2 position-relative flex-shrink-0" aria-label="Speak" title="Speak" data-assistant-speak="{{.}}"><span class="position-absolute" style="inset:-.5rem" aria-hidden="true"></span><i class="ti ti-volume"></i></button>{{end}}{{end}}
 
+{{define "chat_quote_btn"}}{{if .}}<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary px-2 my-n2 position-relative flex-shrink-0" aria-label="Quote this message" title="Quote" data-assistant-quote-msg><span class="position-absolute" style="inset:-.5rem" aria-hidden="true"></span><i class="ti ti-quote" aria-hidden="true"></i></button>{{end}}{{end}}
+
 {{/* The owner's pin is a toggle the size of the speaker and before it, so
      the speaker's touch target stays on top where the two meet. Its negative
      margins keep a head without the speaker at its height, so the bubble the
@@ -45,15 +47,15 @@
   <i class="ti {{if .Approval}}ti-shield-check{{else if .Compose}}ti-brand-docker{{else if .Expired}}ti-steering-wheel-off{{else if eq .Source "check"}}ti-steering-wheel{{else}}ti-bolt{{end}}" aria-hidden="true"></i>
 </span>{{end}}
 
-{{/* The controls of a message's head: its pin and its speaker, or the mark
-     of an answer being written. Where the thread is too narrow for both
-     beside who, when and the model, the head holds the dots alone, a copy of
-     the "..." of a row in the Assistants list, and they open the cockpit's
-     row menu with the same controls by name (dc-head-fold, chat-head.css);
-     the thread's width decides, not the screen's. A pinned message wears an
-     orange dot on them. A head with one control, and a guest's, which has no
-     speaker, has nothing to fold. */}}
-{{define "chat_head_tools"}}{{if and .Pin .AudioURL}}<span class="dc-head-tools">{{template "chat_pin" .Pin}}{{template "assistant_speaker" .AudioURL}}</span><dc-head-fold class="terminal-tab-menu" role="button" tabindex="0" aria-haspopup="menu" aria-label="Message actions" title="Actions"><span class="dc-news-anchor"><i class="ti ti-dots" aria-hidden="true"></i><span class="status-dot status-orange dc-news-dot"{{if not .Pin.Pinned}} hidden{{end}} aria-hidden="true" data-pin-on></span></span></dc-head-fold>{{else}}{{template "chat_pin" .Pin}}{{if .Streaming}}{{template "assistant_streaming"}}{{else}}{{template "assistant_speaker" .AudioURL}}{{end}}{{end}}{{end}}
+{{/* The controls of a message's head: quote, pin and speaker, or the mark
+     of an answer being written. Where the thread is too narrow for two or
+     more controls beside who, when and the model, the head holds the dots
+     alone, a copy of the "..." of a row in the Assistants list, and they
+     open the cockpit's row menu with the same controls by name
+     (dc-head-fold, chat-head.css); the thread's width decides, not the
+     screen's. A pinned message wears an orange dot on them. A head with one
+     control, and a guest's, which holds none, has nothing to fold. */}}
+{{define "chat_head_tools"}}{{$pin := and .Pin .Pin.Owner}}{{if or (and .CanQuote $pin) (and .CanQuote .AudioURL) (and $pin .AudioURL)}}<span class="dc-head-tools">{{template "chat_quote_btn" .CanQuote}}{{template "chat_pin" .Pin}}{{template "assistant_speaker" .AudioURL}}</span><dc-head-fold class="terminal-tab-menu{{if not .AudioURL}} my-n2{{end}}" role="button" tabindex="0" aria-haspopup="menu" aria-label="Message actions" title="Actions"><span class="dc-news-anchor"><i class="ti ti-dots" aria-hidden="true"></i>{{with .Pin}}<span class="status-dot status-orange dc-news-dot"{{if not .Pinned}} hidden{{end}} aria-hidden="true" data-pin-on></span>{{end}}</span></dc-head-fold>{{else}}{{template "chat_quote_btn" .CanQuote}}{{template "chat_pin" .Pin}}{{if .Streaming}}{{template "assistant_streaming"}}{{else}}{{template "assistant_speaker" .AudioURL}}{{end}}{{end}}{{end}}
 
 {{define "assistant_streaming"}}<span class="btn btn-icon btn-sm btn-ghost-secondary px-2 flex-shrink-0 pe-none" role="status" aria-label="Answering" data-assistant-streaming><i class="ti ti-volume dc-icon-spinner"></i></span>{{end}}
 
@@ -112,7 +114,7 @@
          headline, and on a phone the headline needs the room. */}}
     {{if $.Message.Time}}<dc-time datetime="{{$.Message.Time}}" relative class="text-secondary small flex-shrink-0"></dc-time>{{end}}
     {{template "chat_model" (dict "Model" $.Message.Model "Name" $.Message.ModelName "Class" "d-none d-md-block")}}
-    {{template "chat_head_tools" (dict "Pin" $.Message.Pin "AudioURL" $.Message.AudioURL)}}
+    {{template "chat_head_tools" (dict "CanQuote" $.Message.CanQuote "Pin" $.Message.Pin "AudioURL" $.Message.AudioURL)}}
   </div>
   {{if .Rest}}
   {{/* A plain button, not a .btn: Tabler fills an expanded ghost button,
@@ -135,7 +137,7 @@
     <span class="ms-auto d-flex align-items-center gap-2 {{if .From}}flex-shrink-0{{else}}min-w-0{{end}}">
       {{template "chat_model" (dict "Model" .Model "Name" .ModelName)}}
       {{if .Queued}}<span class="badge bg-secondary-lt flex-shrink-0" data-assistant-queued>{{if .CanDiscard}}Waiting{{else}}Not sent{{end}}</span>{{end}}
-      {{template "chat_head_tools" (dict "Pin" .Pin "AudioURL" .AudioURL "Streaming" .Streaming)}}
+      {{template "chat_head_tools" (dict "CanQuote" .CanQuote "Pin" .Pin "AudioURL" .AudioURL "Streaming" .Streaming)}}
       {{if .Copy}}<button type="button" class="btn btn-icon btn-sm btn-ghost-secondary flex-shrink-0" aria-label="Copy this message" title="Copy this message" data-copy-message><i class="ti ti-copy"></i></button><template data-copy-source>{{.Copy}}</template>{{end}}
     </span>
   </div>
@@ -152,6 +154,7 @@
   {{end}}
   {{end}}
   {{else}}
+  {{template "chat_quotes" .Quotes}}
   <div class="text-break{{if not .User}} markdown{{end}}" data-assistant-text>{{.HTML}}</div>
   {{end}}
   {{end}}{{end}}

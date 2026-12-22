@@ -8,7 +8,7 @@ import (
 // quoteTag opens a quote in a user's words. @dc/chat-quote writes the bubble
 // a sent message stands in until the server's arrives with the same tag, so
 // the swap moves nothing.
-const quoteTag = `<blockquote class="text-secondary my-1 py-1 ps-3 pe-0">`
+const quoteTag = `<blockquote class="text-secondary my-1 py-1 ps-3 pe-2 dc-user-quote">`
 
 // plainTextHTML renders a user message: the text is escaped and only its line
 // breaks and its quotes become markup, so a prompt is always shown literally.

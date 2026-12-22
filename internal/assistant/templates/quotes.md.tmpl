@@ -1,0 +1,9 @@
+{{if .After}}{{.Prompt}}
+
+{{end}}{{range $i, $q := .Quotes}}{{if $i}}
+{{end}}{{$q.Header}}
+{{range $q.Lines}}> {{.}}
+{{end}}{{if $q.Comment}}
+{{$q.Comment}}
+{{end}}{{end}}{{if and (not .After) .Prompt}}
+{{.Prompt}}{{end -}}

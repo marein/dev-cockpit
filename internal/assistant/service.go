@@ -522,13 +522,22 @@ func (s *Service) RenameWithTitles(id, rawTitle string) (string, string, error) 
 // repeated save writes nothing and announces nothing, so the other devices are
 // not woken for a draft that already is what they hold.
 func (s *Service) SaveDraft(id, text string, attachments []Attachment) (Draft, bool, error) {
+	return s.SaveDraftWithQuotes(id, text, attachments, nil)
+}
+
+func (s *Service) SaveDraftWithQuotes(id, text string, attachments []Attachment, quotes []MessageQuote) (Draft, bool, error) {
 	if len(text) > MaxPromptBytes {
 		return Draft{}, false, errors.New("That message is too long.")
 	}
-	if _, ok := s.store.Load(id); !ok {
+	c, ok := s.store.Load(id)
+	if !ok {
 		return Draft{}, false, ErrNotFound
 	}
-	d, changed := s.drafts.Of(id).SaveText(text, attachments, s.now().UTC())
+	resolved, err := resolveQuotes(c, quotes, false)
+	if err != nil {
+		return Draft{}, false, err
+	}
+	d, changed := s.drafts.Of(id).SaveComposer(text, attachments, resolved, s.now().UTC())
 	return d, changed, nil
 }
 

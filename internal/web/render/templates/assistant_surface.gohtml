@@ -80,6 +80,7 @@
   {{template "skill_mention.gohtml" .}}
   {{template "template_picker.gohtml" .DOMID}}
   <input type="file" class="d-none" multiple data-assistant-file accept="image/*,video/*,audio/*,.pdf,.txt,.md,.json,.csv,.log,.zip">
+  <div class="dc-quote-tray d-none" data-assistant-quotes aria-label="Quotes"></div>
   <div class="d-flex flex-wrap align-items-center gap-2 mb-2 d-none" data-assistant-attachments aria-label="Attached files"></div>
   <div class="d-flex align-items-end gap-2">
     {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .CoderID "Models" .Models "AssistantID" .ID "PostURL" .PostURL "ContextPercent" .ContextPercent "ContextPending" .ContextPending "Compact" .Compact "NewClass" "btn btn-icon btn-ghost-secondary flex-shrink-0" "Prefix" (printf "%s-new" .DOMID))}}

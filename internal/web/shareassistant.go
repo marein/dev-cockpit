@@ -307,7 +307,7 @@ func (s *Server) guestLinksFile(inst assistant.Instance, rel string) bool {
 			set.files = old.files
 		} else {
 			set.files = map[string]bool{}
-			view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{linked: set.files})
+			view := s.messageView(inst.ID, m, false, false, inst.CoderID, "", chatMedia{linked: set.files})
 			guestViewAnchors(&view, "", nil)
 			paths := &pathLinker{workspace: s.workspace, assistant: inst.ID, media: chatMedia{linked: set.files}}
 			budget := copyLinkBudget
@@ -381,6 +381,17 @@ func messagePrint(m assistant.Message) uint64 {
 		h.Write([]byte(a.Path))
 		h.Write([]byte{0})
 	}
+	for _, q := range m.Quotes {
+		for _, part := range []string{q.MessageID, string(q.Role), q.Author, q.Headline, q.NoteSource, q.NoteVerdict, q.Text, q.Comment} {
+			h.Write([]byte(part))
+			h.Write([]byte{0})
+		}
+		if q.Whole {
+			h.Write([]byte{1})
+		} else {
+			h.Write([]byte{0})
+		}
+	}
 	return h.Sum64()
 }
 
@@ -396,12 +407,13 @@ func messagePrint(m assistant.Message) uint64 {
 func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int) []render.AssistantMessageView {
 	views := make([]render.AssistantMessageView, 0, to-from)
 	sets := make([]chatFileSet, 0, to-from)
-	mediaBase := guestAssistantURL(g, inst.ID) + "/media/"
+	pageBase := guestAssistantURL(g, inst.ID)
+	mediaBase := pageBase + "/media/"
 	pins := s.assistants.Pins(inst)
 	for i := from; i < to; i++ {
 		m := inst.Messages[i]
 		set := chatFileSet{sum: messagePrint(m), files: map[string]bool{}}
-		view := s.messageView(inst.ID, m, false, false, inst.CoderID, chatMedia{base: mediaBase, linked: set.files, lazy: true})
+		view := s.messageView(inst.ID, m, false, false, inst.CoderID, pageBase, chatMedia{base: mediaBase, linked: set.files, lazy: true})
 		sets = append(sets, set)
 		view.AudioURL = ""
 		view.Pin = pinView(m, pins, false)

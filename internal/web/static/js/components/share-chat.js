@@ -4,6 +4,7 @@ import { ChatEarlier, placeLine, pullPath } from "@dc/chat-earlier";
 import { resolveHostlessLinks } from "@dc/docker";
 import { markWorking } from "@dc/dom";
 import { ChatPins } from "@dc/chat-pins";
+import { watchQuoteCards } from "@dc/chat-quote-spot";
 
 // A bubble that stands keeps what the guest unfolded in it until it moves:
 // its state, or the questions it asks, which end while its state holds.
@@ -25,6 +26,7 @@ class ShareChat extends HTMLElement {
     this.follow = new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), signal });
     this.earlier = new ChatEarlier(this.thread, this.log, this.follow, signal, () => void this.pull());
     this.pins = new ChatPins(this, this.log, "", signal, this.earlier);
+    watchQuoteCards(this, { log: this.log, scroller: this.scroller, earlier: this.earlier, signal });
     resolveHostlessLinks(this.thread);
     // A microtask later, like the owner's: a boosted navigation pushes the
     // address it lands on after the element connected.

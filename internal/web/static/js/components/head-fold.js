@@ -36,19 +36,24 @@ class HeadFold extends HTMLElement {
   open() {
     const head = this.parentElement;
     const pin = head?.querySelector("[data-assistant-pin]");
+    const quote = head?.querySelector("[data-assistant-quote-msg]");
     const speak = head?.querySelector("[data-assistant-speak]");
     const pinned = pin?.getAttribute("aria-pressed") === "true";
+    const speakItem = speak ? { label: "Speak", icon: "ti-volume", keep: true, action: () => speak.click() } : null;
+    const items = [
+      pin && { label: pinned ? "Unpin" : "Pin", icon: pinned ? "ti-pinned-off" : "ti-pin", action: () => pin.click() },
+      quote && { label: "Quote", icon: "ti-quote", action: () => quote.click() },
+      speakItem,
+    ].filter(Boolean);
     const rect = this.getBoundingClientRect();
     this.menu = openMenu({
       x: rect.left,
       y: rect.bottom + 4,
-      items: [
-        pin && { label: pinned ? "Unpin" : "Pin", icon: pinned ? "ti-pinned-off" : "ti-pin", action: () => pin.click() },
-        speak && { label: "Speak", icon: "ti-volume", keep: true, action: () => speak.click() },
-      ],
+      items,
       signal: this.ac.signal,
     });
-    const row = speak && this.menu?.querySelectorAll(".dropdown-item")[pin ? 1 : 0];
+    const speakIndex = speakItem ? items.indexOf(speakItem) : -1;
+    const row = speakIndex >= 0 ? this.menu?.querySelectorAll(".dropdown-item")[speakIndex] : null;
     if (row) this.follow(speak, row);
   }
 

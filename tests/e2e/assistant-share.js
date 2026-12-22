@@ -524,7 +524,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       await gp.waitForFunction(() => [...document.querySelectorAll('[data-share-log] [data-role="assistant"]')].pop()?.dataset.state === "complete", null, { timeout: 30000 });
       assert(await gp.evaluate(() => { getSelection().selectAllChildren([...document.querySelectorAll('[data-share-log] [data-assistant-text]')].pop()); return getSelection().toString().length > 0; }), "the guest could not select an answer");
       await sleep(300);
-      assert(!(await gp.$("[data-assistant-quote]")), "the guest's page carries a Quote");
+      assert(!(await gp.$("[data-assistant-quote], [data-assistant-quote-msg], [data-assistant-quotes], [data-assistant-quote-pop]")), "the guest's page carries a Quote control");
     });
 
     await run("the questions of an answer stand read only for the guest without the owner's draft, answered live with one slim answered row of the user", async () => {

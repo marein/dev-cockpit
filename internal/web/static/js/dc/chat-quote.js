@@ -1,24 +1,42 @@
-// The quote of an assistant's thread: Quote over a selection inside one of its
-// messages, and the user's bubble that shows a sent quote as one.
+import { copyText } from "@dc/dom";
+import { watchQuoteCards } from "@dc/chat-quote-spot";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
-
-// The tag plainTextHTML gives a quote in the user's words, so the bubble a
-// sent message stands in until the server's arrives swaps without a move.
-const QUOTE_CLASS = "text-secondary my-1 py-1 ps-3 pe-0";
-
-const BELOW = ["bottom-100", "start-50", "translate-middle-x", "mb-3", "dc-tap"];
+const QUOTE_CLASS = "text-secondary my-1 py-1 ps-3 pe-2 dc-user-quote";
 const GAP_PX = 6;
+const TOUCH_CLEAR_PX = 28;
+const COPY_FEEDBACK_MS = 700;
 
-function quoteText(text) {
-  const lines = text.replace(/\r\n?/g, "\n").replace(/\xa0/g, " ").split("\n").map((line) => line.trimEnd());
+export function cleanQuoteText(text) {
+  const lines = String(text || "").replace(/\r\n?/g, "\n").replace(/\xa0/g, " ").split("\n").map((line) => line.trimEnd());
   const kept = lines.filter((line, i) => line || (i > 0 && lines[i - 1]));
   while (kept.length && !kept[0]) kept.shift();
   while (kept.length && !kept[kept.length - 1]) kept.pop();
-  return kept.map((line) => (line ? `> ${line}` : ">")).join("\n");
+  return kept.join("\n");
 }
 
-// writeUserText writes a user's words the way plainTextHTML renders them.
+function previewSnippet(text) {
+  return String(text || "").replace(/[\s\u00a0]+/g, " ").trim();
+}
+
+export function readMessageQuote(bubble) {
+  if (!bubble) return "";
+  const parts = [...bubble.querySelectorAll("[data-assistant-text]")]
+    .filter((node) => !node.closest(".dc-quote-stack"))
+    .map((node) => readNodeText(node, bubble))
+    .filter(Boolean);
+  if (parts.length) return parts.join("\n\n");
+  const replies = [...bubble.querySelectorAll("[data-quote-reply]")]
+    .map((node) => readNodeText(node, bubble))
+    .filter(Boolean);
+  if (replies.length) return replies.join("\n\n");
+  const files = [...bubble.querySelectorAll("[data-assistant-files] [data-assistant-file]")]
+    .map((node) => node.getAttribute("data-assistant-file")?.trim())
+    .filter(Boolean);
+  if (files.length) return files.join(", ");
+  return bubble.querySelector("[data-assistant-note-headline]")?.textContent?.trim() || "";
+}
+
 export function writeUserText(node, text) {
   writeLines(node, text.split("\n"));
 }
@@ -55,72 +73,256 @@ function quoteBlocks(lines) {
   return blocks;
 }
 
-// watchQuote shows the button while the selection lies inside one message of
-// the log: beside the selection's moving end under a mouse, over the thread's
-// foot under a finger, out of the way of the browser's own menu. What is
-// selected is kept as the selection changes, because a tap on the button can
-// clear the selection before its click lands and a message drawn again while
-// an answer streams drops it; the button then quotes what was selected until
-// the next press elsewhere. Quote hands the lines to the composer like a hand
-// off does.
-export function watchQuote(host, { log, scroller, input, button, signal }) {
-  if (!log || !scroller || !input || !button) return;
+function quoteUrl(host, messageId) {
+  const assistantId = host?.getAttribute("assistant-id") || "";
+  if (!assistantId || !messageId) return "";
+  return `/assistants/${encodeURIComponent(assistantId)}?from=${encodeURIComponent(messageId)}#message-${encodeURIComponent(messageId)}`;
+}
+
+function readIcon(node, fallback) {
+  if (!node) return fallback;
+  const found = [...node.classList].find((name) => name.startsWith("ti-"));
+  return found || fallback;
+}
+
+function quoteCardHolding(range, message) {
+  if (!range || !message) return null;
+  const startEl = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
+  const endEl = range.endContainer.nodeType === Node.ELEMENT_NODE ? range.endContainer : range.endContainer.parentElement;
+  const card = startEl?.closest?.(".dc-quote-card[data-quote-id]");
+  if (!card || !message.contains(card)) return null;
+  return endEl?.closest?.(".dc-quote-card[data-quote-id]") === card ? card : null;
+}
+
+function readCardMeta(card, host) {
+  const messageId = card.getAttribute("data-quote-id") || "";
+  if (!messageId) return null;
+  const tone = card.getAttribute("data-quote-tone") || "info";
+  const role = tone === "user" ? "user" : tone === "assistant" || tone === "event" ? "assistant" : "cockpit";
+  const author = card.querySelector(".dc-quote-author")?.textContent?.trim() || "";
+  const headline = card.querySelector(".dc-quote-headline")?.textContent?.trim() || "";
+  const icon = readIcon(card.querySelector(".dc-quote-icon"), "ti-info-circle");
+  const url = card.querySelector("[data-quote-jump]")?.getAttribute("href") || quoteUrl(host, messageId);
+  return { messageId, role, author, headline, tone, icon, url };
+}
+
+function readBubbleMeta(bubble, host) {
+  const messageId = bubble?.getAttribute("data-message-id") || "";
+  if (!messageId) return null;
+  const role = bubble.getAttribute("data-role") || "";
+  const noteEl = bubble.querySelector("[data-assistant-note], [data-assistant-origin]");
+  const headline = noteEl?.querySelector("[data-assistant-note-headline]")?.textContent?.trim() || "";
+  let tone = "info";
+  let icon = "ti-info-circle";
+  if (noteEl) {
+    const badgeIcon = readIcon(noteEl.querySelector(".badge i"), "");
+    if (noteEl.hasAttribute("data-assistant-origin")) {
+      tone = "event";
+      icon = badgeIcon || "ti-bolt";
+    } else {
+      const wake = noteEl.getAttribute("data-assistant-wake");
+      const compose = noteEl.getAttribute("data-assistant-compose");
+      const approval = noteEl.getAttribute("data-assistant-approval-note");
+      if (wake === "done" || compose === "done" || approval === "done") tone = "done";
+      else if (wake === "blocked") tone = "blocked";
+      else if (compose === "failed" || approval === "failed") tone = "failed";
+      icon = badgeIcon || "ti-info-circle";
+    }
+  } else if (role === "user") {
+    tone = "user";
+    icon = "ti-user";
+  } else if (role === "assistant") {
+    tone = "assistant";
+    icon = "ti-sparkles";
+  }
+  let author = "Cockpit";
+  if (role === "user") {
+    author = bubble.querySelector("[data-assistant-from]")?.getAttribute("data-from-author")?.trim()
+      || bubble.querySelector(":scope > div span.fw-medium")?.textContent?.trim()
+      || "You";
+  } else if (role === "assistant") {
+    author = host?.getAttribute("coder-label")?.trim()
+      || bubble.querySelector(":scope > div span.fw-medium")?.textContent?.trim()
+      || "Assistant";
+  }
+  return { messageId, role, author, headline, tone, icon, url: quoteUrl(host, messageId) };
+}
+
+function readSelectionMeta(range, message, host) {
+  const card = quoteCardHolding(range, message);
+  if (card) return readCardMeta(card, host);
+  return readBubbleMeta(message, host);
+}
+
+function isEditable(node) {
+  if (!node || node === document.body) return false;
+  return Boolean(node.closest?.("input, textarea, select, [contenteditable]"));
+}
+
+function overlayOpen() {
+  return Boolean(document.querySelector(".modal.show, .swal2-container, .dc-context-menu"));
+}
+
+// Keep captured text and metadata across streaming redraws so a redraw never
+// drops a pending quote.
+export function watchQuote(host, { log, scroller, earlier, input, pop, hears, busy, onQuote, signal }) {
+  watchQuoteCards(host, { log, scroller, earlier, signal });
+  if (!log || !scroller || !input || !pop) return;
+  const quoteBtn = pop.querySelector("[data-assistant-quote]");
+  const copyBtn = pop.querySelector("[data-assistant-quote-copy]");
+  const preview = pop.querySelector("[data-assistant-quote-preview]");
+  if (!quoteBtn) return;
+
   let held = null;
   let touch = COARSE;
   let pressed = false;
   let dragging = false;
+  let copying = false;
+  let copyTimer = 0;
+
+  const resetCopy = () => {
+    window.clearTimeout(copyTimer);
+    copyTimer = 0;
+    if (!copyBtn) return;
+    copyBtn.classList.remove("is-copied");
+    const icon = copyBtn.querySelector("i");
+    if (icon) icon.className = "ti ti-copy";
+  };
 
   const hide = () => {
     held = null;
-    if (!button.hidden) button.hidden = true;
+    resetCopy();
+    pop.removeAttribute("data-touch-raised");
+    if (!pop.hidden) pop.hidden = true;
   };
+
   const dropped = () => Boolean(held) && (!held.message.isConnected || !held.start.isConnected);
+
+  const capture = (taken) => {
+    const clean = cleanQuoteText(readRange(taken.range, taken.message) || taken.text);
+    const meta = readSelectionMeta(taken.range, taken.message, host);
+    if (!clean || !meta) return null;
+    return { ...taken, clean, meta };
+  };
+
   const place = () => {
     if (!held) return;
-    button.classList.toggle("btn-sm", !touch);
-    for (const name of BELOW) button.classList.toggle(name, touch);
-    button.hidden = false;
+    pop.classList.toggle("dc-quote-pop-touch", touch);
+    if (copyBtn) copyBtn.hidden = touch;
+    if (preview) {
+      if (touch) {
+        const snippet = previewSnippet(held.clean || held.text);
+        preview.textContent = snippet;
+        preview.hidden = !snippet;
+      } else {
+        preview.hidden = true;
+      }
+    }
+    pop.hidden = false;
     if (touch) {
-      button.style.removeProperty("left");
-      button.style.removeProperty("top");
+      pop.style.removeProperty("left");
+      if (dropped()) return;
+      pop.removeAttribute("data-touch-raised");
+      pop.style.removeProperty("top");
+      const view = scroller.getBoundingClientRect();
+      const dock = pop.getBoundingClientRect();
+      const rects = [...held.range.getClientRects()].filter((rect) => rect.width > 0 || rect.height > 0);
+      const bounds = held.range.getBoundingClientRect();
+      if (!rects.length && bounds.width === 0 && bounds.height === 0) return;
+      const selTop = rects.length ? Math.min(...rects.map((rect) => rect.top)) : bounds.top;
+      const selBottom = rects.length ? Math.max(...rects.map((rect) => rect.bottom)) : bounds.bottom;
+      if (selBottom <= view.top || selTop >= view.bottom) return;
+      if (selBottom + TOUCH_CLEAR_PX <= dock.top || selTop - TOUCH_CLEAR_PX >= dock.bottom) return;
+      const base = pop.offsetParent?.getBoundingClientRect() || view;
+      const height = dock.height || pop.offsetHeight;
+      const minTop = view.top + GAP_PX;
+      const maxTop = Math.max(minTop, view.bottom - height - GAP_PX);
+      const aboveTop = selTop - height - TOUCH_CLEAR_PX;
+      const belowTop = selBottom + TOUCH_CLEAR_PX;
+      let targetTop = minTop;
+      if (aboveTop >= minTop) targetTop = aboveTop;
+      else if (belowTop + height <= view.bottom - GAP_PX) targetTop = belowTop;
+      else if (selTop - height - GAP_PX >= minTop) targetTop = selTop - height - GAP_PX;
+      targetTop = Math.min(Math.max(targetTop, minTop), maxTop);
+      pop.setAttribute("data-touch-raised", "");
+      pop.style.top = `${Math.round(targetTop - base.top)}px`;
       return;
     }
+    pop.removeAttribute("data-touch-raised");
     if (dropped()) return;
     const rects = [...held.range.getClientRects()].filter((rect) => rect.width > 0);
     const rect = held.backward ? rects[0] : rects[rects.length - 1];
     const view = scroller.getBoundingClientRect();
     if (!rect || rect.bottom < view.top || rect.top > view.bottom) {
-      button.hidden = true;
+      pop.hidden = true;
       return;
     }
-    const base = button.offsetParent?.getBoundingClientRect() || view;
-    const width = button.offsetWidth;
-    const height = button.offsetHeight;
-    let top = held.backward ? rect.top - height - GAP_PX : rect.bottom + GAP_PX;
-    if (top + height > view.bottom - GAP_PX) top = rect.top - height - GAP_PX;
-    top = Math.max(view.top + GAP_PX, top);
+    const base = pop.offsetParent?.getBoundingClientRect() || view;
+    const width = pop.offsetWidth;
+    const height = pop.offsetHeight;
+    const minTop = view.top + GAP_PX;
+    const maxTop = Math.max(minTop, view.bottom - height - GAP_PX);
+    const selTop = Math.min(...rects.map((item) => item.top));
+    const selBottom = Math.max(...rects.map((item) => item.bottom));
+    const fits = (y) => y >= minTop && y + height <= view.bottom - GAP_PX;
+    const aboveEnd = rect.top - height - GAP_PX;
+    const belowEnd = rect.bottom + GAP_PX;
+    const aboveAll = selTop - height - GAP_PX;
+    const belowAll = selBottom + GAP_PX;
+    let top = held.backward ? aboveEnd : belowEnd;
+    if (held.backward) {
+      if (aboveEnd < minTop) {
+        if (fits(belowAll)) top = belowAll;
+        else if (fits(belowEnd)) top = belowEnd;
+      }
+    } else if (belowEnd + height > view.bottom - GAP_PX) {
+      if (fits(aboveAll)) top = aboveAll;
+      else if (fits(aboveEnd)) top = aboveEnd;
+    }
+    top = Math.min(Math.max(top, minTop), maxTop);
     const x = held.backward ? rect.left : rect.right;
     const left = Math.min(Math.max(x - width / 2, view.left + GAP_PX), view.right - width - GAP_PX);
-    button.style.left = `${Math.round(left - base.left)}px`;
-    button.style.top = `${Math.round(top - base.top)}px`;
+    pop.style.left = `${Math.round(left - base.left)}px`;
+    pop.style.top = `${Math.round(top - base.top)}px`;
   };
+
   const read = () => {
+    if (copying) return;
     const taken = input.disabled ? null : selected(log);
     if (taken) {
-      held = taken;
-      if (dragging) button.hidden = true;
-      else place();
+      if (dragging) {
+        held = taken;
+        pop.hidden = true;
+        return;
+      }
+      const next = capture(taken);
+      if (!next) {
+        hide();
+        return;
+      }
+      held = next;
+      resetCopy();
+      place();
       return;
     }
     if (pressed || dropped()) return;
     hide();
   };
 
+  const commit = (entry) => {
+    if (!entry) return;
+    const text = cleanQuoteText((!dropped() && entry.range && entry.message?.isConnected && readRange(entry.range, entry.message)) || entry.clean || entry.text);
+    const meta = entry.meta || (entry.range && entry.message?.isConnected ? readSelectionMeta(entry.range, entry.message, host) : null);
+    hide();
+    if (!text || !meta?.messageId) return;
+    document.getSelection()?.removeAllRanges();
+    onQuote?.({ ...meta, text, whole: false });
+  };
+
   document.addEventListener("selectionchange", read, { signal });
-  // A mouse that still drags out the selection would run into the button, so
-  // it shows once the mouse lets go.
   document.addEventListener("pointerdown", (event) => {
-    pressed = button.contains(event.target);
+    const headQuote = event.target.closest?.("[data-assistant-quote-msg]");
+    pressed = pop.contains(event.target) || Boolean(headQuote && log.contains(headQuote));
     if (pressed) return;
     touch = event.pointerType === "touch";
     dragging = !touch;
@@ -128,26 +330,95 @@ export function watchQuote(host, { log, scroller, input, button, signal }) {
   }, { signal, capture: true });
   for (const type of ["pointerup", "pointercancel"]) {
     document.addEventListener(type, () => {
+      if (type === "pointercancel") pressed = false;
       if (!dragging) return;
       dragging = false;
       read();
     }, { signal, capture: true });
   }
-  button.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
-  button.addEventListener("click", () => {
-    pressed = false;
-    const text = held ? quoteText((!dropped() && readRange(held.range, held.message)) || held.text) : "";
-    hide();
-    if (!text) return;
-    document.getSelection()?.removeAllRanges();
-    host.dispatchEvent(new CustomEvent("dc-assistant-handoff", { cancelable: true, detail: { text: `${text}\n\n`, focus: true } }));
+  pop.addEventListener("mousedown", (event) => event.preventDefault(), { signal });
+  log.addEventListener("mousedown", (event) => {
+    if (event.target.closest("[data-assistant-quote-msg]")) event.preventDefault();
   }, { signal });
+
+  log.addEventListener("click", (event) => {
+    const trigger = event.target.closest("[data-assistant-quote-msg]");
+    if (!trigger || !log.contains(trigger) || input.disabled) return;
+    const bubble = trigger.closest("[data-assistant-message]");
+    if (!bubble || !log.contains(bubble) || !bubble.getAttribute("data-message-id")) return;
+    event.preventDefault();
+    pressed = false;
+    const active = selected(log);
+    let entry = null;
+    let whole = false;
+    if (active && active.message === bubble) {
+      entry = capture(active);
+    } else if (held && held.message === bubble) {
+      entry = held.meta ? held : capture(held);
+    } else {
+      const text = cleanQuoteText(readMessageQuote(bubble));
+      const meta = readBubbleMeta(bubble, host);
+      if (text && meta) {
+        entry = { clean: text, meta };
+        whole = true;
+      }
+    }
+    hide();
+    if (!entry?.clean || !entry?.meta?.messageId) return;
+    document.getSelection()?.removeAllRanges();
+    onQuote?.({ ...entry.meta, text: entry.clean, whole });
+  }, { signal });
+
+  quoteBtn.addEventListener("click", () => {
+    pressed = false;
+    commit(held);
+  }, { signal });
+
+  copyBtn?.addEventListener("click", async () => {
+    pressed = false;
+    if (!held) return;
+    const text = cleanQuoteText((!dropped() && readRange(held.range, held.message)) || held.clean || held.text);
+    if (!text) return;
+    copying = true;
+    const ok = await copyText(text);
+    copying = false;
+    if (!ok || pop.hidden || signal?.aborted) return;
+    copyBtn.classList.add("is-copied");
+    const icon = copyBtn.querySelector("i");
+    if (icon) icon.className = "ti ti-check";
+    window.clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(resetCopy, COPY_FEEDBACK_MS);
+  }, { signal });
+
+  document.addEventListener("keydown", (event) => {
+    if (input.disabled || (hears && !hears()) || overlayOpen()) return;
+    if (event.key === "Escape") {
+      if (pop.hidden || (busy && busy())) return;
+      event.preventDefault();
+      document.getSelection()?.removeAllRanges();
+      hide();
+      return;
+    }
+    if ((event.key !== "q" && event.key !== "Q") || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+    if (isEditable(document.activeElement) || isEditable(event.target)) return;
+    if (dragging) return;
+    const active = selected(log);
+    const target = active ? capture(active) : (!pop.hidden ? held : null);
+    if (!target) return;
+    event.preventDefault();
+    commit(target);
+  }, { signal });
+
   scroller.addEventListener("scroll", () => {
-    if (touch) return;
+    if (touch) {
+      if (!dropped()) place();
+      return;
+    }
     if (dropped()) hide();
     else place();
   }, { signal, passive: true });
   window.addEventListener("resize", () => place(), { signal });
+  signal?.addEventListener("abort", resetCopy, { once: true });
 }
 
 function selected(log) {
@@ -167,13 +438,10 @@ function selected(log) {
 function messageOf(node, log) {
   const element = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
   const message = element?.closest("[data-assistant-message]");
-  return message && log.contains(message) ? message : null;
+  if (!message || !log.contains(message)) return null;
+  return message.getAttribute("data-message-id") ? message : null;
 }
 
-// messageHolding is the one message that holds every character of the range a
-// reader sees. A triple click selects a paragraph up to the start of what
-// follows, the next message or the composer at the end of one, so what lies
-// outside it only has to show no text.
 function messageHolding(range, log) {
   const message = messageOf(range.startContainer, log) || messageOf(range.endContainer, log);
   if (!message) return null;
@@ -206,12 +474,8 @@ function blank(range) {
   return true;
 }
 
-// readRange reads the range as it stands on screen. The browser's own text of
-// a selection leaves out the bullets and numbers of a list, so a copy of the
-// range gets them as text and is read off screen, inside copies of the
-// elements around it, whose styles keep its line breaks. Media and the
-// cockpit's own elements stay out of the copy, nothing in it may load or
-// start.
+// Copy into an offscreen element so list markers and line breaks survive
+// without loading media or custom elements.
 function readRange(range, message) {
   const items = [...message.querySelectorAll("li")].filter((li) => range.intersectsNode(li));
   const copy = range.cloneContents();
@@ -236,8 +500,6 @@ function readRange(range, message) {
   return text.trim() ? text : "";
 }
 
-// listed says whether the selection takes an item from its start, so its
-// marker belongs to the quote, and holds any of its text at all.
 function listed(range, li) {
   const part = document.createRange();
   part.selectNodeContents(li);
@@ -250,6 +512,24 @@ function listed(range, li) {
   lead.setStart(li, 0);
   lead.setEnd(range.startContainer, range.startOffset);
   return !lead.toString().trim();
+}
+
+function readNodeText(source, message) {
+  const copy = source.cloneNode(true);
+  for (const node of copy.querySelectorAll(".dc-quote-stack, img, video, audio, canvas, iframe, template, script, style")) node.remove();
+  for (const li of copy.querySelectorAll("li")) {
+    if (li.textContent.trim()) li.prepend(marker(li));
+  }
+  for (const node of [...copy.querySelectorAll("*")].filter((el) => el.localName.includes("-"))) node.replaceWith(...node.childNodes);
+  const holder = message.cloneNode(false);
+  holder.removeAttribute("id");
+  Object.assign(holder.style, { position: "fixed", left: "-10000px", top: "0", opacity: "0", pointerEvents: "none", contentVisibility: "visible" });
+  holder.append(copy);
+  for (const node of holder.querySelectorAll("[id]")) node.removeAttribute("id");
+  document.body.append(holder);
+  const text = holder.innerText;
+  holder.remove();
+  return cleanQuoteText(text);
 }
 
 function marker(li) {

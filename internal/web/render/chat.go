@@ -39,11 +39,13 @@ type ChatMessageView struct {
 	Text        string
 	HTML        template.HTML
 	Attachments []AssistantAttachmentView
+	Quotes      []ChatQuoteView
 	State       string
 	Error       string
 	Streaming   bool
 	Failed      bool
 	CanRetry    bool
+	CanQuote    bool
 	// Queued marks a message still waiting for the running turn to end, and
 	// CanDiscard says the page may still take it back. A waiting entry in a
 	// blocked assistant renders without the button.
@@ -84,6 +86,21 @@ type ChatFromView struct {
 	Line   string
 	Icon   string
 	Voice  bool
+}
+
+type ChatQuoteView struct {
+	MessageID   string        `json:"messageId"`
+	Role        string        `json:"role"`
+	Author      string        `json:"author"`
+	Headline    string        `json:"headline,omitempty"`
+	Tone        string        `json:"tone"`
+	Icon        string        `json:"icon"`
+	Text        string        `json:"text"`
+	Comment     string        `json:"comment,omitempty"`
+	CommentHTML template.HTML `json:"-"`
+	Whole       bool          `json:"whole,omitempty"`
+	Long        bool          `json:"long,omitempty"`
+	URL         string        `json:"url,omitempty"`
 }
 
 // ChatPinView is the pin of one bubble. Rev is the revision of the pins the

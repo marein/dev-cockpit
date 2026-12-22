@@ -51,11 +51,15 @@ func (s *DraftStore) Get() Draft {
 // nothing and announces nothing, so a composer that is looked at but not typed
 // in wakes no other device.
 func (s *DraftStore) SaveText(text string, attachments []Attachment, at time.Time) (Draft, bool) {
+	return s.SaveComposer(text, attachments, nil, at)
+}
+
+func (s *DraftStore) SaveComposer(text string, attachments []Attachment, quotes []MessageQuote, at time.Time) (Draft, bool) {
 	return s.update(func(d *Draft) bool {
-		if d.sameText(text, attachments) {
+		if d.sameComposer(text, attachments, quotes) {
 			return false
 		}
-		d.Text, d.Attachments, d.UpdatedAt = text, attachments, at
+		d.Text, d.Attachments, d.Quotes, d.UpdatedAt = text, attachments, quotes, at
 		return true
 	})
 }
@@ -206,8 +210,8 @@ func (s *Service) spendDraft(id string, composer bool, now time.Time, ended []st
 				changed = true
 			}
 		}
-		if composer && !d.sameText("", nil) {
-			d.Text, d.Attachments, d.UpdatedAt = "", nil, now
+		if composer && !d.sameComposer("", nil, nil) {
+			d.Text, d.Attachments, d.Quotes, d.UpdatedAt = "", nil, nil, now
 			changed = true
 		}
 		return changed

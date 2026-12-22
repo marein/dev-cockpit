@@ -69,14 +69,15 @@ func ownerMedia(instanceID string) chatMedia {
 // assistantMessageView is a message of the owner's chat. Only it carries the
 // report a plugin's slot reads, a guest's view is built without.
 func (s *Server) assistantMessageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string) render.AssistantMessageView {
-	view := s.messageView(instanceID, m, retryable, writable, coderID, ownerMedia(instanceID))
+	view := s.messageView(instanceID, m, retryable, writable, coderID, "/assistants/"+instanceID, ownerMedia(instanceID))
+	view.CanQuote = writable && m.Pinnable() && m.State != assistant.StateQueued && m.Answers == nil
 	if m.JobReport() {
 		view.Report = &render.ChatReportView{Assistant: instanceID, Message: m.ID, Terminal: m.Note.Terminal, Project: m.Note.Project, Verdict: m.Note.Verdict}
 	}
 	return view
 }
 
-func (s *Server) messageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string, media chatMedia) render.AssistantMessageView {
+func (s *Server) messageView(instanceID string, m assistant.Message, retryable, writable bool, coderID, base string, media chatMedia) render.AssistantMessageView {
 	view := render.AssistantMessageView{
 		ID:        m.ID,
 		RunID:     m.RunID,
@@ -100,6 +101,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		Queued:     m.State == assistant.StateQueued,
 		CanDiscard: writable && m.State == assistant.StateQueued,
 		Time:       machineTime(m.CreatedAt),
+		Quotes:     quoteViews(m.Quotes, coderID, base),
 	}
 	for _, a := range m.Attachments {
 		path := s.attachmentPath(instanceID, a)

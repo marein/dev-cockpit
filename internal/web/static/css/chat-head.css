@@ -12,5 +12,5 @@ dc-head-fold:focus-visible { outline: 0; background: rgba(var(--tblr-secondary-r
   .dc-head-tools + dc-head-fold { display: none; }
 }
 @container (width < 30rem) {
-  .dc-head-tools > [data-assistant-pin], .dc-head-tools > [data-assistant-speak] { display: none; }
+  .dc-head-tools > [data-assistant-quote-msg], .dc-head-tools > [data-assistant-pin], .dc-head-tools > [data-assistant-speak] { display: none; }
 }

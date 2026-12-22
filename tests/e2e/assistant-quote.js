@@ -3,23 +3,22 @@ const { assert, BASE, sleep } = L;
 
 // Not a runner of its own: assistant.js runs these on an assistant of their
 // own that they delete again. Quote over a selection inside one message of
-// the thread (@dc/chat-quote): under a mouse it shows beside the selection's
-// end once the mouse lets go, on a phone above the composer, apart from the
-// selection; Quote adds the selection under what the box holds as "> " lines,
-// an empty line and the caret after it, focused and saved as the draft.
-// Several quotes add up in order, a list keeps its bullets and numbers, a
-// code block its indentation and a link its text. A selection across two
-// messages, outside them or in the box offers nothing, a triple click on the
-// last paragraph does. The sent message shows the quote as a quote, the
-// bubble written before the server's swaps for it without a move, and a
-// selection a streaming answer draws again still quotes what was selected.
-// Gotchas:
-// - headless Chromium never selects by a touch long press, so the phone's
-//   selection is set by script after a tap on the message,
-// - nothing in the answer may name a fake keyword (MAGIC, SLOW, FAIL ...).
+// the thread (@dc/chat-quote and @dc/chat-quote-tray): under a mouse the
+// toolbar shows beside the selection's end once the mouse lets go, on a phone
+// as a pill with a preview above the composer, apart from the selection.
+// Quote queues the selection into the quote tray while keeping any existing
+// draft text untouched, focused and saved as the draft. Several quotes stack
+// in order, a list keeps its bullets and numbers, a code block its indentation
+// and a link its text. A selection across two messages, outside them or in the
+// box offers nothing, a triple click on the last paragraph does. A manual "> "
+// quote shows as a quote, the bubble written before the server's swaps for it
+// without a move, and a selection a streaming answer draws again still quotes
+// what was selected.
 
 const BOX = "dc-assistant [data-assistant-input]";
+const POP = "dc-assistant [data-assistant-quote-pop]";
 const QUOTE = "dc-assistant [data-assistant-quote]";
+const PREVIEW = "dc-assistant [data-assistant-quote-preview]";
 const ANSWER = '[data-assistant-log] [data-role="assistant"]';
 const LINES = [
   "First paragraph with a [link to docs](https://example.com/docs) inside.",
@@ -41,7 +40,7 @@ const LINES = [
 function box(page) {
   return page.evaluate((sel) => {
     const b = document.querySelector(sel);
-    return { value: b.value, focused: document.activeElement === b, caret: [b.selectionStart, b.selectionEnd] };
+    return { value: b.value, focused: document.activeElement === b, caret: [b.selectionStart, b.selectionEnd], placeholder: b.placeholder };
   }, BOX);
 }
 
@@ -51,12 +50,19 @@ function quoteBox(page) {
     const r = q.getBoundingClientRect();
     const shown = getComputedStyle(q).display !== "none" && r.width > 0 && r.height > 0;
     return { shown, left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
-  }, QUOTE);
+  }, POP);
 }
 
-// pick selects from `from` in one text node to the end of `to` in another,
-// inside the last message of a role holding them, by script. A needle that
-// ends in a blank names a text node of exactly that text.
+function trayQuotes(page) {
+  return page.evaluate(() => [...document.querySelectorAll("dc-assistant [data-quote-tray-card]")].map((card) => ({
+    id: card.getAttribute("data-quote-id") || "",
+    tone: card.getAttribute("data-quote-tone") || "",
+    author: card.querySelector(".dc-quote-author")?.textContent?.trim() || "",
+    text: card.querySelector("[data-quote-tray-body]")?.textContent || "",
+    comment: card.querySelector("[data-quote-tray-reply-input]")?.value || "",
+  })));
+}
+
 function pick(page, from, to, role = "assistant") {
   return page.evaluate(({ from, to, role }) => {
     const msg = [...document.querySelectorAll(`[data-assistant-log] [data-role="${role}"]`)].filter((m) => m.textContent.includes(from)).pop();
@@ -80,8 +86,6 @@ function pick(page, from, to, role = "assistant") {
   }, { from, to, role });
 }
 
-// spot is the viewport point of the first or the last character of needle in
-// the last answer.
 function spot(page, needle, end) {
   return page.evaluate(({ sel, needle, end }) => {
     const msg = [...document.querySelectorAll(sel)].pop();
@@ -100,26 +104,27 @@ function spot(page, needle, end) {
   }, { sel: ANSWER, needle, end });
 }
 
-async function draftText(page, id) {
-  return page.evaluate(async (p) => (await (await fetch(p, { headers: { Accept: "application/json" } })).json()).text || "", `/assistants/${id}/draft`);
+async function draftData(page, id) {
+  return page.evaluate(async (p) => (await fetch(p, { headers: { Accept: "application/json" } })).json(), `/assistants/${id}/draft`);
 }
 
-async function settledDraft(page, id, want) {
+async function settledDraft(page, id, wantText, wantQuoteTexts = null) {
   const until = Date.now() + 8000;
-  let text = "";
+  let last = null;
   while (Date.now() < until) {
-    text = await draftText(page, id);
-    if (text === want) return;
+    last = await draftData(page, id);
+    const quotesOk = wantQuoteTexts === null || JSON.stringify((last.quotes || []).map((q) => q.text)) === JSON.stringify(wantQuoteTexts);
+    if ((last.text || "") === wantText && quotesOk) return;
     await sleep(200);
   }
-  assert(false, `the draft reads ${JSON.stringify(text)}, want ${JSON.stringify(want)}`);
+  assert(false, `the draft reads ${JSON.stringify(last)}, want text ${JSON.stringify(wantText)} quotes ${JSON.stringify(wantQuoteTexts)}`);
 }
 
 async function quoteChecks({ page, run, mobilePage, helpers }) {
   const { openAssistant, useClaude, newConversation, idle, postForm } = helpers;
   let id = "";
 
-  await run("a mouse selection inside a message offers Quote beside its end once the mouse lets go, and Quote puts it under the draft", async () => {
+  await run("a mouse selection inside a message offers Quote beside its end once the mouse lets go, and Quote queues it in the tray without altering the draft", async () => {
     await openAssistant(page);
     await useClaude(page);
     id = await newConversation(page);
@@ -128,7 +133,7 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     await page.waitForFunction((sel) => [...document.querySelectorAll(sel)].pop()?.dataset.state === "complete", ANSWER, { timeout: 30000 });
     await idle(page);
     await page.fill(BOX, "draft words");
-    await settledDraft(page, id, "draft words");
+    await settledDraft(page, id, "draft words", []);
     assert(!(await quoteBox(page)).shown, "Quote shows without a selection");
     const from = await spot(page, "paragraph with", false);
     const to = await spot(page, "link to docs", true);
@@ -143,19 +148,20 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     assert(q.shown, "Quote does not show after the mouse let go");
     const dx = Math.abs((q.left + q.right) / 2 - to.x);
     const dy = Math.min(Math.abs(q.top - to.y), Math.abs(q.bottom - to.y));
-    assert(dx < 40 && dy < 40, `Quote stands ${Math.round(dx)}px aside and ${Math.round(dy)}px off the selection's end`);
+    assert(dx < 45 && dy < 45, `Quote stands ${Math.round(dx)}px aside and ${Math.round(dy)}px off the selection's end`);
     await page.click(QUOTE);
-    const want = "draft words\n\n> paragraph with a link to docs\n\n";
     const st = await box(page);
-    assert(st.value === want, `the box holds ${JSON.stringify(st.value)}`);
-    assert(st.focused && st.caret[0] === want.length && st.caret[1] === want.length, `the caret stands at ${st.caret}, focused ${st.focused}`);
+    const cards = await trayQuotes(page);
+    assert(st.value === "draft words", `the box holds ${JSON.stringify(st.value)}`);
+    assert(st.focused && st.caret[0] === 11 && st.caret[1] === 11, `the caret stands at ${st.caret}, focused ${st.focused}`);
+    assert(cards.length === 1 && cards[0].text === "paragraph with a link to docs" && cards[0].tone === "assistant", `tray reads ${JSON.stringify(cards)}`);
     assert(!(await quoteBox(page)).shown, "Quote stays after it quoted");
     assert(await page.evaluate(() => getSelection().isCollapsed), "the selection stays after the quote");
-    await settledDraft(page, id, want);
-    return `Quote ${Math.round(dx)}px beside the end, the box and the draft read the draft, the quote, an empty line and the caret`;
+    await settledDraft(page, id, "draft words", ["paragraph with a link to docs"]);
+    return `Quote ${Math.round(dx)}px beside the end, tray card queued and draft saved`;
   });
 
-  await run("several quotes add up in order, a list keeps its bullets and numbers, code its indentation", async () => {
+  await run("several quotes stack in order in the tray, a list keeps its bullets and numbers, code its indentation", async () => {
     assert(id, "the first quote check did not run");
     await page.evaluate(() => document.querySelector("dc-assistant [data-assistant-input]").blur());
     const listed = await pick(page, "item ", "second step");
@@ -165,11 +171,15 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     await pick(page, "--oneline", "indented line");
     await sleep(200);
     await page.click(QUOTE);
-    const want = "draft words\n\n> paragraph with a link to docs\n\n> - item two\n> 1. first step\n> 2. second step\n\n> --oneline\n>   indented line\n\n";
     const st = await box(page);
-    assert(st.value === want, `the box holds ${JSON.stringify(st.value)}`);
-    assert(st.focused && st.caret[0] === want.length, `the caret stands at ${st.caret}`);
-    return "three quotes in the order taken";
+    const cards = await trayQuotes(page);
+    const wantTexts = ["paragraph with a link to docs", "- item two\n1. first step\n2. second step", "--oneline\n  indented line"];
+    assert(st.value === "draft words" && st.focused && st.caret[0] === 11, `the box reads ${JSON.stringify(st)}`);
+    assert(JSON.stringify(cards.map((c) => c.text)) === JSON.stringify(wantTexts), `tray texts read ${JSON.stringify(cards)}`);
+    assert(await page.locator("dc-assistant [data-quote-tray-count]").textContent() === "3 quotes", "missing count header");
+    await page.click("dc-assistant [data-quote-tray-clear]");
+    await settledDraft(page, id, "draft words", []);
+    return "three quotes stacked in order and cleared";
   });
 
   await run("Quote stays away from a selection across two messages, outside them or in the box, and comes for a triple click on the last paragraph", async () => {
@@ -198,27 +208,54 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     await page.mouse.click(last.x + 20, last.y, { clickCount: 3 });
     await sleep(250);
     assert((await quoteBox(page)).shown, "a triple click on the last paragraph offers nothing");
-    await page.mouse.click(last.x + 20, last.y);
-    await sleep(250);
-    assert(!(await quoteBox(page)).shown, "Quote stays after the selection went");
-    return "nothing over two messages, the head and the box, Quote for the triple click, gone with the selection";
+    await page.keyboard.press("Escape");
+    await sleep(150);
+    assert(!(await quoteBox(page)).shown, "Escape did not dismiss Quote");
+    return "nothing over two messages, the head and the box, Quote for the triple click, Escape dismisses";
   });
 
   await run("a sent quote shows as a quote, the bubble written first swaps for the server's without a move", async () => {
     assert(id, "the first quote check did not run");
     await page.fill(BOX, "> quoted line\n> second line\n\nMAGIC reply");
     const before = await page.locator('[data-assistant-log] [data-role="user"]').count();
-    await page.keyboard.press("Enter");
-    await page.waitForFunction((n) => document.querySelectorAll('[data-assistant-log] [data-role="user"]').length > n, before);
-    const read = () => page.evaluate(() => {
-      const node = [...document.querySelectorAll('[data-assistant-log] [data-role="user"]')].pop();
-      window.quoteWritten = window.quoteWritten || node;
-      const text = node.querySelector("[data-assistant-text]");
-      return { height: node.getBoundingClientRect().height, html: text.innerHTML, quote: text.querySelector("blockquote")?.innerText || "" };
+    let held = false;
+    let releaseSend = () => {};
+    const holdSend = new Promise((resolve) => {
+      releaseSend = resolve;
     });
-    const written = await read();
-    await page.waitForFunction(() => !window.quoteWritten.isConnected, null, { timeout: 15000 });
-    const served = await read();
+    const holdHandler = async (route) => {
+      const req = route.request();
+      if (!held && req.method() === "POST" && (req.postData() || "").includes("form=message")) {
+        held = true;
+        await holdSend;
+      }
+      await route.continue().catch(() => {});
+    };
+    const read = (capture) => page.evaluate((save) => {
+      const node = [...document.querySelectorAll('[data-assistant-log] [data-role="user"]')].pop();
+      if (save) window.quoteWritten = node;
+      const text = node.querySelector("[data-assistant-text]");
+      return {
+        hasId: node.hasAttribute("data-message-id"),
+        height: node.getBoundingClientRect().height,
+        html: text.innerHTML,
+        quote: text.querySelector("blockquote")?.innerText || "",
+      };
+    }, capture);
+    let written;
+    await page.route(`**/assistants/${id}`, holdHandler);
+    try {
+      await page.keyboard.press("Enter");
+      await page.waitForFunction((n) => document.querySelectorAll('[data-assistant-log] [data-role="user"]').length > n, before);
+      written = await read(true);
+      assert(!written.hasId, "captured bubble already had a server message id");
+      releaseSend();
+      await page.waitForFunction(() => !window.quoteWritten.isConnected, null, { timeout: 15000 });
+    } finally {
+      releaseSend();
+      await page.unroute(`**/assistants/${id}`, holdHandler);
+    }
+    const served = await read(false);
     assert(written.quote === "quoted line\nsecond line" && written.html.endsWith("</blockquote>MAGIC reply"), `the written bubble reads ${written.html}`);
     assert(served.html === written.html, `the server's bubble reads ${served.html}, the written one ${written.html}`);
     assert(Math.abs(served.height - written.height) < 0.5, `the bubble moved from ${written.height}px to ${served.height}px`);
@@ -231,7 +268,7 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
   });
 
   let mp = null;
-  await run("on a phone a touch selection offers Quote above the composer, apart from the selection, and a tap quotes it into the focused box", async () => {
+  await run("on a phone a touch selection offers the Quote pill above the composer, apart from the selection, and a tap quotes it into the tray", async () => {
     assert(id, "the first quote check did not run");
     mp = await mobilePage();
     await openAssistant(mp, id);
@@ -243,23 +280,36 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     await pick(mp, "link to docs", "link to docs");
     await sleep(250);
     const q = await quoteBox(mp);
-    const geo = await mp.evaluate(() => {
+    const geo = await mp.evaluate((previewSel) => {
       const r = getSelection().getRangeAt(0).getBoundingClientRect();
       const foot = document.querySelector("dc-assistant [data-assistant-footer]").getBoundingClientRect();
       const end = document.querySelector("[data-chat-end]").getBoundingClientRect();
-      return { sel: { top: r.top, bottom: r.bottom }, foot: foot.top, end: { left: end.left, top: end.top, bottom: end.bottom }, width: innerWidth };
-    });
+      const prev = document.querySelector(previewSel);
+      return {
+        sel: { top: r.top, bottom: r.bottom },
+        foot: foot.top,
+        end: { left: end.left, top: end.top, bottom: end.bottom },
+        width: innerWidth,
+        preview: prev && !prev.hidden ? prev.textContent.trim() : "",
+      };
+    }, PREVIEW);
     assert(q.shown, "Quote does not show for a touch selection");
+    assert(geo.preview === "link to docs", `touch preview reads ${JSON.stringify(geo.preview)}`);
     assert(q.height >= 44 && Math.abs((q.left + q.right) / 2 - geo.width / 2) < 2, `Quote is ${q.height}px high at ${q.left}..${q.right}`);
     assert(q.bottom <= geo.foot && q.bottom > geo.foot - 80, `Quote ends at ${q.bottom}, the composer starts at ${geo.foot}`);
     assert(q.top > geo.sel.bottom || q.bottom < geo.sel.top, "Quote covers the selection");
     assert(q.right < geo.end.left || q.bottom < geo.end.top || q.top > geo.end.bottom, "Quote covers the jump to the end");
-    await mp.touchscreen.tap((q.left + q.right) / 2, (q.top + q.bottom) / 2);
+    const btnBox = await mp.locator(QUOTE).boundingBox();
+    await mp.touchscreen.tap(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
     await sleep(300);
     const st = await box(mp);
-    assert(st.value === "> link to docs\n\n" && st.focused && st.caret[0] === st.value.length, `the box reads ${JSON.stringify(st)}`);
+    const cards = await trayQuotes(mp);
+    assert(cards.length === 1 && cards[0].text === "link to docs", `phone tray reads ${JSON.stringify(cards)}`);
+    assert(st.value === "" && st.focused && st.placeholder === "Reply to quote", `phone box reads ${JSON.stringify(st)}`);
     assert(!(await quoteBox(mp)).shown, "Quote stays after the tap");
-    return `Quote ${q.height}px high, centred ${Math.round(geo.foot - q.bottom)}px over the composer`;
+    await mp.locator("dc-assistant [data-quote-tray-remove]").tap();
+    await sleep(200);
+    return `Quote pill ${Math.round(q.height)}px high with preview, centred ${Math.round(geo.foot - q.bottom)}px over the composer`;
   });
 
   await run("a selection in an answer that is drawn again while it streams still quotes what was selected", async () => {
@@ -284,12 +334,15 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     assert(q.shown, "Quote went with the answer drawn again");
     await mp.fill(BOX, "");
     await mp.evaluate(() => document.activeElement?.blur());
-    await mp.touchscreen.tap((q.left + q.right) / 2, (q.top + q.bottom) / 2);
+    const btnBox = await mp.locator(QUOTE).boundingBox();
+    await mp.touchscreen.tap(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
     await sleep(300);
-    const st = await box(mp);
-    assert(st.value === "> streamed words\n\n", `the box reads ${JSON.stringify(st.value)}`);
+    const cards = await trayQuotes(mp);
+    const settledId = await mp.evaluate((sel) => [...document.querySelectorAll(sel)].pop()?.dataset.messageId || "", ANSWER);
+    assert(cards.length === 1 && cards[0].text === "streamed words" && cards[0].id === settledId, `tray after redraw reads ${JSON.stringify(cards)}, want id ${settledId}`);
+    await mp.locator("dc-assistant [data-quote-tray-remove]").tap();
     await mp.fill(BOX, "");
-    return "the selection went with the redraw, Quote stayed and quoted it";
+    return "the selection went with the redraw, Quote stayed and queued it with provenance";
   });
 
   await run("the quote runner's assistant is deleted", async () => {

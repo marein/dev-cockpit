@@ -23,12 +23,26 @@ import (
 // to stop counting as running, so a send racing that end either sees the run
 // and queues, or sees the freed assistant and starts.
 func (s *Service) Send(id, prompt string, attachments []Attachment) (Run, error) {
-	text, err := validatePrompt(prompt, len(attachments))
-	if err != nil {
-		return Run{}, err
+	return s.SendWithQuotes(id, prompt, attachments, nil)
+}
+
+func (s *Service) SendWithQuotes(id, prompt string, attachments []Attachment, quotes []MessageQuote) (Run, error) {
+	text := strings.TrimSpace(prompt)
+	if len(text) > MaxPromptBytes {
+		return Run{}, fmt.Errorf("That message is too long. Keep it under %d KB.", MaxPromptBytes/1024)
 	}
-	return s.send(id, true, func(Instance) (Message, error) {
-		return Message{Content: text, Attachments: attachments}, nil
+	return s.send(id, true, func(c Instance) (Message, error) {
+		resolved, err := resolveQuotes(c, quotes, true)
+		if err != nil {
+			return Message{}, err
+		}
+		if text == "" && len(attachments) == 0 && !quotesHaveComment(resolved) {
+			return Message{}, errors.New("Type a message first.")
+		}
+		if len(resolved) > 0 && len(withQuotes(resolved, text)) > MaxPromptBytes {
+			return Message{}, fmt.Errorf("That message with its quotes is too long. Keep it under %d KB.", MaxPromptBytes/1024)
+		}
+		return Message{Content: text, Attachments: attachments, Quotes: resolved}, nil
 	})
 }
 
@@ -576,6 +590,13 @@ func deriveTitle(m Message) string {
 	title := truncateRunes(oneLine(text), MaxTitleRunes)
 	if title == "" && len(attachments) > 0 {
 		title = truncateRunes(oneLine(attachments[0].Name), MaxTitleRunes)
+	}
+	if title == "" {
+		for _, q := range m.Quotes {
+			if title = truncateRunes(oneLine(q.Comment), MaxTitleRunes); title != "" {
+				break
+			}
+		}
 	}
 	if title == "" {
 		return DefaultTitle

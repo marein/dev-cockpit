@@ -38,7 +38,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Find what was said",
 				Tag:      "Search",
 				TagClass: "bg-blue-lt",
-				Desc:     `The filter works the same in the list column and in the list sheet. It keeps the assistants whose row holds every word you type, in any order. Under them it lists the messages of every assistant that hold every word, the oldest too. They show newest first, at most 50, a line counts the rest. Each names the assistant, who spoke and when, and marks the words. Case is ignored per letter, so <code>SS</code> does not find <code>ß</code>. A click or a tap on a message opens its conversation there, however far back it lies. The list keeps its place and marks the open message. Every landing on a message, from the filter, a notification or a pin, marks it briefly. <kbd>Enter</kbd> opens the first assistant left, else the first message. The text stays until you change it.`,
+				Desc:     `The filter works the same in the list column and in the list sheet. It keeps the assistants whose row holds every word you type, in any order. Under them it lists the messages of every assistant that hold every word, the oldest too. They show newest first, at most 50, a line counts the rest. Each names the assistant, who spoke and when, and marks the words. Case is ignored per letter, so <code>SS</code> does not find <code>ß</code>. A click or a tap on a message opens its conversation there, however far back it lies. The list keeps its place and marks the open message. Every landing on a message, from the filter, a notification, a pin or a quote, marks it briefly. <kbd>Enter</kbd> opens the first assistant left, else the first message. The text stays until you change it.`,
 			},
 			{
 				Title:    "Pictures, recordings and clips",
@@ -80,7 +80,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Quote a passage",
 				Tag:      "Quote",
 				TagClass: "bg-blue-lt",
-				Desc:     `Selecting text inside one message shows Quote <i class="ti ti-quote align-text-bottom" aria-hidden="true"></i>, beside the selection with a mouse, above the message box on touch. Quote inserts the selection as plain text in <code>&gt;</code> lines at the end of the message box, a list with its bullets and numbers, followed by an empty line and the cursor. The sent message shows it as a quote. A selection across two messages or outside them shows no Quote.`,
+				Desc:     `Select text inside one message to show Quote and Copy beside it with a mouse, or a preview pill above the message box on touch. Press <kbd>Q</kbd> to quote it, or <kbd>Esc</kbd> to dismiss it. Tap or click the quote icon <i class="ti ti-quote align-text-bottom" aria-hidden="true"></i> in a message's head to quote the whole message, or the text selected inside it. On a narrow thread it stands in the dots menu. Quotes sit in a tray above the message box, up to 10 per message. They keep who spoke and sync across devices with the draft. Type a reply after a quote and quote again to pair that reply with the first quote. Tap or click <i class="ti ti-message-2 align-text-bottom" aria-hidden="true"></i> on a card to add or edit its reply. Quote several passages without typing between them to send one reply for all of them. Sent messages show each quote as a card at the top, with its own reply under it when set. Tap or click a card to jump to its message and highlight the quoted passage. Earlier messages load as needed. Long quotes fold with <em>Show more</em> and <em>Show less</em>. Lines starting with <code>&gt;</code> in the box still show as a quote. A shared link shows the quote cards with jump and highlight, read only.`,
 			},
 			{
 				Title:    "Pin a message",
@@ -98,7 +98,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "A narrow thread",
 				Tag:      "Narrow",
 				TagClass: "bg-secondary-lt",
-				Desc:     `In a thread narrower than 30rem, a message head with both the pin and Speak <i class="ti ti-volume align-text-bottom" aria-hidden="true"></i> folds them into <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>. Tap or click the dots to open them as a menu. An orange dot on them marks a pinned message. In the menu, Speak turns into Stop while the message plays.`,
+				Desc:     `In a thread narrower than 30rem, a message head with two or more of Quote, Pin and Speak <i class="ti ti-volume align-text-bottom" aria-hidden="true"></i> folds them into <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>. Tap or click the dots to open them as a menu. An orange dot on them marks a pinned message. In the menu, Speak turns into Stop while the message plays.`,
 			},
 			{
 				Title:    "Talk to it",

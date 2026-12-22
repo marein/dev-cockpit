@@ -155,4 +155,23 @@ L.runFeature("DOCS", async ({ page, run }) => {
     assert(jobs.includes("manages project tags"), `jobs docs missing project tags: ${jobs}`);
     assert(approvals.includes("project tags") && approvals.includes("a tag merge") && approvals.includes("the tags with their color and projects"), `approvals docs missing tag approvals: ${approvals}`);
   });
+
+  await run("the assistants topic describes the quote tray, per quote replies, jump highlight and narrow head fold", async () => {
+    await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
+    const [quote, narrow] = await page.evaluate(() => ["Quote a passage", "A narrow thread"].map((title) => {
+      const item = [...document.querySelectorAll("section#assistants .list-group-item")].find((node) => node.textContent.trim().startsWith(title));
+      return item ? {
+        text: item.textContent.replace(/\s+/g, " "),
+        quoteIcon: !!item.querySelector("i.ti-quote"),
+        replyIcon: !!item.querySelector("i.ti-message-2"),
+        keys: [...item.querySelectorAll("kbd")].map((k) => k.textContent.trim()).join(" "),
+      } : null;
+    }));
+    assert(quote && quote.quoteIcon && quote.replyIcon && narrow, "the quote row, its icons or the narrow thread row is missing");
+    assert(quote.keys.includes("Q") && quote.keys.includes("Esc"), `the quote row names keys ${quote.keys}`);
+    for (const want of ["Quote and Copy", "preview pill", "up to 10 per message", "pair that reply with the first quote", "add or edit its reply", "jump to its message and highlight the quoted passage", "Show more and Show less", "A shared link shows the quote cards"]) {
+      assert(quote.text.includes(want), `the quote row misses ${JSON.stringify(want)}: ${quote.text}`);
+    }
+    assert(narrow.text.includes("two or more of Quote, Pin and Speak"), `the narrow thread row reads: ${narrow.text}`);
+  });
 });
