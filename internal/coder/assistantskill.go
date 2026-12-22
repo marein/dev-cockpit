@@ -2,11 +2,12 @@ package coder
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -159,14 +160,14 @@ func ScanAssistantSkills(opts SkillScanOptions) []AssistantSkill {
 		scanDir(root, 0, true)
 	}
 
-	sort.Slice(out, func(i, j int) bool {
-		li, lj := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
-		if li != lj {
-			return li < lj
-		}
-		return out[i].Name < out[j].Name
-	})
+	SortAssistantSkills(out)
 	return out
+}
+
+func SortAssistantSkills(skills []AssistantSkill) {
+	slices.SortFunc(skills, func(a, b AssistantSkill) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.Name, b.Name))
+	})
 }
 
 func buildIgnoredDirs(dirs []string) []string {

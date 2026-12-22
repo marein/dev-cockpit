@@ -74,7 +74,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Use a skill",
 				Tag:      "Skills",
 				TagClass: "bg-blue-lt",
-				Desc:     `<kbd>/</kbd> at the start of the message box lists the skills of the assistant's coder, narrowed by name and description as you type. The arrows move. <kbd>Enter</kbd> or <kbd>Tab</kbd> inserts the skill name with a space and sends nothing. <kbd>Esc</kbd>, a space or a second <kbd>/</kbd> closes the list. On a phone, tap a row. The list reloads on every <kbd>/</kbd>, so a skill added under Settings shows right away. A <kbd>/</kbd> later in the message or after a space stays text.`,
+				Desc:     `<kbd>/</kbd> at the start of the message box lists the skills of the assistant's coder, narrowed by name and description as you type. The arrows move. <kbd>Enter</kbd> or <kbd>Tab</kbd> inserts the skill name with a space and sends nothing. <kbd>Esc</kbd>, a space or a second <kbd>/</kbd> closes the list. On a phone, tap a row. The list reloads on every <kbd>/</kbd>, so a skill added under Settings shows right away. For Claude the list comes from the <code>claude</code> CLI: your own skills and commands, synced skills, skills of the workspace and of plugins, without the built-in ones. A plugin skill is called <code>plugin:skill</code> and is found by either part. After a plugin change, wait 5 seconds and type <kbd>/</kbd> again. When the CLI does not answer, the list shows only your skills folder. A <kbd>/</kbd> later in the message or after a space stays text.`,
 			},
 			{
 				Title:    "Quote a passage",

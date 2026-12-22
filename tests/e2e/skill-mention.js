@@ -3,13 +3,15 @@ const path = require("path");
 const L = require("./lib");
 const deliveryChecks = require("./skill-mention-delivery");
 const surfaceChecks = require("./skill-mention-surfaces");
+const claudeChecks = require("./skill-mention-claude");
 const { assert, BASE, dismissUpdate } = L;
 
 // Leading / skill list in an assistant composer (dc-skill-mention,
 // skill_mention.gohtml, GET /assistants/:id/skills) and slash turn delivery
 // across all five coders (claude, codex, copilot, opencode, antigravity).
 // Delivery and surface checks live in skill-mention-delivery.js and
-// skill-mention-surfaces.js.
+// skill-mention-surfaces.js, the list the claude CLI answers in
+// skill-mention-claude.js.
 //
 // Instance: AUX_DIR (default /tmp/dcsm) holds home/, projects/ and state/,
 // mounted at the same host path inside dc-e2e:1.60.0, with tests/e2e/fakes
@@ -24,6 +26,7 @@ const { assert, BASE, dismissUpdate } = L;
 const AUX = process.env.AUX_DIR || "/tmp/dcsm";
 const HOME = path.join(AUX, "home");
 const PROJECTS = path.join(AUX, "projects");
+const STATE = path.join(AUX, "state");
 const TAG = Date.now().toString(36).slice(-4);
 const SCRATCH_PROJECT = `smproj-${TAG}`;
 const DENY_PROJECT = `smdeny-${TAG}`;
@@ -658,11 +661,12 @@ L.runFeature("SKILL MENTION", async ({ browser, page, run, bag }) => {
     });
 
     const ctx = {
-      browser, page, run, bag, ids, HOME, PROJECTS, TAG, SCRATCH_PROJECT, DENY_PROJECT, LIVE_SKILL, BOX, ANSWERS, XSS_DESC,
-      csrf, postForm, openAssistant, waitSkill, resetBox, waitIdle, waitDraft,
+      browser, page, run, bag, ids, HOME, PROJECTS, STATE, TAG, SCRATCH_PROJECT, DENY_PROJECT, LIVE_SKILL, BOX, ANSWERS, XSS_DESC,
+      csrf, postForm, newAssistant, openAssistant, waitSkill, resetBox, waitIdle, waitDraft,
     };
     await deliveryChecks(ctx);
     await surfaceChecks(ctx);
+    await claudeChecks(ctx);
   } finally {
     await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" }).catch(() => {});
     for (const id of Object.values(ids)) {

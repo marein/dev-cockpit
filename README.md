@@ -79,7 +79,7 @@ Each area of the cockpit is described below.
     Pins are stored per assistant and show on every device.
   * **Templates**: Messages you send again and again, kept once in a sheet beside the memory and inserted from the message box with a tap or Ctrl+Alt+P. A `{{name}}` placeholder asks for its value before the text goes in.
   * **Skills**: Type `/` at the start of the message box to pick a skill from the assistant's coder by name
-    or description.
+    or description. For Claude this includes synced skills and skills of plugins.
   * **Awareness**: They see running coders, shells, projects and notifications.
   * **Jobs**: They start coders for a task and steer them as jobs, with a criterion that says when the task is
     done. Checks look at the coder when it stops, and only done or blocked is reported.

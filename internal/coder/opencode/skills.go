@@ -53,12 +53,7 @@ func (s assistantSkills) ListIn(workdir string) []coder.AssistantSkill {
 	for _, skill := range byName {
 		out = append(out, skill)
 	}
-	slices.SortFunc(out, func(a, b coder.AssistantSkill) int {
-		if order := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); order != 0 {
-			return order
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
+	coder.SortAssistantSkills(out)
 	return out
 }
 

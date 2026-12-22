@@ -71,6 +71,7 @@ func isolateSkillEnv(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("PATH", t.TempDir())
 	for _, key := range []string{
 		"CLAUDE_CONFIG_DIR",
 		"CODEX_HOME",

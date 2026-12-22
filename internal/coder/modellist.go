@@ -108,20 +108,24 @@ func (m *ModelList[T]) refresh() {
 	}
 }
 
-// RunListCommand runs a CLI's list command under the context's deadline with
-// its output capped at maxOutput and answers what it printed. A run that
-// printed nothing and failed answers what it said on standard error, else its
-// exit. The grace after the deadline is for the pipes a child of the command
-// may still hold.
+// RunListCommand runs a CLI's list command under the context's deadline, see
+// RunBounded.
 func RunListCommand(ctx context.Context, maxOutput int, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	return RunBounded(ctx, maxOutput, exec.CommandContext(ctx, name, args...))
+}
+
+// RunBounded runs a command made under ctx with its output capped at maxOutput
+// and answers what it printed. A run that printed nothing and failed answers
+// what it said on standard error, else its exit. The grace after the deadline
+// is for the pipes a child of the command may still hold.
+func RunBounded(ctx context.Context, maxOutput int, cmd *exec.Cmd) (string, error) {
 	cmd.WaitDelay = time.Second
 	out := &cappedBuffer{max: maxOutput}
 	errOut := &cappedBuffer{max: maxOutput}
 	cmd.Stdout = out
 	cmd.Stderr = errOut
 	err := cmd.Run()
-	line := strings.Join(append([]string{name}, args...), " ")
+	line := strings.Join(cmd.Args, " ")
 	if ctx.Err() != nil {
 		return "", errors.New(line + " did not answer in time")
 	}

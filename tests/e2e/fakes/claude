@@ -16,6 +16,7 @@ model=""
 mcp_config=""
 prompt_tool=""
 effort=""
+input_format=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -48,6 +49,7 @@ HELP
     -r|--resume) session="${2:-}"; resume=1; shift 2 ;;
     --tools) tools="$2"; shift 2 ;;
     --output-format) [ "$2" = "stream-json" ] && stream=1; shift 2 ;;
+    --input-format) input_format="$2"; shift 2 ;;
     --include-partial-messages) partial=1; shift ;;
     --verbose) shift ;;
     --name) name="$2"; shift 2 ;;
@@ -73,6 +75,40 @@ HELP
       ;;
   esac
 done
+
+# A print run over the stream input is the cockpit asking for the skills: the
+# initialize request, answered the way claude 2.1.356 does, without a session.
+# The skills are read off the user's folder and the workspace, the entries of
+# plugins and synced skills off fake-commands.json of the config folder, where a
+# runner puts them. fake-commands-mode there picks a claude that hangs, one that
+# marks no built-ins (old) or one that answers no JSON (garbage).
+if [ "$input_format" = "stream-json" ]; then
+  config="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+  mode=$(cat "$config/fake-commands-mode" 2>/dev/null)
+  echo "$PWD" >> "$config/fake-commands-asks"
+  case "$mode" in
+    hang) sleep 60; exit 0 ;;
+    garbage) echo "<html>not claude</html>"; exit 0 ;;
+  esac
+  exec python3 -c '
+import glob, json, os, re, sys
+config, old = sys.argv[1], sys.argv[2] == "old"
+request = json.loads(sys.stdin.readline())
+commands = [{"name": n, "description": "Built in " + n, "argumentHint": ""} for n in ("clear", "compact", "code-review")]
+if not old:
+    for command in commands: command["builtin"] = True
+for source, root in (("user", config), ("project", os.path.join(os.getcwd(), ".claude"))):
+    for path in sorted(glob.glob(os.path.join(root, "skills", "*", "SKILL.md"))):
+        head = open(path).read().split("---")[1]
+        meta = {k: v.strip().strip("\x27\x22") for k, v in re.findall(r"(?m)^([\w-]+):(.*)$", head)}
+        if meta.get("user-invocable") == "false": continue
+        ending = " (%s)" % source
+        text = meta.get("description", "").replace("<", "&lt;").replace(">", "&gt;")
+        commands.append({"name": meta.get("name") or os.path.basename(os.path.dirname(path)), "description": text + ending, "argumentHint": "", "source": source, "descriptionEnding": ending})
+try: commands += json.load(open(os.path.join(config, "fake-commands.json")))
+except OSError: pass
+print(json.dumps({"type": "control_response", "response": {"subtype": "success", "request_id": request["request_id"], "response": {"commands": commands}}}))' "$config" "$mode"
+fi
 
 store="$HOME/.claude/projects/$(printf '%s' "$PWD" | tr '/.' '--')"
 mkdir -p "$store"
