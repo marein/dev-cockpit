@@ -78,7 +78,7 @@ func (s *Server) slackData(c *gin.Context, data render.SettingsAssistantSlackDat
 	}
 	data.Manifest = slack.Manifest()
 	data.CreateLink = slack.CreateLink()
-	data.Coder = render.NewBotCoder(s.slack.Coder(), s.assistantCoderOptions())
+	data.Coder = render.NewBotCoder(s.slack.Coder(), s.assistantCoderOptions(), s.unusable[s.slack.Coder()])
 	data.SetSlackSteps()
 	return data
 }

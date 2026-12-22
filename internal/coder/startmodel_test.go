@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -102,6 +103,69 @@ func TestStartTakesTheStartDefaultBehindAnEmptyPick(t *testing.T) {
 	m.Start("a name", workdir, "", StartOptions{})
 	if len(rt.starts) != 4 || rt.starts[0].Model != "fable" || rt.starts[1].Model != "haiku" || rt.starts[2].Model != "opus" || rt.starts[3].Model != "" {
 		t.Fatalf("want the start default behind an empty pick, read fresh, got %+v", rt.starts)
+	}
+}
+
+type preparingRuntime struct {
+	modelRuntime
+	refusal error
+}
+
+func (*preparingRuntime) UsesProvidedSessionID() bool { return false }
+
+func (r *preparingRuntime) PrepareStart(start SessionStart) (SessionStart, error) {
+	start.NativeID = "ses_fresh"
+	return start, r.refusal
+}
+
+// A session created ahead names itself, so the pane lands on its id at once,
+// and one that could not be created refuses the start before a pane exists.
+func TestAStartLandsOnThePreparedSessionOrIsRefused(t *testing.T) {
+	withFakeTmux(t)
+	root := t.TempDir()
+	workdir := filepath.Join(root, "fresh-project")
+	if err := os.MkdirAll(workdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rt := &preparingRuntime{}
+	m := NewManager(config.Config{}, tmux.New(), trustCoder{runtime: rt}, project.NewRepository(root, nil))
+	res, err := m.Start("a name", workdir, "", StartOptions{Task: "go"})
+	if err != nil || res.Identifier != "ses_fresh" || len(rt.starts) != 1 || rt.starts[0].NativeID != "ses_fresh" {
+		t.Fatalf("started %+v, %v, command from %+v", res, err, rt.starts)
+	}
+	rt.refusal = errors.New("no server")
+	if _, err := m.Start("a name", workdir, "", StartOptions{}); err == nil || err.Error() != "no server" || len(rt.starts) != 1 {
+		t.Fatalf("want the start refused before a command is built, got %v, %d commands", err, len(rt.starts))
+	}
+}
+
+// The pane is listed under its key before it takes the id of the session
+// created ahead, so the key and its launch have to lead on to the coder.
+func TestAPreparedSessionKeepsTheAddressesOfItsKey(t *testing.T) {
+	bin := t.TempDir()
+	calls := filepath.Join(bin, "calls")
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\necho \"$@\" >> '"+calls+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	root := t.TempDir()
+	workdir := filepath.Join(root, "fresh-project")
+	if err := os.MkdirAll(workdir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rt := &preparingRuntime{}
+	m := NewManager(config.Config{}, tmux.New(), trustCoder{runtime: rt}, project.NewRepository(root, nil))
+	if _, err := m.Start("a name", workdir, "", StartOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	told, err := os.ReadFile(calls)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := rt.starts[0].SessionID
+	carried := regexp.MustCompile(`set-option -t ` + key + ` @dc_coder_ids ` + key + `-\d+ ` + key + `\n.*rename-session .*ses_fresh\n`)
+	if !carried.Match(told) {
+		t.Fatalf("tmux was told\n%s\nwant the key and its launch carried right before the rename", told)
 	}
 }
 

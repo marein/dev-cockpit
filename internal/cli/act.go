@@ -249,7 +249,7 @@ func newCoderCommand(opts *inspectOptions) *cobra.Command {
 	cmd.Flags().StringVar(&coderID, "coder", "", "which coder answers (default: the cockpit's first installed one)")
 	cmd.Flags().StringVar(&agent, "agent", "", agentUsage(knownCoders("", nil, nil)))
 	cmd.Flags().StringVar(&pick.Model, "model", "", "model the session starts on (default: the coder's own default)")
-	cmd.Flags().StringVar(&pick.Effort, "effort", "", "effort level the session starts at, claude and codex only, one model-list names (default: the coder's start effort, the CLI's with --model)")
+	cmd.Flags().StringVar(&pick.Effort, "effort", "", "effort level the session starts at, claude, codex and opencode only, one model-list names (default: the coder's start effort, the CLI's with --model)")
 	cmd.Flags().StringVar(&prompt, "prompt", "", "task the coder starts working on")
 	cmd.Flags().StringVar(&doneWhen, "done-when", "", "steer the coder until this is true, then report")
 	cmd.Flags().StringVar(&then, "then", "", "what to do once this job closes done, wired in this call, fires once")

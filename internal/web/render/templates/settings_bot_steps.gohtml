@@ -51,7 +51,7 @@
         <select class="form-select min-w-0{{if .Error}} is-invalid{{end}}" id="{{.Prefix}}-coder" name="coder"{{if .Error}} aria-invalid="true" aria-describedby="{{.Prefix}}-coder-error"{{end}} data-{{.Prefix}}-coder>
           <option value="">Ask every time</option>
           {{range .Coder.Options}}<option value="{{.ID}}"{{if eq .ID $.Coder.Fixed}} selected{{end}}>{{.Label}}</option>{{end}}
-          {{if .Coder.Gone}}<option value="{{.Coder.Fixed}}" selected>{{.Coder.Name}}, not installed</option>{{end}}
+          {{if .Coder.Gone}}<option value="{{.Coder.Fixed}}" selected>{{.Coder.Name}}, {{.Coder.Missing}}</option>{{end}}
         </select>
         <button type="submit" class="btn btn-primary flex-shrink-0">Save</button>
       </div>

@@ -2,8 +2,10 @@ package opencode
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -11,172 +13,86 @@ import (
 	"github.com/marein/dev-cockpit/internal/coder"
 )
 
-// verboseModelList is `opencode models --verbose` as 1.18.32 prints it, the
-// first block whole and the rest cut to the fields the parser reads plus
-// what tests the seams: a model with an input bound below its context, one
-// with a context alone, one whose limit names neither, a name without a
-// block, a block under a line that is no name, and a block that is no JSON.
-const verboseModelList = `opencode/big-pickle
-{
-  "id": "big-pickle",
-  "providerID": "opencode",
-  "name": "Big Pickle",
-  "family": "big-pickle",
-  "api": {
-    "id": "big-pickle",
-    "url": "https://opencode.ai/zen/v1",
-    "npm": "@ai-sdk/openai-compatible"
-  },
-  "status": "active",
-  "headers": {},
-  "options": {},
-  "cost": {
-    "input": 0,
-    "output": 0,
-    "cache": {
-      "read": 0,
-      "write": 0
-    }
-  },
-  "limit": {
-    "context": 200000,
-    "input": 160000,
-    "output": 32000
-  },
-  "capabilities": {
-    "temperature": true,
-    "reasoning": true,
-    "toolcall": true,
-    "interleaved": {
-      "field": "reasoning_content"
-    }
-  },
-  "release_date": "2025-10-17",
-  "variants": {}
-}
-github-copilot/claude-haiku-4.5
-{
-  "id": "claude-haiku-4.5",
-  "providerID": "github-copilot",
-  "limit": {
-    "context": 144000,
-    "input": 128000,
-    "output": 32000
-  },
-  "variants": {
-    "max": {
-      "thinking": {
-        "budgetTokens": 31999
-      }
-    },
-    "high": {},
-    "Not A Level": {}
-  }
-}
-opencode/mimo-v2.6-flash-free
-{
-  "id": "mimo-v2.6-flash-free",
-  "providerID": "opencode",
-  "limit": {
-    "context": 200000,
-    "output": 32000
-  }
-}
-opencode/no-bound
-{
-  "id": "no-bound",
-  "providerID": "opencode",
-  "limit": {
-    "output": 32768
-  }
-}
-opencode/no-block
-WARN some warning text
-{
-  "id": "orphan",
-  "providerID": "opencode",
-  "limit": {
-    "context": 999999
-  }
-}
-  github-copilot/gpt-5.4-mini  
-{
-  "id": "gpt-5.4-mini",
-  not json at all
-}
-not a model at all
-`
+// modelAnswer is `GET /api/model` of 2.6.4, cut to what is read plus what
+// tests the seams: variants that are no level, a model that names no bound,
+// a zero input and a name no turn could carry.
+const modelAnswer = `{"location":{"directory":"/work"},"data":[
+ {"id":"mimo-v2.6-flash-free","providerID":"opencode","variants":[],"limit":{"context":200000,"output":32000}},
+ {"id":"big-pickle","providerID":"opencode","name":"Big Pickle","variants":[],"limit":{"context":200000,"input":160000,"output":32000}},
+ {"id":"no-bound","providerID":"opencode","variants":[],"limit":{"context":0,"output":32768}},
+ {"id":"zero-input","providerID":"opencode","variants":[],"limit":{"context":200000,"input":0,"output":32768}},
+ {"id":"anthropic/claude-haiku-4.5","providerID":"openrouter","limit":{"context":144000,"input":128000,"output":32000},
+  "variants":[{"id":"max","settings":{}},{"id":"default"},{"id":"high"},{"id":"Not A Level"}]},
+ {"id":"two words","providerID":"opencode","variants":[],"limit":{"context":1,"output":1}},
+ {"id":"","providerID":"opencode","variants":[],"limit":{"context":1,"output":1}}
+]}`
 
-func TestTheModelListReadsTheNamesTheirWindowsAndTheirVariants(t *testing.T) {
-	entries := parseModelList(verboseModelList)
+// apiServer is a server of the API behind its password, which answers no
+// plugin on the first question, like one that just booted.
+func apiServer(t *testing.T, handle http.HandlerFunc) *throwawayServe {
+	t.Helper()
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if user, password, _ := r.BasicAuth(); user != "opencode" || password != "pw" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/api/plugin" {
+			if asked++; asked == 1 {
+				_, _ = io.WriteString(w, `{"data":[]}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":[{"id":"models"}]}`)
+			return
+		}
+		if r.URL.Path == "/api/model" && asked < 2 {
+			_, _ = io.WriteString(w, `{"data":[]}`)
+			return
+		}
+		handle(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return &throwawayServe{base: srv.URL, password: "pw", client: srv.Client()}
+}
+
+func TestTheModelListReadsTheNamesTheirWindowsAndTheirLevels(t *testing.T) {
+	s := apiServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/model" {
+			t.Errorf("asked %s %s", r.Method, r.URL.Path)
+		}
+		_, _ = io.WriteString(w, modelAnswer)
+	})
+	entries, err := readModels(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []modelEntry{
 		{Name: "opencode/big-pickle", Window: 160_000},
-		{Name: "github-copilot/claude-haiku-4.5", Window: 128_000, Variants: []string{"high", "max"}},
 		{Name: "opencode/mimo-v2.6-flash-free", Window: 200_000},
 		{Name: "opencode/no-bound"},
-		{Name: "opencode/no-block"},
-		{Name: "github-copilot/gpt-5.4-mini"},
+		{Name: "opencode/zero-input", Window: 200_000},
+		{Name: "openrouter/anthropic/claude-haiku-4.5", Window: 128_000, Variants: []string{"high", "max"}},
 	}
-	if len(entries) != len(want) {
-		t.Fatalf("want %d models, got %v", len(want), entries)
-	}
-	for i := range want {
-		if !reflect.DeepEqual(entries[i], want[i]) {
-			t.Fatalf("entry %d: want %+v, got %+v", i, want[i], entries[i])
-		}
-	}
-	if parseModelList("") != nil {
-		t.Fatal("want no entries out of no output")
+	if !reflect.DeepEqual(entries, want) {
+		t.Fatalf("want %+v, got %+v", want, entries)
 	}
 }
 
-// The window is the prompt bound: `limit.input` where the metadata names one,
-// which is what opencode's own compaction check measures a turn against and
-// what copilot's CLI calls max_prompt_tokens, else `limit.context`, else
-// unknown. A zero input reads as none, the way opencode reads it.
-func TestTheWindowIsThePromptBound(t *testing.T) {
-	cases := []struct {
-		name  string
-		block string
-		want  int
-	}{
-		{"input below the context", `{"limit": {"context": 200000, "input": 160000, "output": 32000}}`, 160_000},
-		{"context alone", `{"limit": {"context": 262144, "output": 32768}}`, 262_144},
-		{"neither", `{"limit": {"output": 32768}}`, 0},
-		{"no limit at all", `{"id": "x"}`, 0},
-		{"zero input", `{"limit": {"context": 200000, "input": 0}}`, 200_000},
-		{"not json", `{"limit": `, 0},
-	}
-	for _, c := range cases {
-		var entry modelEntry
-		if entry.read(c.block); entry.Window != c.want {
-			t.Fatalf("%s: want %d, got %d", c.name, c.want, entry.Window)
-		}
-	}
-}
-
-// The plain list, one provider/model per line as 1.18.30 printed it, reads
-// the same way with every bound unknown, so a CLI that prints no metadata
-// still fills the selects. Everything that is not a name is dropped: a blank
-// line, a warning printed on the way, a name no turn could carry.
-func TestTheModelListReadsOneNamePerLine(t *testing.T) {
-	entries := parseModelList("opencode/big-pickle\n\ngithub-copilot/claude-haiku-4.5\nWARN some warning text\n  github-copilot/gpt-5.4-mini  \nnot a model at all\n")
-	var names []string
-	for _, entry := range entries {
-		if entry.Window != 0 {
-			t.Fatalf("want no bound without metadata, got %+v", entry)
-		}
-		names = append(names, entry.Name)
-	}
-	if strings.Join(names, ",") != "opencode/big-pickle,github-copilot/claude-haiku-4.5,github-copilot/gpt-5.4-mini" {
-		t.Fatalf("want the provider/model lines alone, got %v", names)
+// A refused list is an error, so the cache keeps what stood.
+func TestARefusedModelListIsAnError(t *testing.T) {
+	s := apiServer(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"_tag":"ServiceUnavailableError","message":"starting"}`)
+	})
+	if _, err := readModels(context.Background(), s); err == nil || err.Error() != "starting" {
+		t.Fatalf("want opencode's words, got %v", err)
 	}
 }
 
 // The window is read off the same cache the names come from: nothing before
 // the first fetch came back, which also starts it, then the bound the
-// metadata named, zero for a name the list does not hold and for a model
-// whose metadata named none.
+// model named, zero for a name the list does not hold and for a model that
+// named none.
 func TestTheWindowIsReadOffTheSameList(t *testing.T) {
 	c := &Coder{modelCache: coder.NewModelList(modelListTTL, func(context.Context) ([]modelEntry, error) {
 		return []modelEntry{{Name: "opencode/big-pickle", Window: 160_000}, {Name: "opencode/no-bound"}}, nil
@@ -186,7 +102,7 @@ func TestTheWindowIsReadOffTheSameList(t *testing.T) {
 	}
 	waitFetched(t, c)
 	if got := c.modelWindow("opencode/big-pickle"); got != 160_000 {
-		t.Fatalf("want the bound the metadata named, got %d", got)
+		t.Fatalf("want the bound the model named, got %d", got)
 	}
 	for _, name := range []string{"opencode/no-bound", "opencode/no-such", "big-pickle", ""} {
 		if got := c.modelWindow(name); got != 0 {

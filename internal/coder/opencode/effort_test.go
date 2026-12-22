@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -117,7 +118,7 @@ func TestCheckEffortSaysWhatTheModelTakes(t *testing.T) {
 		{"", "high", "OpenCode takes an effort only with a model, its levels are the model's variants."},
 		{"opencode/big-pickle", "high", "opencode/big-pickle takes no effort level."},
 		{"github-copilot/gpt-5.4", "max", "github-copilot/gpt-5.4 takes the effort levels none, low, medium, high, xhigh."},
-		{"opencode/typed", "high", "opencode models does not list opencode/typed, so its levels are unknown."},
+		{"opencode/typed", "high", "OpenCode does not list opencode/typed, so its levels are unknown."},
 	} {
 		got := ""
 		if err := variantEfforts(variants).Check(c.model, c.level); err != nil {
@@ -127,33 +128,32 @@ func TestCheckEffortSaysWhatTheModelTakes(t *testing.T) {
 			t.Fatalf("%s at %q: want %q, got %q", c.model, c.level, c.want, got)
 		}
 	}
-	if err := variantEfforts(unreadList).Check("opencode/beam-free", "high"); err == nil || err.Error() != "opencode models did not answer, so the levels of opencode/beam-free are unknown." {
+	if err := variantEfforts(unreadList).Check("opencode/beam-free", "high"); err == nil || err.Error() != "OpenCode did not answer, so the levels of opencode/beam-free are unknown." {
 		t.Fatalf("want an unread list named as such, got %v", err)
 	}
 }
 
-// opencode runs a variant its model does not have as none at all, so a turn
-// carries a level only for a model that names it, and is refused before a
-// session exists otherwise; a list nobody could read or one without the
+// A turn carries a level only for a model that names it, and is refused before
+// a session exists otherwise; a list nobody could read or one without the
 // model is no refusal of the level, the turn fails with that and a check
 // tries again.
-func TestATurnCarriesItsLevelBehindVariantOnlyForAModelThatTakesIt(t *testing.T) {
+func TestATurnCarriesItsLevelBehindTheModelThatTakesIt(t *testing.T) {
 	r := testRunner(t)
 	r.variants = listedVariants(effortModels...)
 	cmd, err := r.Command(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Prompt: "hello", Model: "opencode/beam-free", Effort: "high"})
 	if err != nil {
 		t.Fatalf("command: %v", err)
 	}
-	if argv := strings.Join(cmd.Args, " "); !strings.Contains(argv, " -m opencode/beam-free --variant high -- hello") {
-		t.Fatalf("want the level behind --variant before the prompt, got %q", argv)
+	if argv := strings.Join(cmd.Args, " "); !strings.Contains(argv, " --model opencode/beam-free#high -- hello") {
+		t.Fatalf("want the level behind the model before the prompt, got %q", argv)
 	}
 	cmd, err = r.Command(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Prompt: "hello", Model: "opencode/beam-free"})
-	if err != nil || strings.Contains(strings.Join(cmd.Args, " "), "--variant") {
+	if err != nil || strings.Contains(strings.Join(cmd.Args, " "), "#") {
 		t.Fatalf("want no variant on a turn that names none, got %v %v", cmd.Args, err)
 	}
 
 	created := false
-	r.create = func(string, string, string) (string, error) {
+	r.create = func(newSession) (string, error) {
 		created = true
 		return "ses_fresh", nil
 	}
@@ -173,7 +173,7 @@ func TestATurnCarriesItsLevelBehindVariantOnlyForAModelThatTakesIt(t *testing.T)
 	}
 	_, err = r.Command(assistant.TurnRequest{SessionID: cockpitID, Workdir: t.TempDir(), Prompt: "hello", Model: "opencode/typed", Effort: "high"})
 	var refusal *assistant.Refusal
-	if err == nil || errors.As(err, &refusal) || err.Error() != "opencode models does not list opencode/typed, so its levels are unknown." {
+	if err == nil || errors.As(err, &refusal) || err.Error() != "OpenCode does not list opencode/typed, so its levels are unknown." {
 		t.Fatalf("want a model the list does not hold as a plain failure, got %v", err)
 	}
 	r.variants = unreadList
@@ -186,18 +186,38 @@ func TestATurnCarriesItsLevelBehindVariantOnlyForAModelThatTakesIt(t *testing.T)
 	}
 }
 
-// The terminal has no flag for a level, so a start offers none and refuses
-// one with a sentence naming the turns, and its command never carries one.
-func TestATerminalTakesNoLevel(t *testing.T) {
-	c := &Coder{}
-	if levels, takes := coder.StartEffortsFor(c); takes || levels != nil {
-		t.Fatalf("an opencode terminal must take no level, got %v %v", levels, takes)
+// The TUI has no flag for a level, the session is created at it. A level the
+// model lacks and one without a model are refused before that.
+func TestATerminalStartsAtTheLevelOfItsSession(t *testing.T) {
+	c := &Coder{runtime: runtime{}, modelCache: coder.NewModelList(modelListTTL, func(context.Context) ([]modelEntry, error) { return effortModels, nil })}
+	if _, err := c.modelCache.Fetch(); err != nil {
+		t.Fatal(err)
 	}
-	if err := coder.CheckStartEffortFor(c, "opencode/beam-free", "high"); err == nil || !strings.Contains(err.Error(), "assistant turns only") {
-		t.Fatalf("want a start level refused with the turns named, got %v", err)
+	if levels, takes := coder.StartEffortsFor(c); !takes || !slices.Contains(levels, "high") {
+		t.Fatalf("an opencode terminal must offer the levels of the list, got %v %v", levels, takes)
 	}
-	command := runtime{}.StartCommand(coder.SessionStart{Workdir: "/work", Model: "opencode/beam-free", Effort: "high"})
-	if strings.Contains(command, "high") || strings.Contains(command, "OPENCODE_CONFIG_CONTENT") {
-		t.Fatalf("a terminal must never carry a level: %s", command)
+	for _, pick := range []struct{ model, level, want string }{
+		{"opencode/beam-free", "high", ""},
+		{"opencode/beam-free", "none", "takes the effort levels low, medium, high, xhigh, max"},
+		{"opencode/big-pickle", "high", "takes no effort level"},
+		{"", "high", "only with a model"},
+	} {
+		err := coder.CheckStartEffortFor(c, pick.model, pick.level)
+		if (err == nil) != (pick.want == "") || err != nil && !strings.Contains(err.Error(), pick.want) {
+			t.Errorf("%q at %s: want %q, got %v", pick.model, pick.level, pick.want, err)
+		}
+	}
+	var got *modelRef
+	r := runtime{create: func(draft newSession) (string, error) { got = draft.Model; return "ses_fresh", nil }}
+	start, err := r.PrepareStart(coder.SessionStart{Workdir: "/work", Model: "opencode/beam-free", Effort: "high"})
+	if err != nil || got == nil || *got != (modelRef{ProviderID: "opencode", ID: "beam-free", Variant: "high"}) {
+		t.Fatalf("created on %+v, %v", got, err)
+	}
+	if command := r.StartCommand(start); !strings.HasSuffix(command, " --session 'ses_fresh'") {
+		t.Fatalf("the session alone carries the level: %s", command)
+	}
+	got = nil
+	if _, err := r.PrepareStart(coder.SessionStart{Workdir: "/work", Effort: "high"}); !errors.Is(err, errEffortNeedsModel) || got != nil {
+		t.Fatalf("want a level without a model refused before a session exists, got %v and %+v", err, got)
 	}
 }

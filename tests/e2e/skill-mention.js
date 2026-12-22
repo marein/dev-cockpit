@@ -34,8 +34,7 @@ const ANSWERS = '[data-assistant-message][data-role="assistant"]';
 const XSS_DESC = '<img src=x onerror="window.__skillXSS=1"> probe';
 
 const SEEDED_DIRS = [];
-let savedCopilotConfig = null;
-let copilotConfigPath = "";
+const savedConfigs = new Map();
 
 function writeSkill(root, dirName, lines) {
   const skillDir = path.join(root, dirName);
@@ -43,6 +42,12 @@ function writeSkill(root, dirName, lines) {
   fs.mkdirSync(skillDir, { recursive: true });
   fs.writeFileSync(path.join(skillDir, "SKILL.md"), lines.join("\n") + "\n");
   SEEDED_DIRS.push(skillDir);
+}
+
+function writeConfig(file, content) {
+  savedConfigs.set(file, fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(content) + "\n");
 }
 
 function buildFixture() {
@@ -74,13 +79,12 @@ function buildFixture() {
   writeSkill(copilotRoot, "copilot-fix", ["---", "name: copilot-fix", "description: Fix issues in Copilot", "---", "Copilot fix."]);
   writeSkill(copilotRoot, "copilot-hidden", ["---", "name: copilot-hidden", "description: Not user invocable", "user-invocable: false", "---", "Hidden copilot."]);
   writeSkill(copilotRoot, "copilot-off", ["---", "name: copilot-off", "description: Disabled in config", "---", "Disabled copilot."]);
-  copilotConfigPath = path.join(HOME, ".copilot", "config.json");
-  savedCopilotConfig = fs.existsSync(copilotConfigPath) ? fs.readFileSync(copilotConfigPath, "utf8") : null;
-  fs.mkdirSync(path.dirname(copilotConfigPath), { recursive: true });
-  fs.writeFileSync(copilotConfigPath, JSON.stringify({ disabledSkills: ["copilot-off"] }) + "\n");
+  writeConfig(path.join(HOME, ".copilot", "config.json"), { disabledSkills: ["copilot-off"] });
 
   writeSkill(opencodeRoot, "opencode-scan", ["---", "name: opencode-scan", "description: Scan repo in OpenCode", "---", "OpenCode scan."]);
   writeSkill(opencodeRoot, "opencode-nodesc", ["---", "name: opencode-nodesc", "---", "No desc skill."]);
+  writeSkill(path.join(HOME, "team-skills"), "opencode-team", ["---", "name: opencode-team", "description: Shared by the team", "---", "Team skill."]);
+  writeConfig(path.join(HOME, ".config", "opencode", "opencode.json"), { skills: ["~/team-skills", "https://example.com/skills/"] });
 
   writeSkill(agyGlobalRoot, "agy-ship", ["---", "name: agy-ship", "description: Ship with Antigravity", "---", "Agy ship."]);
   writeSkill(agyGlobalRoot, "agy-disabled", ["---", "name: agy-disabled", "description: Slash disabled", "disable-slash-command: true", "---", "Disabled slash."]);
@@ -100,11 +104,11 @@ function removeFixture() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   fs.rmSync(path.join(HOME, ".claude", "skills", LIVE_SKILL), { recursive: true, force: true });
-  if (copilotConfigPath) {
-    if (savedCopilotConfig === null) fs.rmSync(copilotConfigPath, { force: true });
-    else fs.writeFileSync(copilotConfigPath, savedCopilotConfig);
-    copilotConfigPath = "";
+  for (const [file, content] of savedConfigs) {
+    if (content === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, content);
   }
+  savedConfigs.clear();
   for (const name of [SCRATCH_PROJECT, DENY_PROJECT]) {
     fs.rmSync(path.join(PROJECTS, name), { recursive: true, force: true });
   }
@@ -159,11 +163,14 @@ function expectedSkills(coderID) {
         { name: "agent-shared", description: "Shared across agent coders" },
         { name: "alpha-audit", description: "Check dep targets" },
         { name: "beta-audit", description: "Verify dep scripts" },
+        { name: "claude-bare", description: "" },
         { name: "claude-hidden", description: "Hidden from slash menu" },
         { name: "claude-xss", description: XSS_DESC },
         { name: "deploy", description: "Ship the build" },
         { name: "lint-check", description: "Run static analysis" },
+        { name: "opencode-nodesc", description: "" },
         { name: "opencode-scan", description: "Scan repo in OpenCode" },
+        { name: "opencode-team", description: "Shared by the team" },
         { name: "predeploy", description: "Prepare release" },
         { name: "release-notes", description: "Draft changelog lines" },
         { name: "test-suite", description: "Run full checks" },

@@ -163,10 +163,10 @@ Each area of the cockpit is described below.
 
 * Linux or macOS.
 * `tmux` on the host.
-* At least one coder CLI installed and logged in: `claude`, `copilot`, `opencode`, `codex` or `agy`. `claude` has to be 2.1.152 or newer, the first release that knows every hook the cockpit registers.
+* At least one coder CLI installed and logged in: `claude`, `copilot`, `opencode`, `codex` or `agy`. `claude` has to be 2.1.152 or newer, the first release that knows every hook the cockpit registers. `opencode` has to be 2.6.4 or newer, OpenCode 1 is not supported.
 * Optional: `git` for the git features, Docker for compose stacks, code navigation and voice.
 
-The server refuses to start without tmux or without any coder CLI. A coder whose CLI is missing is skipped.
+The server refuses to start without tmux or without a coder CLI it can use. A coder whose CLI is missing is skipped, and so is an `opencode` that is too old.
 The UI edits each coder's config under the home directory:
 
 | Coder      | Instructions file                    | Agents directory           | Skills directory            |

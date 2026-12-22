@@ -1,6 +1,8 @@
 package opencode
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -12,117 +14,126 @@ import (
 // nothing.
 const notifyEnv = "DEV_COCKPIT_NOTIFY_INBOX"
 
-// notifyPluginFile is the plugin's file name inside the config directory's
-// plugin folder, which every opencode process scans at start (verified on
-// 1.18.23, the loader globs {plugin,plugins}/*.{ts,js}).
 const notifyPluginFile = "dev-cockpit-notify.js"
 
-// notifyPlugin is the injected opencode plugin, the opencode counterpart of
-// claude's Stop/Notification hooks. opencode has no per session hook flag,
-// but its plugin system hands every server event to an event hook, so the
-// signals are read off the event bus (verified on 1.18.23): a finished turn
-// is `session.idle`, an asked permission is `permission.asked` (the v2 name
-// travels along for opencode's ongoing event rename), and both carry the
-// session id in their properties. Each signal becomes one JSON file in the
-// inbox named by the environment variable, in the claude hook shape the
-// inbox poller consumes, written to a .tmp name first and renamed to .json
-// so the poller only ever reads complete files.
+// notifyPlugin is the opencode counterpart of claude's Stop and Notification
+// hooks, read off opencode's event stream (verified on 2.6.4). Each signal is
+// one file in the inbox, in the claude hook shape its poller takes, renamed to
+// .json once complete. TurnStart is no news, the working mark listens to it.
 //
-// Three readings make the raw events usable. The busy guard: `session.idle`
-// says a session is idle, not that work ended, so it only counts after a
-// `session.status` reported the session busy, or a TUI opening an idle
-// session would ring for nothing. The first busy of a run also drops a
-// `TurnStart` file: it is no news and the inbox never rings for it, it is
-// the raw fact the working mark listens to, opencode's record living behind
-// its CLI where the record watcher cannot stat it. The session lookup: a subagent's child
-// session idles too and is nobody's news (skipped via parentID), and a
-// conversation handed over to a terminal is listed under the cockpit's own
-// id, which its metadata carries (the same mapping session.go reads out of
-// the database). The reply grace: a session the cockpit starts with --auto
-// answers its own permissions, the TUI replies once a few milliseconds
-// after the ask (external_directory and doom_loop are the everyday cases),
-// and the server publishes the ask anyway, so an ask nobody was going to
-// see would ring in the middle of a turn. The plugin therefore holds every
-// ask for two seconds before it becomes news: the ask carries the request
-// id as `id`, the reply carries it as `requestID` (verified on 1.18.23,
-// the v2 events share both shapes), so a reply arriving inside the grace
-// clears the pending timer and nothing is written, and an ask without one
-// drops exactly one file, after the wait. A reply past the grace answers an
-// ask that did become news, and that news set the working mark to waiting;
-// the session is still busy, so the reply drops one more TurnStart to say
-// the turn is running again, or an approved coder would finish its work
-// unmarked.
-const notifyPlugin = `export const DevCockpitNotify = async ({ client }) => {
-  const inbox = process.env["` + notifyEnv + `"]
-  if (!inbox) return {}
-  const fs = await import("node:fs")
-  const path = await import("node:path")
-  let counter = 0
-  const busy = new Set()
-  const pending = new Map()
-  const drop = (sessionID, name, message) => {
-    const payload = JSON.stringify({ session_id: sessionID, hook_event_name: name, message: message })
-    const file = path.join(inbox, Date.now() + "-" + process.pid + "-" + counter++)
-    try {
-      fs.mkdirSync(inbox, { recursive: true })
-      fs.writeFileSync(file + ".tmp", payload)
-      fs.renameSync(file + ".tmp", file + ".json")
-    } catch {}
-  }
-  const target = async (sessionID) => {
-    try {
-      const res = await client.session.get({ path: { id: sessionID } })
-      const info = res && res.data ? res.data : res
-      if (!info || info.parentID) return ""
-      const mapped = info.metadata && info.metadata.devCockpitSessionID
-      return typeof mapped === "string" && mapped !== "" ? mapped : sessionID
-    } catch {
-      return sessionID
+// opencode loads the plugin once per directory it opened and hands every copy
+// the events of all of them, so only the copy of the session's own directory
+// signals. It loads it again when the configuration changes, in the middle of
+// a turn too, so an end counts without its start having been seen.
+//
+// A subagent works in the background: its parent's turn ends, and its result
+// starts the parent again. So a turn is over once neither the session nor a
+// subagent below it runs, and stays so for the settle: a subagent's result, or
+// a prompt that waited while the turn was interrupted, starts the next run a
+// few milliseconds later.
+//
+// The TUI answers the asks of a session started with --auto itself, right
+// after the ask, so an ask is news only after the grace. A reply past it says
+// the turn runs again.
+const notifyPlugin = `export default {
+  id: "dev-cockpit-notify",
+  async setup(ctx) {
+    const inbox = process.env["` + notifyEnv + `"]
+    if (!inbox) return
+    const fs = await import("node:fs")
+    const path = await import("node:path")
+    const settle = 500
+    const grace = 2000
+    const running = new Map()
+    const stops = new Map()
+    const asks = new Map()
+    let counter = 0
+    const drop = (session, name, message) => {
+      const mapped = !session.fork && session.metadata && session.metadata.` + metadataKey + `
+      const id = typeof mapped === "string" && mapped !== "" ? mapped : session.id
+      const payload = JSON.stringify({ session_id: id, hook_event_name: name, message: message })
+      const file = path.join(inbox, Date.now() + "-" + process.pid + "-" + counter++)
+      try {
+        fs.mkdirSync(inbox, { recursive: true })
+        fs.writeFileSync(file + ".tmp", payload)
+        fs.renameSync(file + ".tmp", file + ".json")
+      } catch {}
     }
-  }
-  return {
-    event: async ({ event }) => {
-      const type = event && event.type
-      const properties = (event && event.properties) || {}
-      const sessionID = properties.sessionID
-      if (!sessionID) return
-      if (type === "session.status") {
-        if (properties.status && properties.status.type === "busy" && !busy.has(sessionID)) {
-          busy.add(sessionID)
-          const id = await target(sessionID)
-          if (id) drop(id, "TurnStart", "")
+    const rootOf = async (sessionID) => {
+      let session = await ctx.session.get({ sessionID })
+      while (session.parentID) session = await ctx.session.get({ sessionID: session.parentID })
+      return session
+    }
+    const stopOnceQuiet = (root) => {
+      clearTimeout(stops.get(root.id))
+      stops.set(root.id, setTimeout(() => {
+        if ([...running.values()].some((other) => other.id === root.id)) return
+        stops.delete(root.id)
+        drop(root, "Stop", "")
+      }, settle))
+    }
+    const handle = async (type, data) => {
+      const sessionID = data.form ? data.form.sessionID : data.sessionID
+      const root = running.get(sessionID) || await rootOf(sessionID)
+      if (root.location.directory !== ctx.location.directory) return
+      const own = root.id === sessionID
+      switch (type) {
+        case "session.execution.started":
+          running.set(sessionID, root)
+          if (!own) return
+          clearTimeout(stops.get(root.id))
+          stops.delete(root.id)
+          drop(root, "TurnStart", "")
+          return
+        case "session.execution.succeeded":
+        case "session.execution.failed":
+        case "session.execution.interrupted":
+          running.delete(sessionID)
+          if (own || stops.has(root.id)) stopOnceQuiet(root)
+          return
+        case "permission.asked":
+        case "form.created": {
+          if (!own) return
+          const askID = data.form ? data.form.id : data.id
+          const message = data.form ? "Question asked" : "Permission requested"
+          asks.set(askID, setTimeout(() => {
+            asks.delete(askID)
+            drop(root, "Notification", message)
+          }, grace))
+          return
         }
-        return
-      }
-      if (type === "session.idle") {
-        if (!busy.delete(sessionID)) return
-        const id = await target(sessionID)
-        if (id) drop(id, "Stop", "")
-        return
-      }
-      if (type === "permission.asked" || type === "permission.v2.asked") {
-        const requestID = properties.id
-        const timer = setTimeout(async () => {
-          pending.delete(requestID)
-          const id = await target(sessionID)
-          if (id) drop(id, "Notification", "Permission requested")
-        }, 2000)
-        if (timer.unref) timer.unref()
-        if (requestID) pending.set(requestID, timer)
-        return
-      }
-      if (type === "permission.replied" || type === "permission.v2.replied") {
-        const timer = pending.get(properties.requestID)
-        if (timer !== undefined) {
-          clearTimeout(timer)
-          pending.delete(properties.requestID)
-        } else if (busy.has(sessionID)) {
-          const id = await target(sessionID)
-          if (id) drop(id, "TurnStart", "")
+        case "permission.replied":
+        case "form.replied":
+        case "form.cancelled": {
+          if (!own) return
+          const askID = data.requestID || data.id
+          if (asks.has(askID)) {
+            clearTimeout(asks.get(askID))
+            asks.delete(askID)
+          } else if (running.has(sessionID)) {
+            drop(root, "TurnStart", "")
+          }
         }
       }
-    },
-  }
+    }
+    const types = [
+      "session.execution.started", "session.execution.succeeded",
+      "session.execution.failed", "session.execution.interrupted",
+      "permission.asked", "permission.replied",
+      "form.created", "form.replied", "form.cancelled",
+    ]
+    const abort = new AbortController()
+    const listen = async () => {
+      for await (const event of ctx.event.subscribe({ types, signal: abort.signal })) {
+        await handle(event.type, event.data).catch(() => {})
+      }
+    }
+    listen().catch(() => {})
+    return () => {
+      abort.abort()
+      for (const timer of [...stops.values(), ...asks.values()]) clearTimeout(timer)
+    }
+  },
 }
 `
 
@@ -130,9 +141,14 @@ const notifyPlugin = `export const DevCockpitNotify = async ({ client }) => {
 // directory's plugin folder. The file is deliberately instance free, every
 // path it needs arrives per session through the environment, so every
 // cockpit on the machine writes the same bytes and nothing removes it at
-// stop: without the environment variable it does nothing at all.
+// stop: without the environment variable it does nothing at all. The plugin
+// written for opencode 1 goes, opencode 2 reports it as failed in every TUI.
 func ensureNotifyPlugin() error {
-	return ensureGeneratedFile(filepath.Join(configDir(), "plugin", notifyPluginFile), notifyPlugin)
+	// TODO(v2.0.0): drop the removal.
+	if err := os.Remove(filepath.Join(configDir(), "plugin", notifyPluginFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return ensureGeneratedFile(filepath.Join(configDir(), "plugins", notifyPluginFile), notifyPlugin)
 }
 
 // ensureGeneratedFile writes one of the cockpit's generated files. The paths

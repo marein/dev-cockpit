@@ -1,29 +1,33 @@
 #!/usr/bin/env python3
-# Fake opencode for the assistant e2e runners: answers `run --help` and
-# `models --verbose` the way 1.19.0 does, runs a turn as `run --session <id>
-# --format json --auto [-m <model>] -- <prompt>` with the JSONL records of a
-# real run, serves `serve --port <p> --hostname <h> --pure` behind the
-# password of OPENCODE_SERVER_PASSWORD (POST /session and POST
-# /session/<id>/summarize), and keeps everything in a SQLite store shaped like
-# opencode's own under the data directory, which is where the cockpit reads
-# sessions, their mapping and the context. It never spends a model request.
+# Fake opencode for the assistant e2e runners: answers `--version` as 2.6.4 and
+# `run --help`, runs a turn as `run --standalone --session <id> --format json
+# --auto [--model <model>[#<variant>]] -- <prompt>` with the JSONL records and
+# the store rows of a real run, refuses any other flag and a run without
+# --standalone, serves `serve --stdio --hostname <h> --port 0` behind the
+# password of OPENCODE_PASSWORD the way 2.6.4 does: it prints its address, ends
+# with its stdin and answers GET /api/plugin, /api/model, /api/agent and
+# /api/config, POST /api/session, POST /api/session/<id>/prompt, /model and
+# /compact, POST /api/experimental/session/<id>/wait, GET
+# /api/session/<id>/message/<id> and DELETE /api/session/<id>. Its TUI prints
+# `effort: <level>` for the variant its session stands on, opencode/fake-tiers
+# takes low and high. Sessions stand in the session_v2 table of a SQLite store
+# under the data directory, their messages in session_message and session_part.
+# Like opencode, a run without a model goes on with the session's own at its
+# variant, and a model or a variant it does not have ends the turn with
+# opencode's words. A compaction is answered at once, stands in the session as a
+# running message a moment later and ends on the session's model, as nothing to
+# compact right after another one. It never spends a model request.
 #
-# Prompts steer it: MAGIC answers AIRPORT, FAIL ends the turn with an error
-# record and writes no answer, CONTEXT_HIGH records a nearly full context
-# (every other answer 68 percent of 200 thousand), SERVE_LEFT answers how many
-# servers of this fake still run. A summarize reads the prompt of the turn
-# before it like the other fakes' /compact: COMPACT_LONG takes ten seconds,
-# COMPACT_RESTART restarts the cockpit while it runs, COMPACT_REFUSE answers
-# 500 with opencode's error shape. Like opencode 1.19.0 it writes the
-# compaction's user message and an unfinished summary first and finishes the
-# summary at the end, a refusal leaves the user message alone, and a run on a
-# session holding a compaction no finished summary answers finishes that one
-# and ends with the summary instead of answering. The server also answers
-# abort and the delete of a message. COMPACT_KILL_HELPER makes the server
-# SIGKILL the compaction helper above it inside summarize and, should it
-# outlive it, finish the summary and keep serving. CLEAR_RESTART, read off the
-# turn before like the rest, restarts the cockpit once while a turn clears
-# what an unfinished compaction left.
+# Prompts steer it: MAGIC answers AIRPORT, EFFORT the variant the turn runs at,
+# FAIL ends the turn with an error record and an assistant message without an
+# answer, CONTEXT_HIGH records a nearly full context (every other answer 68
+# percent of 200 thousand), SERVE_LEFT answers how many servers of this fake
+# still run, COMPACTED on which model and variant the last compaction ran. A
+# compaction reads the prompt of the turn before it like the other fakes'
+# /compact: COMPACT_LONG takes ten seconds, COMPACT_RESTART restarts the cockpit
+# while it runs, COMPACT_REFUSE fails it with an error, COMPACT_KILL_HELPER makes
+# the server SIGKILL the compaction helper above it and, should it outlive it,
+# finish the summary and keep serving.
 import base64
 import json
 import os
@@ -31,6 +35,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -47,72 +52,35 @@ def data_dir():
 def store():
     os.makedirs(data_dir(), exist_ok=True)
     conn = sqlite3.connect(os.path.join(data_dir(), "opencode.db"), timeout=10, isolation_level=None)
-    conn.execute("CREATE TABLE IF NOT EXISTS session (id TEXT PRIMARY KEY, title TEXT, directory TEXT,"
-                 " time_created INTEGER, time_updated INTEGER, metadata TEXT, parent_id TEXT, time_archived INTEGER)")
-    conn.execute("CREATE TABLE IF NOT EXISTS message (id TEXT PRIMARY KEY, session_id TEXT,"
-                 " time_created INTEGER, time_updated INTEGER, data TEXT)")
-    conn.execute("CREATE TABLE IF NOT EXISTS part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT,"
-                 " time_created INTEGER, time_updated INTEGER, data TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS session_v2 (id TEXT PRIMARY KEY, title TEXT, directory TEXT,"
+                 " time_created INTEGER, time_updated INTEGER, metadata TEXT, parent_id TEXT, time_archived INTEGER,"
+                 " fork_session_id TEXT, model TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT,"
+                 " seq INTEGER, time_created INTEGER, time_updated INTEGER, data TEXT)")
+    conn.execute("CREATE TABLE IF NOT EXISTS session_part (message_id TEXT, session_id TEXT, ordinal INTEGER, type TEXT,"
+                 " time_created INTEGER, time_updated INTEGER, data TEXT, PRIMARY KEY (message_id, ordinal))")
     return conn
-
-
-def stamp(conn):
-    last = conn.execute("SELECT MAX(time_created) FROM message").fetchone()[0] or 0
-    return max(int(time.time() * 1000), last + 1)
 
 
 def new_id(prefix):
     return prefix + "_" + format(time.time_ns(), "x") + base64.b32encode(os.urandom(5)).decode().lower()
 
 
-def add_message(conn, session, data, parts):
-    at = stamp(conn)
-    mid = new_id("msg")
-    conn.execute("INSERT INTO message VALUES (?,?,?,?,?)", (mid, session, at, at, json.dumps(data)))
-    for part in parts:
-        conn.execute("INSERT INTO part VALUES (?,?,?,?,?,?)", (new_id("prt"), mid, session, at, at, json.dumps(part)))
-    conn.execute("UPDATE session SET time_updated = ? WHERE id = ?", (at, session))
+def add_row(conn, session, kind, data, text="", mid=""):
+    at = int(time.time() * 1000)
+    seq = conn.execute("SELECT COALESCE(MAX(seq), 3) + 1 FROM session_message WHERE session_id = ?", (session,)).fetchone()[0]
+    mid = mid or new_id("msg")
+    conn.execute("INSERT INTO session_message VALUES (?,?,?,?,?,?,?)", (mid, session, kind, seq, at, at, json.dumps(data)))
+    if text:
+        conn.execute("INSERT INTO session_part VALUES (?,?,0,'text',?,?,?)",
+                     (mid, session, at, at, json.dumps({"type": "text", "text": text})))
+    conn.execute("UPDATE session_v2 SET time_updated = ? WHERE id = ?", (at, session))
     return mid
 
 
-def finished(conn, session, marker):
-    return conn.execute("SELECT 1 FROM message WHERE session_id = ? AND json_extract(data,'$.parentID') = ?"
-                        " AND json_extract(data,'$.summary') = 1 AND json_extract(data,'$.finish') IS NOT NULL"
-                        " AND json_extract(data,'$.error') IS NULL", (session, marker)).fetchone() is not None
-
-
-def leftover(conn, session):
-    for (marker,) in conn.execute("SELECT DISTINCT m.id FROM message m JOIN part p ON p.message_id = m.id"
-                                  " WHERE m.session_id = ? AND json_extract(p.data,'$.type') = 'compaction'"
-                                  " ORDER BY m.time_created DESC", (session,)).fetchall():
-        if not finished(conn, session, marker):
-            return marker
-    return None
-
-
-def summary_of(conn, session, marker, provider, model):
-    row = conn.execute("SELECT id FROM message WHERE session_id = ? AND json_extract(data,'$.parentID') = ?",
-                       (session, marker)).fetchone()
-    if row:
-        return row[0]
-    return add_message(conn, session, {"role": "assistant", "parentID": marker, "providerID": provider, "modelID": model,
-                                       "mode": "compaction", "agent": "compaction", "summary": True,
-                                       "tokens": {"input": 1373, "output": 323, "cache": {"read": 0, "write": 0}}}, [])
-
-
-def finish_summary(conn, session, mid):
-    at = stamp(conn)
-    conn.execute("UPDATE message SET data = json_set(data, '$.finish', 'stop', '$.time', json_object('completed', ?)),"
-                 " time_updated = ? WHERE id = ?", (at, at, mid))
-    conn.execute("INSERT INTO part VALUES (?,?,?,?,?,?)", (new_id("prt"), mid, session, at, at,
-                                                          json.dumps({"type": "text", "text": "Summary of the conversation so far."})))
-
-
 def last_prompt(conn, session):
-    row = conn.execute("SELECT json_extract(p.data,'$.text') FROM part p JOIN message m ON m.id = p.message_id"
-                       " WHERE m.session_id = ? AND json_extract(m.data,'$.role') = 'user'"
-                       " AND json_extract(p.data,'$.type') = 'text' ORDER BY m.time_created DESC LIMIT 1",
-                       (session,)).fetchone()
+    row = conn.execute("SELECT json_extract(data,'$.text') FROM session_message WHERE session_id = ? AND type = 'user'"
+                       " ORDER BY seq DESC LIMIT 1", (session,)).fetchone()
     return (row[0] if row else "") or ""
 
 
@@ -139,11 +107,14 @@ def emit(record):
 
 def run(args):
     if "--help" in args:
-        print("opencode run [message..]\n\nOptions:\n  --session  session id to continue\n"
-              "  --format   format: default or json\n  --auto     approve every permission\n"
-              "  -m, --model  model to use in the format of provider/model")
+        print("USAGE\n  opencode run [flags] [<message...>]\n\nFLAGS\n"
+              "  --session, -s string      Session ID to continue, or to create if it does not exist\n"
+              "  --model, -m string        Model to use in the format provider/model#variant\n"
+              "  --format choice           Output format (choices: default, json)\n"
+              "  --auto                    Auto-approve permissions that are not explicitly denied\n\nGLOBAL FLAGS\n"
+              "  --standalone              Run with a private server instead of the background service")
         return 0
-    session, model, prompt = "", DEFAULT_MODEL, ""
+    session, pick, prompt, standalone = "", "", "", False
     i = 0
     while i < len(args):
         a = args[i]
@@ -153,56 +124,87 @@ def run(args):
         if a in ("--session", "-s"):
             session, i = args[i + 1], i + 2
         elif a in ("-m", "--model"):
-            model, i = args[i + 1], i + 2
+            pick, i = args[i + 1], i + 2
         elif a == "--format":
             i += 2
+        elif a in ("--auto", "--standalone"):
+            standalone, i = standalone or a == "--standalone", i + 1
         else:
-            i += 1
+            print("ERROR\n  Unrecognized flag: " + a + " in command opencode run", file=sys.stderr)
+            return 1
+    if not standalone:
+        print("The fake runs with --standalone alone, without it a run starts the shared service.", file=sys.stderr)
+        return 1
     conn = store()
-    if not conn.execute("SELECT 1 FROM session WHERE id = ?", (session,)).fetchone():
-        emit({"type": "error", "sessionID": session, "error": {"name": "NotFoundError", "data": {"message": "Session not found: " + session}}})
+    row = conn.execute("SELECT model FROM session_v2 WHERE id = ?", (session,)).fetchone()
+    if not row:
+        print("The fake has no session " + session + ", opencode would create it empty.", file=sys.stderr)
         return 1
-    provider, _, model_id = model.partition("/")
-    add_message(conn, session, {"role": "user", "model": {"providerID": provider, "modelID": model_id}},
-                [{"type": "text", "text": prompt}])
-    marker = leftover(conn, session)
-    if marker:
-        finish_summary(conn, session, summary_of(conn, session, marker, provider, model_id))
-        emit({"type": "text", "sessionID": session, "part": {"type": "text", "text": "Summary of the conversation so far."}})
-        emit({"type": "step_finish", "sessionID": session, "part": {"type": "step-finish", "reason": "stop"}})
-        return 0
+    model = json.loads(row[0] or "null")
+    if pick:
+        name, _, variant = pick.partition("#")
+        provider, _, model_id = name.partition("/")
+        model = {"id": model_id, "providerID": provider, "variant": variant or "default"}
+        conn.execute("UPDATE session_v2 SET model = ? WHERE id = ?", (json.dumps(model), session))
+    if not model:
+        provider, _, model_id = DEFAULT_MODEL.partition("/")
+        model = {"id": model_id, "providerID": provider, "variant": "default"}
+    provider, model_id, variant = model["providerID"], model["id"], model.get("variant") or "default"
+    add_row(conn, session, "user", {"text": prompt, "files": []})
+
+    def fail(error):
+        emit({"type": "error", "sessionID": session, "error": error})
+        add_row(conn, session, "idle", {"outcome": "failed", "error": error})
+        return 1
+
+    known = next((m for m in MODELS if [m["providerID"], m["id"]] == [provider, model_id]), None)
+    if not known:
+        return fail({"type": "provider.no-route", "message": f"Model unavailable: {provider}/{model_id}"})
+    if variant != "default" and variant not in [v["id"] for v in known["variants"]]:
+        return fail({"type": "provider.no-route", "message": f"Variant unavailable for {provider}/{model_id}: {variant}"})
+    emit({"type": "step_start", "sessionID": session, "part": {"type": "step-start"}})
     if "FAIL" in prompt:
-        emit({"type": "error", "sessionID": session, "error": {"name": "UnknownError", "data": {"message": "The fake failed on purpose."}}})
-        return 1
+        error = {"type": "provider.unknown", "message": "The fake failed on purpose."}
+        add_row(conn, session, "assistant", {"agent": "build", "model": {"id": model_id, "providerID": provider, "variant": variant},
+                                             "content": [], "finish": "error", "error": error})
+        return fail(error)
     answer = "Fake opencode answer."
     if "MAGIC" in prompt:
         answer = "AIRPORT"
+    if "EFFORT" in prompt:
+        answer = "effort: " + variant
+    if "COMPACTED" in prompt:
+        row = conn.execute("SELECT json_extract(data,'$.model.providerID') || '/' || json_extract(data,'$.model.id') || '#' ||"
+                           " json_extract(data,'$.model.variant') FROM session_message WHERE session_id = ? AND type = 'compaction'"
+                           " AND json_extract(data,'$.status') = 'completed' ORDER BY seq DESC LIMIT 1", (session,)).fetchone()
+        answer = "compacted on: " + (row[0] if row else "nothing")
     if "SERVE_LEFT" in prompt:
         answer += f" Servers left: {servers_left()}."
-    tokens = 192000 if "CONTEXT_HIGH" in prompt else 136000
-    add_message(conn, session, {"role": "assistant", "providerID": provider, "modelID": model_id, "mode": "build",
-                                "agent": "build", "finish": "stop",
-                                "tokens": {"input": tokens - 2000, "output": 40, "cache": {"read": 2000, "write": 0}}},
-                [{"type": "text", "text": answer}])
-    emit({"type": "step_start", "sessionID": session, "part": {"type": "step-start"}})
+    tokens = {"input": (192000 if "CONTEXT_HIGH" in prompt else 136000) - 2000, "output": 40, "reasoning": 0,
+              "cache": {"read": 2000, "write": 0}}
+    add_row(conn, session, "assistant", {"agent": "build", "model": {"id": model_id, "providerID": provider, "variant": variant},
+                                         "content": [], "finish": "stop", "cost": 0, "tokens": tokens}, answer)
+    add_row(conn, session, "idle", {"outcome": "succeeded"})
     emit({"type": "text", "sessionID": session, "part": {"type": "text", "text": answer}})
-    emit({"type": "step_finish", "sessionID": session, "part": {"type": "step-finish", "reason": "stop"}})
+    emit({"type": "step_finish", "sessionID": session, "part": {"type": "step-finish", "reason": "stop", "cost": 0, "tokens": tokens}})
     return 0
+
+
+MODELS = [{"id": "big-pickle", "providerID": "opencode", "variants": [], "limit": {"context": WINDOW, "output": 32000}},
+          {"id": "fake-tiers", "providerID": "opencode", "variants": [{"id": "default"}, {"id": "low"}, {"id": "high"}],
+           "limit": {"context": WINDOW, "output": 32000}}]
 
 
 def models(args):
     print(DEFAULT_MODEL)
-    if "--verbose" in args:
-        print(json.dumps({"id": "big-pickle", "providerID": "opencode", "limit": {"context": WINDOW, "output": 32000}}))
     return 0
 
 
 def restart_cockpit():
     """Kills the cockpit this server belongs to and starts it again the way it
     ran, with its own environment: the chain above this server is the compaction
-    helper, its hold process and then the cockpit's serve, or the cockpit
-    itself for a server it starts to clear a leftover. A forked child of its own
-    session does it, so it survives this server dying with its starter."""
+    helper, its hold process and then the cockpit's serve. A forked child of its
+    own session does it, so it survives this server dying with its starter."""
     starter = os.getppid()
     if os.fork() != 0:
         return
@@ -241,6 +243,44 @@ def restart_from(pid):
                      start_new_session=True, close_fds=True)
 
 
+RUNNING = {}
+
+
+def compact(session, mid):
+    conn = store()
+    time.sleep(0.3)
+    last = conn.execute("SELECT type, json_extract(data,'$.status') FROM session_message WHERE session_id = ?"
+                        " AND type IN ('user','assistant','compaction') ORDER BY seq DESC LIMIT 1", (session,)).fetchone()
+    row = conn.execute("SELECT model FROM session_v2 WHERE id = ?", (session,)).fetchone()
+    provider, _, model_id = DEFAULT_MODEL.partition("/")
+    model = {"variant": "default", **(json.loads(row[0] or "null") or {"id": model_id, "providerID": provider})}
+    add_row(conn, session, "compaction", {"status": "running", "reason": "manual", "summary": ""}, mid=mid)
+
+    def end(data, outcome):
+        conn.execute("UPDATE session_message SET data = ? WHERE id = ?", (json.dumps({"reason": "manual", **data}), mid))
+        add_row(conn, session, "idle", {"outcome": outcome})
+
+    if not last or last == ("compaction", "completed"):
+        end({"status": "failed", "error": {"type": "compaction.unavailable", "message": "Nothing to compact yet"}}, "succeeded")
+        return
+    prompt = last_prompt(conn, session)
+    if "COMPACT_KILL_HELPER" in prompt:
+        time.sleep(1)
+        os.kill(os.getppid(), signal.SIGKILL)
+        time.sleep(3)
+    elif "COMPACT_LONG" in prompt:
+        time.sleep(10)
+    elif "COMPACT_RESTART" in prompt:
+        restart_cockpit()
+        time.sleep(4)
+    else:
+        time.sleep(2)
+    if "COMPACT_REFUSE" in prompt:
+        end({"status": "failed", "error": {"type": "provider.unknown", "message": "Compaction failed: the summary was too long."}}, "succeeded")
+        return
+    end({"status": "completed", "model": model, "summary": "## Objective\n- Summary of the conversation so far."}, "succeeded")
+
+
 class Handler(BaseHTTPRequestHandler):
     password = ""
 
@@ -269,113 +309,102 @@ class Handler(BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(size) or b"{}")
 
     def do_GET(self):
-        if self.allowed():
+        if not self.allowed():
+            return
+        if self.path == "/api/config":
             self.answer(200, [])
+            return
+        answers = {"/api/plugin": [{"id": "models"}], "/api/model": MODELS, "/api/agent": []}
+        if self.path in answers:
+            self.answer(200, {"data": answers[self.path]})
+            return
+        parts = self.path.strip("/").split("/")
+        if len(parts) == 5 and parts[:2] == ["api", "session"] and parts[3] == "message":
+            row = store().execute("SELECT type, data FROM session_message WHERE session_id = ? AND id = ?", (parts[2], parts[4])).fetchone()
+            if row:
+                self.answer(200, {"data": {"type": row[0], "id": parts[4], **json.loads(row[1])}})
+            else:
+                self.answer(404, {"_tag": "MessageNotFoundError", "message": "Message not found: " + parts[4]})
+            return
+        self.answer(404, {"message": "No route " + self.path})
 
     def do_POST(self):
         if not self.allowed():
             return
         parts = self.path.strip("/").split("/")
         conn = store()
-        if parts == ["session"]:
+        if parts == ["api", "session"]:
             req = self.body()
             sid, at = new_id("ses"), int(time.time() * 1000)
-            conn.execute("INSERT INTO session VALUES (?,?,?,?,?,?,NULL,NULL)",
-                         (sid, req.get("title") or "New session", os.getcwd(), at, at, json.dumps(req.get("metadata") or {})))
-            self.answer(200, {"id": sid})
+            conn.execute("INSERT INTO session_v2 VALUES (?,?,?,?,?,?,NULL,NULL,NULL,?)",
+                         (sid, req.get("title"), os.getcwd(), at, at, json.dumps(req.get("metadata") or {}),
+                          json.dumps(req.get("model"))))
+            self.answer(200, {"data": {"id": sid}})
             return
-        if len(parts) == 3 and parts[0] == "session" and parts[2] == "summarize":
-            self.summarize(conn, parts[1], self.body())
+        if len(parts) == 4 and parts[:2] == ["api", "session"] and parts[3] == "prompt":
+            self.body()
+            self.answer(200, {"data": {}})
             return
-        if len(parts) == 3 and parts[0] == "session" and parts[2] == "abort":
-            once = os.path.join(data_dir(), "clear-restart-" + parts[1])
-            if "CLEAR_RESTART" in last_prompt(conn, parts[1]) and not os.path.exists(once):
-                open(once, "w").close()
-                restart_cockpit()
-                time.sleep(30)
-            conn.execute("UPDATE message SET data = json_set(data, '$.error', json_object('name', 'MessageAbortedError'))"
-                         " WHERE session_id = ? AND json_extract(data,'$.summary') = 1"
-                         " AND json_extract(data,'$.finish') IS NULL", (parts[1],))
-            self.answer(200, b"true")
+        if len(parts) == 4 and parts[:2] == ["api", "session"] and parts[3] in ("model", "compact"):
+            req = self.body()
+            if not conn.execute("SELECT 1 FROM session_v2 WHERE id = ?", (parts[2],)).fetchone():
+                self.answer(404, {"_tag": "SessionNotFoundError", "message": "Session not found: " + parts[2]})
+                return
+            if parts[3] == "model":
+                conn.execute("UPDATE session_v2 SET model = ? WHERE id = ?", (json.dumps(req["model"]), parts[2]))
+                self.answer(204, b"")
+                return
+            mid = new_id("msg")
+            RUNNING[parts[2]] = threading.Thread(target=compact, args=(parts[2], mid), daemon=True)
+            RUNNING[parts[2]].start()
+            self.answer(200, {"data": {"id": mid, "sessionID": parts[2], "type": "compaction", "payload": {}, "delivery": "steer"}})
             return
-        self.answer(404, {"name": "NotFoundError", "data": {"message": "No route " + self.path}})
+        if len(parts) == 5 and parts[:3] == ["api", "experimental", "session"] and parts[4] == "wait":
+            if parts[3] in RUNNING:
+                RUNNING[parts[3]].join()
+            self.answer(204, b"")
+            return
+        self.answer(404, {"message": "No route " + self.path})
 
     def do_DELETE(self):
         if not self.allowed():
             return
         parts = self.path.strip("/").split("/")
-        if len(parts) == 4 and parts[0] == "session" and parts[2] == "message":
+        if len(parts) == 3 and parts[:2] == ["api", "session"]:
             conn = store()
-            gone = conn.execute("DELETE FROM message WHERE session_id = ? AND id = ?", (parts[1], parts[3])).rowcount
-            conn.execute("DELETE FROM part WHERE message_id = ?", (parts[3],))
-            if gone:
-                self.answer(200, b"true")
+            for table in ("session_part", "session_message"):
+                conn.execute(f"DELETE FROM {table} WHERE session_id = ?", (parts[2],))
+            if conn.execute("DELETE FROM session_v2 WHERE id = ?", (parts[2],)).rowcount:
+                self.answer(204, b"")
                 return
-        self.answer(404, {"name": "NotFoundError", "data": {"message": "No message " + self.path}})
-
-    def summarize(self, conn, session, req):
-        if not conn.execute("SELECT 1 FROM session WHERE id = ?", (session,)).fetchone():
-            self.answer(404, {"name": "NotFoundError", "data": {"message": "Session not found: " + session}})
+            self.answer(404, {"_tag": "SessionNotFoundError", "message": "Session not found: " + parts[2]})
             return
-        used = conn.execute("SELECT json_extract(data,'$.providerID'), json_extract(data,'$.modelID') FROM message"
-                            " WHERE session_id = ? AND json_extract(data,'$.role') = 'assistant'"
-                            " AND json_extract(data,'$.summary') IS NOT 1 ORDER BY time_created DESC LIMIT 1",
-                            (session,)).fetchone()
-        if not used or [req.get("providerID"), req.get("modelID")] != list(used):
-            self.answer(400, {"name": "BadRequest", "data": {"message": f"Not the session's model: {req}"}})
-            return
-        prompt = last_prompt(conn, session)
-        marker = add_message(conn, session, {"role": "user", "model": {"providerID": used[0], "modelID": used[1]}},
-                             [{"type": "compaction", "auto": False}])
-        summary = summary_of(conn, session, marker, used[0], used[1])
-        if "COMPACT_KILL_HELPER" in prompt:
-            time.sleep(1)
-            os.kill(os.getppid(), signal.SIGKILL)
-            time.sleep(3)
-        elif "COMPACT_LONG" in prompt:
-            time.sleep(10)
-        elif "COMPACT_RESTART" in prompt:
-            restart_cockpit()
-            time.sleep(4)
-        else:
-            time.sleep(2)
-        if "COMPACT_REFUSE" in prompt:
-            conn.execute("DELETE FROM message WHERE id = ?", (summary,))
-            self.answer(500, {"name": "UnknownError", "data": {"message": "Compaction failed: the summary was too long."}})
-            return
-        finish_summary(conn, session, summary)
-        self.answer(200, b"true")
+        self.answer(404, {"message": "No route " + self.path})
 
 
 def serve(args):
-    port, host = 0, "127.0.0.1"
-    for i, a in enumerate(args):
-        if a == "--port":
-            port = int(args[i + 1])
-        elif a == "--hostname":
-            host = args[i + 1]
-    Handler.password = os.environ.get("OPENCODE_SERVER_PASSWORD", "")
-    ThreadingHTTPServer((host, port), Handler).serve_forever()
-    return 0
-
-
-def session(args):
-    if len(args) >= 2 and args[0] == "delete":
-        conn = store()
-        conn.execute("DELETE FROM part WHERE session_id = ?", (args[1],))
-        conn.execute("DELETE FROM message WHERE session_id = ?", (args[1],))
-        conn.execute("DELETE FROM session WHERE id = ?", (args[1],))
+    host = args[args.index("--hostname") + 1]
+    Handler.password = os.environ.get("OPENCODE_PASSWORD", "")
+    server = ThreadingHTTPServer((host, 0), Handler)
+    print(json.dumps({"url": f"http://{host}:{server.server_address[1]}"}), flush=True)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    sys.stdin.buffer.read()
     return 0
 
 
 def main(argv):
     if argv[:1] in (["--version"], ["-v"]):
-        print("1.19.0")
+        print("opencode v2.6.4")
         return 0
-    commands = {"run": run, "models": models, "serve": serve, "session": session}
+    commands = {"run": run, "models": models, "serve": serve}
     if argv and argv[0] in commands:
         return commands[argv[0]](argv[1:])
     print("fake opencode interactive", flush=True)
+    if "--session" in argv:
+        row = store().execute("SELECT model FROM session_v2 WHERE id = ?", (argv[argv.index("--session") + 1],)).fetchone()
+        level = (json.loads(row[0] or "null") or {}).get("variant") if row else None
+        if level:
+            print("effort: " + level, flush=True)
     while True:
         time.sleep(3600)
 

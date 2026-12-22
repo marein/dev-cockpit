@@ -9,6 +9,7 @@ import (
 	coderantigravity "github.com/marein/dev-cockpit/internal/coder/antigravity"
 	codercodex "github.com/marein/dev-cockpit/internal/coder/codex"
 	codercopilot "github.com/marein/dev-cockpit/internal/coder/copilot"
+	coderopencode "github.com/marein/dev-cockpit/internal/coder/opencode"
 	"github.com/marein/dev-cockpit/internal/tmux"
 )
 
@@ -31,7 +32,7 @@ func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
 	registry := coder.NewRegistry(codercopilot.New(nil), codercodex.New(nil), coderantigravity.New("", nil))
 	ids := func() []string {
 		t.Helper()
-		selected, err := selectProviders(registry)
+		selected, _, err := selectProviders(registry)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -52,6 +53,38 @@ func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
 	install("agy")
 	if got := ids(); len(got) != 3 || got[2] != "antigravity" {
 		t.Fatalf("served = %v, want antigravity once agy is installed", got)
+	}
+}
+
+// An installed CLI the cockpit cannot run is left out with its reason, and the
+// reason is what a host with no other coder reads at the start.
+func TestATooOldOpencodeIsNotServedAndSaysWhy(t *testing.T) {
+	bin := t.TempDir()
+	install := func(tool, script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tool := range tmux.RequiredTools {
+		install(tool, "")
+	}
+	install("opencode", "echo 1.19.0\n")
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	registry := coder.NewRegistry(codercopilot.New(nil), coderopencode.New("", nil))
+	want := "OpenCode 1.19.0 is too old. The cockpit needs 2.6.4 or newer. Update OpenCode and restart the cockpit."
+	if _, _, err := selectProviders(registry); err == nil || err.Error() != want {
+		t.Fatalf("want the reason alone, got %v", err)
+	}
+	install("copilot", "")
+	selected, unusable, err := selectProviders(registry)
+	if err != nil || len(selected) != 1 || selected[0].ID() != "copilot" || unusable["opencode"] != want {
+		t.Fatalf("served %v, unusable %v, %v", selected, unusable, err)
+	}
+	install("opencode", "echo opencode v2.6.4\n")
+	if selected, unusable, _ := selectProviders(registry); len(selected) != 2 || len(unusable) != 0 {
+		t.Fatalf("served %v, unusable %v", selected, unusable)
 	}
 }
 

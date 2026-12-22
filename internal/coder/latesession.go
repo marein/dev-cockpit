@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/marein/dev-cockpit/internal/terminal"
 	"github.com/marein/dev-cockpit/internal/tmux"
@@ -93,6 +94,17 @@ func (s *Manager) resumePane(sessionID string) (string, error) {
 		return "", fmt.Errorf(`Coder "%s" already exists.`, sessionID)
 	}
 	return sessionID, nil
+}
+
+// renameKeyed names a pane after its session. The pane was already listed under
+// its key, so a page may hold that address.
+func (s *Manager) renameKeyed(tempKey, sessionID string, launched time.Time) bool {
+	_ = s.tmux.SetOption(tempKey, coderIDsOption, launchOf(tempKey, launched)+" "+tempKey)
+	if err := s.tmux.Rename(tempKey, sessionID); err == nil {
+		return true
+	}
+	_ = s.tmux.SetOption(tempKey, coderIDsOption, "")
+	return false
 }
 
 // lateTarget is the promote of a coder that ties a pane to its record through

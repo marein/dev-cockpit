@@ -11,43 +11,46 @@ import (
 // A tool call in the copy view is one line that names the tool and what it was
 // about. The coders call their tools by different names and spell the
 // arguments differently, claude's Bash takes a command, copilot's view a
-// path, opencode's read a filePath, agy's run_command a CommandLine, so the
+// path, opencode's skill an id, agy's run_command a CommandLine, so the
 // one table below knows every spelling and each coder hands over the name and
 // the arguments as its record has them.
 
-// toolLineFields is the input field that says what a call of the tool is
-// about, keyed by the tool's name in lower case. An empty field stands for
-// the file's path in whichever spelling the record has. A tool that is not
-// listed is read as a patch where it carries one, else by its name alone.
-var toolLineFields = map[string]string{
-	"bash":          "command",
-	"shell":         "command",
-	"run_command":   "CommandLine",
-	"read":          "",
-	"view":          "path",
-	"edit":          "",
-	"multiedit":     "",
-	"write":         "",
-	"create":        "path",
-	"str_replace":   "path",
-	"notebookedit":  "notebook_path",
-	"grep":          "pattern",
-	"rg":            "pattern",
-	"glob":          "pattern",
-	"agent":         "description",
-	"task":          "description",
-	"webfetch":      "url",
-	"web_fetch":     "url",
-	"fetch":         "url",
-	"websearch":     "query",
-	"web_search":    "query",
-	"skill":         "skill",
-	"report_intent": "intent",
-}
-
-// filePathFields are the spellings of a file's path, claude's and
-// opencode's, read in that order for the tools that take a file.
+// filePathFields are the spellings of a file's path: claude's, the one
+// sessions of opencode 1 kept, and opencode's.
 var filePathFields = []string{"file_path", "filePath", "path"}
+
+// toolLineFields are the input fields that say what a call of the tool is
+// about, the first one the record has, keyed by the tool's name in lower
+// case. A tool that is not listed is read as a patch where it carries one,
+// else by its name alone.
+var toolLineFields = map[string][]string{
+	"bash":           {"command"},
+	"shell":          {"command"},
+	"run_command":    {"CommandLine"},
+	"execute":        {"code"},
+	"read":           filePathFields,
+	"view":           {"path"},
+	"edit":           filePathFields,
+	"multiedit":      filePathFields,
+	"write":          filePathFields,
+	"create":         {"path"},
+	"str_replace":    {"path"},
+	"notebookedit":   {"notebook_path"},
+	"grep":           {"pattern"},
+	"rg":             {"pattern"},
+	"glob":           {"pattern"},
+	"agent":          {"description"},
+	"task":           {"description"},
+	"subagent":       {"description"},
+	"webfetch":       {"url"},
+	"web_fetch":      {"url"},
+	"fetch":          {"url"},
+	"websearch":      {"query"},
+	"web_search":     {"query"},
+	"generate_image": {"prompt"},
+	"skill":          {"skill", "id"},
+	"report_intent":  {"intent"},
+}
 
 // patchFields carry a patch whose first file line names what it touches:
 // opencode's patchText, and copilot's apply_patch, whose whole argument is
@@ -59,21 +62,18 @@ var patchFields = []string{"patchText", "patch", "input"}
 func ToolLineFields() []string {
 	seen := map[string]bool{}
 	var out []string
-	add := func(field string) {
-		if field != "" && !seen[field] {
-			seen[field] = true
-			out = append(out, field)
+	add := func(fields []string) {
+		for _, field := range fields {
+			if !seen[field] {
+				seen[field] = true
+				out = append(out, field)
+			}
 		}
 	}
-	for _, field := range toolLineFields {
-		add(field)
+	for _, fields := range toolLineFields {
+		add(fields)
 	}
-	for _, field := range filePathFields {
-		add(field)
-	}
-	for _, field := range patchFields {
-		add(field)
-	}
+	add(patchFields)
 	sort.Strings(out)
 	return out
 }
@@ -125,12 +125,8 @@ func ToolLine(name string, input json.RawMessage) string {
 	if key == "todowrite" {
 		return todoLine(fields[TodosField])
 	}
-	field, listed := toolLineFields[key]
-	candidates := []string{field}
-	switch {
-	case listed && field == "":
-		candidates = filePathFields
-	case !listed:
+	candidates, listed := toolLineFields[key]
+	if !listed {
 		candidates = patchFields
 	}
 	for _, candidate := range candidates {

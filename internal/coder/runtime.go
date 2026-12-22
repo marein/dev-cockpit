@@ -11,7 +11,8 @@ package coder
 // every session did before a model could be picked, so a runtime never passes
 // an empty model on either. Effort is optional the same way, empty starts
 // the CLI on its own default level. A resume carries no model and no effort
-// at all, see SessionRuntime.ResumeCommand.
+// at all, see SessionRuntime.ResumeCommand. NativeID is the CLI's own id of a
+// session a StartPreparer created ahead, empty everywhere else.
 type SessionStart struct {
 	SessionID         string
 	Name              string
@@ -21,6 +22,7 @@ type SessionStart struct {
 	Task              string
 	Model             string
 	Effort            string
+	NativeID          string
 }
 
 // SessionRuntime builds coder-specific start and resume commands. A resume
@@ -32,6 +34,33 @@ type SessionRuntime interface {
 	StartCommand(start SessionStart) string
 	ResumeCommand(sessionID, workdir string, automaticApproval bool) string
 	Env() map[string]string
+}
+
+// StartPreparer is the optional step of a runtime that has to create
+// something ahead of a start. It runs before the pane exists, so an error
+// refuses the start, and what it answers is what StartCommand gets.
+type StartPreparer interface {
+	PrepareStart(start SessionStart) (SessionStart, error)
+}
+
+func prepareStart(r SessionRuntime, start SessionStart) (SessionStart, error) {
+	if preparer, ok := r.(StartPreparer); ok {
+		return preparer.PrepareStart(start)
+	}
+	return start, nil
+}
+
+// ResumePreparer is the optional step of a runtime ahead of a resume. It runs
+// before the pane exists, an error refuses the resume.
+type ResumePreparer interface {
+	PrepareResume(sessionID string) error
+}
+
+func prepareResume(r SessionRuntime, sessionID string) error {
+	if preparer, ok := r.(ResumePreparer); ok {
+		return preparer.PrepareResume(sessionID)
+	}
+	return nil
 }
 
 // SessionNaming is the optional answer to whether the CLI carries the

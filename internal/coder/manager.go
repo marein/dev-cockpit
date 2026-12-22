@@ -235,20 +235,6 @@ func (s *Manager) Resolve(rawID string) error {
 	return err
 }
 
-// ResolveResumable looks up a stored session by id.
-func (s *Manager) ResolveResumable(rawID string) (Session, error) {
-	id := strings.TrimSpace(rawID)
-	if id == "" {
-		return Session{}, errors.New("Coder identifier is required.")
-	}
-	for _, r := range s.visibleSessions() {
-		if r.SessionID == id {
-			return r, nil
-		}
-	}
-	return Session{}, fmt.Errorf(`No inactive coder "%s" was found.`, id)
-}
-
 // StartResult is returned by Start.
 type StartResult struct {
 	Identifier string
@@ -324,7 +310,7 @@ func (s *Manager) Start(rawName, rawProject, rawAgent string, opts StartOptions)
 			return StartResult{}, fmt.Errorf(`Coder "%s" already exists.`, sessionKey)
 		}
 	}
-	start := SessionStart{
+	start, err := prepareStart(s.coder.SessionRuntime(), SessionStart{
 		SessionID:         sessionKey,
 		Name:              name,
 		Workdir:           workdir,
@@ -333,6 +319,9 @@ func (s *Manager) Start(rawName, rawProject, rawAgent string, opts StartOptions)
 		Task:              strings.TrimSpace(opts.Task),
 		Model:             model,
 		Effort:            effort,
+	})
+	if err != nil {
+		return StartResult{}, err
 	}
 	shellCmd := s.coder.SessionRuntime().StartCommand(start)
 	s.trustWorkdir(workdir)
@@ -356,89 +345,13 @@ func (s *Manager) Start(rawName, rawProject, rawAgent string, opts StartOptions)
 	identifier := sessionKey
 	_, late := s.coder.SessionRepository().(LateSessionRecords)
 	if !s.coder.SessionRuntime().UsesProvidedSessionID() && !(late && start.Task == "") {
-		identifier = s.promoteSessionKey(sessionKey, launched, before, workdir, name)
+		identifier = s.promoteSessionKey(sessionKey, start.NativeID, launched, before, workdir, name)
 	}
 	if identifier != sessionKey {
 		s.nameSession(identifier, name)
 	}
 	s.Invalidate()
 	return StartResult{Identifier: identifier, Name: name, Workdir: workdir, AgentID: agentID, Model: model, Effort: effort}, nil
-}
-
-// Resume brings a stored session back to life.
-func (s *Manager) Resume(rawID string) (Session, error) {
-	stored, err := s.ResolveResumable(rawID)
-	if err != nil {
-		return Session{}, err
-	}
-	return s.resume(stored, true)
-}
-
-func (s *Manager) ResumeUnchecked(rawID string) (Session, error) {
-	stored, err := s.ResolveResumable(rawID)
-	if err != nil {
-		return Session{}, err
-	}
-	return s.resume(stored, false)
-}
-
-func (s *Manager) resume(stored Session, checked bool) (Session, error) {
-	if _, err := terminal.ValidateIdentifier(stored.SessionID); err != nil {
-		return Session{}, fmt.Errorf(`Coder "%s" cannot be resumed: its identifier is not usable as a tmux session name.`, stored.SessionID)
-	}
-	if checked {
-		launcher := LauncherFor(s.coder)
-		if err := launcher.CheckModel(launcher.SessionModel(stored.SessionID)); err != nil {
-			return Session{}, err
-		}
-	}
-	for _, r := range s.Snapshot().Running {
-		if r.Identifier == stored.SessionID {
-			return Session{}, fmt.Errorf(`Coder "%s" already exists.`, stored.SessionID)
-		}
-	}
-	pane, err := s.resumePane(stored.SessionID)
-	if err != nil {
-		return Session{}, err
-	}
-	cmd := s.coder.SessionRuntime().ResumeCommand(stored.SessionID, stored.CWD, true)
-	s.trustWorkdir(stored.CWD)
-	env := terminal.WithAgent(s.coder.SessionRuntime().Env(), s.agent)
-	launched := time.Now()
-	if err := s.tmux.NewSession(pane, stored.CWD, cmd, env); err != nil {
-		return Session{}, err
-	}
-	if err := s.configureTerminal(pane); err != nil {
-		return Session{}, err
-	}
-	if pane != stored.SessionID {
-		if err := s.tmux.SetOption(pane, coderIDsOption, stored.SessionID); err != nil {
-			return Session{}, err
-		}
-	}
-	if err := s.tagCoderPane(pane, stored.Name, stored.CWD, launched); err != nil {
-		return Session{}, err
-	}
-	s.Invalidate()
-	return stored, nil
-}
-
-// DeleteResumable removes the stored session directory.
-func (s *Manager) DeleteResumable(rawID string) (Session, error) {
-	stored, err := s.ResolveResumable(rawID)
-	if err != nil {
-		return Session{}, err
-	}
-	for _, r := range s.Snapshot().Running {
-		if r.Identifier == stored.SessionID {
-			return Session{}, fmt.Errorf(`Cannot delete inactive coder "%s" while it is active.`, stored.Name)
-		}
-	}
-	if err := s.coder.SessionRepository().DeleteSession(stored.SessionID); err != nil {
-		return Session{}, err
-	}
-	s.Invalidate()
-	return stored, nil
 }
 
 // Stop kills the running tmux session and closes its control client.
@@ -702,7 +615,10 @@ func (s *Manager) sessionCandidates() []Session {
 	return s.coder.SessionRepository().List()
 }
 
-func (s *Manager) promoteSessionKey(tempKey string, launched time.Time, before []Session, workdir, displayName string) string {
+func (s *Manager) promoteSessionKey(tempKey, nativeID string, launched time.Time, before []Session, workdir, displayName string) string {
+	if nativeID != "" && s.renameKeyed(tempKey, nativeID, launched) {
+		return nativeID
+	}
 	// A CLI that cannot carry the cockpit's name into its session record
 	// (coder.SessionNaming answering false) never produces a name match, so
 	// its fresh session is the one that appeared in the working directory
@@ -747,12 +663,9 @@ func (s *Manager) promoteSessionKey(tempKey string, launched time.Time, before [
 			if _, err := terminal.ValidateIdentifier(target.SessionID); err != nil {
 				return tempKey
 			}
-			// The pane was already listed under its key, so a page may hold that address.
-			_ = s.tmux.SetOption(tempKey, coderIDsOption, launchOf(tempKey, launched)+" "+tempKey)
-			if err := s.tmux.Rename(tempKey, target.SessionID); err == nil {
+			if s.renameKeyed(tempKey, target.SessionID, launched) {
 				return target.SessionID
 			}
-			_ = s.tmux.SetOption(tempKey, coderIDsOption, "")
 			return tempKey
 		}
 		if time.Now().After(deadline) {

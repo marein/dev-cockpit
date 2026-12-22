@@ -60,7 +60,8 @@ func (levelsUnknown) Is(target error) bool { return target == ErrLevelsUnknown }
 // model does not list at some other level without a word is why the check
 // is the cockpit's.
 type ModelEfforts struct {
-	// List is the command that prints the levels, as a refusal names it.
+	// List is what a refusal names as the source of the levels, a command or
+	// the CLI.
 	List string
 	// NeedsModel is the refusal of a level without a model to belong to.
 	NeedsModel error

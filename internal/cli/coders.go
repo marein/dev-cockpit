@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net"
@@ -95,23 +96,34 @@ func agentUsage(coders []coder.Coder) string {
 }
 
 // selectProviders resolves which coders this instance serves: every registered
-// coder whose CLI is installed.
-func selectProviders(registry *coder.Registry) ([]coder.Coder, error) {
+// coder whose CLI is installed and can be used. unusable is why an installed one
+// is left out, by the coder's id.
+func selectProviders(registry *coder.Registry) (selected []coder.Coder, unusable map[string]string, err error) {
 	if missing := clirun.MissingTools(tmux.RequiredTools); len(missing) > 0 {
-		return nil, fmt.Errorf("missing CLI tools: %v", missing)
+		return nil, nil, fmt.Errorf("missing CLI tools: %v", missing)
 	}
-	var selected []coder.Coder
+	unusable = map[string]string{}
+	var reasons []string
 	for _, p := range registry.All() {
 		if missing := clirun.MissingTools(p.RequiredTools()); len(missing) > 0 {
 			log.Printf("coder %s disabled, missing CLI tools: %v", p.ID(), missing)
 			continue
 		}
+		if reason := coder.UnusableReason(p); reason != "" {
+			log.Printf("coder %s disabled: %s", p.ID(), reason)
+			unusable[p.ID()] = reason
+			reasons = append(reasons, reason)
+			continue
+		}
 		selected = append(selected, p)
 	}
 	if len(selected) == 0 {
-		return nil, fmt.Errorf("no coder CLI found (looked for: %s)", strings.Join(registry.IDs(), ", "))
+		if len(reasons) > 0 {
+			return nil, nil, errors.New(strings.Join(reasons, " "))
+		}
+		return nil, nil, fmt.Errorf("no coder CLI found (looked for: %s)", strings.Join(registry.IDs(), ", "))
 	}
-	return selected, nil
+	return selected, unusable, nil
 }
 
 // assistantCoders adapts the installed coders to what the assistant needs,

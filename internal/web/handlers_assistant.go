@@ -316,9 +316,13 @@ func (s *Server) assistantCoderOptions() []render.AssistantCoderOption {
 // assistantBlockedReason explains why the composer is off. Nothing here hides
 // the transcript, a blocked assistant stays fully readable and only loses its
 // input. An assistant lives until it is deleted, so there is exactly one way
-// into this state: the coder it runs on is not installed any more.
+// into this state: the coder it runs on is not installed any more, or not one
+// the cockpit can run.
 func (s *Server) assistantBlockedReason(current assistant.Instance) string {
 	if !s.assistantCoderInstalled(current.CoderID) {
+		if reason := s.unusable[current.CoderID]; reason != "" {
+			return reason + " Until then this assistant is read-only."
+		}
 		return "The coder of this assistant is not available right now, so it is read-only."
 	}
 	return ""

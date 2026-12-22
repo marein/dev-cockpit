@@ -170,8 +170,8 @@ type ActivityReporter interface {
 // ActivityStamper is the optional capability of a coder to say when a
 // session's record last moved, without reading it. It is what lets the
 // record watcher (RunTurnWatch) follow every running session cheaply: a
-// stamp per tick, a real reading only when the stamp moved. A coder whose
-// record cannot be statted, opencode's lives behind its CLI, simply does not
+// stamp per tick, a real reading only when the stamp moved. A coder without
+// a record per session, opencode keeps all of them in one database, does not
 // implement it and is followed by its own push events instead.
 type ActivityStamper interface {
 	SessionActivityStamp(sessionID string) (time.Time, error)
@@ -186,8 +186,8 @@ type ActivityStamper interface {
 type ActivityProfile struct {
 	// WatchRecord follows the session's record through RunTurnWatch. A
 	// coder setting it must implement ActivityReporter and ActivityStamper;
-	// a coder without a readable record leaves it off and reports its turns
-	// itself (opencode's plugin events).
+	// a coder without a record per session leaves it off and reports its
+	// turns itself (opencode's plugin events).
 	WatchRecord bool
 	// WatchScreen lets the screen's movement stand in while the coder's
 	// account has not spoken, for a coder whose own words do not cover

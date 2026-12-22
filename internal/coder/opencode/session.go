@@ -1,7 +1,6 @@
 package opencode
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,7 +11,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/marein/dev-cockpit/internal/clirun"
 	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/filesystem"
 )
@@ -24,7 +22,7 @@ import (
 const metadataKey = "devCockpitSessionID"
 
 // dbFileName is the one database opencode keeps everything in, under its
-// data directory (verified on 1.18.23, `opencode db path`).
+// data directory.
 const dbFileName = "opencode.db"
 
 // sessionIDPattern is the alphabet a session id may use before it is embedded
@@ -33,17 +31,19 @@ const dbFileName = "opencode.db"
 // outside it, most of all no quote, ever reaches SQL.
 var sessionIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
-// defaultTitlePattern is the placeholder opencode gives a session nobody
-// named ("New session - <timestamp>", "Child session - " for subagents). It
-// is machine text, so the list treats such a session as unnamed.
+// defaultTitlePattern is the placeholder opencode 1 gave a session nobody
+// named, and an upgraded store still holds it. It is machine text, so the list
+// treats such a session as unnamed, like one without a title.
 var defaultTitlePattern = regexp.MustCompile(`^(New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$`)
 
 // listQuery reads every root session. Subagent sessions carry a parent and
 // belong to their parent's conversation; archived sessions are opencode's
-// attic. The cockpit id rides along where a conversation session carries one.
+// attic. The cockpit id rides along where a conversation session carries one,
+// but not on a fork: opencode copies the metadata, and two sessions under one
+// id would let a resume or a delete reach the wrong one.
 const listQuery = `SELECT s.id AS id, s.title AS title, s.directory AS directory, s.time_updated AS time_updated,` +
-	` json_extract(s.metadata,'$.` + metadataKey + `') AS cockpit` +
-	` FROM session s WHERE s.parent_id IS NULL AND s.time_archived IS NULL ORDER BY s.time_updated DESC`
+	` CASE WHEN s.fork_session_id IS NULL THEN json_extract(s.metadata,'$.` + metadataKey + `') END AS cockpit, 0 AS waiting` +
+	` FROM session_v2 s WHERE s.parent_id IS NULL AND s.time_archived IS NULL ORDER BY s.time_updated DESC`
 
 type sessionRow struct {
 	ID          string `json:"id"`
@@ -51,11 +51,15 @@ type sessionRow struct {
 	Directory   string `json:"directory"`
 	TimeUpdated int64  `json:"time_updated"`
 	Cockpit     string `json:"cockpit"`
+	Waiting     int    `json:"waiting"`
 }
 
 type storedSession struct {
 	coder.Session
 	nativeID string
+	// waiting is a session of opencode 1 that is not carried over yet, see
+	// migrate.go.
+	waiting bool
 }
 
 // sessionRepository reads opencode's session table, directly and read only,
@@ -67,17 +71,13 @@ type sessionRepository struct {
 	dataRoot string
 	query    func(sql string) ([]byte, error)
 	remove   func(nativeID string) error
+	// migrate is migrateStore, nil where a test has nothing to carry over.
+	migrate func() error
 
 	mu     sync.Mutex
 	stamp  string
 	cached []storedSession
 	loaded bool
-}
-
-// removeSession deletes through the CLI's own command, which cascades onto
-// the session's messages and parts.
-func removeSession(nativeID string) error {
-	return clirun.Check("opencode", "session", "delete", nativeID)
 }
 
 func (r *sessionRepository) List() []coder.Session {
@@ -200,25 +200,32 @@ func (r *sessionRepository) exists(sessionID string) bool {
 }
 
 func (r *sessionRepository) listStored() []storedSession {
+	stored, _ := r.stored()
+	return stored
+}
+
+// stored lists the sessions of the store. A failed reading is an error and no
+// empty store, the next one asks again.
+func (r *sessionRepository) stored() ([]storedSession, error) {
 	stamp, ok := r.dbStamp()
 	if !ok {
 		// No database means opencode has never run here, and there is
 		// nothing to ask.
 		r.invalidate()
-		return nil
+		return nil, nil
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.loaded || stamp != r.stamp {
-		out, err := r.query(listQuery)
+		state, err := readStoreState(r.query)
 		if err != nil {
-			// A failed reading is not an empty store: answer nothing now and
-			// ask again next time.
-			return nil
+			return nil, err
 		}
 		var rows []sessionRow
-		if err := json.Unmarshal(out, &rows); err != nil {
-			return nil
+		if query := state.sessionsQuery(); query != "" {
+			if err := queryRows(r.query, query, &rows); err != nil {
+				return nil, err
+			}
 		}
 		r.cached = parseRows(rows)
 		r.stamp = stamp
@@ -234,7 +241,7 @@ func (r *sessionRepository) listStored() []storedSession {
 		out = append(out, s)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return coder.LessSession(out[i].Session, out[j].Session) })
-	return out
+	return out, nil
 }
 
 func parseRows(rows []sessionRow) []storedSession {
@@ -262,6 +269,7 @@ func parseRows(rows []sessionRow) []storedSession {
 				UpdatedAt: time.UnixMilli(row.TimeUpdated).UTC(),
 			},
 			nativeID: id,
+			waiting:  row.Waiting == 1,
 		})
 	}
 	return out

@@ -38,10 +38,10 @@ func TestScanAssistantSkillsPrecedenceFlagsAndSorting(t *testing.T) {
 		Roots:                     []string{root1, root2, dotRoot},
 		ExcludeUserInvocableFalse: true,
 		ExcludeDisableSlash:       true,
-		RequireDescription:        true,
 	})
 	wantFlat := []AssistantSkill{
 		{Name: "alpha", Description: "Alpha desc"},
+		{Name: "empty-desc"},
 		{Name: "sys-one", Description: "System skill"},
 		{Name: "Zeta", Description: "First zeta"},
 	}

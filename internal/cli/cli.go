@@ -314,7 +314,7 @@ func runServe(opts serveOptions) error {
 	launcher := ollama.New(settingsStore, catalog, cfg.StateDir)
 	go launcher.Run()
 	registry := coder.NewRegistry(knownCoders(cfg.StateDir, settingsStore, launcher)...)
-	selected, err := selectProviders(registry)
+	selected, unusable, err := selectProviders(registry)
 	if err != nil {
 		return err
 	}
@@ -523,6 +523,7 @@ func runServe(opts serveOptions) error {
 	if err != nil {
 		return fmt.Errorf("failed to initialize web server: %w", err)
 	}
+	srv.SetUnusableCoders(unusable)
 	srv.SetMessageTemplates(assistant.NewMessageTemplates(cfg.StateDir))
 	// A plugin that loads while the cockpit runs gets its settings and memory
 	// at load, as the start applied them above.

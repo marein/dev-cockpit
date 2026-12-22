@@ -2,7 +2,6 @@ package opencode
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -12,40 +11,41 @@ import (
 )
 
 // opencodeModelsNote is the line under every select over opencode's list.
-const opencodeModelsNote = "List from opencode models, cached ten minutes."
+const opencodeModelsNote = "List from OpenCode, cached ten minutes."
 
-// modelEntry is one model of `opencode models --verbose`: the provider/model
-// name a turn is started under, the bound the metadata printed under that
-// name puts on what a turn may send, and the effort levels it takes.
+// modelEntry is one model of the list: the provider/model name a turn is
+// started under, the bound on what a turn may send, and the effort levels it
+// takes.
 type modelEntry struct {
 	Name string
-	// Window is the prompt bound out of the model's metadata, see window,
-	// zero where the block named none or could not be read, which reads as
-	// unknown.
+	// Window is the prompt bound, see window, zero where the model named
+	// none, which reads as unknown.
 	Window int
-	// Variants are the levels the model takes, see variants, none where the
-	// block named none.
+	// Variants are the levels the model takes, see levels.
 	Variants []string
 }
 
-// modelMetadata is what is read out of the block under a name: the two limits
-// the window is resolved from and the variants, the costs and capabilities
-// beside them are opencode's business.
-type modelMetadata struct {
-	Limit struct {
+// modelInfo is what is read of one model of `GET /api/model`.
+type modelInfo struct {
+	ID         string `json:"id"`
+	ProviderID string `json:"providerID"`
+	Limit      struct {
 		Context int `json:"context"`
 		Input   int `json:"input"`
 	} `json:"limit"`
-	Variants map[string]json.RawMessage `json:"variants"`
+	Variants []modelVariant `json:"variants"`
+}
+
+type modelVariant struct {
+	ID string `json:"id"`
 }
 
 // ModelRepository implements coder.ModelKeeper, the one list the New coder
 // dialog and the assistant's selects both read.
 func (p *Coder) ModelRepository() coder.ModelRepository { return p.models }
 
-// cliModels are the CLI's own names: what `opencode models` printed the last
-// time it ran, one provider/model per line, out of the cache that refreshes
-// itself, in opencode's own order, each with the variants it names.
+// cliModels are opencode's own names out of the cache that refreshes itself,
+// each with the levels it takes.
 func (p *Coder) cliModels() []coder.Model {
 	if p.modelCache == nil {
 		return nil
@@ -59,11 +59,10 @@ func (p *Coder) cliModels() []coder.Model {
 }
 
 // modelWindow is the bound a model's prompt is measured against, out of the
-// same cached list the selects read (window, over its metadata), so the two
-// cannot come out of different lists. Zero for a name the list does not hold,
-// for a list that never came back and for a model whose metadata named no
-// bound, all of which read as unknown. The name is the provider/model form
-// the list prints, compared as it stands.
+// same cached list the selects read, so the two cannot come out of different
+// lists. Zero for a name the list does not hold, for a list that never came
+// back and for a model that names no bound, all of which read as unknown. The
+// name is the provider/model form of the list, compared as it stands.
 func (p *Coder) modelWindow(name string) int {
 	if p.modelCache == nil {
 		return 0
@@ -79,9 +78,7 @@ func (p *Coder) modelWindow(name string) int {
 // modelVariants answers the levels the named model takes and whether the list
 // holds the model at all, looked up once more in a fresh list where the cache
 // lacks it (coder.ModelList.Find): the cached list can be the catalog
-// opencode answered with before it refreshed its own (1.19.0 answers its
-// first run under a fresh cache directory out of the catalog it ships, and
-// the next one out of the catalog it fetched meanwhile, other free models).
+// opencode answered with before it refreshed its own.
 //
 // It answers an error where the list could not be read at all, or where the
 // coder has none, so a level is never refused as one the model lacks while
@@ -95,10 +92,8 @@ func (p *Coder) modelVariants(name string) ([]string, bool, error) {
 }
 
 // Efforts implements coder.EffortKeeper: every level a cached model takes, in
-// coder.SortEfforts's order. opencode's levels are the variants each model
-// names in `opencode models --verbose`, so a level stands here as soon as one
-// model takes it, and the model a turn names is what decides, see
-// modelVariants.
+// coder.SortEfforts's order. A level stands here as soon as one model takes it,
+// the model a turn names decides, see modelVariants.
 func (p *Coder) Efforts() []string {
 	if p.modelCache == nil {
 		return nil
@@ -115,103 +110,59 @@ func (p *Coder) Efforts() []string {
 	return levels
 }
 
-// modelListTTL is how long what `opencode models` printed is trusted before
-// the next read starts a refresh. The command boots opencode's JavaScript
-// runtime and takes over a second.
+// modelListTTL is how long the list is trusted before the next read starts a
+// refresh, which boots a server and takes about a second.
 const modelListTTL = 10 * time.Minute
 
-// modelListMaxOutput caps what one run may print. A verbose list is about one
-// and a half kilobytes per model (37928 bytes for 26 models, measured on
-// 1.18.32), so this holds a few thousand models, and an output that reaches
-// it is not a list.
-const modelListMaxOutput = 4 << 20
-
-// listModels runs `opencode models --verbose` and reads its lines. The
-// verbose form costs the same run as the plain one, measured on 1.18.32, and
-// is the only place the installed CLI says how much context a model holds.
+// listModels asks a private server for the models. `opencode models` prints
+// the same ones by name alone, without their windows and variants.
 func listModels(ctx context.Context) ([]modelEntry, error) {
-	out, err := coder.RunListCommand(ctx, modelListMaxOutput, "opencode", "models", "--verbose")
+	serveLoad.Lock()
+	defer serveLoad.Unlock()
+	s, err := startServe("")
 	if err != nil {
 		return nil, err
 	}
-	return parseModelList(out), nil
+	defer s.stop()
+	return readModels(ctx, s)
 }
 
-// parseModelList reads `opencode models --verbose`: one provider/model per
-// line, each followed by its metadata as one pretty printed JSON object, from
-// the line that opens the brace in its first column to the line that is
-// nothing but the closing one, the braces nested inside standing indented. A
-// block printed on one line is that line. A block is read for the name
-// directly above it and for nothing else, so a block under a line that is no
-// name is read past instead of landing on the model before it. Everything
-// else is dropped: a blank line, a warning opencode prints on the way, a name
-// no turn could carry. A block that cannot be read leaves its model without a
-// bound rather than the list without the model, so a select still offers what
-// the ring cannot measure. The plain list, names without blocks, reads the
-// same way with every bound unknown. The order is opencode's own, which puts
-// a provider's models together.
-func parseModelList(text string) []modelEntry {
-	var out []modelEntry
-	var block []string
-	inBlock := false
-	// owner is whether the newest entry is still waiting for its block.
-	owner := false
-	for _, line := range strings.Split(text, "\n") {
-		switch {
-		case inBlock:
-			block = append(block, line)
-			if line != "}" {
-				continue
-			}
-			inBlock = false
-			if owner {
-				out[len(out)-1].read(strings.Join(block, "\n"))
-				owner = false
-			}
-		case strings.HasPrefix(line, "{"):
-			block = append(block[:0], line)
-			if strings.HasSuffix(strings.TrimSpace(line), "}") {
-				if owner {
-					out[len(out)-1].read(line)
-					owner = false
-				}
-				continue
-			}
-			inBlock = true
-		default:
-			owner = false
-			name, err := assistant.CleanModel(line)
-			if err != nil || name == "" || !strings.Contains(name, "/") {
-				continue
-			}
-			out = append(out, modelEntry{Name: name})
-			owner = true
-		}
+func readModels(ctx context.Context, s *throwawayServe) ([]modelEntry, error) {
+	if err := s.settle(ctx); err != nil {
+		return nil, err
 	}
+	var infos []modelInfo
+	if err := s.get(ctx, "/api/model", &infos); err != nil {
+		return nil, err
+	}
+	return modelEntries(infos), nil
+}
+
+// modelEntries are the models a turn could carry, sorted by name like
+// `opencode models` prints them, which keeps a provider's models together.
+func modelEntries(infos []modelInfo) []modelEntry {
+	var out []modelEntry
+	for _, info := range infos {
+		name, err := assistant.CleanModel(modelName(info.ProviderID, info.ID))
+		if err != nil || !strings.Contains(name, "/") {
+			continue
+		}
+		out = append(out, modelEntry{Name: name, Window: info.window(), Variants: info.levels()})
+	}
+	slices.SortFunc(out, func(a, b modelEntry) int { return strings.Compare(a.Name, b.Name) })
 	return out
 }
 
-// read fills an entry out of the metadata block under its name. A block that
-// cannot be read leaves the entry as it was, without a bound and without
-// variants.
-func (e *modelEntry) read(block string) {
-	var meta modelMetadata
-	if err := json.Unmarshal([]byte(block), &meta); err != nil {
-		return
-	}
-	e.Window = meta.window()
-	e.Variants = meta.variants()
-}
+// defaultVariant is what opencode writes on a session that picked no variant,
+// so it is no level even where a model lists it.
+const defaultVariant = "default"
 
-// variants are the keys of a block's `variants` object, each a level the
-// model takes behind `opencode run --variant`, every one read under the
-// levels rule and a key it refuses dropped, in
-// coder.SortEfforts's order (1.19.0 names none, minimal, low, medium, high,
-// xhigh and max, a model some of them and some none at all).
-func (m modelMetadata) variants() []string {
+// levels are the variants of a model that read as a level, in
+// coder.SortEfforts's order.
+func (m modelInfo) levels() []string {
 	var levels []string
-	for key := range m.Variants {
-		if level, err := assistant.CleanEffort(key); err == nil && level != "" {
+	for _, variant := range m.Variants {
+		if level, err := assistant.CleanEffort(variant.ID); err == nil && level != "" && level != defaultVariant {
 			levels = append(levels, level)
 		}
 	}
@@ -219,26 +170,13 @@ func (m modelMetadata) variants() []string {
 	return levels
 }
 
-// window is the bound one metadata block puts on a prompt: `limit.input`
-// where the block names one, else `limit.context`, else zero, which reads as
-// unknown. That is the bound opencode's own compaction check reads (1.18.32,
-// its isOverflow measures a turn's tokens against `limit.input` less a
-// reserve where the model names one, and against `limit.context` less the
-// output allowance otherwise; the reserve and the allowance are its margins
-// and stay out of the bound, the way claude's autocompact margin stays out
-// of its window). `limit.input` is what a provider caps the prompt at below
-// the whole window, and for the github-copilot provider it is number for
-// number copilot's own `max_prompt_tokens`, the bound the copilot rows of
-// the table in `internal/assistant` carry. The TUI's own percent reads
-// against `limit.context`, which for a model with an input bound stands
-// well past the point where the session compacts. A zero input reads as
-// none, the way opencode reads it.
-func (m modelMetadata) window() int {
+// window is the bound a model puts on a prompt: `limit.input` where it names
+// one, else `limit.context`, else zero, which reads as unknown. `limit.input`
+// is what a provider caps the prompt at below the whole window, and what the
+// session compacts against.
+func (m modelInfo) window() int {
 	if m.Limit.Input > 0 {
 		return m.Limit.Input
 	}
-	if m.Limit.Context > 0 {
-		return m.Limit.Context
-	}
-	return 0
+	return max(m.Limit.Context, 0)
 }

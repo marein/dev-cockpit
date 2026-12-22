@@ -4,140 +4,93 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"testing"
 )
 
-// The session environment is what points opencode at the pin and tui
-// configs, and the paths travel only when the files landed on the disk: a
-// pin selecting a theme that is not in place crashes the TUI at start.
-func TestEnvCarriesThePinConfig(t *testing.T) {
-	env := runtime{ensureConfig: func() (string, string, error) {
-		return "/config/opencode/dev-cockpit-config.json", "/config/opencode/dev-cockpit-tui.json", nil
-	}}.Env()
-	if env[themeEnv] != "/config/opencode/dev-cockpit-config.json" {
-		t.Errorf("session environment misses the pin config: %v", env)
+func TestEnvCarriesTheTUISettings(t *testing.T) {
+	for name, err := range map[string]error{"theme written": nil, "theme refused": os.ErrPermission} {
+		env := runtime{notifyInbox: "/inbox", ensureTheme: func() error { return err }}.Env()
+		if env[cliConfigEnv] != cliConfig {
+			t.Errorf("%s: the session environment misses the settings: %v", name, env)
+		}
+		if env[notifyEnv] != "/inbox" {
+			t.Errorf("%s: the session environment misses the notify inbox: %v", name, env)
+		}
 	}
-	if env[tuiEnv] != "/config/opencode/dev-cockpit-tui.json" {
-		t.Errorf("session environment misses the tui config: %v", env)
+	var config struct {
+		Theme  struct{ Name, Mode string }
+		Scroll struct{ Speed int }
+		Tabs   struct{ Mode string }
 	}
-	refused := runtime{
-		notifyInbox:  "/inbox",
-		ensureConfig: func() (string, string, error) { return "", "", os.ErrPermission },
-	}.Env()
-	if _, ok := refused[themeEnv]; ok {
-		t.Errorf("a refused write must withhold the pin path: %v", refused)
+	if err := json.Unmarshal([]byte(cliConfig), &config); err != nil {
+		t.Fatalf("the settings are no JSON: %v", err)
 	}
-	if _, ok := refused[tuiEnv]; ok {
-		t.Errorf("a refused write must withhold the tui path: %v", refused)
+	if config.Theme.Name != themeName || config.Theme.Mode != "system" {
+		t.Errorf("theme = %+v, want %s following the terminal", config.Theme, themeName)
 	}
-	if refused[notifyEnv] != "/inbox" {
-		t.Errorf("the notify inbox has to survive a refused write: %v", refused)
+	if config.Scroll.Speed != 1 || config.Tabs.Mode != "off" {
+		t.Errorf("scroll speed %d and tabs %q, want 1 and off", config.Scroll.Speed, config.Tabs.Mode)
 	}
 }
 
-// The files land under the config directory: the theme where opencode scans
-// for themes, the pin and the tui config at the top where no loader picks
-// them up by name.
-func TestEnsureSessionConfigWritesTheFiles(t *testing.T) {
+func TestEnsureThemeWritesTheThemeAndNothingOfTheUser(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	pin, tui, err := ensureSessionConfig()
-	if err != nil {
-		t.Fatalf("fresh write failed: %v", err)
-	}
-	if pin != filepath.Join(configDir(), pinConfigFile) {
-		t.Errorf("pin path off: %s", pin)
-	}
-	if tui != filepath.Join(configDir(), tuiConfigFile) {
-		t.Errorf("tui path off: %s", tui)
-	}
-	theme, err := os.ReadFile(filepath.Join(configDir(), "themes", themeName+".json"))
-	if err != nil {
-		t.Fatalf("theme file missing: %v", err)
-	}
-	if string(theme) != terminalTheme {
-		t.Fatal("theme file differs from the source")
-	}
-	config, err := os.ReadFile(pin)
-	if err != nil {
-		t.Fatalf("pin config missing: %v", err)
-	}
-	if string(config) != pinConfig {
-		t.Fatal("pin config differs from the source")
-	}
-	behavior, err := os.ReadFile(tui)
-	if err != nil {
-		t.Fatalf("tui config missing: %v", err)
-	}
-	if string(behavior) != tuiConfig {
-		t.Fatal("tui config differs from the source")
-	}
-}
-
-// Whatever holds the theme's path is rewritten: the file carries the
-// cockpit's own name, so it is the cockpit's, and a stale copy would render
-// with an outdated palette or, broken, crash the TUI at start.
-func TestEnsureTerminalThemeRewritesWhateverHoldsThePath(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	dir := filepath.Join(configDir(), "themes")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	path := filepath.Join(configDir(), "themes", themeName+".json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, themeName+".json"), []byte(`{"theme": {"background": "#123456"}}`), 0o644); err != nil {
+	kept := map[string]string{"cli.json": `{"theme":{"name":"nord"}}`, "tui.json": `{"theme":"nord"}`}
+	files := map[string]string{"dev-cockpit-config.json": "{}", "dev-cockpit-tui.json": "{}"}
+	for name, content := range kept {
+		files[name] = content
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(configDir(), name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(path, []byte(`{"theme": {}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	pin, _, err := ensureSessionConfig()
-	if err != nil {
-		t.Fatalf("rewrite failed: %v", err)
+	for range 2 {
+		if err := ensureTheme(); err != nil {
+			t.Fatal(err)
+		}
 	}
-	content, _ := os.ReadFile(filepath.Join(dir, themeName+".json"))
-	if string(content) != terminalTheme {
-		t.Fatal("the theme file has to be brought current")
+	if content, _ := os.ReadFile(path); string(content) != terminalTheme {
+		t.Error("a stale theme has to be brought current")
 	}
-	if _, err := os.Stat(pin); err != nil {
-		t.Fatalf("the pin config has to stand beside the theme: %v", err)
+	for name := range files {
+		content, err := os.ReadFile(filepath.Join(configDir(), name))
+		if want, user := kept[name]; user && string(content) != want {
+			t.Errorf("%s is the user's and changed: %q, %v", name, content, err)
+		} else if !user && !os.IsNotExist(err) {
+			t.Errorf("%s of opencode 1 stayed behind: %v", name, err)
+		}
 	}
 }
 
-// The two constants have to stay parseable and consistent with each other,
-// an unresolved reference or broken JSON crashes opencode's TUI at start
-// (verified on 1.18.23). The base background stays "none" on purpose: the
-// default background is what the terminal fills from the cockpit's palette,
-// which is the whole mechanism; the panel and element surfaces stand out
-// from it deliberately, so they must not be "none".
-func TestThemeConstantsHoldTheContract(t *testing.T) {
+// opencode 2 turns a slot number into a fixed VGA color and draws a text in
+// "none" invisible, and it falls back to its own theme over one broken value.
+func TestThemeNamesRealColors(t *testing.T) {
 	var theme struct {
 		Theme map[string]json.RawMessage `json:"theme"`
 	}
 	if err := json.Unmarshal([]byte(terminalTheme), &theme); err != nil {
 		t.Fatalf("theme is no JSON: %v", err)
 	}
-	if string(theme.Theme["background"]) != `"none"` {
-		t.Errorf("background has to stay \"none\", got %s", theme.Theme["background"])
-	}
-	for _, key := range []string{"backgroundPanel", "backgroundElement"} {
-		if string(theme.Theme[key]) == `"none"` {
-			t.Errorf("%s is a raised surface and must not be \"none\"", key)
+	hex := regexp.MustCompile(`^#[0-9a-f]{6}$`)
+	for key, raw := range theme.Theme {
+		if key == "background" || key == "diffContextBg" {
+			if string(raw) != `"none"` {
+				t.Errorf("%s has to leave the terminal's background, got %s", key, raw)
+			}
+			continue
 		}
-	}
-	var pin struct {
-		Theme string `json:"theme"`
-	}
-	if err := json.Unmarshal([]byte(pinConfig), &pin); err != nil {
-		t.Fatalf("pin config is no JSON: %v", err)
-	}
-	if pin.Theme != themeName {
-		t.Errorf("pin selects %q, want %q", pin.Theme, themeName)
-	}
-	// The scroll speed lives in the tui config, never in the pin: the main
-	// config has no tui section, a key there is silently ignored (verified
-	// on 1.18.23 by measuring the scroll).
-	var tui struct {
-		ScrollSpeed int `json:"scroll_speed"`
-	}
-	if err := json.Unmarshal([]byte(tuiConfig), &tui); err != nil {
-		t.Fatalf("tui config is no JSON: %v", err)
-	}
-	if tui.ScrollSpeed != 1 {
-		t.Errorf("scroll speed = %d, want one line per wheel event", tui.ScrollSpeed)
+		var color struct{ Dark, Light string }
+		if err := json.Unmarshal(raw, &color); err != nil || !hex.MatchString(color.Dark) || !hex.MatchString(color.Light) {
+			t.Errorf("%s needs a color per mode, got %s", key, raw)
+		}
 	}
 }

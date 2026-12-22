@@ -52,18 +52,21 @@ func (s BotStep) Shape() string {
 
 // BotCoder is the coder a chat bot's new assistants run on: Fixed the one
 // picked, empty where the bot asks every time, Options the installed coders
-// the page's New offers. Gone says the fixed one is not installed, Name is
-// what the page calls it.
+// the page's New offers. Gone says the fixed one is not installed or not one
+// the cockpit can run, Reason why for the latter, Name is what the page calls
+// it.
 type BotCoder struct {
 	Fixed   string
 	Name    string
 	Gone    bool
+	Reason  string
 	Options []AssistantCoderOption
 }
 
-// NewBotCoder reads the fixed coder against the coders installed.
-func NewBotCoder(fixed string, options []AssistantCoderOption) BotCoder {
-	c := BotCoder{Fixed: fixed, Name: CoderLabel(fixed), Gone: fixed != "", Options: options}
+// NewBotCoder reads the fixed coder against the coders served. unusable is why
+// the fixed one is installed and still not served, empty otherwise.
+func NewBotCoder(fixed string, options []AssistantCoderOption, unusable string) BotCoder {
+	c := BotCoder{Fixed: fixed, Name: CoderLabel(fixed), Gone: fixed != "", Reason: unusable, Options: options}
 	for _, o := range options {
 		if o.ID == fixed {
 			c.Gone, c.Name = false, o.Label
@@ -84,17 +87,32 @@ func (c BotCoder) Runs() string {
 	return ""
 }
 
+// Missing is the state of a fixed coder that is gone.
+func (c BotCoder) Missing() string {
+	if c.Reason != "" {
+		return "not usable"
+	}
+	return "not installed"
+}
+
+func (c BotCoder) missingSentence() string {
+	if c.Reason != "" {
+		return c.Reason
+	}
+	return c.Name + " is not installed."
+}
+
 // Hint says what the setting does now.
 func (c BotCoder) Hint() string {
 	switch {
 	case len(c.Options) == 0:
 		return "No coder is installed."
 	case c.Gone && len(c.Options) == 1:
-		return c.Name + " is not installed. New assistants run on " + c.Options[0].Label + ", the only coder installed."
+		return c.missingSentence() + " New assistants run on " + c.Options[0].Label + ", the only coder available."
 	case c.Gone:
-		return c.Name + " is not installed. Until it is back, the bot asks for the coder."
+		return c.missingSentence() + " Until it is back, the bot asks for the coder."
 	case len(c.Options) == 1:
-		return "Only " + c.Options[0].Label + " is installed. New assistants run on it."
+		return "Only " + c.Options[0].Label + " is available. New assistants run on it."
 	case c.Fixed != "":
 		return "New assistants run on " + c.Name + "."
 	}
@@ -107,6 +125,9 @@ func (c BotCoder) Step(number int, refused bool) BotStep {
 	switch {
 	case c.Gone:
 		step.State, step.Badge, step.Summary, step.Open = "warn", "Not installed", c.Name, true
+		if c.Reason != "" {
+			step.Badge = "Not usable"
+		}
 	case c.Runs() != "":
 		step.State, step.Badge, step.Summary = "done", "Done", c.Runs()
 	case len(c.Options) == 0:

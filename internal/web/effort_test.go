@@ -17,7 +17,6 @@ import (
 	"github.com/marein/dev-cockpit/internal/coder"
 	coderclaude "github.com/marein/dev-cockpit/internal/coder/claude"
 	codercopilot "github.com/marein/dev-cockpit/internal/coder/copilot"
-	coderopencode "github.com/marein/dev-cockpit/internal/coder/opencode"
 	"github.com/marein/dev-cockpit/internal/config"
 	"github.com/marein/dev-cockpit/internal/ollama"
 	"github.com/marein/dev-cockpit/internal/project"
@@ -268,7 +267,7 @@ func TestTheEffortsReachANewAssistantAndATriggerKeepsItsOwn(t *testing.T) {
 	}
 }
 
-// OpenCode's terminal takes no level: a start effort stored before reads as
+// Copilot's terminal takes no level: a start effort stored before reads as
 // none, a posted one is refused with the turns named and stores nothing, and
 // a save without one clears the stored level.
 func TestATerminalWithoutLevelsHasNoStartEffort(t *testing.T) {
@@ -277,27 +276,27 @@ func TestATerminalWithoutLevelsHasNoStartEffort(t *testing.T) {
 	stateDir := t.TempDir()
 	store := settings.New(filepath.Join(stateDir, "settings.json"))
 	projects := project.NewRepository(t.TempDir(), nil)
-	s := &Server{settings: store, coders: []*coder.Manager{coder.NewManager(config.Config{}, tmux.New(), coderopencode.New("", store), projects)}}
+	s := &Server{settings: store, coders: []*coder.Manager{coder.NewManager(config.Config{}, tmux.New(), codercopilot.New(store), projects)}}
 	co := s.coders[0]
 	r := gin.New()
 	r.Use(ginsessions.Sessions("session", cookie.NewStore([]byte("test-key"))))
 	r.POST(s.coderBase(co)+"/models", s.handleCoderModelsSave(co))
-	key := assistant.EffortDefaultKey("opencode", assistant.ModelPurposeStart)
+	key := assistant.EffortDefaultKey("copilot", assistant.ModelPurposeStart)
 	store.Set(key, "high")
-	if got := s.modelDefaults("opencode"); got.StartEffort != "" {
+	if got := s.modelDefaults("copilot"); got.StartEffort != "" {
 		t.Fatalf("a stored start effort must read as none, got %+v", got)
 	}
-	if rec := postForm(t, r, s.coderBase(co)+"/models", url.Values{"start": {"opencode/beam-free"}, "start_effort": {"high"}}); rec.Code != http.StatusSeeOther {
+	if rec := postForm(t, r, s.coderBase(co)+"/models", url.Values{"start": {"gpt-5.4"}, "start_effort": {"high"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("save: %d", rec.Code)
 	}
-	if got := s.modelDefaults("opencode"); got.Start != "" {
+	if got := s.modelDefaults("copilot"); got.Start != "" {
 		t.Fatalf("a refused start effort stored the start model: %+v", got)
 	}
-	if err := coder.CheckStartEffortFor(co.Coder(), "opencode/beam-free", "high"); err == nil || !strings.Contains(err.Error(), "assistant turns only") {
+	if err := coder.CheckStartEffortFor(co.Coder(), "gpt-5.4", "high"); err == nil || !strings.Contains(err.Error(), "assistant turns only") {
 		t.Fatalf("want the refusal to name the turns, got %v", err)
 	}
-	postForm(t, r, s.coderBase(co)+"/models", url.Values{"start": {"opencode/beam-free"}})
-	if got := s.modelDefaults("opencode"); got.Start != "opencode/beam-free" || store.Get(key) != "" {
+	postForm(t, r, s.coderBase(co)+"/models", url.Values{"start": {"gpt-5.4"}})
+	if got := s.modelDefaults("copilot"); got.Start != "gpt-5.4" || store.Get(key) != "" {
 		t.Fatalf("want the start model stored and the old level cleared, got %+v and %q", got, store.Get(key))
 	}
 }

@@ -1,12 +1,14 @@
 // Coder coverage: the session create + attach path with the opencode coder
 // picked in the new-session form. Needs the opencode CLI on the host. What is
-// special about opencode is the session identity: the CLI mints its own ids
-// and takes no name, so a start without a task pre-creates the session over
-// opencode's server API and resumes it, while a start with a task rides
-// --prompt and the promote matches the fresh session on the working
-// directory. Both paths have to end on a /coders/ses_… URL, a tab that stays
-// on the cockpit's temp key means the promote failed. Model answers ride the
-// zen free tier and are checked softly, the identity checks are hard. Run
+// special about opencode is the session: its TUI has no flag for a name, a
+// model or an agent, so every start creates the session over opencode's server
+// API and opens it, and a task waits in the session until a plugin starts it.
+// Both paths have to end on a /coders/ses_… URL, a tab that stays on the
+// cockpit's temp key means that failed. The line under opencode's input names
+// the agent and the model, both have to be the picked ones with the task sent
+// once, and still after a resume. Without a pick the task has to run on the
+// model the input shows. The picks need opencode's free models, which
+// need no login. Model answers are checked softly, the rest is hard. Run
 // against a throwaway instance with an isolated XDG_DATA_HOME, the sessions
 // land in opencode's global database.
 const { chromium } = require("playwright-core");
@@ -24,7 +26,37 @@ const { assert, sleep } = L;
   L.wirePage(page, bag);
   let sessionUrl = null;
   let taskUrl = null;
+  let pickUrl = null;
+  let defaultUrl = null;
+  const agent = `tcagent${tag.slice(-4)}`;
+  const agents = `${L.BASE}/settings/coders/opencode/agents`;
+  let model = null;
   const mirror = () => page.evaluate(() => (document.querySelector(".attach-selection") || {}).textContent || "");
+
+  // The page renders no task field, the assistant's create posts it as
+  // `prompt` into the same handler: the runner rides that same POST.
+  const taskForm = () => page.locator('form:has(select[name="agent"])').first();
+  const openForm = async (name) => {
+    await page.goto(`${L.BASE}/coders/new?project=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
+    const f = taskForm();
+    await f.locator('input[name="name"]').fill(name);
+    await f.locator('select[name="coder"]').selectOption("opencode");
+    return f;
+  };
+  const submitTask = async (task) => {
+    const f = taskForm();
+    await f.evaluate((form, value) => {
+      const input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "prompt";
+      input.value = value;
+      form.appendChild(input);
+    }, task);
+    await Promise.all([
+      page.waitForURL(/\/coders\/(?!new)[^/]+$/, { timeout: 30000 }),
+      f.locator('button[type="submit"]').first().click(),
+    ]);
+  };
 
   try {
     await L.login(page);
@@ -47,7 +79,7 @@ const { assert, sleep } = L;
       for (let i = 0; i < 40; i++) {
         await sleep(1000);
         text = await mirror();
-        if (/opencode|Ask anything/i.test(text)) { ready = true; break; }
+        if (/ctrl\+p commands/.test(text)) { ready = true; break; }
       }
       assert(ready, `opencode UI not visible, mirror tail: ${text.slice(-200)}`);
     }, { soft: true });
@@ -116,25 +148,9 @@ const { assert, sleep } = L;
       sessionUrl = null;
     });
 
-    // The page renders no task field, the assistant's create posts it as
-    // `prompt` into the same handler: the runner rides that same POST.
     await run("opencode: a session with a task lands on opencode's own id too", async () => {
-      await page.goto(`${L.BASE}/coders/new?project=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
-      const f = page.locator('form:has(select[name="agent"])').first();
-      await f.locator('input[name="name"]').fill(`tcot-${tag.slice(-4)}`);
-      await f.locator('select[name="project"]').selectOption(project).catch(() => {});
-      await f.locator('select[name="coder"]').selectOption("opencode").catch(() => {});
-      await f.evaluate((form) => {
-        const task = document.createElement("input");
-        task.type = "hidden";
-        task.name = "prompt";
-        task.value = "say just: ok";
-        form.appendChild(task);
-      });
-      await Promise.all([
-        page.waitForURL(/\/coders\/(?!new)[^/]+$/, { timeout: 30000 }),
-        f.locator('button[type="submit"]').first().click(),
-      ]);
+      await openForm(`tcot-${tag.slice(-4)}`);
+      await submitTask("say just: ok");
       taskUrl = page.url();
       const id = new URL(taskUrl).pathname.split("/").pop();
       assert(id.startsWith("ses"), `the pane kept the temp key, the promote missed the fresh session: ${id}`);
@@ -151,8 +167,114 @@ const { assert, sleep } = L;
       }
       assert(seen, `the task is not on the screen, mirror tail: ${text.slice(-200)}`);
     }, { soft: true });
+
+    // Without free messages the turn fails, which ends it too.
+    await run("opencode: the record says the turn is over, the copy view shows task and answer", async () => {
+      const id = new URL(taskUrl).pathname.split("/").pop();
+      let activity = {};
+      for (let i = 0; i < 90 && !activity.finished; i++) {
+        await sleep(1000);
+        activity = await (await page.request.get(`${L.BASE}/coders/${id}/activity`)).json();
+      }
+      assert(activity.finished, `the turn never ended: ${JSON.stringify(activity)}`);
+      const failed = activity.text.includes("\nthe turn failed");
+      assert(activity.text.startsWith("user: say just: ok\n") && (failed || activity.text.includes("\ncoder: ")), `the reading: ${JSON.stringify(activity.text)}`);
+      await page.click(".attach-desktop [data-terminal-copy]");
+      await page.waitForSelector("[data-copy-log] [data-message-id]", { timeout: 10000 });
+      const shown = await page.$$eval("[data-copy-log] [data-message-id]", (all) => all.map((m) => [m.dataset.role, m.innerText]));
+      assert(shown[0][0] === "user" && shown[0][1].includes("say just: ok"), `the task is no bubble: ${JSON.stringify(shown)}`);
+      assert(failed || (shown.length === 2 && shown[1][0] === "coder"), `the answer is no bubble: ${JSON.stringify(shown)}`);
+      await page.click("[data-copy-close]");
+      return failed ? "the turn failed, no answer to show" : "";
+    });
+
+    // The last bordered lines are the input with its agent and model, what
+    // stands above them is the conversation. Once the day's free messages are
+    // used up opencode puts the sent task back into the input by itself.
+    const parts = async () => {
+      const lines = (await mirror()).split("\n");
+      const box = lines.map((l, i) => (/^\s*┃/.test(l) ? i : -1)).filter((i) => i >= 0).slice(-4);
+      return { thread: lines.slice(0, box[0]).join("\n"), box: box.map((i) => lines[i]).join("\n") };
+    };
+    const inputBox = async () => (await parts()).box;
+    const onPicks = async (what) => {
+      let box = "";
+      for (let i = 0; i < 40; i++) {
+        box = await inputBox();
+        if (box.toLowerCase().includes(agent) && box.includes(model.label)) return box;
+        await sleep(500);
+      }
+      throw new Error(`${what}: opencode does not stand on ${agent} and ${model.label}: ${JSON.stringify(box)}`);
+    };
+    const task = "-say just: picked";
+
+    await run("opencode: a picked agent and model take the task, sent once", async () => {
+      await page.goto(`${agents}/new`, { waitUntil: "domcontentloaded" });
+      await page.fill('input[name="agent_id"]', agent);
+      await page.fill('input[name="agent_description"]', "throwaway");
+      await page.fill('textarea[name="agent_instructions"]', "Answer in one word.");
+      await Promise.all([page.waitForURL(/\/agents$/, { timeout: 10000 }), L.submitBtn(page, 'input[name="agent_id"]').click()]);
+      const f = await openForm(`tcop-${tag.slice(-4)}`);
+      // Never the first free model alone: the one opencode takes by itself
+      // would pass without the pick. The label is the name opencode shows.
+      const free = await f.locator("#model-opencode option").evaluateAll((all) => all.map((o) => o.value).filter((v) => /^opencode\/.*-free$/.test(v)));
+      const labels = { "opencode/mimo-v2.6-flash-free": "MiMo-V2.6-Flash Free", "opencode/hy4-flash-free": "Hy4 flash Free" };
+      const name = Object.keys(labels).find((v) => free.includes(v));
+      assert(name, `none of the known free models is offered: ${free}`);
+      model = { name, label: labels[name] };
+      await f.locator("#model-opencode").selectOption(name);
+      await f.locator('select[name="agent"]:enabled').selectOption(agent);
+      await submitTask(task);
+      pickUrl = page.url();
+      assert(new URL(pickUrl).pathname.split("/").pop().startsWith("ses"), `the pane kept the temp key: ${pickUrl}`);
+      await onPicks("after the start");
+      await sleep(3000);
+      const { thread, box } = await parts();
+      const limited = /used today's free messages/.test(thread);
+      assert(thread.split(task).length === 2, `the task does not stand once: ${JSON.stringify(thread.slice(0, 900))}`);
+      assert(limited || !box.includes(task), "the task sits unsent in the input");
+      assert(!/Switched (agent|model)/.test(thread), `opencode left the picks: ${JSON.stringify(thread.slice(0, 900))}`);
+      return limited ? "opencode's free messages are used up, no answer" : "";
+    });
+
+    await run("opencode: a resumed session keeps its conversation, agent and model", async () => {
+      assert(model && pickUrl, "no session on picks");
+      const id = new URL(pickUrl).pathname.split("/").pop();
+      await L.stopSession(page, pickUrl);
+      await page.goto(`${L.BASE}/projects`, { waitUntil: "domcontentloaded" });
+      const token = await page.getAttribute('meta[name="csrf-token"]', "content");
+      const resumed = await page.request.post(`${L.BASE}/coders/${id}/resume`, { form: { csrf_token: token } });
+      assert(resumed.ok(), `resume answered ${resumed.status()}`);
+      await page.goto(pickUrl, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("#terminal .xterm-screen canvas", { timeout: 15000 });
+      await onPicks("after the resume");
+      const { thread } = await parts();
+      assert(thread.split(task).length === 2, `the conversation is not back: ${JSON.stringify(thread.slice(0, 900))}`);
+    });
+
+    // opencode's server gives a session without a model the one of the newest
+    // session, here the picked one, while its TUI shows its own default.
+    await run("opencode: a task without a pick runs on the model the input shows, not on the last session's", async () => {
+      assert(model && pickUrl, "no session on picks");
+      await openForm(`tcod-${tag.slice(-4)}`);
+      await submitTask("say just: default");
+      defaultUrl = page.url();
+      let ran = null;
+      let last = null;
+      for (let i = 0; i < 120 && !ran; i++) {
+        await sleep(500);
+        last = await parts();
+        ran = last.thread.match(/ · (\S.*?) · [\d.]+m?s\b/);
+      }
+      assert(ran, `the turn names no model: ${JSON.stringify(last.thread.slice(0, 900))}`);
+      assert(last.box.includes(ran[1]), `the task ran on ${ran[1]}, the input shows ${JSON.stringify(last.box)}`);
+      return ran[1];
+    });
   } finally {
     try {
+      if (pickUrl) await L.stopSession(page, pickUrl);
+      if (defaultUrl) await L.stopSession(page, defaultUrl);
+      if (model) await page.request.post(`${agents}/${agent}/delete`, { form: { csrf_token: await page.getAttribute('meta[name="csrf-token"]', "content") } });
       if (sessionUrl) await L.stopSession(page, sessionUrl);
       if (taskUrl) await L.stopSession(page, taskUrl);
       await L.deleteProject(page, project);

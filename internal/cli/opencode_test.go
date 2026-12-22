@@ -8,9 +8,10 @@ import (
 )
 
 // The argv the opencode runner builds for a compaction reaches the helper
-// command of this binary, with the session as its one argument.
+// command of this binary, with the model as its flag and the session as its one
+// argument.
 func TestTheCompactionArgvReachesItsHelper(t *testing.T) {
-	argv := append(append([]string{}, coderopencode.CompactHelper...), "--", "ses_abc")
+	argv := append(append([]string{}, coderopencode.CompactHelper...), "--model=opencode/big-pickle#high", "--", "ses_abc")
 	found, rest, err := newRootCommand().Find(argv)
 	if err != nil {
 		t.Fatalf("find: %v", err)
@@ -20,6 +21,9 @@ func TestTheCompactionArgvReachesItsHelper(t *testing.T) {
 	}
 	if err := found.ParseFlags(rest); err != nil {
 		t.Fatalf("flags: %v", err)
+	}
+	if model, err := found.Flags().GetString("model"); err != nil || model != "opencode/big-pickle#high" {
+		t.Fatalf("the helper reads the model %q, %v", model, err)
 	}
 	if args := found.Flags().Args(); len(args) != 1 || args[0] != "ses_abc" || found.ValidateArgs(args) != nil {
 		t.Fatalf("the helper reads %v", args)

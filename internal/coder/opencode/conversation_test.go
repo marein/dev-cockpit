@@ -1,139 +1,145 @@
 package opencode
 
 import (
-	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/marein/dev-cockpit/internal/coder"
 )
 
-func TestAMessageKeepsItsTextAndToolPartsInRowOrder(t *testing.T) {
-	rows := []conversationRow{
-		{Message: "m1", Role: "user", PartType: "text", Text: "write the README", Created: 1700000000000},
-		{Message: "m2", Role: "assistant", PartType: "tool", Tool: "write", Created: 1700000001000},
-		{Message: "m2", Role: "assistant", PartType: "text", Text: "The README is written.", Created: 1700000001000},
-		{Message: "m2", Role: "assistant", PartType: "text", Text: "injected", Synthetic: 1, Created: 1700000001000},
-		{Message: "m3", Role: "assistant", PartType: "tool", Tool: "bash", Created: 1700000002000},
+func (r *record) conversation() []coder.Message {
+	r.t.Helper()
+	all, err := r.repository().conversation(recordSession)
+	if err != nil {
+		r.t.Fatalf("conversation: %v", err)
 	}
-	all := renderConversation(rows)
-	if len(all) != 2 {
-		t.Fatalf("got %d messages, want 2: %+v", len(all), all)
-	}
-	user, turn := all[0], all[1]
-	if user.Role != coder.RoleUser || user.ID != "m1" || user.Text() != "write the README" || user.Time.UnixMilli() != 1700000000000 {
-		t.Fatalf("user message: %+v", user)
-	}
-	if turn.ID != "m2" || len(turn.Parts) != 3 || turn.Parts[0].Tool != "write" || turn.Parts[1].Text != "The README is written." || turn.Parts[2].Tool != "bash" {
-		t.Fatalf("the synthetic part stays out and the parts keep their order: %+v", turn.Parts)
-	}
+	return all
 }
 
 // opencode stores one assistant message per step, and a turn with a tool
 // call takes two steps: the call, then the answer. The turn is one bubble
-// under the first step's id, until the user speaks again. The tool line says
-// what the call was about, read from the projected arguments.
+// under the first step's id, its parts in their order, until the user speaks
+// again. The tool line says what the call was about.
 func TestTheStepsOfOneTurnAreOneBubbleWithToolLines(t *testing.T) {
-	rows := []conversationRow{
-		{Message: "msg_u1", Role: "user", PartType: "text", Text: "list the files", Created: 1700000000000},
-		{Message: "msg_s1", Role: "assistant", PartType: "step-start", Created: 1700000001000},
-		{Message: "msg_s1", Role: "assistant", PartType: "tool", Tool: "bash", Input: `{"command":"ls /tmp","filePath":null}`, Created: 1700000001000},
-		{Message: "msg_s1", Role: "assistant", PartType: "step-finish", Created: 1700000001000},
-		{Message: "msg_s2", Role: "assistant", PartType: "tool", Tool: "read", Input: `{"filePath":"/tmp/x/AGENTS.md"}`, Created: 1700000002000},
-		{Message: "msg_s3", Role: "assistant", PartType: "tool", Tool: "apply_patch", Input: `{"patchText":"*** Begin Patch\n*** Add File: /tmp/new.txt\n+hi"}`, Created: 1700000003000},
-		{Message: "msg_s4", Role: "assistant", PartType: "text", Text: "Two files.", Created: 1700000004000},
-		{Message: "msg_u2", Role: "user", PartType: "text", Text: "thanks", Created: 1700000005000},
-		{Message: "msg_s5", Role: "assistant", PartType: "text", Text: "You are welcome.", Created: 1700000006000},
-	}
-	all := renderConversation(rows)
+	r := newRecord(t)
+	asked := r.user("list the files")
+	first := r.step("tool-calls",
+		`{"type":"reasoning","text":"THOUGHT"}`,
+		textPart("I look."),
+		toolPart("shell", `{"command":"ls /tmp\nmore"}`),
+		toolPart("read", `{"path":"AGENTS.md"}`))
+	r.step("tool-calls",
+		toolPart("patch", `{"patchText":"*** Begin Patch\n*** Add File: new.txt\n+hi"}`),
+		toolPart("edit", `{"path":"old.txt","oldString":"a","newString":"b"}`),
+		toolPart("todowrite", `{"todos":[{"content":"a"},{"content":"b"}]}`),
+		toolPart("subagent", `{"agent":"explore","description":"Look around","prompt":"long"}`),
+		toolPart("skill", `{"id":"greet"}`),
+		toolPart("question", `{"questions":[]}`),
+		toolPartIn("streaming", "shell", `"{\"comm"`))
+	r.step("stop", textPart("Two files."))
+	r.idle("succeeded")
+	r.add("synthetic", `{"text":"<background-result>"}`)
+	r.step("stop", textPart("The subagent is back."))
+	r.idle("succeeded")
+	r.user("thanks")
+	r.step("stop", textPart("You are welcome."))
+
+	all := r.conversation()
 	if len(all) != 4 {
 		t.Fatalf("got %d messages, want 4: %+v", len(all), all)
 	}
+	if user := all[0]; user.ID != asked || user.Role != coder.RoleUser || user.Text() != "list the files" || user.Time.UnixMilli() != recordStart {
+		t.Fatalf("the user's message: %+v", user)
+	}
 	turn := all[1]
-	if turn.ID != "msg_s1" || turn.Role != coder.RoleCoder || turn.Time.UnixMilli() != 1700000001000 || len(turn.Parts) != 4 {
+	if turn.ID != first || turn.Role != coder.RoleCoder || turn.Time.UnixMilli() != recordStart+1000 {
 		t.Fatalf("the turn: %+v", turn)
 	}
-	if bash := turn.Parts[0]; bash.Tool != "bash" || bash.Text != "ls /tmp" {
-		t.Fatalf("the bash call: %+v", bash)
+	var lines []string
+	for _, part := range turn.Parts {
+		lines = append(lines, strings.TrimSpace(part.Tool+" "+part.Text))
 	}
-	if read := turn.Parts[1]; read.Text != "/tmp/x/AGENTS.md" {
-		t.Fatalf("the read: %+v", read)
+	want := []string{
+		"I look.", "shell ls /tmp", "read AGENTS.md", "patch new.txt", "edit old.txt", "todowrite 2 items",
+		"subagent Look around", "skill greet", "question", "shell", "Two files.", "The subagent is back.",
 	}
-	if patch := turn.Parts[2]; patch.Text != "/tmp/new.txt" {
-		t.Fatalf("the patch: %+v", patch)
+	if !slices.Equal(lines, want) {
+		t.Fatalf("the parts are\n%q\nwant\n%q", lines, want)
 	}
-	if all[2].ID != "msg_u2" || all[3].ID != "msg_s5" {
+	if all[2].Text() != "thanks" || all[3].Text() != "You are welcome." {
 		t.Fatalf("the user's words start the next turn: %+v", all[2:])
 	}
 }
 
-// The query runs against a database of opencode's shape, through the same
-// driver the reader uses: a tool part answers the line its arguments say, the
-// todo list as its length, and no argument travels past projectedRunes.
-func TestTheQueryAnswersToolLinesFromARealDatabase(t *testing.T) {
-	path := filepath.Join(t.TempDir(), dbFileName)
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
+// What the user ran stands as a command, what opencode writes for itself
+// stands nowhere and splits no turn.
+func TestCommandsAreChipsAndBookkeepingStaysOut(t *testing.T) {
+	r := newRecord(t)
+	r.add("model-switched", `{"model":{"id":"m","providerID":"p"}}`)
+	r.add("shell", `{"command":"git status","status":"exited","output":{"output":"SECRETOUTPUT"}}`)
+	r.add("synthetic", `{"text":"The following shell command was executed by the user"}`)
+	r.add("skill", `{"skill":"greet","name":"greet","text":"Say hello."}`)
+	r.step("tool-calls", textPart("One."))
+	r.add("compaction", `{"status":"completed","summary":"SUMMARY"}`)
+	r.add("agent-switched", `{"agent":"plan"}`)
+	r.add("system", `{"text":"INSTRUCTIONS"}`)
+	r.step("stop", textPart("Two."))
+	r.idle("succeeded")
+	all := r.conversation()
+	if len(all) != 3 {
+		t.Fatalf("got %d messages, want 3: %+v", len(all), all)
 	}
-	long := strings.Repeat("x", 3*projectedRunes)
-	statements := []string{
-		`CREATE TABLE session (id TEXT PRIMARY KEY)`,
-		`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT)`,
-		`CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, time_created INTEGER, data TEXT)`,
-		`INSERT INTO session VALUES ('ses_x')`,
-		`INSERT INTO message VALUES
-			('msg_u1','ses_x',1700000000000,'{"role":"user"}'),
-			('msg_a1','ses_x',1700000001000,'{"role":"assistant"}')`,
-		`INSERT INTO part VALUES
-			('prt_1','msg_u1',1,'{"type":"text","text":"plan and list"}'),
-			('prt_2','msg_a1',2,'{"type":"tool","tool":"todowrite","state":{"input":{"todos":[{"content":"a","status":"pending"},{"content":"b","status":"pending"}]}}}'),
-			('prt_3','msg_a1',3,'{"type":"tool","tool":"bash","state":{"input":{"command":"ls /tmp ` + long + `","description":"List"},"output":"SECRETOUTPUT"}}'),
-			('prt_4','msg_a1',4,'{"type":"text","text":"Done."}')`,
-	}
-	for _, statement := range statements {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatal(err)
+	for i, want := range []string{"! git status", "/greet"} {
+		if all[i].Kind != coder.KindCommand || all[i].Role != coder.RoleUser || all[i].Text() != want {
+			t.Fatalf("command %d: %+v", i, all[i])
 		}
 	}
-	_ = db.Close()
+	if all[2].Text() != "One.\n\nTwo." {
+		t.Fatalf("the turn: %+v", all[2])
+	}
+}
 
-	out, err := databaseQuery(path)(fmt.Sprintf(conversationQuery, "ses_x"))
+// A session taken over from opencode 1 keeps the parts inside its messages,
+// under the names of their tools then, and goes on with parts in their table.
+func TestASessionOfOpencode1KeepsItsAnswers(t *testing.T) {
+	r := newRecord(t)
+	r.user("look")
+	r.add("assistant", `{"content":[{"type":"reasoning","text":"THOUGHT"},`+textPart("I look.")+`,`+
+		toolPart("read", `{"filePath":"/tmp/a.go"}`)+`,`+toolPart("bash", `{"command":"ls"}`)+`],"finish":"tool-calls"}`)
+	r.step("stop", textPart("Done."))
+	r.idle("succeeded")
+	all := r.conversation()
+	if len(all) != 2 || len(all[1].Parts) != 4 || all[1].Text() != "I look.\n\nDone." {
+		t.Fatalf("the conversation: %+v", all)
+	}
+	if read, bash := all[1].Parts[1], all[1].Parts[2]; read.Text != "/tmp/a.go" || bash.Tool != "bash" || bash.Text != "ls" {
+		t.Fatalf("the tool lines: %+v", all[1].Parts)
+	}
+	want := "user: look\ncoder: I look.\ncoder ran read, bash\ncoder: Done."
+	if got := r.activity(0, coder.ActivityBudget).Text; got != want {
+		t.Fatalf("the reading is\n%s\nwant\n%s", got, want)
+	}
+}
+
+// No output of a tool travels, and no argument past projectedRunes.
+func TestTheQueryBoundsWhatTravels(t *testing.T) {
+	r := newRecord(t)
+	r.step("tool-calls", toolPart("shell", `{"command":"`+strings.Repeat("x", 3*projectedRunes)+`"}`))
+	out, err := r.repository().query(fmt.Sprintf(conversationQuery, recordSession, everyMessage))
 	if err != nil {
 		t.Fatalf("query: %v", err)
 	}
 	if strings.Contains(string(out), "SECRETOUTPUT") {
 		t.Fatalf("a tool's output travelled: %s", out)
 	}
-	var rows []conversationRow
-	if err := json.Unmarshal(out, &rows); err != nil {
-		t.Fatalf("rows do not decode: %v\n%s", err, out)
-	}
-	for _, row := range rows {
-		var input map[string]any
-		if row.Input != "" && json.Unmarshal([]byte(row.Input), &input) != nil {
-			t.Fatalf("the projected input is no JSON: %s", row.Input)
-		}
-		if command, _ := input["command"].(string); len([]rune(command)) > projectedRunes {
-			t.Fatalf("an argument travelled past projectedRunes: %d runes", len([]rune(command)))
-		}
-	}
-	all := renderConversation(rows)
-	if len(all) != 2 || all[0].Text() != "plan and list" {
-		t.Fatalf("messages: %+v", all)
-	}
-	parts := all[1].Parts
-	if len(parts) != 3 || parts[0].Tool != "todowrite" || parts[0].Text != "2 items" {
-		t.Fatalf("the todo line: %+v", parts)
-	}
-	if parts[1].Tool != "bash" || !strings.HasPrefix(parts[1].Text, "ls /tmp x") || parts[2].Text != "Done." {
-		t.Fatalf("the bash line and the answer: %+v", parts)
+	if got := strings.Count(string(out), "x"); got > projectedRunes+10 {
+		t.Fatalf("an argument travelled past projectedRunes: %d runes", got)
 	}
 }
 

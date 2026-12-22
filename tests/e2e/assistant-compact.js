@@ -18,8 +18,8 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 //
 // Instance: the assistant shape of the README (tests/e2e/fakes ahead of the
 // real CLIs on PATH, a scratch HOME). The claude and copilot fakes compact on
-// a prompt that is exactly /compact, the opencode fake on the summarize of its
-// server, the codex fake on thread/compact/start of its app server, and all of
+// a prompt that is exactly /compact, the opencode fake on the compact call of
+// its server, the codex fake on thread/compact/start of its app server, and all of
 // them read the prompt of the turn before: COMPACT_LONG, COMPACT_RESTART,
 // COMPACT_EMPTY (claude, copilot) and COMPACT_REFUSE. codex itself compacts
 // whatever it is given, so the cockpit finds nothing to compact where its
@@ -28,15 +28,13 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // model, whether its record holds a summary and how many of its app servers
 // still run.
 // SERVE_LEFT makes the opencode fake count its servers still running. A
-// compaction OpenCode did not finish, refused or stopped, must not cost the
-// next message: the fake finishes it in place of the answer, as opencode
-// does, unless the cockpit cleared it. COMPACT_KILL_HELPER kills the opencode
-// helper inside summarize and CLEAR_RESTART restarts the cockpit while a turn
-// clears what that left; neither may leave a server. A stopped copilot
-// compaction keeps its gauge, a second claude compaction in a row reads
-// Nothing to compact, and a Compact confirmed while another tab starts a turn
-// is refused with the server's reason. The restart checks kill and restart
-// the instance, point this runner at a throwaway only.
+// compaction OpenCode did not finish, refused, stopped or killed, must not cost
+// the next message. COMPACT_KILL_HELPER kills the opencode helper while its
+// server compacts, which may not leave that server. A stopped copilot
+// compaction keeps its gauge, a second claude or OpenCode compaction in a row
+// reads Nothing to compact, and a Compact confirmed while another tab starts a
+// turn is refused with the server's reason. The restart checks kill and
+// restart the instance, point this runner at a throwaway only.
 
 const READY = "dc-assistant[ready]";
 const RING = 'dc-assistant [data-bs-toggle="dropdown"][data-assistant-new-label]';
@@ -434,11 +432,11 @@ L.runFeature("assistant-compact", async ({ browser, run, mobilePage }) => {
       await compact(page);
       const refused = await waitLine(page, 2, "failed");
       await idle(page);
-      assert(refused.line === "The conversation was not compacted." && refused.error.includes("The coder said: UnknownError: Compaction failed: the summary was too long."), `opencode's refusal reads ${JSON.stringify(refused)}`);
+      assert(refused.line === "The conversation was not compacted." && refused.error.includes("The coder said: Compaction failed: the summary was too long."), `opencode's refusal reads ${JSON.stringify(refused)}`);
       assert(!(await ring(page)).pending, "a refused compaction left the ring waiting");
       await send(page, "MAGIC after the refusal");
       const next = (await page.locator('[data-role="assistant"]').last().innerText()).trim();
-      assert(next.includes("AIRPORT") && !next.includes("Summary"), `the turn after the refusal answered ${next}`);
+      assert(next.includes("AIRPORT"), `the turn after the refusal answered ${next}`);
 
       const empty = await newAssistant(page, "opencode");
       made.push(empty);
@@ -484,28 +482,32 @@ L.runFeature("assistant-compact", async ({ browser, run, mobilePage }) => {
       assert(stopped.line === "You stopped the compaction." && !(await ring(page)).pending, `the stop reads ${JSON.stringify(stopped)} ${JSON.stringify(await ring(page))}`);
       await send(page, "MAGIC SERVE_LEFT after the stop");
       const last = (await page.locator('[data-role="assistant"]').last().innerText()).trim();
-      assert(last.includes("AIRPORT Servers left: 0.") && !last.includes("Summary"), `the turn after the stop answered ${last}`);
+      assert(last.includes("AIRPORT Servers left: 0."), `the turn after the stop answered ${last}`);
       return `${stopped.line} ${last.slice(-26)}`;
     });
 
-    await run("a killed OpenCode helper leaves no server, nor does a restart while a turn clears what it left", async () => {
-      await send(page, "MAGIC COMPACT_KILL_HELPER CLEAR_RESTART");
+    await run("a killed OpenCode helper leaves no server and the next message answered", async () => {
+      await send(page, "MAGIC COMPACT_KILL_HELPER");
       const count = (await lines(page)).length;
       await compact(page);
       const killed = await waitLine(page, count + 1, "failed", 30000);
       await idle(page);
-      const answers = await page.locator('[data-role="assistant"]').count();
-      await page.fill("[data-assistant-input]", "MAGIC during the restart");
-      await page.locator("[data-assistant-send]").tap();
-      await page.waitForFunction((n) => { const a = document.querySelectorAll('[data-role="assistant"]'); return a.length > n && a[a.length - 1].getAttribute("data-state") !== "streaming"; }, answers, { timeout: 90000 });
-      await open(page, opencode);
-      await idle(page, 30000);
-      const lost = (await page.locator('[data-role="assistant"]').last().innerText()).trim();
-      assert(!lost.includes("Summary"), `the turn during the restart answered ${lost}`);
-      await send(page, "MAGIC SERVE_LEFT after the restart");
+      await send(page, "MAGIC SERVE_LEFT after the kill");
       const last = (await page.locator('[data-role="assistant"]').last().innerText()).trim();
-      assert(last.includes("AIRPORT Servers left: 0.") && !last.includes("Summary"), `after the kill and the restart: ${last}`);
+      assert(last.includes("AIRPORT Servers left: 0."), `after the kill: ${last}`);
       return `${killed.line} ${last.slice(-26)}`;
+    });
+
+    await run("an OpenCode compaction right after another has nothing to compact", async () => {
+      const count = (await lines(page)).length;
+      await compact(page);
+      const first = await waitLine(page, count + 1, "compacted");
+      await idle(page);
+      await compact(page);
+      const second = await waitLine(page, count + 2, "nothing");
+      await idle(page);
+      assert(first.line === "Conversation compacted." && second.line === "Nothing to compact." && !second.error, `back to back reads ${JSON.stringify([first, second])}`);
+      return `${first.line} / ${second.line}`;
     });
 
     await run("codex compacts through its app server on the chat's model, its ring waits and the next turn goes on from the summary", async () => {

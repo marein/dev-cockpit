@@ -63,7 +63,9 @@ const recentEntries = 5
 type Server struct {
 	cfg    config.Config
 	coders []*coder.Manager
-	shells *shell.Shells
+	// unusable is why an installed coder is not served, by its id.
+	unusable map[string]string
+	shells   *shell.Shells
 	// assistants drives the cockpit's own assistants, workspace owns the
 	// directory and the memory they share.
 	assistants *assistant.Service

@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -85,13 +86,57 @@ func TestTheBotTabsKeepTheCoderOfNewAssistants(t *testing.T) {
 		t.Fatalf("keeping the gone coder answered %d", rec.Code)
 	}
 	use(installed{"claude"})
-	if page := getPage(t, r, telegramSettingsPath); !strings.Contains(page, "Copilot is not installed. New assistants run on Claude, the only coder installed.") {
+	if page := getPage(t, r, telegramSettingsPath); !strings.Contains(page, "Copilot is not installed. New assistants run on Claude, the only coder available.") {
 		t.Fatal("one coder left does not say it is used")
 	}
 	if rec := postForm(t, r, telegramSettingsPath, url.Values{"form": {"coder"}, "coder": {""}}); rec.Code != http.StatusSeeOther || s.telegram.Coder() != "" {
 		t.Fatalf("Ask every time answered %d", rec.Code)
 	}
-	if page := getPage(t, r, telegramSettingsPath); !strings.Contains(page, "Only Claude is installed. New assistants run on it.") || !strings.Contains(page, `data-telegram-state="done"`) {
+	if page := getPage(t, r, telegramSettingsPath); !strings.Contains(page, "Only Claude is available. New assistants run on it.") || !strings.Contains(page, `data-telegram-state="done"`) {
 		t.Fatal("one coder does not say it is used")
 	}
+}
+
+// An installed coder the cockpit cannot run says why wherever it is missed:
+// in the read only assistant, in a bot's Coder row, to a start and to the
+// model list.
+func TestAnUnusableCoderSaysWhyWhereItIsMissed(t *testing.T) {
+	r, s := modelSettingsServer(t)
+	s.bus = eventbus.New()
+	const reason = "OpenCode 1.19.0 is too old."
+	s.SetUnusableCoders(map[string]string{"opencode": reason})
+	dir := t.TempDir()
+	conversations, _, err := assistant.New(dir, installed{"claude", "codex"}, assistant.Cockpit{StateDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.assistants = conversations
+
+	if got := s.assistantBlockedReason(assistant.Instance{Summary: assistant.Summary{CoderID: "opencode"}}); got != reason+" Until then this assistant is read-only." {
+		t.Fatalf("the assistant reads %q", got)
+	}
+	if got := s.assistantBlockedReason(assistant.Instance{Summary: assistant.Summary{CoderID: "copilot"}}); got != "The coder of this assistant is not available right now, so it is read-only." {
+		t.Fatalf("a coder that is not installed reads %q", got)
+	}
+	coder := render.NewBotCoder("opencode", s.assistantCoderOptions(), s.unusable["opencode"])
+	if got := coder.Hint(); got != reason+" Until it is back, the bot asks for the coder." {
+		t.Fatalf("the bot's row reads %q", got)
+	}
+	if step := coder.Step(1, false); step.Badge != "Not usable" || !step.Open {
+		t.Fatalf("the bot's row stands as %+v", step)
+	}
+	r.GET("/assistants/models", s.handleAssistantModels)
+	if page := getStatus(t, r, "/assistants/models?coder=opencode", http.StatusNotFound); !strings.Contains(page, reason) {
+		t.Fatalf("the model list answers %s", page)
+	}
+}
+
+func getStatus(t *testing.T, r http.Handler, path string, want int) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+	if rec.Code != want {
+		t.Fatalf("GET %s answered %d, want %d", path, rec.Code, want)
+	}
+	return rec.Body.String()
 }

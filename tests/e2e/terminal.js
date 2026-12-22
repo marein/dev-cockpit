@@ -269,6 +269,32 @@ L.runFeature("TERMINAL", async ({ engine, browser, page, run, mobilePage, bag })
       await sleep(300);
     });
 
+    // Only spaces carry the background at the end of a line, the screen the
+    // stream starts with has to bring them.
+    await run("desktop: a background up to the right edge stands after a reload", async () => {
+      const filled = async () => {
+        const shot = (await page.locator("#terminal .xterm-screen").screenshot()).toString("base64");
+        return page.evaluate(async (data) => {
+          const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+          const canvas = new OffscreenCanvas(image.width, image.height);
+          const context = canvas.getContext("2d");
+          context.drawImage(image, 0, 0);
+          const right = context.getImageData(image.width - 12, 0, 1, image.height).data;
+          let rows = 0;
+          for (let i = 0; i < right.length; i += 4) if (right[i] > 180 && right[i + 1] < 20 && right[i + 2] > 180) rows += 1;
+          return rows;
+        }, shot);
+      };
+      const shown = async () => { let rows = 0; for (let i = 0; i < 15 && !rows; i++) { await sleep(300); rows = await filled(); } return rows; };
+      await page.click("#terminal .xterm-screen");
+      await page.keyboard.type("clear; printf '\\033[48;2;200;0;200m%*s\\033[0m\\n' $(tput cols) ''", { delay: 10 });
+      await page.keyboard.press("Enter");
+      assert(await shown(), "the shell painted no background");
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await L.waitUpgraded(page, ["terminal-attach"]);
+      assert(await shown(), "the background ends before the right edge after a reload");
+    });
+
     await run("desktop: refresh stream reconnects (no error)", async () => {
       const before = bag.consoleErrors.length + bag.pageErrors.length;
       await page.click(".attach-desktop [data-terminal-refresh]");

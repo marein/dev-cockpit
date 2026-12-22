@@ -30,6 +30,9 @@ func (s *Server) coderByID(id string) *coder.Manager {
 	return nil
 }
 
+// SetUnusableCoders takes why installed coders are not served, by id.
+func (s *Server) SetUnusableCoders(reasons map[string]string) { s.unusable = reasons }
+
 func (s *Server) coderRename(id string) string {
 	co := s.coderByID(id)
 	if co == nil {
@@ -51,6 +54,9 @@ func (s *Server) coderFromRequest(c *gin.Context) (*coder.Manager, error) {
 	}
 	if co := s.coderByID(raw); co != nil {
 		return co, nil
+	}
+	if reason := s.unusable[raw]; reason != "" {
+		return nil, errors.New(reason)
 	}
 	return nil, errors.New(`Unknown coder "` + raw + `".`)
 }

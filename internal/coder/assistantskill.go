@@ -36,6 +36,12 @@ type AssistantSkills interface {
 	List() []AssistantSkill
 }
 
+// WorkspaceSkills is an AssistantSkills whose list depends on the directory
+// the assistant's turns run in.
+type WorkspaceSkills interface {
+	ListIn(workdir string) []AssistantSkill
+}
+
 type AssistantSkillsFunc func() []AssistantSkill
 
 func (f AssistantSkillsFunc) List() []AssistantSkill {
@@ -67,7 +73,6 @@ type SkillScanOptions struct {
 	AllowDirectRoot           bool
 	ExcludeUserInvocableFalse bool
 	ExcludeDisableSlash       bool
-	RequireDescription        bool
 	IgnoreDirs                []string
 	DisabledNames             map[string]bool
 }
@@ -241,11 +246,20 @@ func readAssistantSkill(path, fallbackName string, opts SkillScanOptions) (skill
 	if opts.ExcludeDisableSlash && fm.DisableSlashCommand {
 		return AssistantSkill{Name: name}, true, false
 	}
-	desc := sanitizeSkillDescription(fm.Description)
-	if opts.RequireDescription && desc == "" {
-		return AssistantSkill{}, true, false
+	return AssistantSkill{Name: name, Description: sanitizeSkillDescription(fm.Description)}, true, true
+}
+
+// NewAssistantSkill is a skill a coder read by its own rules. A name no message
+// can start with is none.
+func NewAssistantSkill(name, description string) (AssistantSkill, bool) {
+	if !assistant.ValidSlashSkillName(name) {
+		return AssistantSkill{}, false
 	}
-	return AssistantSkill{Name: name, Description: desc}, true, true
+	return AssistantSkill{Name: name, Description: sanitizeSkillDescription(description)}, true
+}
+
+func ReadBoundedSkillFile(path string) ([]byte, bool) {
+	return readBoundedFile(path, maxSkillFileBytes)
 }
 
 func ReadBoundedConfigFile(path string) ([]byte, bool) {

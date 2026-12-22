@@ -73,7 +73,7 @@ func (s *Server) telegramData(c *gin.Context, data render.SettingsAssistantTeleg
 		p := s.telegram.Owner(st.Owner)
 		data.Telegram.Owner = &render.BotPerson{User: p.User, Name: p.Name, Handle: p.Handle}
 	}
-	data.Coder = render.NewBotCoder(s.telegram.Coder(), s.assistantCoderOptions())
+	data.Coder = render.NewBotCoder(s.telegram.Coder(), s.assistantCoderOptions(), s.unusable[s.telegram.Coder()])
 	data.SetTelegramSteps()
 	return data
 }

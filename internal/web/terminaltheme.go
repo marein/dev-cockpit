@@ -138,7 +138,7 @@ func (s *Server) applyTerminalThemeLocked() {
 // foreground command because the ids match the binaries. claude reads the
 // reported value itself; opencode answers a report by re-querying OSC 10/11,
 // which tmux serves from the pane style the same batched apply just set
-// (verified on opencode 1.18.23). copilot and codex never enable the mode
+// (verified on opencode 2.6.4). copilot and codex never enable the mode
 // and paint with the ANSI palette instead, codex because it runs at 16
 // colors on a pane that stays dark (internal/coder/codex).
 func schemeReportCoder(id string) bool { return id == "claude" || id == "opencode" }

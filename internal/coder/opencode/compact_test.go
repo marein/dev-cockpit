@@ -2,12 +2,11 @@ package opencode
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,52 +27,86 @@ func compactOf(events []assistant.Event) *assistant.CompactReport {
 
 // A compaction is no turn of opencode: it runs the cockpit's own helper on
 // opencode's id of the session, behind the end of options, and never creates
-// a session. It takes no level, so the line of it names none.
+// a session. It names the model a turn would, with the effort as its variant,
+// and refuses a level the model lacks.
 func TestACompactionRunsTheHelperOnTheNativeSession(t *testing.T) {
 	r := testRunner(t)
-	if r.CompactsAtEffort() {
-		t.Fatal("opencode's compaction takes no level and must not claim the chat's")
+	r.variants = func(model string) ([]string, bool, error) { return []string{"low", "high"}, true, nil }
+	if _, ok := any(r).(assistant.EffortCompacting); ok {
+		t.Fatal("opencode compacts at the chat's level, as every runner does that does not say otherwise")
 	}
-	cmd, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Prompt: "ignored", Model: "opencode/big-pickle", Effort: "high"})
-	if err != nil {
-		t.Fatalf("command: %v", err)
+	for _, tc := range []struct {
+		model, effort string
+		flags         []string
+	}{
+		{"", "", nil},
+		{"opencode/big-pickle", "", []string{"--model=opencode/big-pickle"}},
+		{"opencode/big-pickle", "high", []string{"--model=opencode/big-pickle#high"}},
+	} {
+		cmd, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Prompt: "ignored", Model: tc.model, Effort: tc.effort})
+		if err != nil {
+			t.Fatalf("command: %v", err)
+		}
+		want := append(append(append([]string{}, CompactHelper...), tc.flags...), "--", nativeID)
+		if cmd.Name != clirun.Executable() || !slices.Equal(cmd.Args, want) {
+			t.Fatalf("the compaction runs as %s %v, want %v", cmd.Name, cmd.Args, want)
+		}
 	}
-	want := append(append([]string{}, CompactHelper...), "--", nativeID)
-	if cmd.Name != clirun.Executable() || !slices.Equal(cmd.Args, want) {
-		t.Fatalf("the compaction runs as %s %v, want %v", cmd.Name, cmd.Args, want)
+	if _, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir(), Model: "opencode/big-pickle", Effort: "max"}); err == nil {
+		t.Fatal("a level the model lacks has to be refused")
 	}
 	if _, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Workdir: t.TempDir()}); err == nil {
 		t.Fatal("a session that does not exist has to be refused, never created")
 	}
 }
 
+// A session an earlier turn left at a variant compacts at none once the pick
+// is cleared, like the next turn would.
+func TestAClearedPickCompactsWithoutTheVariantLeft(t *testing.T) {
+	r := testRunner(t)
+	plain := r.sessions.query
+	r.sessions.query = func(sql string) ([]byte, error) {
+		if strings.Contains(sql, "AS variant") {
+			return []byte(`[{"provider":"opencode","model":"big-pickle","variant":"high"}]`), nil
+		}
+		return plain(sql)
+	}
+	cmd, err := r.CompactCommand(assistant.TurnRequest{SessionID: cockpitID, Resume: true, Workdir: t.TempDir()})
+	if err != nil || !slices.Contains(cmd.Args, "--model=opencode/big-pickle") {
+		t.Fatalf("the compaction runs as %v, %v", cmd.Args, err)
+	}
+}
+
 // The server of a compaction is bound to loopback and gets its password
 // through its environment, never on its command line.
 func TestTheServerListensOnLoopbackBehindItsPassword(t *testing.T) {
-	cmd := serveCommand(t.TempDir(), 4242, "secret-pass")
+	cmd := serveCommand(t.TempDir(), "secret-pass")
 	argv := strings.Join(cmd.Args, " ")
-	if argv != "opencode serve --port 4242 --hostname 127.0.0.1 --pure" {
+	if argv != "opencode serve --stdio --hostname 127.0.0.1 --port 0" {
 		t.Fatalf("the server runs as %s", argv)
 	}
-	if !slices.Contains(cmd.Env, "OPENCODE_SERVER_PASSWORD=secret-pass") {
+	if !slices.Contains(cmd.Env, "OPENCODE_PASSWORD=secret-pass") {
 		t.Fatal("the password is not in the server's environment")
 	}
 }
 
-// fakeServe is a server behind the password over a store of leftovers: its
-// summarize answers as the test says, abort answers true, a delete takes the
-// message out of the store. It notes every call and every stop.
+// fakeServe is a server behind the password that answers a compaction the way
+// opencode 2.6.4 does: the request comes back at once, the message stands in
+// the session once it began, and wait returns when the session is idle. Every
+// reading of the message takes the next of states, the last one stays, and an
+// empty one is a message that is not there yet. It notes every call and stop.
 type fakeServe struct {
-	t         *testing.T
-	summarize func(w http.ResponseWriter, r *http.Request)
-	store     *fakeStore
-	asked     map[string]string
-	calls     []string
-	stops     int
-	// busy makes every delete answer what opencode answers while the
-	// session runs.
-	busy bool
+	t      *testing.T
+	states []string
+	// refuse answers the request itself, wait runs in place of the wait.
+	refuse http.HandlerFunc
+	wait   http.HandlerFunc
+	model  map[string]modelRef
+	calls  []string
+	stops  int
 }
+
+const compactionID = "msg_compaction"
 
 func (f *fakeServe) start() (*throwawayServe, error) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -82,148 +115,169 @@ func (f *fakeServe) start() (*throwawayServe, error) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		f.calls = append(f.calls, r.Method+" "+r.URL.Path)
-		switch {
-		case strings.HasSuffix(r.URL.Path, "/summarize"):
-			raw, _ := io.ReadAll(r.Body)
-			_ = json.Unmarshal(raw, &f.asked)
-			f.summarize(w, r)
-		case r.Method == http.MethodDelete && f.busy:
-			w.WriteHeader(http.StatusConflict)
-			_, _ = io.WriteString(w, `{"name":"SessionBusyError","data":{"message":"Session is busy"}}`)
-		case r.Method == http.MethodDelete:
-			f.store.leftovers = slices.DeleteFunc(f.store.leftovers, func(id string) bool { return strings.HasSuffix(r.URL.Path, "/message/"+id) })
-			_, _ = io.WriteString(w, "true")
+		if r.URL.Path == "/api/plugin" {
+			_, _ = io.WriteString(w, `{"data":[{"id":"models"}]}`)
+			return
+		}
+		call := r.Method + " " + strings.Replace(r.URL.Path, "/session/"+nativeID, "/S", 1)
+		f.calls = append(f.calls, call)
+		switch call {
+		case "POST /api/S/model":
+			_ = json.NewDecoder(r.Body).Decode(&f.model)
+			w.WriteHeader(http.StatusNoContent)
+		case "POST /api/S/compact":
+			if f.refuse != nil {
+				f.refuse(w, r)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":{"id":"`+compactionID+`","type":"compaction","delivery":"steer"}}`)
+		case "POST /api/experimental/S/wait":
+			if f.wait != nil {
+				f.wait(w, r)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		case "GET /api/S/message/" + compactionID:
+			state := f.states[0]
+			if len(f.states) > 1 {
+				f.states = f.states[1:]
+			}
+			if state == "" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":`+state+`}`)
 		default:
-			_, _ = io.WriteString(w, "true")
+			// What opencode answers on a path it does not know.
+			_, _ = io.WriteString(w, "<!doctype html>")
 		}
 	}))
 	f.t.Cleanup(srv.Close)
 	return &throwawayServe{base: srv.URL, password: "one-time", client: srv.Client(), end: func() { f.stops++ }}, nil
 }
 
-// fakeStore answers the reading of the session's newest answer and of what
-// unfinished compactions left in it.
-type fakeStore struct {
-	answers   []map[string]any
-	leftovers []string
+const (
+	compactionRunning = `{"type":"compaction","status":"running","summary":""}`
+	compactionDone    = `{"type":"compaction","status":"completed","summary":"## Objective"}`
+)
+
+func compactionFailed(kind, message string) string {
+	return fmt.Sprintf(`{"type":"compaction","status":"failed","error":{"type":%q,"message":%q}}`, kind, message)
 }
 
-func (s *fakeStore) query(sql string) ([]byte, error) {
-	if !strings.Contains(sql, nativeID) {
-		return []byte("[]"), nil
+// compactWith compacts a session that holds one answer.
+func compactWith(ctx context.Context, f *fakeServe, model string) compactionRecord {
+	r := newRecord(f.t)
+	r.step("stop", textPart("an answer"))
+	return compactRecord(ctx, f, r, model)
+}
+
+func compactRecord(ctx context.Context, f *fakeServe, r *record, model string) compactionRecord {
+	query := r.repository().query
+	return compact(ctx, compactor{
+		query: func(sql string) ([]byte, error) { return query(strings.ReplaceAll(sql, nativeID, recordSession)) },
+		start: f.start,
+	}, nativeID, model)
+}
+
+// The end of a compaction is read off its message, which may not stand yet or
+// still run when a wait returns, and the server is stopped after it.
+func TestACompactionEndsWithItsMessage(t *testing.T) {
+	f := &fakeServe{t: t, states: []string{"", compactionRunning, compactionDone}}
+	rec := compactWith(t.Context(), f, "")
+	if rec.Outcome != compactApplied || rec.Error != "" || rec.SessionID != nativeID || f.stops != 1 {
+		t.Fatalf("want the compaction applied, got %+v with %d stops", rec, f.stops)
 	}
-	if strings.Contains(sql, "AS leftover") {
-		rows := []map[string]string{}
-		for _, id := range s.leftovers {
-			rows = append(rows, map[string]string{"leftover": id})
-		}
-		return json.Marshal(rows)
+	round := []string{"POST /api/experimental/S/wait", "GET /api/S/message/" + compactionID}
+	if want := slices.Concat([]string{"POST /api/S/compact"}, round, round, round); !slices.Equal(f.calls, want) {
+		t.Fatalf("the server was asked %v, want %v", f.calls, want)
 	}
-	return json.Marshal(s.answers)
 }
 
-var answered = map[string]any{"provider": "opencode", "model": "big-pickle", "tokens": 24396}
-
-func compactWith(t *testing.T, ctx context.Context, f *fakeServe) compactionRecord {
-	t.Helper()
-	return compact(ctx, compactor{query: f.store.query, start: f.start}, nativeID)
-}
-
-func calls(f *fakeServe, want ...string) bool {
-	for i := range want {
-		want[i] = strings.Replace(want[i], " S/", " /session/"+nativeID+"/", 1)
-	}
-	return slices.Equal(f.calls, want)
-}
-
-// The summarize call carries the provider and the model of the session's
-// newest answer, and its true is the compaction applied. The server is
-// stopped before the record goes out.
-func TestACompactionSummarizesWithTheSessionsModel(t *testing.T) {
-	f := &fakeServe{t: t, store: &fakeStore{answers: []map[string]any{answered}}, summarize: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "true") }}
-	rec := compactWith(t, context.Background(), f)
-	if rec.Outcome != compactApplied || rec.Error != "" || rec.SessionID != nativeID {
+// The model and its variant are the session's before it compacts.
+func TestACompactionMovesTheSessionToThePickedModel(t *testing.T) {
+	f := &fakeServe{t: t, states: []string{compactionDone}}
+	if rec := compactWith(t.Context(), f, "opencode/big-pickle#high"); rec.Outcome != compactApplied {
 		t.Fatalf("want the compaction applied, got %+v", rec)
 	}
-	if !calls(f, "POST S/summarize") || f.asked["providerID"] != "opencode" || f.asked["modelID"] != "big-pickle" {
-		t.Fatalf("the server was asked %v with %v", f.calls, f.asked)
-	}
-	if f.stops != 1 {
-		t.Fatalf("the server was stopped %d times", f.stops)
+	if want := (modelRef{ProviderID: "opencode", ID: "big-pickle", Variant: "high"}); f.model["model"] != want || f.calls[0] != "POST /api/S/model" || f.calls[1] != "POST /api/S/compact" {
+		t.Fatalf("the session was moved to %+v by %v", f.model, f.calls)
 	}
 }
 
 // A session without an answer holds nothing to compact, and no server starts
-// for it.
+// for it: an empty one, and one whose only turn failed before the model said
+// anything. An answer that was stopped halfway, one before a failed turn and
+// one opencode carried over from version 1 are answers.
 func TestASessionWithoutAnAnswerHasNothingToCompact(t *testing.T) {
-	f := &fakeServe{t: t, store: &fakeStore{}, summarize: func(http.ResponseWriter, *http.Request) { t.Error("no server may be asked") }}
-	rec := compactWith(t, context.Background(), f)
-	if rec.Outcome != compactNothing || rec.Error != "" || f.stops != 0 {
-		t.Fatalf("want nothing to compact without a server, got %+v and %d stops", rec, f.stops)
+	const failed = `{"content":[],"finish":"error","error":{"type":"aborted","message":"Step interrupted"}}`
+	for name, tc := range map[string]struct {
+		write func(r *record)
+		want  string
+	}{
+		"empty":        {func(*record) {}, compactNothing},
+		"failed":       {func(r *record) { r.user("hi"); r.add("assistant", failed); r.idle("failed") }, compactNothing},
+		"stopped":      {func(r *record) { r.user("hi"); r.add("assistant", failed, textPart("half an")) }, compactApplied},
+		"failed later": {func(r *record) { r.step("stop", textPart("yes")); r.add("assistant", failed) }, compactApplied},
+		"carried over": {func(r *record) {
+			r.add("assistant", `{"content":[{"type":"text","text":"half"}],"error":{"type":"aborted","message":"Aborted"}}`)
+		}, compactApplied},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRecord(t)
+			tc.write(r)
+			f := &fakeServe{t: t, states: []string{compactionDone}}
+			rec := compactRecord(t.Context(), f, r, "")
+			if rec.Outcome != tc.want || rec.Error != "" || (f.stops == 0) != (tc.want == compactNothing) {
+				t.Fatalf("got %+v and %d stops", rec, f.stops)
+			}
+		})
 	}
 }
 
-// A refused summarize names opencode's own words, a hung one ends at the
-// deadline. Either way what it left in the session is cleared, so the next
-// turn is not spent on finishing it, and the server is stopped.
-func TestAFailedCompactionSaysWhyAndLeavesNothing(t *testing.T) {
-	refusedStore := &fakeStore{answers: []map[string]any{answered}}
-	refused := &fakeServe{t: t, store: refusedStore, summarize: func(w http.ResponseWriter, _ *http.Request) {
-		refusedStore.leftovers = []string{"msg_marker"}
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = io.WriteString(w, `{"name":"BadRequest","data":{"message":"Missing key at providerID","kind":"Payload"}}`)
-	}}
-	rec := compactWith(t, context.Background(), refused)
-	if rec.Outcome != "" || rec.Error != "BadRequest: Missing key at providerID" || refused.stops != 1 {
-		t.Fatalf("a refusal reads %+v with %d stops", rec, refused.stops)
+// opencode has nothing to compact right after a compaction and says so in an
+// error of its own.
+func TestACompactionRightAfterAnotherHasNothingToCompact(t *testing.T) {
+	f := &fakeServe{t: t, states: []string{compactionFailed("compaction.unavailable", "Nothing to compact yet")}}
+	if rec := compactWith(t.Context(), f, ""); rec.Outcome != compactNothing || rec.Error != "" || f.stops != 1 {
+		t.Fatalf("want nothing to compact, got %+v and %d stops", rec, f.stops)
 	}
-	if !calls(refused, "POST S/summarize", "POST S/abort", "DELETE S/message/msg_marker") || len(refusedStore.leftovers) != 0 {
-		t.Fatalf("a refusal left %v after %v", refusedStore.leftovers, refused.calls)
+}
+
+// A compaction that did not go through says why, in opencode's words where it
+// has some, and its server is stopped.
+func TestAFailedCompactionSaysWhy(t *testing.T) {
+	patience := compactStart
+	compactStart = 100 * time.Millisecond
+	t.Cleanup(func() { compactStart = patience })
+	for name, tc := range map[string]struct {
+		serve fakeServe
+		want  string
+	}{
+		"the model": {fakeServe{states: []string{compactionFailed("provider.invalid-request", "The key is wrong.")}}, "The key is wrong."},
+		"no words":  {fakeServe{states: []string{compactionFailed("provider.unknown", "")}}, "provider.unknown"},
+		"refused": {fakeServe{refuse: func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"_tag":"SessionNotFoundError","message":"Session not found: ses_x"}`)
+		}}, "Session not found: ses_x"},
+		"a web page":  {fakeServe{refuse: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<!doctype html>") }}, "opencode did not confirm the compaction."},
+		"never begun": {fakeServe{states: []string{""}}, "opencode did not run the compaction."},
+		"gone":        {fakeServe{wait: func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }}, "The opencode server ended before the compaction did."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := tc.serve
+			f.t = t
+			if rec := compactWith(t.Context(), &f, ""); rec.Outcome != "" || rec.Error != tc.want || f.stops != 1 {
+				t.Fatalf("got %+v with %d stops, want %q", rec, f.stops, tc.want)
+			}
+		})
 	}
 
-	bare := &fakeServe{t: t, store: &fakeStore{answers: []map[string]any{answered}}, summarize: func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) }}
-	if rec := compactWith(t, context.Background(), bare); rec.Error != "opencode answered 503" {
-		t.Fatalf("a refusal without words reads %+v", rec)
-	}
-
-	hungStore := &fakeStore{answers: []map[string]any{answered}}
-	hung := &fakeServe{t: t, store: hungStore, summarize: func(_ http.ResponseWriter, r *http.Request) {
-		hungStore.leftovers = []string{"msg_summary", "msg_marker"}
-		<-r.Context().Done()
-	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
 	defer cancel()
-	rec = compactWith(t, ctx, hung)
-	if rec.Outcome != "" || !strings.Contains(rec.Error, "longer than 15 minutes") || hung.stops != 1 {
-		t.Fatalf("a hung server reads %+v with %d stops", rec, hung.stops)
-	}
-	if !calls(hung, "POST S/summarize", "POST S/abort", "DELETE S/message/msg_summary", "DELETE S/message/msg_marker") {
-		t.Fatalf("a hung compaction was cleared with %v", hung.calls)
-	}
-}
-
-// What a stopped compaction left is cleared before the next one asks, and a
-// true that left the store unfinished, the answer of an aborted summarize,
-// is no compaction.
-func TestACompactionClearsWhatAnEarlierOneLeft(t *testing.T) {
-	store := &fakeStore{answers: []map[string]any{answered}, leftovers: []string{"msg_old_summary", "msg_old_marker"}}
-	f := &fakeServe{t: t, store: store, summarize: func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "true") }}
-	if rec := compactWith(t, context.Background(), f); rec.Outcome != compactApplied {
-		t.Fatalf("want the compaction applied, got %+v", rec)
-	}
-	if !calls(f, "POST S/abort", "DELETE S/message/msg_old_summary", "DELETE S/message/msg_old_marker", "POST S/summarize") {
-		t.Fatalf("the earlier leftovers were handled with %v", f.calls)
-	}
-
-	aborted := &fakeStore{answers: []map[string]any{answered}}
-	a := &fakeServe{t: t, store: aborted, summarize: func(w http.ResponseWriter, _ *http.Request) {
-		aborted.leftovers = []string{"msg_aborted", "msg_marker"}
-		_, _ = io.WriteString(w, "true")
-	}}
-	rec := compactWith(t, context.Background(), a)
-	if rec.Outcome != "" || rec.Error != "opencode finished no summary." || len(aborted.leftovers) != 0 {
-		t.Fatalf("an aborted summarize reads %+v and left %v", rec, aborted.leftovers)
+	hung := &fakeServe{t: t, wait: func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }}
+	if rec := compactWith(ctx, hung, ""); rec.Outcome != "" || rec.Error != "It took longer than 15 minutes." || hung.stops != 1 {
+		t.Fatalf("a hung compaction reads %+v with %d stops", rec, hung.stops)
 	}
 }
 
@@ -258,37 +312,25 @@ func TestTheCompactionRecordIsItsReport(t *testing.T) {
 	}
 }
 
-// The summary a compaction writes is the newest assistant message, and what
-// it took in is the conversation it summarized: the reading and the model of
-// the compaction come from the answer before it.
+// The summary a compaction writes is the newest message, and what it took in
+// is the conversation it summarized: the reading and the model of the
+// compaction come from the answer before it.
 func TestTheSummaryIsNoReading(t *testing.T) {
-	path := filepath.Join(t.TempDir(), dbFileName)
-	db, err := sql.Open("sqlite", "file:"+path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range []string{
-		`CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT)`,
-		`INSERT INTO message VALUES
-			('msg_1','` + nativeID + `',1,'{"role":"user","summary":{"diffs":[]}}'),
-			('msg_2','` + nativeID + `',2,'{"role":"assistant","providerID":"opencode","modelID":"big-pickle","tokens":{"input":20000,"cache":{"read":4396,"write":0}}}'),
-			('msg_3','` + nativeID + `',3,'{"role":"user"}'),
-			('msg_4','` + nativeID + `',4,'{"role":"assistant","providerID":"opencode","modelID":"big-pickle","summary":true,"mode":"compaction","tokens":{"input":1373,"cache":{"read":0,"write":0}}}')`,
-	} {
-		if _, err := db.Exec(statement); err != nil {
-			t.Fatal(err)
-		}
-	}
-	db.Close()
-	out, err := databaseQuery(path)(strings.ReplaceAll(usageQuery, "%s", nativeID))
+	r := newRecord(t)
+	r.add("assistant", `{"model":{"id":"older","providerID":"opencode"},"tokens":{"input":5,"cache":{"read":0,"write":0}}}`)
+	r.add("assistant", `{"model":{"id":"big-pickle","providerID":"opencode","variant":"default"},"finish":"stop","tokens":{"input":20000,"output":40,"cache":{"read":4396,"write":0}}}`)
+	r.idle("succeeded")
+	r.add("compaction", `{"status":"completed","model":{"id":"big-pickle","providerID":"opencode"},"summary":"So far."}`)
+	out, err := r.repository().query(fmt.Sprintf(usageQuery, recordSession))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var rows []struct {
-		Model  string `json:"model"`
-		Tokens int    `json:"tokens"`
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		Tokens   int    `json:"tokens"`
 	}
-	if err := json.Unmarshal(out, &rows); err != nil || len(rows) != 1 || rows[0].Tokens != 24396 || rows[0].Model != "big-pickle" {
+	if err := json.Unmarshal(out, &rows); err != nil || len(rows) != 1 || rows[0].Tokens != 24396 || rows[0].Provider != "opencode" || rows[0].Model != "big-pickle" {
 		t.Fatalf("the reading is %s", out)
 	}
 }

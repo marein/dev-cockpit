@@ -11,17 +11,19 @@ const { assert, sleep, BASE } = L;
 // elements dc-coder-select, dc-model-pick and dc-assistant-picks, the ring's
 // own element.
 //
-// A terminal starts at a level on claude and codex alone; copilot, opencode
-// and agy start theirs at the CLI's own level, and agy takes none anywhere.
+// A terminal starts at a level on claude, codex and opencode; copilot and agy
+// start theirs at the CLI's own level, and agy takes none anywhere. opencode's
+// level stands on the session, so its resume keeps it.
 //
 // Needs an instance like assistant.js's: tests/e2e/fakes first on PATH, a
 // scratch HOME. The claude fake prints `effort: <level>` in a terminal it
-// starts in, the claude and copilot fakes answer an `EFFORT` prompt with the
-// level the turn was started at; the copilot fake refuses `max` on gpt-5-mini
-// with the line copilot 1.0.98 prints and `xhigh` on gpt-5-nano in words no
-// copilot printed yet; the codex checks of effort-codex.js run on the fake
-// codex beside them. OPENCODE=1 adds the checks against the real
-// opencode CLI, which then has to be on PATH in place of the fake, with
+// starts in and the opencode fake the one of its session, real opencode names
+// it behind the model under its input. The claude, copilot and opencode fakes
+// answer an `EFFORT` prompt with the level the turn was started at; the copilot
+// fake refuses `max` on gpt-5-mini with the line copilot 1.0.98 prints and
+// `xhigh` on gpt-5-nano in words no copilot printed yet; the codex checks of
+// effort-codex.js run on the fake codex beside them. OPENCODE=1 adds the checks
+// against the real opencode CLI, which then has to be on PATH in place of the fake, with
 // XDG_CONFIG_HOME, XDG_DATA_HOME and XDG_STATE_HOME on scratch directories so
 // nothing lands in the real opencode store, and reach the free zen models
 // (the turn runs on the first model whose variants hold high, opencode/big-pickle
@@ -103,6 +105,28 @@ async function send(page, id, text) {
   });
 }
 
+// compacted compacts the conversation and reads its line once it ended.
+async function compacted(page, id, timeout = 60000) {
+  const asked = await call(page, "POST", `/assistants/${id}`, { form: "compact" });
+  assert(asked.status === 200, `the compaction was not taken: ${JSON.stringify(asked)}`);
+  for (const end = Date.now() + timeout; Date.now() < end;) {
+    await sleep(1000);
+    const line = await page.evaluate(async (id) => {
+      const res = await fetch(`/assistants/${id}`);
+      const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+      const n = [...doc.querySelectorAll("[data-assistant-compaction]")].pop();
+      if (!n || n.getAttribute("data-state") === "streaming") return null;
+      return {
+        mark: n.getAttribute("data-assistant-compaction"),
+        model: n.querySelector("[data-assistant-model]")?.textContent.replace(/\s+/g, " ").trim() || "",
+        error: n.querySelector("[data-assistant-error]")?.textContent.trim() || "",
+      };
+    }, id);
+    if (line) return line;
+  }
+  throw new Error("the compaction did not end");
+}
+
 function visible(el) {
   if (!el) return false;
   const box = el.getBoundingClientRect();
@@ -142,7 +166,7 @@ L.runFeature("EFFORT", async ({ page, run, mobilePage }) => {
     await L.createProject(page, project);
     projectDir = await L.projectPath(page, project);
 
-    await run("dialog: the effort select stands under the model for claude, copilot, opencode and agy offer none", async () => {
+    await run("dialog: the effort select stands under the model for claude, copilot and agy offer none", async () => {
       await dialog();
       const coderSelect = page.locator('select[name="coder"]');
       const offered = await coderSelect.count() ? await coderSelect.evaluate((s) => [...s.options].map((o) => o.value)) : [await page.inputValue('input[name="coder"]')];
@@ -156,7 +180,7 @@ L.runFeature("EFFORT", async ({ page, run, mobilePage }) => {
       for (const other of blocks.filter((b) => b.coder !== "claude")) {
         assert(other.none || (!other.shown && other.disabled), `another coder's effort select is live: ${JSON.stringify(other)}`);
       }
-      const without = ["copilot", "opencode", "antigravity"].filter((id) => offered.includes(id));
+      const without = ["copilot", "antigravity"].filter((id) => offered.includes(id));
       for (const id of without) {
         await page.selectOption('select[name="coder"]', id);
         await sleep(150);
@@ -434,48 +458,170 @@ L.runFeature("EFFORT", async ({ page, run, mobilePage }) => {
       return `${sentence} Every start level refused.`;
     });
 
-    await run("opencode and agy: a terminal takes no level, opencode's turns keep theirs, agy takes none anywhere", async () => {
-      const listed = await call(page, "GET", "/assistants/models");
-      const coder = (id) => (listed.body.coders || []).find((c) => c.id === id);
-      const said = [];
-      if (coder("opencode")) {
-        assert(coder("opencode").startsAtEffort === false, `model-list offers opencode's levels at a start: ${JSON.stringify(coder("opencode"))}`);
-        const start = await call(page, "POST", "/coders/new", { name: `tcoc-${tag.slice(-5)}`, project: projectDir, coder: "opencode", model: "opencode/big-pickle", effort: "high" });
-        assert(start.status === 400 && start.body.error === TURNS_ONLY, `an opencode terminal took a level: ${JSON.stringify(start)}`);
+    await run("opencode: a terminal starts at a level its model takes, picked in the dialog on a phone, and a resume keeps it", async () => {
+      let entry = null;
+      for (let i = 0; i < 40 && !entry?.efforts?.length; i++) {
+        if (entry) await sleep(500);
+        entry = ((await call(page, "GET", "/assistants/models")).body.coders || []).find((c) => c.id === "opencode") || {};
+        if (!entry.id) return "opencode is not installed here";
+      }
+      const model = (entry.models || []).find((m) => (m.efforts || []).includes("high"));
+      assert(entry.startsAtEffort === true && model, `model-list does not offer opencode's levels at a start: ${JSON.stringify(entry)}`);
+      const phone = await mobilePage();
+      await phone.goto(`${BASE}/coders/new?project=${encodeURIComponent(projectDir)}`, { waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(phone);
+      assert((await L.waitUpgraded(phone, ["dc-coder-select", "dc-model-pick"], 8000)).length === 0, "the dialog's elements did not upgrade");
+      await phone.selectOption('select[name="coder"]', "opencode");
+      await sleep(150);
+      const block = (await readBlocks(phone)).find((b) => b.coder === "opencode");
+      assert(block.shown && !block.disabled && block.afterModel && JSON.stringify(block.options) === JSON.stringify(["Default (CLI)", ...entry.efforts]), `opencode's effort select is off: ${JSON.stringify(block)}`);
+      await phone.fill('input[name="name"]', `tcoc-${tag.slice(-5)}`);
+      await phone.selectOption('[data-coder-models="opencode"] select[name="model"]', model.name);
+      await phone.selectOption('[data-coder-models="opencode"] select[name="effort"]', "high");
+      await Promise.all([
+        phone.waitForURL(/\/coders\/(?!new)[^/?]+$/, { timeout: 30000 }),
+        phone.locator('form:has(select[name="agent"]) button[type="submit"]').first().click(),
+      ]);
+      const id = new URL(phone.url()).pathname.split("/").pop();
+      coders.push(id);
+      await phone.goto("about:blank");
+      const atHigh = async (when) => {
+        await page.goto(`${BASE}/coders/${id}`, { waitUntil: "domcontentloaded" });
+        let text = "";
+        for (let i = 0; i < 80; i++) {
+          text = await page.evaluate(() => document.querySelector(".attach-selection")?.textContent || "");
+          if (/effort: high|· high\s*$/m.test(text)) return;
+          await sleep(500);
+        }
+        throw new Error(`${when} the terminal does not stand at high: ${JSON.stringify(text.slice(-600))}`);
+      };
+      await atHigh("after the start");
+      await call(page, "POST", `/coders/${id}/stop`);
+      await sleep(800);
+      const resumed = await call(page, "POST", `/coders/${id}/resume`);
+      assert(resumed.status === 200, `the resume answered ${resumed.status}: ${JSON.stringify(resumed.body)}`);
+      await atHigh("after the resume");
+      return `${model.name} at high, before and after a resume`;
+    });
+
+    await run("opencode: a level its model lacks and one without a model are refused at the start and the start default, which stands in the dialog", async () => {
+      const entry = ((await call(page, "GET", "/assistants/models")).body.coders || []).find((c) => c.id === "opencode");
+      if (!entry) return "opencode is not installed here";
+      const model = entry.models.find((m) => (m.efforts || []).includes("high")).name;
+      const LACKS = "opencode/big-pickle takes no effort level.";
+      for (const [fields, want] of [
+        [{ model: "opencode/big-pickle", effort: "high" }, LACKS],
+        [{ model, effort: "default" }, "takes the effort levels"],
+        [{ effort: "high" }, "OpenCode takes an effort only with a model, its levels are the model's variants."],
+      ]) {
+        const refused = await call(page, "POST", "/coders/new", { name: `tcon-${tag.slice(-5)}`, project: projectDir, coder: "opencode", ...fields });
+        if (refused.body.id) coders.push(refused.body.id);
+        assert(refused.status === 400 && (refused.body.error || "").includes(want), `${JSON.stringify(fields)} was not refused with ${want}: ${JSON.stringify(refused)}`);
+      }
+      const store = async (start, level, says) => {
         await page.goto(`${BASE}/settings/coders/opencode/models`, { waitUntil: "domcontentloaded" });
         await L.dismissUpdate(page);
-        assert(await page.locator('select[name="start"]').count() === 1 && await page.locator('select[name="start_effort"]').count() === 0, "opencode's Models section offers a start effort");
-        const id = await newAssistant(page, "opencode");
-        assistants.push(id);
-        await openAssistant(page, id);
-        await openMenu(page);
-        const picks = await page.$$eval(`${MENU} [data-assistant-effort-pick]`, (selects) => selects.filter((s) => s.getBoundingClientRect().width > 0).map((s) => s.dataset.assistantEffortPick));
-        await closeMenu(page);
-        assert(picks.join(",") === "chat,check,trigger", `opencode's ring lost its efforts: ${picks}`);
-        said.push("opencode refused at the start, three efforts at the ring");
+        await page.selectOption('select[name="start"]', start);
+        await page.selectOption('select[name="start_effort"]', level);
+        await page.click('#coder-models button[type="submit"]');
+        await page.waitForFunction((text) => document.body.innerText.includes(text), says, { timeout: 8000 });
+        return page.$eval('select[name="start_effort"]', (s) => s.value);
+      };
+      assert(await store("opencode/big-pickle", "high", LACKS) === "", "the refused start effort was stored");
+      try {
+        assert(await store(model, "high", "Settings saved.") === "high", "the start effort did not come back");
+        await dialog();
+        const first = await page.$eval('[data-coder-models="opencode"] select[name="effort"]', (s) => s.options[0].textContent.trim());
+        assert(first === "Default (high)", `the dialog's empty entry does not name the start effort: ${first}`);
+      } finally {
+        await store("", "", "Settings saved.");
       }
-      const agy = coder("antigravity");
-      if (agy) {
-        assert(!(agy.efforts || []).length && agy.startsAtEffort === false && (agy.models || []).every((m) => !m.efforts), `agy offers a level: ${JSON.stringify(agy)}`);
-        assert((agy.models || []).some((m) => m.name === "gemini-4-neon-high"), `agy's picker does not list its variants as they are: ${JSON.stringify(agy.models)}`);
-        const start = await call(page, "POST", "/coders/new", { name: `tcag-${tag.slice(-5)}`, project: projectDir, coder: "antigravity", effort: "high" });
-        assert(start.status === 400 && start.body.error === "This coder takes no effort level.", `an agy terminal took a level: ${JSON.stringify(start)}`);
-        const id = await newAssistant(page, "antigravity");
-        assistants.push(id);
-        await openAssistant(page, id);
-        await openMenu(page);
-        const picks = await page.locator(`${MENU} [data-assistant-effort-pick]`).count();
-        const models = await page.$$eval(`${MENU} [data-assistant-model-pick="chat"] select option`, (options) => options.map((o) => o.value));
-        await page.focus(`${MENU} [data-assistant-model-pick="chat"] select`);
-        await page.keyboard.press("Escape");
-        await page.waitForSelector(`${MENU}.show`, { state: "detached", timeout: 8000 });
-        assert(picks === 0, `agy's ring shows ${picks} effort selects`);
-        assert(models.includes("gemini-4-neon-high"), `agy's ring does not list its variants as they are: ${models}`);
-        const ring = await call(page, "POST", `/assistants/${id}`, { form: "model", effort: "high" });
-        assert(ring.status === 400 && /takes no effort level/.test(ring.body.error || ""), `agy's ring took a level: ${JSON.stringify(ring)}`);
-        said.push("agy refused at the start and the ring, no effort select");
+      return "three starts and one default refused, Default (high) in the dialog, cleared again";
+    });
+
+    await run("agy: a terminal takes no level, and neither does its ring", async () => {
+      const listed = await call(page, "GET", "/assistants/models");
+      const agy = (listed.body.coders || []).find((c) => c.id === "antigravity");
+      if (!agy) return "agy is not installed here";
+      assert(!(agy.efforts || []).length && agy.startsAtEffort === false && (agy.models || []).every((m) => !m.efforts), `agy offers a level: ${JSON.stringify(agy)}`);
+      assert((agy.models || []).some((m) => m.name === "gemini-4-neon-high"), `agy's picker does not list its variants as they are: ${JSON.stringify(agy.models)}`);
+      const start = await call(page, "POST", "/coders/new", { name: `tcag-${tag.slice(-5)}`, project: projectDir, coder: "antigravity", effort: "high" });
+      assert(start.status === 400 && start.body.error === "This coder takes no effort level.", `an agy terminal took a level: ${JSON.stringify(start)}`);
+      const id = await newAssistant(page, "antigravity");
+      assistants.push(id);
+      await openAssistant(page, id);
+      await openMenu(page);
+      const picks = await page.locator(`${MENU} [data-assistant-effort-pick]`).count();
+      const models = await page.$$eval(`${MENU} [data-assistant-model-pick="chat"] select option`, (options) => options.map((o) => o.value));
+      await page.focus(`${MENU} [data-assistant-model-pick="chat"] select`);
+      await page.keyboard.press("Escape");
+      await page.waitForSelector(`${MENU}.show`, { state: "detached", timeout: 8000 });
+      assert(picks === 0, `agy's ring shows ${picks} effort selects`);
+      assert(models.includes("gemini-4-neon-high"), `agy's ring does not list its variants as they are: ${models}`);
+      const ring = await call(page, "POST", `/assistants/${id}`, { form: "model", effort: "high" });
+      assert(ring.status === 400 && /takes no effort level/.test(ring.body.error || ""), `agy's ring took a level: ${JSON.stringify(ring)}`);
+      return "refused at the start and the ring, no effort select";
+    });
+
+    await run("opencode: the ring keeps an effort under every model", async () => {
+      const id = await newAssistant(page, "opencode").catch(() => "");
+      if (!id) return "opencode is not installed here";
+      assistants.push(id);
+      await openAssistant(page, id);
+      await openMenu(page);
+      const picks = await page.$$eval(`${MENU} [data-assistant-effort-pick]`, (selects) => selects.filter((s) => s.getBoundingClientRect().width > 0).map((s) => s.dataset.assistantEffortPick));
+      await closeMenu(page);
+      assert(picks.join(",") === "chat,check,trigger", `opencode's ring lost its efforts: ${picks}`);
+      return picks.join(", ");
+    });
+
+    await run("opencode: an assistant turn runs at the picked level, and at none once model and effort are cleared", async () => {
+      const id = await newAssistant(page, "opencode").catch(() => "");
+      if (!id) return "opencode is not installed here";
+      assistants.push(id);
+      const listed = await call(page, "GET", "/assistants/models?coder=opencode");
+      const model = "opencode/fake-tiers";
+      if (!(listed.body.coders?.[0]?.models || []).some((m) => m.name === model)) return "needs the opencode fake";
+      await openAssistant(page, id);
+      const pick = async (fields) => {
+        const set = await call(page, "POST", `/assistants/${id}`, { form: "model", ...fields });
+        assert(set.status === 200, `the picks were not taken: ${JSON.stringify(set)}`);
+      };
+      await pick({ model, effort: "high" });
+      const high = await send(page, id, "EFFORT please");
+      assert(high.state === "complete" && high.text.includes("effort: high") && high.model === `${model} · high effort`, `the turn did not run at high: ${JSON.stringify(high)}`);
+      await pick({ model: "", effort: "" });
+      const cleared = await send(page, id, "EFFORT please");
+      assert(cleared.state === "complete" && cleared.text.includes("effort: default") && !cleared.model, `the cleared pick left the turn at a level: ${JSON.stringify(cleared)}`);
+      return "answered effort: high, then effort: default";
+    });
+
+    await run("opencode: a compaction runs at the level picked since the last turn and its line names it", async () => {
+      const id = await newAssistant(page, "opencode").catch(() => "");
+      if (!id) return "opencode is not installed here";
+      assistants.push(id);
+      const model = "opencode/fake-tiers";
+      const listed = await call(page, "GET", "/assistants/models?coder=opencode");
+      if (!(listed.body.coders?.[0]?.models || []).some((m) => m.name === model)) return "needs the opencode fake";
+      await openAssistant(page, id);
+      const seen = [];
+      for (const [picks, line, ran] of [
+        [{ model, effort: "high" }, `${model} · high effort`, `${model}#high`],
+        [{ model, effort: "low" }, `${model} · low effort`, `${model}#low`],
+        [{ model: "", effort: "" }, "", `${model}#default`],
+      ]) {
+        const answer = await send(page, id, "MAGIC");
+        assert(answer.state === "complete", `the turn before did not answer: ${JSON.stringify(answer)}`);
+        const set = await call(page, "POST", `/assistants/${id}`, { form: "model", ...picks });
+        assert(set.status === 200, `the picks were not taken: ${JSON.stringify(set)}`);
+        const read = await compacted(page, id);
+        assert(read.mark === "compacted" && read.model === line, `picked ${JSON.stringify(picks)} the line reads ${JSON.stringify(read)}`);
+        await idle(page);
+        const told = await send(page, id, "COMPACTED");
+        assert(told.text.includes(`compacted on: ${ran}`), `picked ${JSON.stringify(picks)} it ran elsewhere: ${told.text}`);
+        seen.push(ran);
       }
-      return said.join("; ") || "neither opencode nor agy is installed here";
+      return seen.join(", ");
     });
 
     await require("./effort-codex").codexChecks({ page, run, call, newAssistant, openAssistant, openMenu, closeMenu, send, idle, readBlocks, mobilePage, project, projectDir, tag, assistants, coders, MENU });
@@ -530,25 +676,13 @@ L.runFeature("EFFORT", async ({ page, run, mobilePage }) => {
         return "both refused where they are picked";
       });
 
-      await run("opencode: a compaction names no level, its summarize takes none", async () => {
+      await run("opencode: a compaction runs at the chat's level and its line names it", async () => {
         assert(ocID, "no opencode assistant from the check before");
         await openAssistant(page, ocID);
         await idle(page);
-        const asked = await call(page, "POST", `/assistants/${ocID}`, { form: "compact" });
-        assert(asked.status === 200, `the compaction was not taken: ${JSON.stringify(asked)}`);
-        let line = null;
-        for (let i = 0; i < 60 && !line; i++) {
-          await sleep(3000);
-          line = await page.evaluate(async (id) => {
-            const res = await fetch(`/assistants/${id}`);
-            const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-            const n = [...doc.querySelectorAll("[data-assistant-compaction]")].pop();
-            if (!n || n.getAttribute("data-state") === "streaming") return null;
-            return { mark: n.getAttribute("data-assistant-compaction"), model: n.querySelector("[data-assistant-model]")?.textContent.trim() || "" };
-          }, ocID);
-        }
-        assert(line && line.mark === "compacted" && line.model === ocModel, `the compaction line names a level opencode never ran at: ${JSON.stringify(line)}`);
-        return `the line reads ${line.model} while the chat runs at high`;
+        const line = await compacted(page, ocID, 180000);
+        assert(line.mark === "compacted" && line.model === `${ocModel} · high effort`, `the compaction line reads ${JSON.stringify(line)}`);
+        return line.model;
       });
     }
   } finally {

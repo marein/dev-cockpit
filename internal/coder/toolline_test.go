@@ -25,6 +25,10 @@ func TestAToolLineReadsEveryCodersSpelling(t *testing.T) {
 		{"todowrite", `{"todos":3,"command":null}`, "3 items"},
 		{"todowrite", `{"todos":1}`, "1 item"},
 		{"todowrite", `{"todos":null}`, ""},
+		{"skill", `{"skill":"greet"}`, "greet"},
+		{"skill", `{"skill":null,"id":"greet"}`, "greet"},
+		{"subagent", `{"agent":"explore","description":"Look around"}`, "Look around"},
+		{"execute", `{"code":"return 1\nmore"}`, "return 1"},
 		{"mystery", `{"anything":"at all"}`, ""},
 		{"Bash", `not json`, ""},
 	}

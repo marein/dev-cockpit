@@ -401,7 +401,11 @@ func (s *Server) handleAssistantModels(c *gin.Context) {
 		})
 	}
 	if want != "" && len(out) == 0 {
-		c.JSON(http.StatusNotFound, gin.H{"error": fmt.Sprintf("No coder %q is serving here.", want)})
+		message := fmt.Sprintf("No coder %q is serving here.", want)
+		if reason := s.unusable[want]; reason != "" {
+			message = reason
+		}
+		c.JSON(http.StatusNotFound, gin.H{"error": message})
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"coders": out})

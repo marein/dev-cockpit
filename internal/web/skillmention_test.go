@@ -77,8 +77,10 @@ func isolateSkillEnv(t *testing.T) string {
 		"COPILOT_HOME",
 		"COPILOT_SKILLS_DIRS",
 		"XDG_CONFIG_HOME",
-		"OPENCODE_DISABLE_EXTERNAL_SKILLS",
+		"OPENCODE_CONFIG",
+		"OPENCODE_DISABLE_CLAUDE_CODE",
 		"OPENCODE_DISABLE_CLAUDE_CODE_SKILLS",
+		"OPENCODE_DISABLE_PROJECT_CONFIG",
 	} {
 		t.Setenv(key, "")
 	}
@@ -152,6 +154,10 @@ func TestAssistantSkillsAcrossAllFiveCodersAndFallbacks(t *testing.T) {
 	writeTestSkill(t, filepath.Join(home, ".codex", "skills"), "codex-plan", "---\nname: codex-plan\ndescription: Plan with Codex\n---\nbody\n")
 	writeTestSkill(t, filepath.Join(home, ".copilot", "skills"), "copilot-fix", "---\nname: copilot-fix\ndescription: Fix with Copilot\n---\nbody\n")
 	writeTestSkill(t, filepath.Join(home, ".config", "opencode", "skills"), "opencode-audit", "---\nname: opencode-audit\ndescription: Audit with OpenCode\n---\nbody\n")
+	writeTestSkill(t, filepath.Join(home, "team-skills"), "opencode-team", "---\ndescription: From the config\n---\nbody\n")
+	if err := os.WriteFile(filepath.Join(home, ".config", "opencode", "opencode.json"), []byte(`{"skills":["~/team-skills","./own-skills","https://example.com/skills/"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	writeTestSkill(t, filepath.Join(home, ".gemini", "config", "skills"), "agy-ship", "---\nname: agy-ship\ndescription: Ship with Antigravity\n---\nbody\n")
 
 	_, s := modelSettingsServer(t)
@@ -200,8 +206,11 @@ func TestAssistantSkillsAcrossAllFiveCodersAndFallbacks(t *testing.T) {
 		{
 			coderID: "opencode",
 			want: []assistantSkillItem{
+				{Name: "claude-plain"},
 				{Name: "claude-review", Description: "Review changes in Claude"},
 				{Name: "opencode-audit", Description: "Audit with OpenCode"},
+				{Name: "opencode-team", Description: "From the config"},
+				{Name: "opencode-work", Description: "From the workspace"},
 			},
 		},
 		{
@@ -218,6 +227,9 @@ func TestAssistantSkillsAcrossAllFiveCodersAndFallbacks(t *testing.T) {
 		inst, err := s.assistants.Create(tc.coderID)
 		if err != nil {
 			t.Fatalf("create %s assistant: %v", tc.coderID, err)
+		}
+		if tc.coderID == "opencode" {
+			writeTestSkill(t, filepath.Join(s.workspace.Dir(inst.ID), "own-skills"), "opencode-work", "---\ndescription: From the workspace\n---\nbody\n")
 		}
 		if tc.coderID == "claude" {
 			if data := s.assistantData(inst, ""); data.SkillsURL != "/assistants/"+inst.ID+"/skills" {

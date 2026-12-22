@@ -9,8 +9,7 @@ import (
 	"time"
 )
 
-// fixtureRow is one session the way the CLI answers the list query, recorded
-// against opencode 1.18.23. A row without a directory gets a real one, so the
+// fixtureRow is one session as the list query answers it. A row without a directory gets a real one, so the
 // vanished-directory check keeps it.
 type fixtureRow struct {
 	id      string
@@ -31,6 +30,9 @@ func touchDB(t *testing.T, root string) {
 		t.Fatal(err)
 	}
 }
+
+// currentStore answers storeTablesQuery for a store without opencode 1.
+var currentStore = []byte(`[{"name":"session_v2"}]`)
 
 func listJSON(t *testing.T, rows []fixtureRow) []byte {
 	t.Helper()
@@ -70,10 +72,12 @@ func fixtureRepository(t *testing.T, rows []fixtureRow) *sessionRepository {
 		dataRoot: root,
 		query: func(sql string) ([]byte, error) {
 			switch {
+			case sql == storeTablesQuery:
+				return currentStore, nil
 			case strings.Contains(sql, "parent_id IS NULL"):
 				return listJSON(t, answered), nil
-			case strings.Contains(sql, "AS leftover"):
-				// No compaction was left unfinished.
+			case strings.Contains(sql, "AS variant"):
+				// The model a session stands on, see assistant.go: none.
 				return []byte("[]"), nil
 			case strings.Contains(sql, "AS tokens"):
 				// The usage reading of a turn's end, see assistant.go: this
@@ -153,8 +157,8 @@ func TestListSkipsSessionsWhoseDirectoryVanished(t *testing.T) {
 	}
 }
 
-// Without the database opencode has never run here, and asking the CLI would
-// create one: the list answers nothing and runs no query at all.
+// Without the database opencode has never run here: the list answers nothing
+// and runs no query at all.
 func TestListAsksNothingWithoutADatabase(t *testing.T) {
 	r := &sessionRepository{
 		dataRoot: t.TempDir(),
@@ -168,8 +172,8 @@ func TestListAsksNothingWithoutADatabase(t *testing.T) {
 	}
 }
 
-// Reading through the CLI costs a process start, so the parsed list is cached
-// against the database files and a scan only pays when the database moved.
+// The parsed list is cached against the database files, so a scan reads only
+// when the database moved.
 func TestListCachesWhileTheDatabaseStandsStill(t *testing.T) {
 	root := t.TempDir()
 	touchDB(t, root)
@@ -178,6 +182,9 @@ func TestListCachesWhileTheDatabaseStandsStill(t *testing.T) {
 	r := &sessionRepository{
 		dataRoot: root,
 		query: func(sql string) ([]byte, error) {
+			if sql == storeTablesQuery {
+				return currentStore, nil
+			}
 			queries++
 			return listJSON(t, []fixtureRow{{id: "ses_aaa", title: "one", dir: dir, updated: 1}}), nil
 		},
@@ -206,7 +213,12 @@ func TestAMovedDatabaseAnswersTheYoungSession(t *testing.T) {
 	rows := []fixtureRow{}
 	r := &sessionRepository{
 		dataRoot: root,
-		query:    func(sql string) ([]byte, error) { return listJSON(t, rows), nil },
+		query: func(sql string) ([]byte, error) {
+			if sql == storeTablesQuery {
+				return currentStore, nil
+			}
+			return listJSON(t, rows), nil
+		},
 	}
 	if r.exists("11111111-2222-4333-8444-555555555555") {
 		t.Fatal("an empty store lists nothing")

@@ -46,3 +46,18 @@ func AssistantRunnerFor(c Coder) assistant.Runner {
 	}
 	return capable.AssistantRunner()
 }
+
+// UsabilityChecking is the optional check of a coder whose installed CLI may be
+// one the cockpit cannot use. Unusable answers why, as a sentence for the user,
+// empty for a CLI that works.
+type UsabilityChecking interface {
+	Unusable() string
+}
+
+// UnusableReason is the coder's own reason, empty for one without the check.
+func UnusableReason(c Coder) string {
+	if checking, ok := c.(UsabilityChecking); ok {
+		return checking.Unusable()
+	}
+	return ""
+}

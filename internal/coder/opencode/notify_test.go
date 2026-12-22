@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +35,6 @@ func TestStartAndResumeInjectTheNotifyPlugin(t *testing.T) {
 	r := runtime{
 		notifyInbox:  "/inbox",
 		ensurePlugin: func() error { calls++; return nil },
-		create:       func(workdir, title, cockpitID string) (string, error) { return "", os.ErrNotExist },
 	}
 	r.StartCommand(coder.SessionStart{SessionID: "sid", Name: "name", Workdir: "/work", Task: "go"})
 	if calls != 1 {
@@ -68,10 +69,32 @@ func TestEnsureNotifyPluginWritesTheFile(t *testing.T) {
 	if string(content) != notifyPlugin {
 		t.Fatal("plugin file differs from the source")
 	}
-	for _, want := range []string{notifyEnv, "session.idle", "permission.asked", "permission.replied", `"Stop"`, `"Notification"`, ".tmp"} {
-		if !strings.Contains(string(content), want) {
-			t.Errorf("plugin misses %q", want)
+}
+
+// opencode 2 reports the plugin written for opencode 1 as failed in every TUI.
+func TestEnsureNotifyPluginRemovesTheOneForOpencode1(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	dir := filepath.Join(configDir(), "plugin")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{notifyPluginFile, "mine.js"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("export const A = async () => ({})\n"), 0o644); err != nil {
+			t.Fatal(err)
 		}
+	}
+	if err := ensureNotifyPlugin(); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 || left[0].Name() != "mine.js" {
+		t.Fatalf("only the cockpit's own old plugin goes, left: %v", left)
+	}
+	if _, err := os.Stat(notifyPluginPath()); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -120,17 +143,23 @@ func TestEnsureNotifyPluginLeavesAnUnchangedFileAlone(t *testing.T) {
 }
 
 func notifyPluginPath() string {
-	return filepath.Join(configDir(), "plugin", notifyPluginFile)
+	return filepath.Join(configDir(), "plugins", notifyPluginFile)
 }
 
-// The behavior tests run the real plugin under node in a container, the
-// image the LSP build files already use, and skip where docker is missing,
-// like the voice tests. The harness stands in for opencode's plugin host:
-// it loads the module, hands it a client whose session lookup answers a
-// plain parent session, and feeds events into the returned hook. The inbox
-// is a bind mount, so the Go side reads what the plugin wrote.
-func runNotifyHarness(t *testing.T, harness string) string {
+// notifySignal is one file the plugin wrote.
+type notifySignal struct {
+	Session string `json:"session_id"`
+	Name    string `json:"hook_event_name"`
+}
+
+// runNotifyHarness runs the real plugin under node in a container, the image
+// the LSP build files already use, and skips where docker is missing, like
+// the voice tests. The harness stands in for opencode's plugin host: root,
+// other and child are its sessions, send publishes an event. It answers what
+// the plugin wrote, in order, and fails on a file that is not complete.
+func runNotifyHarness(t *testing.T, scenario string) []notifySignal {
 	t.Helper()
+	t.Parallel()
 	dockerPath, err := exec.LookPath("docker")
 	if err != nil {
 		t.Skip("docker is not available on this host")
@@ -139,86 +168,190 @@ func runNotifyHarness(t *testing.T, harness string) string {
 		t.Skip("the docker daemon does not answer")
 	}
 	work := t.TempDir()
-	if err := os.WriteFile(filepath.Join(work, "plugin.mjs"), []byte(notifyPlugin), 0o644); err != nil {
+	for name, content := range map[string]string{"plugin.mjs": notifyPlugin, "harness.mjs": notifyHarnessHead + scenario + "\nif (dispose) dispose()\n"} {
+		if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inbox := filepath.Join(work, "inbox")
+	if err := os.Mkdir(inbox, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(work, "harness.mjs"), []byte(harness), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(work, "inbox"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, err := exec.Command(dockerPath, "run", "--rm", "--network", "none",
-		"-e", notifyEnv+"=/work/inbox",
-		"-v", work+":/work",
+	out, err := exec.Command(dockerPath, "run", "--rm", "--network", "none", "-v", work+":/work",
 		"node:lts-alpine", "node", "/work/harness.mjs").CombinedOutput()
 	if err != nil {
 		t.Fatalf("harness failed: %v\n%s", err, out)
 	}
-	return filepath.Join(work, "inbox")
+	entries, err := os.ReadDir(inbox)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The name ends in the count of the write, which orders two files of one
+	// millisecond.
+	slices.SortFunc(entries, func(a, b os.DirEntry) int { return writeCount(t, a.Name()) - writeCount(t, b.Name()) })
+	signals := make([]notifySignal, 0, len(entries))
+	for _, entry := range entries {
+		content, err := os.ReadFile(filepath.Join(inbox, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var signal notifySignal
+		if err := json.Unmarshal(content, &signal); err != nil {
+			t.Fatalf("payload is no JSON: %v\n%s", err, content)
+		}
+		signals = append(signals, signal)
+	}
+	return signals
 }
 
-const notifyHarnessHead = `import { DevCockpitNotify } from "/work/plugin.mjs"
+func writeCount(t *testing.T, name string) int {
+	t.Helper()
+	stem, complete := strings.CutSuffix(name, ".json")
+	count, err := strconv.Atoi(stem[strings.LastIndex(stem, "-")+1:])
+	if !complete || err != nil {
+		t.Fatalf("the inbox holds an unfinished or misnamed file: %q", name)
+	}
+	return count
+}
+
+const notifyHarnessHead = `import plugin from "/work/plugin.mjs"
 import { readdirSync } from "node:fs"
-const client = { session: { get: async () => ({ data: { metadata: {} } }) } }
-const hooks = await DevCockpitNotify({ client })
-const send = (type, properties) => hooks.event({ event: { type, properties } })
+const sessions = {
+  root: { id: "root", location: { directory: "/work" }, metadata: { devCockpitSessionID: "cockpit" } },
+  fork: { id: "fork", location: { directory: "/work" }, metadata: { devCockpitSessionID: "cockpit" }, fork: { sessionID: "root" } },
+  other: { id: "other", location: { directory: "/elsewhere" } },
+  child: { id: "child", parentID: "root", location: { directory: "/work" }, metadata: { devCockpitSessionID: "cockpit" } },
+}
+const queue = []
+let wake = () => {}
+let subscribed = 0
+const ctx = {
+  location: { directory: "/work" },
+  session: { get: async ({ sessionID }) => {
+    if (!sessions[sessionID]) throw new Error("no such session")
+    return sessions[sessionID]
+  } },
+  event: { subscribe: async function* ({ types, signal }) {
+    subscribed++
+    while (!signal.aborted) {
+      while (queue.length) {
+        const event = queue.shift()
+        if (types.includes(event.type)) yield event
+      }
+      await new Promise((resolve) => { wake = resolve })
+    }
+  } },
+}
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const send = async (type, data) => { queue.push({ type, data }); wake(); await wait(20) }
+const start = (sessionID) => send("session.execution.started", { sessionID })
+const end = (sessionID, how = "succeeded") => send("session.execution." + how, { sessionID })
+const written = () => readdirSync("/work/inbox").length
+const expect = (count, what) => { if (written() !== count) { console.error(what + ": " + written() + " files"); process.exit(1) } }
+let dispose
+const load = async (inbox = "/work/inbox") => {
+  if (inbox) process.env["DEV_COCKPIT_NOTIFY_INBOX"] = inbox
+  dispose = await plugin.setup(ctx)
+}
 `
+
+func expectSignals(t *testing.T, got []notifySignal, session string, names ...string) {
+	t.Helper()
+	want := make([]notifySignal, 0, len(names))
+	for _, name := range names {
+		want = append(want, notifySignal{Session: session, Name: name})
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("the plugin signalled %v, want %v", got, want)
+	}
+}
+
+func TestEveryEndOfATurnSignalsOnceUnderTheCockpitsID(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+for (const how of ["succeeded", "failed", "interrupted"]) {
+  await start("root"); await end("root", how); await wait(700)
+}
+`), "cockpit", "TurnStart", "Stop", "TurnStart", "Stop", "TurnStart", "Stop")
+}
+
+// A fork carries a copy of the metadata, the list shows it under its own id.
+func TestAForkSignalsUnderItsOwnID(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+await start("fork"); await end("fork"); await wait(700)
+`), "fork", "TurnStart", "Stop")
+}
+
+// opencode loads the plugin once per directory and hands each copy every event.
+func TestASessionOfAnotherDirectoryIsLeftToItsOwnCopy(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+await start("other"); await send("permission.asked", { id: "per_1", sessionID: "other" }); await end("other")
+await start("gone"); await end("gone")
+await wait(2300)
+`), "")
+}
+
+func TestWithoutAnInboxNothingIsHeard(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load("")
+if (subscribed) { console.error("it listens"); process.exit(1) }
+`), "")
+}
+
+// The configuration can change in the middle of a turn, opencode then loads
+// the plugin again.
+func TestAPluginLoadedInTheMiddleOfATurnStillReportsItsEnd(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+await start("root"); dispose(); wake(); await wait(20); await load()
+await end("root"); await wait(700)
+`), "cockpit", "TurnStart", "Stop")
+}
+
+// A subagent's work holds back its parent's end, and nothing of its own is
+// ever signalled.
+func TestATurnIsOverOnceItsSubagentsAre(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+await start("root"); await start("child"); await end("root")
+await send("permission.asked", { id: "per_1", sessionID: "child" })
+await wait(2300)
+expect(1, "while the subagent works")
+await end("child"); await start("root"); await end("root"); await wait(700)
+expect(3, "after the parent read the result")
+await start("root"); await start("child"); await end("root"); await end("child", "interrupted"); await wait(700)
+expect(5, "after a subagent that wakes nobody")
+await start("child"); await end("child"); await wait(700)
+`), "cockpit", "TurnStart", "TurnStart", "Stop", "TurnStart", "Stop")
+}
+
+// An interrupted turn whose session holds a waiting prompt goes on at once.
+func TestAnEndThatRunsOnIsNoEnd(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+await start("root"); await end("root", "interrupted"); await start("root"); await wait(700)
+`), "cockpit", "TurnStart", "TurnStart")
+}
 
 // An ask the TUI answers itself, the way every --auto session does, is
 // nobody's news: the reply lands inside the grace and no file is written.
-// The v1 and the v2 names travel through the same pending map.
 func TestAnAnsweredAskInsideTheGraceWritesNothing(t *testing.T) {
-	inbox := runNotifyHarness(t, notifyHarnessHead+`await send("permission.asked", { id: "per_1", sessionID: "ses_1" })
-await send("permission.replied", { requestID: "per_1", sessionID: "ses_1", reply: "once" })
-await send("permission.v2.asked", { id: "per_2", sessionID: "ses_1" })
-await send("permission.v2.replied", { requestID: "per_2", sessionID: "ses_1", reply: "once" })
-await wait(2600)
-`)
-	entries, err := os.ReadDir(inbox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("an answered ask must write nothing, the inbox holds %v", entries)
-	}
+	expectSignals(t, runNotifyHarness(t, `await load()
+await send("permission.asked", { id: "per_1", sessionID: "root" })
+await send("permission.replied", { requestID: "per_1", sessionID: "root", reply: "once" })
+await send("form.created", { form: { id: "frm_1", sessionID: "root" } })
+await send("form.cancelled", { id: "frm_1", sessionID: "root" })
+await wait(2300)
+`), "")
 }
 
-// An ask nobody answers becomes exactly one file, and only after the grace:
-// the harness proves the inbox still empty right after the ask.
-func TestAnUnansweredAskWritesOneFileAfterTheGrace(t *testing.T) {
-	inbox := runNotifyHarness(t, notifyHarnessHead+`await send("permission.asked", { id: "per_1", sessionID: "ses_1" })
+// An ask nobody answers signals once, after the grace, and a late reply says
+// the turn runs again.
+func TestAnUnansweredAskSignalsOnceAfterTheGrace(t *testing.T) {
+	expectSignals(t, runNotifyHarness(t, `await load()
+await start("root")
+await send("permission.asked", { id: "per_1", sessionID: "root" })
 await wait(300)
-if (readdirSync("/work/inbox").length !== 0) {
-  console.error("a file landed inside the grace")
-  process.exit(1)
-}
-await wait(2600)
-`)
-	entries, err := os.ReadDir(inbox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 1 {
-		t.Fatalf("an unanswered ask must write exactly one file, the inbox holds %d", len(entries))
-	}
-	name := entries[0].Name()
-	if !strings.HasSuffix(name, ".json") {
-		t.Fatalf("the file has to be renamed to .json, got %q", name)
-	}
-	content, err := os.ReadFile(filepath.Join(inbox, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var payload struct {
-		SessionID string `json:"session_id"`
-		HookEvent string `json:"hook_event_name"`
-	}
-	if err := json.Unmarshal(content, &payload); err != nil {
-		t.Fatalf("payload is no JSON: %v\n%s", err, content)
-	}
-	if payload.SessionID != "ses_1" || payload.HookEvent != "Notification" {
-		t.Fatalf("payload misses the claude hook shape: %s", content)
-	}
+expect(1, "inside the grace")
+await wait(2000)
+await send("permission.replied", { requestID: "per_1", sessionID: "root", reply: "once" })
+await send("form.created", { form: { id: "frm_1", sessionID: "root" } })
+await wait(2300)
+await send("form.replied", { id: "frm_1", sessionID: "root", answer: {} })
+`), "cockpit", "TurnStart", "Notification", "TurnStart", "Notification", "TurnStart")
 }

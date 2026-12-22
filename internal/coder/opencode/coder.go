@@ -12,13 +12,13 @@ import (
 	"github.com/marein/dev-cockpit/internal/terminal"
 )
 
-// opencode (opencode.ai, verified against CLI 1.18.23) keeps its state in two
+// opencode (opencode.ai, verified against CLI 2.6.4) keeps its state in two
 // places, and both honor the XDG base directories: configuration, agents,
 // skills and the global AGENTS.md live under the config directory
 // (~/.config/opencode), while every session, message and part lives as a row
 // in one global SQLite database under the data directory
 // (~/.local/share/opencode/opencode.db). The database is opencode's own:
-// every write stays with the installed CLI (`opencode session delete`), and
+// every write goes through a server of the installed CLI, see serve.go, and
 // the readings open the file directly but strictly read only, because a CLI
 // read boots opencode's JavaScript runtime every time, see db.go.
 
@@ -37,7 +37,7 @@ type Coder struct {
 	// a turn needs loses the conversations only, never its terminal.
 	assistantProbe *coder.CapabilityProbe
 	runner         *runner
-	// modelCache is what `opencode models` printed, cached, and models the
+	// modelCache is opencode's model list, cached, and models the
 	// repository over it, see models.go.
 	modelCache *coder.ModelList[modelEntry]
 	models     coder.ModelRepository
@@ -54,6 +54,7 @@ func New(notifyInbox string, store *settings.Store) *Coder {
 		dataRoot: data,
 		query:    databaseQuery(filepath.Join(data, dbFileName)),
 		remove:   removeSession,
+		migrate:  migrateStore,
 	}
 	c := &Coder{
 		tools:           []string{"opencode"},
@@ -63,9 +64,9 @@ func New(notifyInbox string, store *settings.Store) *Coder {
 		assistantSkills: assistantSkills{home: homeDir(), configDir: config},
 		instructions:    coder.NewFileGlobalInstructions(filepath.Join(config, "AGENTS.md")),
 		runtime: runtime{
-			sessions: sessions, create: createSession,
+			sessions: sessions, create: createSession, ensureStarter: ensureStartPlugin,
 			notifyInbox: notifyInbox, ensurePlugin: ensureNotifyPlugin,
-			ensureConfig: ensureSessionConfig,
+			ensureTheme: ensureTheme,
 		},
 		controls:   terminal.DefaultControlMapper(),
 		modelCache: coder.NewModelList(modelListTTL, listModels),
@@ -85,12 +86,10 @@ func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instruc
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 
-// ActivityProfile: the record lives behind opencode's CLI, so there is
-// nothing to watch; the injected plugin reports the turns instead (busy and
-// idle events through the inbox). Interrupt keys stay off deliberately: an
-// Escape here does not reliably mean abort, and with no readable record
-// there is nothing to withdraw a wrong hint. The cap is the backstop for a
-// lost plugin event.
+// ActivityProfile: every session is rows of one database, so no file of a
+// session's own can be watched. The injected plugin reports the turns instead,
+// through the inbox. Interrupt keys stay off: an Escape here does not reliably
+// mean abort, and without a watched record nothing withdraws a wrong hint. The cap is the backstop for a lost plugin event.
 func (p *Coder) ActivityProfile() coder.ActivityProfile {
 	return coder.ActivityProfile{
 		WatchRecord:        false,
@@ -119,6 +118,15 @@ func dataDir() string {
 		return filepath.Join(dir, "opencode")
 	}
 	return filepath.Join(homeDir(), ".local", "share", "opencode")
+}
+
+// stateDir resolves where opencode's TUI remembers the models last picked in it:
+// $XDG_STATE_HOME/opencode, or ~/.local/state/opencode without the variable.
+func stateDir() string {
+	if dir := strings.TrimSpace(os.Getenv("XDG_STATE_HOME")); dir != "" {
+		return filepath.Join(dir, "opencode")
+	}
+	return filepath.Join(homeDir(), ".local", "state", "opencode")
 }
 
 func homeDir() string {

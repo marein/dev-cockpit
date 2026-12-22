@@ -303,7 +303,7 @@ func (c *Control) commandSync(cmd string) ([][]byte, int64, error) {
 // follows it. Bytes after the offset are delivered as deltas, so nothing is
 // lost or shown twice across the snapshot boundary.
 func (c *Control) Snapshot() ([]byte, int64, error) {
-	capReq, err := c.command("capture-pane -p -e -t " + Target(c.name) + " -S 0 -E -")
+	capReq, err := c.command("capture-pane -p -e -N -t " + Target(c.name) + " -S 0 -E -")
 	if err != nil {
 		return nil, 0, err
 	}
@@ -320,7 +320,7 @@ func (c *Control) Snapshot() ([]byte, int64, error) {
 	if len(curLines) > 0 {
 		cursor = strings.Fields(string(curLines[0]))
 	}
-	return buildSnapshot(bytes.Join(capLines, []byte("\r\n")), cursor), offset, nil
+	return buildSnapshot(joinCapture(capLines), cursor), offset, nil
 }
 
 // HistorySize reports how many lines of scrollback sit above the visible pane.
@@ -349,7 +349,7 @@ func (c *Control) CaptureWindow(off, height int) ([]byte, int64, error) {
 	}
 	start := -off
 	end := start + height - 1
-	capReq, err := c.command(fmt.Sprintf("capture-pane -p -e -t %s -S %d -E %d", Target(c.name), start, end))
+	capReq, err := c.command(fmt.Sprintf("capture-pane -p -e -N -t %s -S %d -E %d", Target(c.name), start, end))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -357,7 +357,7 @@ func (c *Control) CaptureWindow(off, height int) ([]byte, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	return buildSnapshot(bytes.Join(capLines, []byte("\r\n")), nil), offset, nil
+	return buildSnapshot(joinCapture(capLines), nil), offset, nil
 }
 
 // Delta returns the buffered bytes after offset and the new offset. reset is
