@@ -10,7 +10,7 @@ import (
 // coder stands apart with its resume, for the owner alone.
 func TestEditorTerminalSessionsAreTheRunningOnes(t *testing.T) {
 	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
-	sessions := []EditorTerminal{{ID: "sh-1", Name: "alone", Kind: "shell", URL: "/shells/sh-1"}}
+	sessions := []EditorTerminal{{ID: "sh-1", Launch: "sh-1", Name: "alone", Kind: "shell", URL: "/shells/sh-1"}}
 	inactive := []EditorInactiveCoder{{ID: "co-9", Name: "sleeper", Coder: "claude", URL: "/coders/co-9/resume"}}
 	for _, tc := range []struct {
 		name   string
@@ -40,8 +40,8 @@ func TestEditorTerminalSessionsAreTheRunningOnes(t *testing.T) {
 func TestEditorTerminalViewsCarryTheCopyView(t *testing.T) {
 	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
 	data := EditorTerminalsData{Sessions: []EditorTerminal{
-		{ID: "sh-1", Name: "shell", Kind: "shell", URL: "/shells/sh-1", TextURL: "/shells/sh-1/copy", ScrollHistory: true},
-		{ID: "co-1", Name: "coder", Kind: "coder", Coder: "claude", URL: "/coders/co-1", TextURL: "/coders/co-1/copy", ConversationURL: "/coders/co-1/conversation"},
+		{ID: "sh-1", Launch: "sh-1", Name: "shell", Kind: "shell", URL: "/shells/sh-1", TextURL: "/shells/sh-1/copy", ScrollHistory: true},
+		{ID: "co-1", Launch: "co-1", Name: "coder", Kind: "coder", Coder: "claude", URL: "/coders/co-1", TextURL: "/coders/co-1/copy", ConversationURL: "/coders/co-1/conversation"},
 	}}
 	var out strings.Builder
 	if err := tmpl.ExecuteTemplate(&out, "editor_terminals.gohtml", data); err != nil {
@@ -78,9 +78,9 @@ func TestEditorTerminalViewsCarryTheCopyView(t *testing.T) {
 func TestEditorTerminalViewsCarryTheAttachFooter(t *testing.T) {
 	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
 	data := EditorTerminalsData{Sessions: []EditorTerminal{
-		{ID: "sh-1", Name: "shell", Kind: "shell", URL: "/shells/sh-1", StreamURL: "/shells/sh-1/stream", InputURL: "/shells/sh-1/input", ScrollHistory: true},
-		{ID: "co-1", Name: "coder", Kind: "coder", Coder: "claude", URL: "/coders/co-1", StreamURL: "/coders/co-1/stream", InputURL: "/coders/co-1/input"},
-		{ID: "sh-2", Name: "watched", Kind: "shell", URL: "/share/t/shells/sh-2", StreamURL: "/share/t/shells/sh-2/stream"},
+		{ID: "sh-1", Launch: "sh-1", Name: "shell", Kind: "shell", URL: "/shells/sh-1", StreamURL: "/shells/sh-1/stream", InputURL: "/shells/sh-1/input", ScrollHistory: true},
+		{ID: "co-1", Launch: "co-1", Name: "coder", Kind: "coder", Coder: "claude", URL: "/coders/co-1", StreamURL: "/coders/co-1/stream", InputURL: "/coders/co-1/input"},
+		{ID: "sh-2", Launch: "sh-2", Name: "watched", Kind: "shell", URL: "/share/t/shells/sh-2", StreamURL: "/share/t/shells/sh-2/stream"},
 	}}
 	var out strings.Builder
 	if err := tmpl.ExecuteTemplate(&out, "editor_terminals.gohtml", data); err != nil {

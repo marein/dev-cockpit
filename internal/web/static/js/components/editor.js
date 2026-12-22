@@ -34,6 +34,7 @@ import { commentGutter } from "@dc/comment-gutter";
 import { lineBlocks } from "@dc/line-blocks";
 import { editorThreads } from "@dc/editor-threads";
 import { changeList } from "@dc/editor-changes";
+import { launchOf, linkedTerm, mountTerm, noTerms, placeTerms, readTerms, syncKeyed, termOf } from "@dc/editor-terminals";
 import { tieMergeView } from "@dc/editor-merge";
 import { GIT_MARKS, GIT_MARK_CLASSES, gitKind, revdiffKind } from "@dc/editor-marks";
 import { indentPref, loadEditorSettings, saveEditorSettings, setupIndentControl, setupSettingsUI } from "@dc/editor-settings";
@@ -2148,7 +2149,7 @@ async function init(root) {
   }
 
   function tabEntry(t) {
-    if (t.terminal) return { type: "terminal", id: t.terminal.id };
+    if (t.terminal) return { type: "terminal", id: t.terminal.id, launch: t.terminal.launch };
     if (t.assistant) return { type: "assistant", id: t.assistant.id };
     const scroll = tabScroll(t);
     const expanded = tabExpanded(t);
@@ -2215,8 +2216,8 @@ async function init(root) {
     scheduleFileWatch();
   }
 
-  function restoredTab(entry, g) {
-    if (entry.type === "terminal") return restoredTermTab(entry.id, g);
+  function restoredTab(entry, g, entries) {
+    if (entry.type === "terminal") return restoredTermTab(entry, g, entries);
     if (entry.type === "assistant") return restoredAsstTab(entry.id, g);
     if (entry.type === "compare") return compareTabFor(entry.left, entry.right, g);
     if (entry.type === "revdiff") {
@@ -2249,7 +2250,7 @@ async function init(root) {
     plan.specs.forEach((spec, k) => {
       for (const i of spec.members) owner[i] = members[k];
     });
-    const results = await Promise.allSettled(entries.map((entry, i) => (entry ? restoredTab(entry, owner[i]) : Promise.resolve(null))));
+    const results = await Promise.allSettled(entries.map((entry, i) => (entry ? restoredTab(entry, owner[i], entries) : Promise.resolve(null))));
     const restored = [];
     for (const spec of plan.specs) {
       for (const i of spec.members) {
@@ -10134,56 +10135,10 @@ async function init(root) {
 
   const termModalsHostEl = root.querySelector("[data-editor-term-modals-host]");
   let termSeq = 0;
-  let termSessions = new Map();
-  let termViews = new Map();
-  let termStoppedViews = new Map();
-  let termKnown = false;
+  let terms = noTerms();
   let termFirstDone = null;
   const termFirst = new Promise((resolve) => { termFirstDone = resolve; });
   const openTermTabs = () => tabs.filter((t) => t.terminal);
-
-  async function mountTermIsland(stage, id) {
-    const attach = document.createElement("terminal-attach");
-    attach.className = "attach-terminal editor-term-island min-w-0 w-100 position-relative";
-    attach.setAttribute("terminal-id", id);
-    attach.setAttribute("embedded", "");
-    attach.setAttribute("stream-url", stage.getAttribute("data-stream-url") || "");
-    if (stage.getAttribute("data-resize-url")) attach.setAttribute("resize-url", stage.getAttribute("data-resize-url"));
-    if (!stage.getAttribute("data-input-url")) attach.setAttribute("read-only", "");
-    if (stage.hasAttribute("data-scroll-history")) attach.setAttribute("scroll-history", "");
-    if (!termPointerMedia.matches) {
-      const zone = document.createElement("terminal-scroll-zone");
-      zone.setAttribute("active", "");
-      zone.setAttribute("aria-hidden", "false");
-      attach.appendChild(zone);
-    }
-    const input = document.createElement("terminal-input");
-    input.setAttribute("terminal-id", id);
-    input.setAttribute("input-url", stage.getAttribute("data-input-url") || "");
-    if (stage.hasAttribute("data-scroll-history")) input.setAttribute("scroll-history", "");
-    stage.prepend(...(stage.getAttribute("data-input-url") ? [attach, input] : [attach]));
-    await window.app?.loadElements?.(stage);
-    const upload = root.querySelector(`[data-terminal-footer="${CSS.escape(id)}"] coder-file-upload`);
-    if (upload) {
-      const parent = upload.parentElement;
-      const next = upload.nextSibling;
-      upload.remove();
-      parent.insertBefore(upload, next);
-    }
-  }
-
-  function syncTermKeyed(container, fresh, attr) {
-    const wanted = new Map();
-    for (const el of fresh.querySelectorAll(`[${attr}]`)) {
-      wanted.set(el.getAttribute(attr), el);
-    }
-    for (const el of [...container.querySelectorAll(`[${attr}]`)]) {
-      const id = el.getAttribute(attr);
-      if (wanted.has(id)) wanted.delete(id);
-      else el.remove();
-    }
-    for (const el of wanted.values()) container.appendChild(el);
-  }
 
   async function loadTerminals() {
     const seq = ++termSeq;
@@ -10234,6 +10189,7 @@ async function init(root) {
 
   function termMenuItems(session, icon = session.querySelector(".dc-term-icon")) {
     const id = session.getAttribute("data-term-session");
+    const launch = launchOf(session);
     const kind = session.getAttribute("data-term-kind");
     const sessionName = session.getAttribute("data-term-name") || "";
     const url = session.getAttribute("data-term-url") || "";
@@ -10242,7 +10198,7 @@ async function init(root) {
       { label: "Open terminal page", icon: "ti-external-link", href: url },
     ];
     if ((!coder || session.hasAttribute("data-term-renames")) && can("terminals")) {
-      items.push({ label: "Rename", icon: "ti-pencil", action: () => void (coder ? renameCoder(id, sessionName, { mode: session.getAttribute("data-term-renames"), label: session.getAttribute("data-term-coder-label") }) : renameShell(id, sessionName)) });
+      items.push({ label: "Rename", icon: "ti-pencil", action: () => void (coder ? renameCoder(launch, sessionName, { mode: session.getAttribute("data-term-renames"), label: session.getAttribute("data-term-coder-label") }) : renameShell(id, sessionName)) });
     }
     if (icon?.classList.contains("news") && !guest) {
       items.push({
@@ -10257,14 +10213,14 @@ async function init(root) {
           label: "Release",
           icon: "ti-steering-wheel-off",
           purple: true,
-          action: () => void releaseCoder({ terminal: id, name: sessionName }).then(() => loadTerminals()),
+          action: () => void releaseCoder({ terminal: launch, name: sessionName }).then(() => loadTerminals()),
         }
         : {
           label: "Steer",
           icon: "ti-steering-wheel",
           purple: true,
           action: () => void steerCoder({
-            terminal: id,
+            terminal: launch,
             name: sessionName,
             prefill: session.getAttribute("data-term-steer-prefill") || "",
           }).then(() => loadTerminals()),
@@ -10278,28 +10234,23 @@ async function init(root) {
       icon: coder ? "ti-player-stop" : "ti-trash",
       danger: !coder,
       warn: coder,
-      action: () => void closeTermSession(id, kind, sessionName),
+      action: () => void closeTermSession(launch, kind, sessionName),
     });
     if (coder && !guest) {
       items.push({
         label: "Delete",
         icon: "ti-trash",
         danger: true,
-        action: () => void closeTermSession(id, kind, sessionName, true),
+        action: () => void closeTermSession(launch, kind, sessionName, true),
       });
     }
     return items;
   }
 
   function readTermDoc(doc) {
-    const keyed = (selector, attr, clone) => new Map([...doc.querySelectorAll(selector)]
-      .map((node) => [node.getAttribute(attr), clone ? node.cloneNode(true) : node]));
-    termSessions = keyed("[data-editor-term-sessions] [data-term-session]", "data-term-session", true);
-    termViews = keyed("[data-editor-term-views] [data-terminal-view]", "data-terminal-view", false);
-    termStoppedViews = keyed("[data-editor-term-stopped] [data-term-stopped]", "data-term-stopped", false);
-    termKnown = true;
+    terms = readTerms(doc);
     const freshModals = doc.querySelector("[data-editor-term-modals]");
-    if (freshModals) syncTermKeyed(termModalsHostEl, freshModals, "data-term-modal");
+    if (freshModals) syncKeyed(termModalsHostEl, freshModals, "data-term-modal");
   }
 
   function termTabTitle(tab) {
@@ -10307,7 +10258,7 @@ async function init(root) {
     return [tab.name, t.icon?.getAttribute("title") || t.label, t.state === "stopped" ? "stopped" : ""].filter(Boolean).join(" · ");
   }
 
-  function buildTermTab(id, g = group) {
+  function buildTermTab(id, g = group, launch = launchOf(terms.sessions.get(id))) {
     const box = document.createElement("div");
     box.className = "editor-term-box position-absolute top-0 start-0 w-100 h-100 d-flex flex-column min-w-0";
     box.hidden = true;
@@ -10317,7 +10268,7 @@ async function init(root) {
       kind: "terminal",
       group: g,
       dirty: false,
-      terminal: { id, state: "", label: "", icon: null, session: null, view: null, box, mounting: false, wantFocus: false },
+      terminal: { id, launch, state: "", label: "", icon: null, session: null, view: null, box, mounting: false, wantFocus: false },
     };
     if (!applyTermState(tab)) return null;
     if (!tab.terminal.state) {
@@ -10328,21 +10279,24 @@ async function init(root) {
 
   function applyTermState(tab) {
     const t = tab.terminal;
-    const session = termSessions.get(t.id) || null;
-    const stopped = session ? null : termStoppedViews.get(t.id);
-    if (!session && !stopped) return !termKnown;
+    const session = terms.sessions.get(t.id) || null;
+    const stopped = session ? null : terms.stopped.get(t.id);
+    if (!session && !stopped) return !terms.known;
     const from = session || stopped;
     tab.name = from.getAttribute("data-term-name") || tab.name;
     t.label = from.getAttribute("data-term-label") || "";
     t.session = session;
     t.icon = from.querySelector(".dc-term-icon")?.cloneNode(true) || null;
     const state = session ? "live" : "stopped";
-    if (state === t.state && (state === "stopped" || t.view)) return true;
+    const launch = launchOf(session);
+    if (state === t.state && launch === t.launch && (state === "stopped" || t.view)) return true;
+    if (session && t.box.contains(document.activeElement)) t.wantFocus = true;
     t.state = state;
+    t.launch = launch;
     if (session) {
-      const view = termViews.get(t.id);
+      const view = terms.views.get(launch);
       t.view = view ? document.adoptNode(view) : null;
-      termViews.delete(t.id);
+      terms.views.delete(launch);
       t.box.replaceChildren(...(t.view ? [t.view] : []));
       if (t.view) void window.app?.loadElements?.(t.view);
     } else {
@@ -10355,11 +10309,23 @@ async function init(root) {
 
   function syncTermTabs() {
     const open = openTermTabs();
-    if (!open.length) return;
+    if (!open.length || !terms.known) return;
+    const before = JSON.stringify(open.map(tabEntry));
+    const placed = placeTerms(terms, open.map((tab) => tab.terminal));
     for (const tab of open) {
-      if (!applyTermState(tab)) void closeTab(tab.path, true);
+      if (!placed.get(tab.terminal)) void closeTab(tab.path, true);
     }
+    const kept = open.filter((tab) => tabs.includes(tab));
+    const fronts = kept.filter(inFront);
+    for (const tab of kept) {
+      tab.terminal.id = placed.get(tab.terminal);
+      tab.path = termTabPath(tab.terminal.id);
+      tab.terminal.box.querySelector("terminal-input")?.setAttribute("session-id", tab.terminal.id);
+    }
+    for (const tab of fronts) tab.group.activePath = tab.path;
+    kept.forEach(applyTermState);
     renderTabs();
+    if (tabsRestored && JSON.stringify(kept.map(tabEntry)) !== before) persistTabs();
   }
 
   function hideViewBox(tab) {
@@ -10389,13 +10355,14 @@ async function init(root) {
     if (!stage.querySelector("terminal-attach")) {
       if (t.mounting) return;
       t.mounting = true;
-      await mountTermIsland(stage, t.id);
+      await mountTerm(stage, t, !termPointerMedia.matches);
       t.mounting = false;
       if (!tabs.includes(tab) || !inFront(tab)) return;
+      if (!t.view?.contains(stage)) return showTermBox(tab);
     }
     const focus = t.wantFocus;
     t.wantFocus = false;
-    if (tab.group === group) document.dispatchEvent(new CustomEvent("dc:activate-pane", { detail: { id: t.id, focus } }));
+    if (tab.group === group) document.dispatchEvent(new CustomEvent("dc:activate-pane", { detail: { id: t.launch, focus } }));
   }
 
   function focusTerm(tab) {
@@ -10403,7 +10370,7 @@ async function init(root) {
     t.wantFocus = true;
     if (t.mounting || !t.view?.querySelector("terminal-attach")) return;
     t.wantFocus = false;
-    document.dispatchEvent(new CustomEvent("dc:activate-pane", { detail: { id: t.id, focus: true } }));
+    document.dispatchEvent(new CustomEvent("dc:activate-pane", { detail: { id: t.launch, focus: true } }));
   }
 
   function markTermTabRead(tab) {
@@ -10413,28 +10380,35 @@ async function init(root) {
     void postForm("/notifications/read", { target: tab.terminal.id });
   }
 
-  async function openTermTab(id, { focus = true, quiet = false } = {}) {
+  async function openTermTab(id, { focus = true, quiet = false, link = false } = {}) {
     closeDrawer();
-    if (!termTabOf(id)) {
-      const known = () => termSessions.has(id) || (!guest && termStoppedViews.has(id));
-      if (!known()) await loadTerminals();
-      if (!termTabOf(id)) {
-        if (!known()) {
-          if (!quiet) notifyError("The terminal is not running any more.");
-          return;
-        }
-        addTab(buildTermTab(id));
-      }
+    const find = () => {
+      const at = (!link && termOf(terms, { id })) || linkedTerm(terms, id);
+      return guest && !terms.sessions.has(at) ? "" : at;
+    };
+    if (!find()) await loadTerminals();
+    const at = find();
+    if (!at) {
+      if (!quiet) notifyError("The terminal is not running any more.");
+      return null;
     }
-    activateTab(termTabOf(id).path, focus);
+    if (!termTabOf(at)) addTab(buildTermTab(at));
+    const tab = termTabOf(at);
+    activateTab(tab.path, focus);
+    return tab;
   }
 
-  async function restoredTermTab(id, g) {
+  // A saved tab is dropped if another saved tab holds its coder by the launch.
+  async function restoredTermTab({ id, launch }, g, entries) {
     await termFirst;
-    return buildTermTab(id, g);
+    if (!terms.known) return buildTermTab(id, g, launch);
+    const at = launch === undefined ? linkedTerm(terms, id) : termOf(terms, { id, launch });
+    const held = launchOf(terms.sessions.get(at));
+    if (!at || (held && held !== launch && entries.some((e) => e?.launch === held))) return null;
+    return buildTermTab(at, g);
   }
 
-  const resumeAction = (id) => termStoppedViews.get(id)?.querySelector("form[data-term-resume]")?.getAttribute("action") || "";
+  const resumeAction = (id) => terms.stopped.get(id)?.querySelector("form[data-term-resume]")?.getAttribute("action") || "";
 
   function resumeItem(id) {
     const action = resumeAction(id);
@@ -10442,7 +10416,7 @@ async function init(root) {
   }
 
   function deleteStoppedItem(id) {
-    const name = termStoppedViews.get(id)?.getAttribute("data-term-name") || "";
+    const name = terms.stopped.get(id)?.getAttribute("data-term-name") || "";
     return !guest && {
       label: "Delete",
       icon: "ti-trash",
@@ -10548,18 +10522,18 @@ async function init(root) {
       }), pickerDivider());
     }
     const sessions = [];
-    for (const [id, session] of termSessions) {
+    for (const [id, session] of terms.sessions) {
       const sub = [session.getAttribute("data-term-label"), termTabOf(id) ? "open" : ""].filter(Boolean).join(" · ");
       sessions.push(pickerRow(termTabOf(id)?.terminal.icon || session.querySelector(".dc-term-icon"), session.getAttribute("data-term-name") || "", sub, "termPick", id));
     }
     if (!sessions.length) {
-      const none = sheetActionRow({ icon: "ti-terminal-2", label: termKnown ? "No terminal running." : "Loading…", disabled: true });
+      const none = sheetActionRow({ icon: "ti-terminal-2", label: terms.known ? "No terminal running." : "Loading…", disabled: true });
       none.dataset.editorSheetHead = "";
       sessions.push(none);
     }
     rows.push(...sessions);
     if (!guest) {
-      const stopped = [...termStoppedViews];
+      const stopped = [...terms.stopped];
       if (stopped.length) {
         rows.push(pickerDivider(), sheetHead("Stopped coders"));
         for (const [id, view] of stopped) {
@@ -10836,14 +10810,15 @@ async function init(root) {
     const url = new URL(a.href, location.href);
     const match = url.origin === location.origin && !url.search && url.pathname.match(/^\/(coders|shells|assistants)\/([^/]+)$/);
     if (!match) return;
-    const id = decodeURIComponent(match[2]);
-    const known = match[1] === "assistants" ? asstEntries.has(id) : termSessions.has(id) || termStoppedViews.has(id);
-    if (!known) return;
+    const asst = match[1] === "assistants";
+    const named = decodeURIComponent(match[2]);
+    const id = asst ? (asstEntries.has(named) ? named : "") : linkedTerm(terms, named);
+    if (!id) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     besideAssistant();
-    if (match[1] === "assistants") void openAsstTab(id);
-    else if (termSessions.has(id)) void openTermTab(id);
+    if (asst) void openAsstTab(id);
+    else if (terms.sessions.has(id)) void openTermTab(id);
     else void resumeTermTab(id, resumeAction(id));
   }, { capture: true, signal });
   // The resume of a stopped coder of this project in an assistant tab or its
@@ -10855,7 +10830,7 @@ async function init(root) {
     if (!(form instanceof HTMLFormElement) || !form.closest(".editor-assistant-box, [data-assistant-aside]")) return;
     const match = new URL(form.getAttribute("action") || "", location.href).pathname.match(/^\/coders\/([^/]+)\/resume$/);
     const id = match ? decodeURIComponent(match[1]) : "";
-    if (!termStoppedViews.has(id) && !termSessions.has(id)) return;
+    if (!terms.stopped.has(id) && !terms.sessions.has(id)) return;
     e.preventDefault();
     e.stopPropagation();
     besideAssistant();
@@ -10866,7 +10841,7 @@ async function init(root) {
   function pickMenuItems(row) {
     const asst = row.dataset.asstPick || "";
     const id = asst || row.dataset.termPick || "";
-    const session = asst ? null : termSessions.get(id);
+    const session = asst ? null : terms.sessions.get(id);
     const open = {
       label: "Open",
       icon: "ti-app-window",
@@ -11184,6 +11159,7 @@ async function init(root) {
   startFileWatch();
   await Promise.all([loadTree(), restoreTabs(), loadGitStatus()]);
   tabsRestored = true;
+  syncTermTabs();
   restoreTreeScroll();
   const openFileAt = (file, line, col) => void openPath(file, { jump: line > 0 ? { line, character: Math.max(0, col - 1) } : null });
   const linkedView = root.dataset.editorView || "";
@@ -11195,8 +11171,8 @@ async function init(root) {
   else if (!linked.file && tabs.length === 0 && mobileMedia.matches) openDrawer();
   // The address carries the terminal only to the tab, a reload after closing
   // it must not bring it back.
-  if (pageTerminal) void openTermTab(pageTerminal, { quiet: true }).then(() => {
-    if (signal.aborted || !termTabOf(pageTerminal)) return;
+  if (pageTerminal) void openTermTab(pageTerminal, { quiet: true, link: true }).then((tab) => {
+    if (signal.aborted || !tab) return;
     const url = new URL(window.location.href);
     if (!url.searchParams.has("terminal") && !url.searchParams.has("tab")) return;
     url.searchParams.delete("terminal");

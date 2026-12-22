@@ -12,8 +12,8 @@ const { assert, sleep, confirmSwal, BASE } = L;
 // while the editor was closed comes back as its tab with Resume. A stopped
 // coder's row and tab menus offer Delete, which asks what its chip on the
 // projects page asks.
-// The tab's path is //terminal/<id>, its saved entry {type: "terminal", id},
-// its body the fragment's [data-terminal-view]: the stage mountTermIsland
+// The tab's path is //terminal/<id>, its saved entry {type: "terminal", id, launch},
+// its body the fragment's [data-terminal-view]: the stage mountTerm
 // mounts the island into on first show, and the attach pages' footer
 // (terminal_footer.gohtml) with Settings. A terminal stands in one tab at
 // most, closing the tab leaves it running. Keys: from a terminal tab
@@ -83,7 +83,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
     await sleep(500);
   };
   const tabSel = (id) => `.editor-tab[data-path="//terminal/${id}"]`;
-  const boxSel = (id) => `.editor-term-box:has([data-terminal-view="${id}"])`;
+  const boxSel = (id) => `.editor-term-box:has([data-terminal-view^="${id}"])`;
   const shown = (p, sel) => p.evaluate((s) => {
     const el = document.querySelector(s);
     if (!el) return false;
@@ -153,7 +153,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
     await p.waitForSelector(".dc-context-menu", { state: "detached", timeout: 4000 }).catch(() => {});
   };
   const closeFilesModal = async (id) => {
-    const modal = `#coder-files-modal-${id}`;
+    const modal = `[data-term-modal^="${id}"]`;
     if (await page.evaluate((m) => document.querySelector(m)?.classList.contains("show"), modal)) {
       await sleep(400);
       await page.click(`${modal} .btn-close`);
@@ -761,15 +761,16 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       await page.waitForFunction((s) => !document.querySelector(s)?.classList.contains("working"), icon, { timeout: 12000 });
     }, { soft: !NOTIFY_DIR });
 
+    const uploadPath = new RegExp(`/coders/${coderId}-\\d+/files$`);
     await run("desktop: the coder tab's Files opens its upload, a file dropped on the terminal is uploaded", async () => {
       await page.click(`${boxSel(coderId)} .attach-desktop .coder-files-button`);
-      await page.waitForFunction((id) => document.getElementById(`coder-files-modal-${id}`)?.classList.contains("show"), coderId, { timeout: 8000 });
-      const action = await page.evaluate((id) => document.querySelector(`#coder-files-modal-${id} form[data-coder-file-upload-form]`)?.getAttribute("action"), coderId);
-      assert(action === `/coders/${coderId}/files`, `the upload form posts to ${action}`);
-      await page.click(`#coder-files-modal-${coderId} .btn-close`);
-      await page.waitForFunction((id) => !document.getElementById(`coder-files-modal-${id}`)?.classList.contains("show"), coderId, { timeout: 8000 });
+      await page.waitForFunction((id) => document.querySelector(`[data-term-modal^="${id}"]`)?.classList.contains("show"), coderId, { timeout: 8000 });
+      const action = await page.evaluate((id) => document.querySelector(`[data-term-modal^="${id}"] form[data-coder-file-upload-form]`)?.getAttribute("action"), coderId);
+      assert(action === `/coders/${await L.launchOf(page, coderId)}/files`, `the upload form posts to ${action}`);
+      await page.click(`[data-term-modal^="${coderId}"] .btn-close`);
+      await page.waitForFunction((id) => !document.querySelector(`[data-term-modal^="${id}"]`)?.classList.contains("show"), coderId, { timeout: 8000 });
       await sleep(600);
-      const upload = page.waitForResponse((r) => r.url().endsWith(`/coders/${coderId}/files`) && r.request().method() === "POST", { timeout: 15000 });
+      const upload = page.waitForResponse((r) => uploadPath.test(r.url()) && r.request().method() === "POST", { timeout: 15000 });
       await page.evaluate((s) => {
         const target = document.querySelector(`${s} terminal-attach`);
         const dt = new DataTransfer();
@@ -779,7 +780,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
         }
       }, boxSel(coderId));
       assert((await upload).ok(), "the dropped file was not uploaded");
-      await page.waitForFunction((id) => document.getElementById(`coder-files-modal-${id}`)?.classList.contains("show"), coderId, { timeout: 8000 }).catch(() => {});
+      await page.waitForFunction((id) => document.querySelector(`[data-term-modal^="${id}"]`)?.classList.contains("show"), coderId, { timeout: 8000 }).catch(() => {});
       await closeFilesModal(coderId);
     });
 
@@ -788,7 +789,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       await clickTerminal(page, coderId);
       assert(await focusedIn(page, coderId), "the coder's terminal does not have the focus");
       const name = `pasted-${Date.now()}.txt`;
-      const upload = page.waitForResponse((r) => r.url().endsWith(`/coders/${coderId}/files`) && r.request().method() === "POST", { timeout: 15000 });
+      const upload = page.waitForResponse((r) => uploadPath.test(r.url()) && r.request().method() === "POST", { timeout: 15000 });
       upload.catch(() => {});
       const handled = await page.evaluate((n) => {
         const dt = new DataTransfer();
@@ -799,15 +800,15 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       }, name);
       assert(handled.files === 1 && handled.taken, `the paste was not taken: ${JSON.stringify(handled)}`);
       assert((await upload).ok(), "the pasted file was not uploaded");
-      await page.waitForFunction(([id, n]) => (document.getElementById(`coder-files-modal-${id}`)?.textContent || "").includes(n), [coderId, name], { timeout: 10000 });
+      await page.waitForFunction(([id, n]) => (document.querySelector(`[data-term-modal^="${id}"]`)?.textContent || "").includes(n), [coderId, name], { timeout: 10000 });
       await closeFilesModal(coderId);
     });
 
     await run("desktop: Insert in the coder tab's Files pastes the path into that coder and stays, closing gives the tab the focus", async () => {
       await closeFilesModal(coderId);
       await page.click(`${boxSel(coderId)} .attach-desktop .coder-files-button`);
-      await page.waitForFunction((id) => document.getElementById(`coder-files-modal-${id}`)?.classList.contains("show"), coderId, { timeout: 8000 });
-      const insert = page.locator(`#coder-files-modal-${coderId} [data-insert-file-path]`).first();
+      await page.waitForFunction((id) => document.querySelector(`[data-term-modal^="${id}"]`)?.classList.contains("show"), coderId, { timeout: 8000 });
+      const insert = page.locator(`[data-term-modal^="${coderId}"] [data-insert-file-path]`).first();
       await insert.waitFor({ state: "visible", timeout: 8000 });
       const word = await insert.getAttribute("data-insert-file-path");
       const sent = [];
@@ -816,13 +817,13 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       try {
         await sleep(400);
         await insert.click();
-        await page.waitForSelector(`#coder-files-modal-${coderId} [data-insert-file-path] .ti-check`, { state: "visible", timeout: 3000 });
+        await page.waitForSelector(`[data-term-modal^="${coderId}"] [data-insert-file-path] .ti-check`, { state: "visible", timeout: 3000 });
         await sleep(800);
-        const want = `/coders/${coderId}/input ${JSON.stringify({ items: [{ paste: ` ${word} ` }] })}`;
+        const want = `/coders/${await L.launchOf(page, coderId)}/input ${JSON.stringify({ items: [{ paste: ` ${word} ` }], session: coderId })}`;
         assert(JSON.stringify(sent) === JSON.stringify([want]), `Insert sent ${JSON.stringify(sent)}`);
-        assert(await page.evaluate((id) => { const m = document.getElementById(`coder-files-modal-${id}`); return !!m && m.classList.contains("show") && getComputedStyle(m).display !== "none"; }, coderId), "the dialog closed on Insert");
-        await page.click(`#coder-files-modal-${coderId} .btn-close`);
-        await page.waitForFunction((id) => { const m = document.getElementById(`coder-files-modal-${id}`); return m && getComputedStyle(m).display === "none"; }, coderId, { timeout: 8000 });
+        assert(await page.evaluate((id) => { const m = document.querySelector(`[data-term-modal^="${id}"]`); return !!m && m.classList.contains("show") && getComputedStyle(m).display !== "none"; }, coderId), "the dialog closed on Insert");
+        await page.click(`[data-term-modal^="${coderId}"] .btn-close`);
+        await page.waitForFunction((id) => { const m = document.querySelector(`[data-term-modal^="${id}"]`); return m && getComputedStyle(m).display === "none"; }, coderId, { timeout: 8000 });
         await sleep(400);
         assert(await focusedIn(page, coderId), "the coder tab does not have the focus after the dialog closed");
       } finally {
@@ -873,7 +874,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       assert(res.ok, `the stop answered ${res.status}`);
       const resume = `.editor-term-box form[data-term-resume] [data-resume-id="${coderId}"]`;
       await page.waitForSelector(resume, { state: "visible", timeout: 15000 });
-      assert(!(await page.$(`terminal-attach[terminal-id="${coderId}"]`)), "the stopped coder's island stayed");
+      assert(!(await page.$(`terminal-attach[terminal-id^="${coderId}"]`)), "the stopped coder's island stayed");
       const icon = await page.evaluate((s) => document.querySelector(`${s} .dc-term-icon`)?.className || "none", tabSel(coderId));
       assert(!/running/.test(icon), `the stopped coder's tab still runs: ${icon}`);
       await page.click(resume);
@@ -897,7 +898,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       await page.waitForSelector(resume, { state: "visible", timeout: 15000 });
       const icon = await page.evaluate((s) => document.querySelector(`${s} .dc-term-icon`)?.className || "none", tabSel(coderId));
       assert(!/running/.test(icon), `the coder stopped away still runs on its tab: ${icon}`);
-      assert(!(await page.$(`terminal-attach[terminal-id="${coderId}"]`)), "the stopped coder's tab mounted a terminal");
+      assert(!(await page.$(`terminal-attach[terminal-id^="${coderId}"]`)), "the stopped coder's tab mounted a terminal");
       await page.click(resume);
       await mounted(page, coderId);
       await page.waitForSelector(`${tabSel(coderId)} .dc-term-icon.running`, { timeout: 10000 });

@@ -4,6 +4,7 @@ import { appPath, ensureOk, getJSON, postForm, postJSON } from "@dc/http";
 import { get, set } from "@dc/store";
 import { linkHolds, markFileLinks, openFileLink } from "@dc/termlinks";
 import { AUTO_THEMES, decodeChunk, terminalTheme } from "@dc/terminal";
+import { terminalAddress } from "@dc/terminal-address";
 import { keyHandler } from "@dc/terminal-keys";
 import { isDark } from "@dc/theme";
 
@@ -878,22 +879,10 @@ function initTerminalAttach(host) {
     });
   };
 
-  const sessionPath = streamUrl.replace(/\/stream$/, "");
+  const address = terminalAddress(host, { signal });
   markFileLinks(term, {
-    ask: (request) => postJSON(sessionPath + "/file-links", request).then((res) => ensureOk(res)).then((res) => res.json()),
+    ask: (request) => postJSON(address.own + "/file-links", request).then((res) => ensureOk(res)).then((res) => res.json()),
     signal,
-  });
-  let userEndedAt = 0;
-  listen(window, "pe:form", (event) => {
-    const path = new URL(event.detail.form.action, window.location.origin).pathname;
-    if (path === sessionPath + "/stop" || path === sessionPath + "/delete") {
-      userEndedAt = Date.now();
-    }
-  });
-  listen(window, "dc:terminal-closing", (event) => {
-    if (sessionPath.endsWith("/" + event.detail.id)) {
-      userEndedAt = Date.now();
-    }
   });
 
   const connectStream = (cols, rows, userRefresh) => {
@@ -973,7 +962,7 @@ function initTerminalAttach(host) {
       ended = true;
       clearRefreshTimer();
       source?.close();
-      if (Date.now() - userEndedAt > 15000) {
+      if (!address.endedByUser()) {
         notifyInfo(event.data || "Terminal has ended.");
       }
     });
@@ -1074,6 +1063,7 @@ function initTerminalAttach(host) {
   };
 
   const refreshStream = async () => {
+    if (source?.readyState === EventSource.CLOSED && await address.resumedElsewhere()) return window.app.navigate(address.page);
     if (follow) return connectStream(0, 0, true);
     const { cols, rows } = await resolveClientSize();
     asked = { cols, rows };

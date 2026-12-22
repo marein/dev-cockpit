@@ -503,7 +503,7 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
 
     await run("desktop: a stopped coder of the project resumed from the assistant tab's project card, its Coders tab and a link in a message comes back running in a tab beside it, the page stays in the editor", async () => {
       const coderTab = `.editor-tab[data-path="//terminal/${coder}"]`;
-      const coderBox = `.editor-term-box:has([data-terminal-view="${coder}"])`;
+      const coderBox = `.editor-term-box:has([data-terminal-view^="${coder}-"])`;
       const stoppedIn = `.editor-term-box form[data-term-resume] [data-resume-id="${coder}"]`;
       const steered = await postAs(page, "/assistants/jobs", { form: "steer", terminal: coder, assistant: alpha, done_when: "" });
       assert(steered.ok, `steering the coder answered ${steered.status}: ${steered.text.slice(0, 160)}`);

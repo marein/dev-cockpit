@@ -1254,7 +1254,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       }), coderId);
       await page.click(`${coderFooter} .attach-desktop .coder-files-button`);
       assert(await Promise.race([shown, sleep(6000).then(() => false)]), "the files modal never stood");
-      assert(await page.$(`#coder-files-modal-${coderId} [data-coder-file-upload-form][action="/coders/${coderId}/files"]`), "files modal posts to the wrong coder");
+      assert(await page.$(`#coder-files-modal-${coderId} [data-coder-file-upload-form][action="/coders/${await L.launchOf(page, coderId)}/files"]`), "files modal posts to the wrong coder");
       await page.setInputFiles(`#coder-files-modal-${coderId} input[type="file"][name="files"]`, [{ name: `split-${tag.slice(-5)}.txt`, mimeType: "text/plain", buffer: Buffer.from("split\n") }]);
       const insert = page.locator(`#coder-files-modal-${coderId} [data-insert-file-path]`).first();
       await insert.waitFor({ state: "visible", timeout: 15000 });
@@ -1266,7 +1266,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
         await insert.click();
         await page.waitForSelector(`#coder-files-modal-${coderId} [data-insert-file-path] .ti-check`, { state: "visible", timeout: 3000 });
         await sleep(800);
-        const want = `/coders/${coderId}/input ${JSON.stringify({ items: [{ paste: ` ${word} ` }] })}`;
+        const want = `/coders/${await L.launchOf(page, coderId)}/input ${JSON.stringify({ items: [{ paste: ` ${word} ` }], session: coderId })}`;
         assert(JSON.stringify(sent) === JSON.stringify([want]), `Insert sent ${JSON.stringify(sent)}`);
         assert(await page.isVisible(`#coder-files-modal-${coderId} .modal-content`), "the dialog closed on Insert");
         await page.click(`#coder-files-modal-${coderId} .btn-close`);

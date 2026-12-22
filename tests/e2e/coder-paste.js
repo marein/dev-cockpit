@@ -93,9 +93,10 @@ L.runFeature("CODER-PASTE", async ({ browser, page, run, bag }) => {
     const name = (await newest(p, dialog)).find((n) => NAME.test(n) && !before.includes(n));
     assert(name, `no pasted-text file was listed: ${JSON.stringify(await newest(p, dialog))}`);
     const w = await word(p, dialog, name);
+    const launch = await L.launchOf(page, id);
     await sleep(500);
-    assert(JSON.stringify(t.uploads) === JSON.stringify([`/coders/${id}/files`]), `the uploads went to ${JSON.stringify(t.uploads)}`);
-    assert(JSON.stringify(t.inputs.map((i) => i.path)) === JSON.stringify([`/coders/${id}/input`]) && JSON.stringify(pasted(t)) === JSON.stringify([` ${w} `]), `the coder got ${JSON.stringify(t.inputs)}, wanted the path ${w}`);
+    assert(JSON.stringify(t.uploads) === JSON.stringify([`/coders/${launch}/files`]), `the uploads went to ${JSON.stringify(t.uploads)}`);
+    assert(JSON.stringify(t.inputs.map((i) => i.path)) === JSON.stringify([`/coders/${launch}/input`]) && JSON.stringify(pasted(t)) === JSON.stringify([` ${w} `]), `the coder got ${JSON.stringify(t.inputs)}, wanted the path ${w}`);
     return name;
   };
 
@@ -241,7 +242,7 @@ L.runFeature("CODER-PASTE", async ({ browser, page, run, bag }) => {
         await page.waitForSelector('#coder-files-modal .coder-file-upload-item[data-error="true"]', { state: "visible", timeout: 15000 });
         await page.waitForFunction(() => [...document.querySelectorAll("#coder-files-modal .alert")].some((n) => n.textContent.includes("Session files will be available after the first message.") && n.getBoundingClientRect().height > 0), null, { timeout: 10000 });
         await sleep(800);
-        assert(JSON.stringify(t.uploads) === JSON.stringify([`/coders/${fresh}/files`]), `the uploads went to ${JSON.stringify(t.uploads)}`);
+        assert(JSON.stringify(t.uploads) === JSON.stringify([`/coders/${await L.launchOf(page, fresh)}/files`]), `the uploads went to ${JSON.stringify(t.uploads)}`);
         assert(t.inputs.length === 0, `the terminal got ${JSON.stringify(t.inputs).slice(0, 200)}`);
         assert(await page.isVisible("#coder-files-modal .modal-content"), "the dialog closed over the error");
       } finally {
@@ -337,10 +338,11 @@ L.runFeature("CODER-PASTE", async ({ browser, page, run, bag }) => {
       await page.waitForSelector(`[data-editor-sheet-body] [data-term-pick="${id}"]`, { state: "visible", timeout: 10000 });
       await sleep(150);
       await L.openPicked(page, `[data-editor-sheet-body] [data-term-pick="${id}"]`);
-      const scope = `.editor-term-box:has([data-terminal-view="${id}"]) terminal-attach[embedded]`;
+      const scope = `.editor-term-box:has([data-terminal-view^="${id}-"]) terminal-attach[embedded]`;
       await page.waitForSelector(`${scope} .xterm-screen canvas`, { timeout: 20000 });
+      const launch = await L.launchOf(page, id);
       await sleep(1000);
-      const dialog = `coder-files-modal-${id}`;
+      const dialog = `coder-files-modal-${launch}`;
       const t = traffic(page);
       try {
         const before = await newest(page, dialog);

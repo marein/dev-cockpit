@@ -23,6 +23,7 @@ func (s *Server) sendCoderInput(co *coder.Manager, id string, items []terminal.I
 	if err := co.Send(id, items); err != nil {
 		return err
 	}
+	id = co.ListedID(id)
 	s.activity.Input(id)
 	if co.Coder().ActivityProfile().InterruptKeys && terminal.InputInterrupts(items) {
 		s.activity.Interrupt(id, at)

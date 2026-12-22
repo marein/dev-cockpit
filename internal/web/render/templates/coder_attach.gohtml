@@ -2,15 +2,15 @@
 {{template "app_start.gohtml" .}}
 {{template "terminals_ctx.gohtml" .}}
 {{template "work_start.gohtml" .}}
-<dc-steered-mark class="d-inline-flex d-lg-none" src="{{.Access.Base}}/coders/{{.Running.Identifier}}/steered" menu>
+<dc-steered-mark class="d-inline-flex d-lg-none" src="{{.Access.Base}}/coders/{{.Identifier}}/steered" menu>
   {{- template "steered_icon.gohtml" (dict "ID" .Running.Identifier "Coder" .Coder "Launcher" .Launcher "Steered" (index $.Steered .Running.Identifier) "Working" (index $.Working .Running.Identifier) "By" ($.SteeredBy .Running.Identifier)) -}}
 </dc-steered-mark>
 {{$rename := ""}}{{if .Access.Can "terminals"}}{{$rename = coderRename .Coder}}{{end}}
-<dc-live-name class="d-flex min-w-0" name-url="{{.Access.Base}}/coders/{{.Running.Identifier}}/name" title-suffix="{{if .ProjectName}} - {{.ProjectName}}{{end}} - Dev Cockpit"{{with $rename}} rename-id="{{$.Running.Identifier}}" rename-mode="{{.}}" coder-label="{{coderLabel $.Coder}}"{{end}}>
+<dc-live-name class="d-flex min-w-0" name-url="{{.Access.Base}}/coders/{{.Identifier}}/name" title-suffix="{{if .ProjectName}} - {{.ProjectName}}{{end}} - Dev Cockpit"{{with $rename}} rename-id="{{$.Identifier}}" rename-mode="{{.}}" coder-label="{{coderLabel $.Coder}}"{{end}}>
   <h1 class="dc-work-title dc-mono" data-name-label{{if $rename}} role="button" tabindex="0" title="Click to rename"{{end}}>{{.Running.Name}}</h1>
 </dc-live-name>
 {{if .ProjectURL}}<a class="text-secondary small dc-trunc dc-hide-xs text-decoration-none flex-shrink-0" href="{{.ProjectURL}}" title="Back to {{.ProjectName}}">{{.ProjectName}}</a>{{else if .ProjectName}}<span class="text-secondary small dc-trunc dc-hide-xs flex-shrink-0">{{.ProjectName}}</span>{{end}}
-{{if not .Access.Guest}}<dc-steered-mark class="dc-steered-slot" src="/coders/{{.Running.Identifier}}/steered-by">{{template "steered_by.gohtml" ($.SteeredBy .Running.Identifier)}}</dc-steered-mark>{{end}}
+{{if not .Access.Guest}}<dc-steered-mark class="dc-steered-slot" src="/coders/{{.Identifier}}/steered-by">{{template "steered_by.gohtml" ($.SteeredBy .Running.Identifier)}}</dc-steered-mark>{{end}}
 <span class="flex-fill"></span>
 <div class="attach-settings dropdown">
   <button type="button" class="btn btn-icon btn-ghost-secondary" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Terminal settings" title="Terminal settings">
@@ -27,7 +27,7 @@
          terminal keeps its box and its stream while the copy view stands in
          front of it. */}}
     <div class="attach-stage min-w-0 w-100">
-      <terminal-attach id="terminal" class="attach-terminal min-w-0 w-100 position-relative" terminal-id="{{.Identifier}}"
+      <terminal-attach id="terminal" class="attach-terminal min-w-0 w-100 position-relative" terminal-id="{{.Identifier}}" session-id="{{.Running.Identifier}}"
                       stream-url="{{.StreamURL}}"{{with .ResizeURL}} resize-url="{{.}}"{{end}}{{if not .InputURL}} read-only{{end}}>
         <terminal-scroll-zone active aria-hidden="false"></terminal-scroll-zone>
       </terminal-attach>
@@ -49,6 +49,6 @@
   </div>
 </div>
 
-<terminal-input terminal-id="{{.Identifier}}" input-url="{{.InputURL}}"></terminal-input>{{end}}
+<terminal-input terminal-id="{{.Identifier}}" session-id="{{.Running.Identifier}}" input-url="{{.InputURL}}"></terminal-input>{{end}}
 {{template "app_end.gohtml" .}}
 {{end}}

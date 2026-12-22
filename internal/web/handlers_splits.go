@@ -175,7 +175,7 @@ func (s *Server) handleSplitAttach(c *gin.Context) {
 	cols, rows, cells := splitLayout(members)
 	rendered := make([]render.SplitMember, 0, len(members))
 	for i, m := range members {
-		base := m.URL
+		base := "/" + m.Kind + "s/" + m.Launch
 		sm := render.SplitMember{
 			ID:            m.ID,
 			Name:          m.Name,
@@ -183,7 +183,7 @@ func (s *Server) handleSplitAttach(c *gin.Context) {
 			Coder:         m.Coder,
 			Launcher:      m.Launcher,
 			Project:       m.Project,
-			URL:           base,
+			URL:           m.URL,
 			StreamURL:     base + "/stream",
 			ResizeURL:     base + "/resize",
 			InputURL:      base + "/input",
@@ -200,7 +200,7 @@ func (s *Server) handleSplitAttach(c *gin.Context) {
 				if files, err := co.Coder().SessionRepository().ListFiles(running.Identifier); err == nil {
 					sm.FilesData = &render.CoderFilesData{
 						Page:            page,
-						Identifier:      m.ID,
+						Identifier:      m.Launch,
 						Files:           files,
 						MaxUploadSizeMB: maxRequestBodyMegabytes(s.cfg.MaxRequestBodySize),
 						PasteFile:       s.coderPasteFile(accessOf(c)),

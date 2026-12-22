@@ -124,6 +124,12 @@ const AGY_HOME = process.env.AGY_HOME || "";
     const [now, left] = [await running(), await inactive()];
     return now.includes(to) && !now.includes(from) && left.includes(from) && !left.includes(to);
   }, `the coder listed under ${to}, ${from} as inactive`, 60);
+  // renames answers the id of the coder the heading of a coder's page renames.
+  const renames = async (html) => {
+    const launch = (html.match(/rename-id="([^"]+)"/) || [])[1];
+    const res = await page.request.get(`${BASE}/coders/${launch}`, { maxRedirects: 0 });
+    return (res.headers().location || "").split("/").pop();
+  };
   const jobs = (fields) => post(page, "/assistants/jobs", fields);
   const jobState = (terminal) => page.evaluate(async (id) => {
     const holder = document.createElement("div");
@@ -266,7 +272,7 @@ const AGY_HOME = process.env.AGY_HOME || "";
     await run("the conversation is readable on a phone: the typed words alone, one coder turn with its tool line", async () => {
       await open(phone, askID);
       await phone.locator("[data-terminal-copy]:visible").first().tap();
-      const view = `terminal-copy[terminal-id="${askID}"]`;
+      const view = "terminal-copy";
       await phone.waitForSelector(`${view} [data-copy-log] [data-message-id]`, { timeout: 10000 });
       const roles = await phone.locator(`${view} [data-copy-log] [data-message-id]`).evaluateAll((els) => els.map((el) => el.getAttribute("data-role")));
       assert(roles.join(",") === "user,coder", `the conversation holds ${roles}`);
@@ -536,9 +542,7 @@ const AGY_HOME = process.env.AGY_HOME || "";
         await typeLine(phone, `/resume ${pinBegan}`);
         await shows(phone, `SWITCHED ${pinBegan}`);
         await switched(pinSecond, pinBegan);
-        await waitFor(() => page.evaluate(() => (document.querySelector("dc-live-name") || {}).renameID), "the page's rename");
-        await waitFor(async () => (await page.evaluate(() => document.querySelector("dc-live-name").renameID)) === pinBegan,
-          "the rename of a page on an id the coder left following the conversation it runs", 40);
+        assert(await renames(await page.content()) === pinBegan, "the rename of a page on an id the coder left misses the conversation it runs");
         const again = await count(page, "WORKING");
         await page.click("#terminal");
         await typeLine(page, "WORK");
@@ -627,8 +631,8 @@ const AGY_HOME = process.env.AGY_HOME || "";
         }, "the resumed conversation running beside the coder that left it");
         const opened = await page.request.get(`${BASE}/coders/${left}`, { maxRedirects: 0 });
         assert(opened.status() === 200, `the page of the resumed conversation answered ${opened.status()} ${opened.headers().location || ""}`);
-        const named = await page.request.get(`${BASE}/coders/${left}/name`);
-        assert(named.headers()["x-coder-id"] === left, `the heading of the resumed conversation renames ${named.headers()["x-coder-id"]}`);
+        const renamed = await renames(await opened.text());
+        assert(renamed === left, `the heading of the resumed conversation renames ${renamed}`);
         await sleep(2500);
         const steered = await jobs({ form: "steer", assistant, terminal: left, done_when: "WAKE_DONE the work is finished" });
         assert(steered.status === 200, `steering the resumed conversation answered ${steered.status} ${JSON.stringify(steered.body)}`);

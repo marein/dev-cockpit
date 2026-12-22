@@ -84,7 +84,7 @@ L.runFeature("EDITOR-TERMINAL", async ({ engine, browser, page, run, mobilePage,
   }, sel);
   const rowSel = (id) => `[data-editor-sheet-body] [data-term-pick="${id}"]`;
   const tabSel = (id) => `.editor-tab[data-path="//terminal/${id}"]`;
-  const boxSel = (id) => `.editor-term-box:has([data-terminal-view="${id}"])`;
+  const boxSel = (id) => `.editor-term-box:has([data-terminal-view^="${id}"])`;
   const mounted = (p, id) => p.waitForSelector(`${boxSel(id)} terminal-attach[embedded] .xterm-screen canvas`, { timeout: 20000 });
   const mirror = (p, id) => p.evaluate((s) => document.querySelector(`${s} .attach-selection`)?.textContent || "", boxSel(id));
   const waitText = async (p, id, needle) => {
@@ -781,7 +781,7 @@ L.runFeature("EDITOR-TERMINAL", async ({ engine, browser, page, run, mobilePage,
       assert(coderId, "the landing carries no terminal");
       await page.waitForSelector(`${tabSel(coderId)}.active`, { timeout: 15000 });
       await mounted(page, coderId);
-      await page.waitForFunction((id) => !!document.activeElement?.closest(`[data-terminal-view="${id}"]`), coderId, { timeout: 10000 });
+      await page.waitForFunction((id) => !!document.activeElement?.closest(`[data-terminal-view^="${id}-"]`), coderId, { timeout: 10000 });
       await page.keyboard.press("Control+j");
       await pickerOpen();
       await waitRows((r) => / open$/.test(r.find((x) => x.pick === coderId)?.text || ""), "the coder's row does not read open");

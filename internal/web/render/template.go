@@ -243,6 +243,7 @@ func (q QuickNav) HasInactiveCoders() bool {
 // TerminalTab is one entry in the attach page tab strip: a live coder or shell.
 type TerminalTab struct {
 	ID        string
+	Launch    string // names the terminal from start to end, see coder.Running.Launch
 	Name      string
 	URL       string
 	Project   string // owning project name, shown under the tab name

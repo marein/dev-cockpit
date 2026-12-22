@@ -1,6 +1,7 @@
 package coder
 
 import (
+	"fmt"
 	"log"
 	"slices"
 	"strconv"
@@ -65,6 +66,35 @@ func lateRecord(p tmux.Pane, prov Coder, resumableByID map[string]Session) (Sess
 	return match, ok
 }
 
+// lastCarried answers the session a pane of a switching coder was last listed
+// under. It counts while the process holds none, between two sessions or while
+// a resume starts. Without it the pane would be listed under its own name, a
+// session it left or a key.
+func lastCarried(p tmux.Pane, resumableByID map[string]Session) (Session, bool) {
+	carried := carriedIDs(p)
+	if len(carried) == 0 {
+		return Session{}, false
+	}
+	match, ok := resumableByID[carried[len(carried)-1]]
+	return match, ok
+}
+
+// resumePane names the pane a session is resumed in: the session's id, or a
+// fresh key if a coder that left the session still holds the pane of that
+// name, see SwitchingSessionRecords.
+func (s *Manager) resumePane(sessionID string) (string, error) {
+	for _, p := range s.listPanesBestEffort() {
+		if p.Name != sessionID {
+			continue
+		}
+		if p.Coder == s.coder.ID() && switchesSessions(s.coder) {
+			return terminal.NewKey()
+		}
+		return "", fmt.Errorf(`Coder "%s" already exists.`, sessionID)
+	}
+	return sessionID, nil
+}
+
 // lateTarget is the promote of a coder that ties a pane to its record through
 // the process, see LateSessionRecords: the record the pane's own process
 // writes, never a guess on the working directory, so two sessions started in
@@ -126,9 +156,9 @@ func (s *Manager) nameLateSessions(panes []tmux.Pane, running []Running) {
 	}
 }
 
-// Addressed answers the running coder id was an address of: the name of its
-// pane, the key it was started under or the session it was started or
-// resumed with, or a session its process held before, see
+// Addressed answers the running coder id is an address of: the launch of its
+// terminal, the name of its pane, the key it was started under or the session
+// it was started or resumed with, or a session its process held before, see
 // SwitchingSessionRecords. A page opened before still holds that address, so
 // the coder's terminal answers to it. A session that runs is no address of
 // another coder: resumed beside the coder that left it, it is a coder of its
@@ -137,17 +167,15 @@ func (s *Manager) Addressed(id string) (Running, bool) {
 	return addressed(s.Snapshot(), id)
 }
 
-// KeyedAs is Addressed for an action on a session: it answers only for a key
-// that names no stored session, the one a coder was started under before its
-// record appeared. Any other address is a session of its own, which a stop,
-// a rename or a delete acts on and never on the running coder.
+// KeyedAs is Addressed for an action on a session: it answers only for an
+// address that names no stored session, the launch of a terminal or the key a
+// coder was started under before its record appeared. Any other address is a
+// session of its own, which a stop, a rename or a delete acts on and never on
+// the running coder.
 func (s *Manager) KeyedAs(id string) (Running, bool) {
 	return keyed(s.Snapshot(), id)
 }
 
-// addressed prefers the pane named id over one that only carried it: the
-// streams of a terminal are keyed by its pane's name, so input under id
-// reaches that pane whatever the lookup says.
 func addressed(snap Snapshot, id string) (Running, bool) {
 	var held Running
 	found := false
@@ -155,6 +183,8 @@ func addressed(snap Snapshot, id string) (Running, bool) {
 		switch {
 		case r.Identifier == id:
 			return Running{}, false
+		case r.Launch() == id:
+			return r, true
 		case r.TmuxSession == id:
 			held, found = r, true
 		case !found && slices.Contains(r.Carried, id):
@@ -171,10 +201,39 @@ func keyed(snap Snapshot, id string) (Running, bool) {
 	return addressed(snap, id)
 }
 
-// addresses are the ids a page may hold for the coder: the name of its pane
-// and every session it was listed under.
+// addresses are the ids a page may hold for the coder: the launch of its
+// terminal, the name of its pane and every session it was listed under.
 func (r Running) addresses() []string {
-	return append([]string{r.TmuxSession}, r.Carried...)
+	return append([]string{r.Launch(), r.TmuxSession}, r.Carried...)
+}
+
+// reached finds the running coder behind id in the last snapshot taken. It runs
+// for every input, so it takes no new snapshot.
+func (s *Manager) reached(id string) (Running, bool) {
+	snap := s.snapshots.newest()
+	for _, r := range snap.Running {
+		if r.Identifier == id {
+			return r, true
+		}
+	}
+	return addressed(snap, id)
+}
+
+// ListedID answers the id the coder behind id is listed under, id itself if
+// there is none. It takes no new snapshot, see reached.
+func (s *Manager) ListedID(id string) string {
+	if r, ok := s.reached(id); ok {
+		return r.Identifier
+	}
+	return id
+}
+
+// paneOf names the pane of the coder behind id, id itself if there is none.
+func (s *Manager) paneOf(id string) string {
+	if r, ok := s.reached(id); ok {
+		return r.TmuxSession
+	}
+	return id
 }
 
 // StartKeys answers, for the running coders among ids, every other address

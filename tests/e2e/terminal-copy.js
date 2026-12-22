@@ -99,7 +99,7 @@ L.runFeature("COPY VIEW", async ({ engine, ctx, page, run, mobilePage }) => {
     }
     throw new Error(`the record never showed ${pattern}: ${html.slice(-300)}`);
   };
-  const viewOf = (id) => `terminal-copy[terminal-id="${id}"]`;
+  const viewOf = (id) => `terminal-copy[terminal-id^="${id}"]`;
   const scrollState = (p, id) => p.evaluate((sel) => {
     const s = document.querySelector(`${sel} [data-copy-scroll]`);
     return { top: s.scrollTop, max: s.scrollHeight - s.clientHeight, font: getComputedStyle(s).fontSize };
@@ -243,7 +243,7 @@ L.runFeature("COPY VIEW", async ({ engine, ctx, page, run, mobilePage }) => {
         const size = (el) => (el ? getComputedStyle(el).fontSize : "missing");
         const last = (q) => [...document.querySelectorAll(`${sel} ${q}`)].pop();
         return {
-          terminal: size(document.querySelector(`terminal-attach[terminal-id="${id}"] .attach-selection`)),
+          terminal: size(document.querySelector(`terminal-attach[terminal-id^="${id}"] .attach-selection`)),
           answer: size(last('[data-role="coder"] [data-assistant-text] p')),
           user: size(last('[data-role="user"] [data-assistant-text]')),
           tool: size(last("[data-copy-tool]")),
@@ -257,7 +257,7 @@ L.runFeature("COPY VIEW", async ({ engine, ctx, page, run, mobilePage }) => {
         const family = (el) => (el ? getComputedStyle(el).fontFamily : "missing");
         const last = (q) => [...document.querySelectorAll(`${sel} ${q}`)].pop();
         return {
-          terminal: family(document.querySelector(`terminal-attach[terminal-id="${id}"] .attach-selection`)),
+          terminal: family(document.querySelector(`terminal-attach[terminal-id^="${id}"] .attach-selection`)),
           answer: family(last('[data-role="coder"] [data-assistant-text] p')),
           user: family(last('[data-role="user"] [data-assistant-text]')),
         };

@@ -67,10 +67,10 @@ async function confirmSwal(page) {
 }
 
 const modalShown = (page, id) => page.waitForFunction((i) => { const m = document.getElementById(i); return m && m.classList.contains("show"); }, id, { timeout: 8000 });
+// launchOf reads a coder's launch (coder.Running.Launch) from its stream's address, for a pane named after id.
+const launchOf = async (page, id) => (await page.getAttribute(`terminal-attach[stream-url*="/coders/${id}-"]`, "stream-url")).split("/").at(-2);
 
-async function upgraded(page, names) {
-  return page.evaluate((ns) => ns.filter((n) => !customElements.get(n)), names);
-}
+const upgraded = (page, names) => page.evaluate((ns) => ns.filter((n) => !customElements.get(n)), names);
 async function waitUpgraded(page, names, timeout = 12000) {
   const deadline = Date.now() + timeout;
   let missing = await upgraded(page, names);
@@ -791,7 +791,7 @@ const readThread = (page, text) => threadCard(page, text).evaluate((c) => {
 module.exports = {
   caretWalk, stubMicrophone, answerSTT,
   BASE, sleep, wirePage, submitBtn, confirmSwal, modalShown, upgraded, waitUpgraded,
-  login, createProject, projectPath, deleteProject, dismissUpdate, forgetPlaces, openPicked, setEditorFiles, createShell, deleteShell, createSession, stopSession, closeFromStrip,
+  login, createProject, projectPath, deleteProject, dismissUpdate, forgetPlaces, openPicked, launchOf, setEditorFiles, createShell, deleteShell, createSession, stopSession, closeFromStrip,
   saveTagSettings, setField, removeTags, reach, editorReady, waitEditorCursor, wordPoint, splitLabel, skewedClocks, markPhases, markOff, clockMarks,
   iconSpin, spinning, still,
   lineNumber, pressLine, lineThread, lineField, seen, threadCard, readThread, longPress,

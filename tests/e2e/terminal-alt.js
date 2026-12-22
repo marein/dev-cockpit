@@ -304,13 +304,14 @@ module.exports = async function altChecks({ engine, browser, page, run, project,
       const id = new URL(coderUrl).pathname.split("/").pop();
       await mp.goto(coderUrl, { waitUntil: "domcontentloaded" });
       await ready(mp);
+      const launch = await L.launchOf(mp, id);
       const count = assertFits(await rowFits(mp, ".attach-footer"), "coder");
       assert(count === 9, `the coder's first row holds ${count} buttons`);
       posts.length = 0;
       await tapToggle(mp, "", "alt");
       await mp.keyboard.type("b");
       await settle(posts, (items) => items.some((i) => i.raw));
-      assert(posts.some((p) => p.url === `/coders/${id}/input` && p.items.some((i) => i.raw === `${ESC}b`)), `the coder got ${JSON.stringify(posts)}`);
+      assert(posts.some((p) => p.url === `/coders/${launch}/input` && p.items.some((i) => i.raw === `${ESC}b`)), `the coder got ${JSON.stringify(posts)}`);
     });
 
     await run("phone 375: in a split the active pane's footer fits and its Alt arms that pane alone", async () => {

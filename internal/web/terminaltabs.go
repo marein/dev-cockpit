@@ -28,6 +28,7 @@ func (s *Server) terminalTabs() []render.TerminalTab {
 		for _, r := range s.coders[i].Snapshot().Running {
 			tabs = append(tabs, render.TerminalTab{
 				ID:        r.Identifier,
+				Launch:    r.Launch(),
 				Name:      r.Name,
 				URL:       "/coders/" + r.Identifier,
 				Project:   s.projects.ProjectNameFor(r.CWD),
@@ -48,6 +49,7 @@ func (s *Server) terminalTabs() []render.TerminalTab {
 	for _, sh := range s.shells.List() {
 		tabs = append(tabs, render.TerminalTab{
 			ID:        sh.Identifier,
+			Launch:    sh.Identifier,
 			Name:      sh.Name,
 			URL:       "/shells/" + sh.Identifier,
 			Project:   s.projects.ProjectNameFor(sh.CWD),
@@ -81,7 +83,8 @@ func (s *Server) terminalTabs() []render.TerminalTab {
 func (s *Server) handleTerminalsEntry(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	tabs := s.terminalTabs()
-	for _, id := range s.terminalRecent.Names() {
+	for _, name := range s.terminalRecent.Names() {
+		id := s.coderID(name)
 		for _, t := range tabs {
 			if t.ID != id {
 				continue

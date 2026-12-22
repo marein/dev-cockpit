@@ -170,9 +170,9 @@ func TestAMoveOntoALateRecordIsAnnouncedOnce(t *testing.T) {
 }
 
 // A page opened before a coder moved holds an address it had, and the news it
-// is looking at comes under the id it runs: only a coder that moved and has
-// news names its addresses, the key it was started under and every session
-// it was listed under before.
+// is looking at comes under the id it runs: a coder that has news names its
+// other addresses, the launch of its terminal, the key it was started under and
+// every session it was listed under before.
 func TestTheAddressesOfAMovedCoderAreNamedForItsNews(t *testing.T) {
 	running := []Running{
 		{Identifier: "record-2", TmuxSession: "minted-key", Carried: []string{"record-1", "record-2"}},
@@ -180,8 +180,8 @@ func TestTheAddressesOfAMovedCoderAreNamedForItsNews(t *testing.T) {
 		{Identifier: "stays", TmuxSession: "stays"},
 	}
 	got := startKeys(running, []string{"record-2", "stays", "gone"})
-	if len(got) != 2 || got["minted-key"] != "record-2" || got["record-1"] != "record-2" {
-		t.Fatalf("addresses = %v, want minted-key and record-1 for record-2 alone", got)
+	if len(got) != 4 || got["minted-key"] != "record-2" || got["record-1"] != "record-2" || got[running[0].Launch()] != "record-2" || got[running[2].Launch()] != "stays" {
+		t.Fatalf("addresses = %v, want minted-key, record-1 and the launch for record-2 and the launch alone for stays", got)
 	}
 	if got := startKeys(running, nil); len(got) != 0 {
 		t.Fatalf("addresses without news = %v, want none", got)

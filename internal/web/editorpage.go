@@ -1,8 +1,10 @@
 package web
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -219,52 +221,7 @@ func (s *Server) handleEditorTerminals(c *gin.Context) {
 	}
 	acc := accessOf(c)
 	page := s.page(c, "", "projects")
-	sessions := []render.EditorTerminal{}
-	for _, t := range s.terminalTabs() {
-		if t.Project != p.Name {
-			continue
-		}
-		base := acc.Base + t.URL
-		et := render.EditorTerminal{
-			ID:            t.ID,
-			Name:          t.Name,
-			Kind:          t.Kind,
-			Coder:         t.Coder,
-			Launcher:      t.Launcher,
-			URL:           base,
-			StreamURL:     base + "/stream",
-			TextURL:       base + "/copy",
-			ScrollHistory: t.Kind == "shell",
-			Working:       t.Working,
-			Steered:       page.Steered[t.ID],
-			SteeredBy:     page.SteeredBy(t.ID),
-		}
-		if !acc.Guest {
-			et.ResizeURL = base + "/resize"
-			et.HasNews = t.HasNews
-			et.SteerPrefill = page.SteerPrefill[t.ID]
-		}
-		if acc.Can(share.TerminalInput) {
-			et.InputURL = base + "/input"
-		}
-		if t.Kind == "coder" {
-			et.ConversationURL = base + "/conversation"
-			if co, running, err := s.resolveRunning(t.ID); err == nil && acc.Can(share.TerminalInput) {
-				et.FilesData = &render.CoderFilesData{
-					Page:            page,
-					Identifier:      t.ID,
-					MaxUploadSizeMB: maxRequestBodyMegabytes(s.cfg.MaxRequestBodySize),
-					PasteFile:       s.coderPasteFile(acc),
-				}
-				if files, err := co.Coder().SessionRepository().ListFiles(running.Identifier); err == nil {
-					et.FilesData.Files = files
-				} else {
-					et.FilesData.Error = "The files could not be listed."
-				}
-			}
-		}
-		sessions = append(sessions, et)
-	}
+	sessions := s.editorTerminals(c, page, p.Name)
 	inactive := []render.EditorInactiveCoder{}
 	for _, q := range s.projectsWithRunners() {
 		if q.Name != p.Name || !acc.Can(share.Terminals) {
@@ -288,4 +245,61 @@ func (s *Server) handleEditorTerminals(c *gin.Context) {
 		CSRFToken: page.CSRFToken,
 		Access:    acc,
 	})
+}
+
+// editorTerminals answers the running coders and shells of a project for its
+// editor, with the addresses the caller may use.
+func (s *Server) editorTerminals(c *gin.Context, page render.Page, projectName string) []render.EditorTerminal {
+	acc := accessOf(c)
+	sessions := []render.EditorTerminal{}
+	for _, t := range s.terminalTabs() {
+		if t.Project != projectName {
+			continue
+		}
+		// Under the launch the view keeps its terminal when a coder switches
+		// its session.
+		base := acc.Base + "/" + t.Kind + "s/" + t.Launch
+		et := render.EditorTerminal{
+			ID:            t.ID,
+			Launch:        t.Launch,
+			Held:          strings.Join(slices.Sorted(maps.Keys(s.movedTargets([]string{t.ID}))), " "),
+			Name:          t.Name,
+			Kind:          t.Kind,
+			Coder:         t.Coder,
+			Launcher:      t.Launcher,
+			URL:           acc.Base + t.URL,
+			StreamURL:     base + "/stream",
+			TextURL:       base + "/copy",
+			ScrollHistory: t.Kind == "shell",
+			Working:       t.Working,
+			Steered:       page.Steered[t.ID],
+			SteeredBy:     page.SteeredBy(t.ID),
+		}
+		if !acc.Guest {
+			et.ResizeURL = base + "/resize"
+			et.HasNews = t.HasNews
+			et.SteerPrefill = page.SteerPrefill[t.ID]
+		}
+		if acc.Can(share.TerminalInput) {
+			et.InputURL = base + "/input"
+		}
+		if t.Kind == "coder" {
+			et.ConversationURL = base + "/conversation"
+			if co, running, err := s.resolveRunning(t.Launch); err == nil && acc.Can(share.TerminalInput) {
+				et.FilesData = &render.CoderFilesData{
+					Page:            page,
+					Identifier:      t.Launch,
+					MaxUploadSizeMB: maxRequestBodyMegabytes(s.cfg.MaxRequestBodySize),
+					PasteFile:       s.coderPasteFile(acc),
+				}
+				if files, err := co.Coder().SessionRepository().ListFiles(running.Identifier); err == nil {
+					et.FilesData.Files = files
+				} else {
+					et.FilesData.Error = "The files could not be listed."
+				}
+			}
+		}
+		sessions = append(sessions, et)
+	}
+	return sessions
 }

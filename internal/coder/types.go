@@ -1,6 +1,9 @@
 package coder
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // Running is one live tmux session backed by a recognised coder process.
 type Running struct {
@@ -16,6 +19,19 @@ type Running struct {
 	TabGroupName string   // group display name from @dc_tab_gname, may be empty
 	TabGroupCol  int      // column inside the group from @dc_tab_gcol, 0 for a column of its own
 	Carried      []string // session ids the pane was listed under, oldest first, from @dc_coder_ids
+}
+
+// Launch names the coder's terminal from its start to its end, whatever session
+// the coder runs in it. No two terminals share one. A page that shows the
+// terminal holds it, see Addressed.
+func (r Running) Launch() string { return launchOf(r.TmuxSession, r.StartedAt) }
+
+func launchOf(pane string, started time.Time) string {
+	var at int64
+	if !started.IsZero() {
+		at = started.UnixMilli()
+	}
+	return pane + "-" + strconv.FormatInt(at, 10)
 }
 
 // StartOptions control how a new provider session is launched.

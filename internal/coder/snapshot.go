@@ -12,6 +12,7 @@ import (
 type snapshotCache struct {
 	mu      sync.Mutex
 	value   *Snapshot
+	last    Snapshot
 	expires time.Time
 	ttl     time.Duration
 	gen     uint64
@@ -26,6 +27,14 @@ func (c *snapshotCache) get() (Snapshot, uint64, bool) {
 	return Snapshot{}, c.gen, false
 }
 
+// newest answers the last snapshot taken, however old, for a caller that must
+// not wait for a new one.
+func (c *snapshotCache) newest() Snapshot {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.last
+}
+
 func (c *snapshotCache) advance() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -35,7 +44,7 @@ func (c *snapshotCache) advance() uint64 {
 
 func (c *snapshotCache) put(s Snapshot) {
 	c.mu.Lock()
-	c.value = &s
+	c.value, c.last = &s, s
 	c.expires = time.Now().Add(c.ttl)
 	c.gen++
 	c.mu.Unlock()
@@ -44,7 +53,7 @@ func (c *snapshotCache) put(s Snapshot) {
 func (c *snapshotCache) putIf(s Snapshot, gen uint64) {
 	c.mu.Lock()
 	if c.gen == gen {
-		c.value = &s
+		c.value, c.last = &s, s
 		c.expires = time.Now().Add(c.ttl)
 		c.gen++
 	}
@@ -80,7 +89,11 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 			match, ok := resumableByID[p.Name]
 			late := false
 			if !ok || switching {
-				if held, tied := lateRecord(p, prov, resumableByID); tied {
+				held, tied := lateRecord(p, prov, resumableByID)
+				if !tied && switching {
+					held, tied = lastCarried(p, resumableByID)
+				}
+				if tied {
 					match, late = held, !ok
 					ok = true
 				}
@@ -145,4 +158,11 @@ func scanRunning(panes []tmux.Pane, resumable []Session, prov Coder) (running []
 		}
 	}
 	return running, inactive
+}
+
+// listPanesBestEffort returns the current panes, treating a listing failure
+// as "no panes".
+func (s *Manager) listPanesBestEffort() []tmux.Pane {
+	panes, _ := s.tmux.ListPanes()
+	return panes
 }

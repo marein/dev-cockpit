@@ -148,7 +148,7 @@ module.exports = async function terminalTabsNewMenu({ run, page, mobilePage, pro
       await page.keyboard.press("Control+t");
       await sleep(500);
       assert(!(await state()).open, "Ctrl+T opened the + menu over the coder");
-      assert(gotCtrlT(`/coders/${coderId}/input`), `the coder got no ^T: ${JSON.stringify(raws)}`);
+      assert(gotCtrlT(`/coders/${await L.launchOf(page, coderId)}/input`), `the coder got no ^T: ${JSON.stringify(raws)}`);
     } finally {
       page.off("request", record);
       if (coderId) {

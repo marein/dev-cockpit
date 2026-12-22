@@ -132,7 +132,12 @@ type EditorInactiveCoder struct {
 // EditorTerminal is one session of the editor's terminals: the picker's row
 // and the view a terminal tab mounts its island into.
 type EditorTerminal struct {
-	ID        string
+	ID string
+	// Launch names the terminal from its start to its end, a coder's ID follows
+	// the session it runs (coder.Running.Launch). The view and its tab hold the
+	// launch. Held lists the other addresses a coder's terminal answers to.
+	Launch    string
+	Held      string
 	Name      string
 	Kind      string // "coder" or "shell"
 	Coder     string

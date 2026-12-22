@@ -19,9 +19,19 @@ import (
 // the session back; the browser gets browser words and never a command, because
 // a person on a phone cannot type one.
 
-// coderNotRunning answers a coder input that could not be delivered.
-func (s *Server) coderNotRunning(c *gin.Context, id string) {
-	s.answerNotRunning(c, id, terminalstate.Classify(id, s.coderLookups(), s.shells))
+// coderNotRunning answers a coder input that could not be delivered. A page
+// types into a launch, and no session is stored under one, so the page names
+// the coder's session too.
+func (s *Server) coderNotRunning(c *gin.Context, id, session string) {
+	state := terminalstate.Classify(id, s.coderLookups(), s.shells)
+	if state == terminalstate.Unknown && session != "" {
+		state = terminalstate.Classify(session, s.coderLookups(), s.shells)
+		if state == terminalstate.Running {
+			refuseInput(c, "This terminal has ended. The coder runs in another one now. Refresh the stream to open it.")
+			return
+		}
+	}
+	s.answerNotRunning(c, id, state)
 }
 
 // shellNotRunning answers a shell input that could not be delivered. The route
@@ -32,7 +42,10 @@ func (s *Server) shellNotRunning(c *gin.Context, id string) {
 }
 
 func (s *Server) answerNotRunning(c *gin.Context, id string, state terminalstate.State) {
-	message := notRunningMessage(id, state, s.localCall(c))
+	refuseInput(c, notRunningMessage(id, state, s.localCall(c)))
+}
+
+func refuseInput(c *gin.Context, message string) {
 	// Same rule every other refusal follows (see renderError): JSON for a caller
 	// that asked for JSON, so the CLI prints the sentence as it stands, plain
 	// text otherwise. Both reach the toast, @dc/toast reads either shape.

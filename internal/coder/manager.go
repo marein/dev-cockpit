@@ -356,7 +356,7 @@ func (s *Manager) Start(rawName, rawProject, rawAgent string, opts StartOptions)
 	identifier := sessionKey
 	_, late := s.coder.SessionRepository().(LateSessionRecords)
 	if !s.coder.SessionRuntime().UsesProvidedSessionID() && !(late && start.Task == "") {
-		identifier = s.promoteSessionKey(sessionKey, before, workdir, name)
+		identifier = s.promoteSessionKey(sessionKey, launched, before, workdir, name)
 	}
 	if identifier != sessionKey {
 		s.nameSession(identifier, name)
@@ -392,27 +392,31 @@ func (s *Manager) resume(stored Session, checked bool) (Session, error) {
 			return Session{}, err
 		}
 	}
-	for _, p := range s.listPanesBestEffort() {
-		if p.Name == stored.SessionID {
-			return Session{}, fmt.Errorf(`Coder "%s" already exists.`, stored.SessionID)
-		}
-	}
 	for _, r := range s.Snapshot().Running {
 		if r.Identifier == stored.SessionID {
 			return Session{}, fmt.Errorf(`Coder "%s" already exists.`, stored.SessionID)
 		}
 	}
+	pane, err := s.resumePane(stored.SessionID)
+	if err != nil {
+		return Session{}, err
+	}
 	cmd := s.coder.SessionRuntime().ResumeCommand(stored.SessionID, stored.CWD, true)
 	s.trustWorkdir(stored.CWD)
 	env := terminal.WithAgent(s.coder.SessionRuntime().Env(), s.agent)
 	launched := time.Now()
-	if err := s.tmux.NewSession(stored.SessionID, stored.CWD, cmd, env); err != nil {
+	if err := s.tmux.NewSession(pane, stored.CWD, cmd, env); err != nil {
 		return Session{}, err
 	}
-	if err := s.configureTerminal(stored.SessionID); err != nil {
+	if err := s.configureTerminal(pane); err != nil {
 		return Session{}, err
 	}
-	if err := s.tagCoderPane(stored.SessionID, stored.Name, stored.CWD, launched); err != nil {
+	if pane != stored.SessionID {
+		if err := s.tmux.SetOption(pane, coderIDsOption, stored.SessionID); err != nil {
+			return Session{}, err
+		}
+	}
+	if err := s.tagCoderPane(pane, stored.Name, stored.CWD, launched); err != nil {
 		return Session{}, err
 	}
 	s.Invalidate()
@@ -602,8 +606,9 @@ func (s *Manager) resolveInput(rawID string) (string, terminal.Target, error) {
 	if err != nil {
 		return "", nil, err
 	}
-	if ctl := s.streams.Control(id); ctl != nil {
-		return id, terminal.ControlInput{Ctl: ctl, CLI: s.tmux, Gone: ErrNotRunning}, nil
+	pane := s.paneOf(id)
+	if ctl := s.streams.Control(pane); ctl != nil {
+		return pane, terminal.ControlInput{Ctl: ctl, CLI: s.tmux, Gone: ErrNotRunning}, nil
 	}
 	r, err := s.ResolveRunning(id)
 	if err != nil {
@@ -622,7 +627,7 @@ func (s *Manager) OwnsStream(rawID string) bool {
 	if err != nil {
 		return false
 	}
-	return s.streams.Control(id) != nil
+	return s.streams.Control(s.paneOf(id)) != nil
 }
 
 // Resize sets the tmux window size.
@@ -697,7 +702,7 @@ func (s *Manager) sessionCandidates() []Session {
 	return s.coder.SessionRepository().List()
 }
 
-func (s *Manager) promoteSessionKey(tempKey string, before []Session, workdir, displayName string) string {
+func (s *Manager) promoteSessionKey(tempKey string, launched time.Time, before []Session, workdir, displayName string) string {
 	// A CLI that cannot carry the cockpit's name into its session record
 	// (coder.SessionNaming answering false) never produces a name match, so
 	// its fresh session is the one that appeared in the working directory
@@ -742,9 +747,12 @@ func (s *Manager) promoteSessionKey(tempKey string, before []Session, workdir, d
 			if _, err := terminal.ValidateIdentifier(target.SessionID); err != nil {
 				return tempKey
 			}
+			// The pane was already listed under its key, so a page may hold that address.
+			_ = s.tmux.SetOption(tempKey, coderIDsOption, launchOf(tempKey, launched)+" "+tempKey)
 			if err := s.tmux.Rename(tempKey, target.SessionID); err == nil {
 				return target.SessionID
 			}
+			_ = s.tmux.SetOption(tempKey, coderIDsOption, "")
 			return tempKey
 		}
 		if time.Now().After(deadline) {
@@ -783,11 +791,4 @@ func promoteTarget(candidates []Session, seen map[string]bool, workdir, displayN
 		target, found = r, true
 	}
 	return target, found, false
-}
-
-// listPanesBestEffort returns the current panes, treating a listing failure
-// as "no panes".
-func (s *Manager) listPanesBestEffort() []tmux.Pane {
-	panes, _ := s.tmux.ListPanes()
-	return panes
 }

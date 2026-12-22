@@ -126,7 +126,8 @@ function initTerminalInput(host) {
   // terminal-scroll-zone.js caps its velocity from this measurement.
   const performTerminalInput = async (items) => {
     const started = performance.now();
-    await ensureOk(await postJSON(inputUrl, { items }), "Could not send input to the terminal.");
+    const session = host.getAttribute("session-id") || undefined;
+    await ensureOk(await postJSON(inputUrl, { items, session }), "Could not send input to the terminal.");
     document.dispatchEvent(new CustomEvent("terminal-input-latency", {
       detail: { ms: performance.now() - started },
     }));

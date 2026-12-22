@@ -462,7 +462,7 @@ L.runFeature("SESSIONS", async ({ page, run, mobilePage }) => {
     // on a phone its cursor input, and only after an Insert there.
     const insertSent = (p) => {
       const sent = [];
-      const watch = (r) => { if (/\/input$/.test(r.url()) && r.method() === "POST") sent.push(r.postData() || ""); };
+      const watch = (r) => { if (/\/input$/.test(r.url()) && r.method() === "POST") sent.push(JSON.stringify({ items: r.postDataJSON().items })); };
       p.on("request", watch);
       return { sent, stop: () => p.off("request", watch) };
     };

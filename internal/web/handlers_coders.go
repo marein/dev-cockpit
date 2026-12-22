@@ -27,7 +27,8 @@ type terminalInputItem struct {
 }
 
 type terminalInputBatch struct {
-	Items []terminalInputItem `json:"items"`
+	Items   []terminalInputItem `json:"items"`
+	Session string              `json:"session"` // the session of the coder typed into, see coderNotRunning
 }
 
 // maxTerminalInputItems bounds one input flush so a single request can't pin the
@@ -53,9 +54,6 @@ func (s *Server) handleCoderName(c *gin.Context) {
 		c.String(http.StatusGone, err.Error())
 		return
 	}
-	// A page holds the address it was opened under, which may be a session
-	// the coder left since, so it learns the one to rename here.
-	c.Header("X-Coder-Id", running.Identifier)
 	c.String(http.StatusOK, running.Name)
 }
 
@@ -418,7 +416,7 @@ func (s *Server) handleCoderInput(c *gin.Context) {
 	co, err := s.coderForInput(id)
 	if err != nil {
 		if errors.Is(err, coder.ErrNotRunning) {
-			s.coderNotRunning(c, id)
+			s.coderNotRunning(c, id, batch.Session)
 			return
 		}
 		c.String(http.StatusBadRequest, err.Error())
@@ -426,12 +424,13 @@ func (s *Server) handleCoderInput(c *gin.Context) {
 	}
 	if err := s.sendCoderInput(co, id, items); err != nil {
 		if errors.Is(err, coder.ErrNotRunning) {
-			s.coderNotRunning(c, id)
+			s.coderNotRunning(c, id, batch.Session)
 			return
 		}
 		c.String(http.StatusBadRequest, err.Error())
 		return
 	}
+	id = co.ListedID(id)
 	// Steering is ownership and only steer and release change it, so the
 	// user's inputs are none of the job's business. The steering assistant's
 	// send does land on the job: the standstill rule reads it, and a blocked
@@ -514,10 +513,8 @@ func (s *Server) handleCoderResize(c *gin.Context) {
 
 func (s *Server) handleCoderResume(c *gin.Context) {
 	id := c.Param("id")
-	// Already running (e.g. resumed in another tab): just go to its page. So
-	// does the session a coder's pane is named after while that pane runs
-	// another one, a second pane under the same name cannot start.
-	if running, ok := s.resumedAs(id); ok {
+	// Already running (e.g. resumed in another tab): just go to its page.
+	if _, running, err := s.resolveRunningSession(id); err == nil {
 		if s.coderJSON(c, running.Identifier, running.Name, running.CWD, "/coders/"+running.Identifier, "") {
 			return
 		}
@@ -540,24 +537,14 @@ func (s *Server) handleCoderResume(c *gin.Context) {
 		s.redirectWithFlash(c, "/projects", "", err.Error())
 		return
 	}
-	s.styleCoderPane(co, stored.SessionID)
+	if running, err := co.ResolveRunningSession(stored.SessionID); err == nil {
+		s.styleCoderPane(co, running.TmuxSession)
+	}
 	s.publishTerminals(s.projects.ProjectNameFor(stored.CWD))
 	if s.coderJSON(c, stored.SessionID, stored.Name, stored.CWD, "/coders/"+stored.SessionID, "") {
 		return
 	}
 	c.Redirect(http.StatusSeeOther, "/coders/"+stored.SessionID)
-}
-
-// resumedAs is the running coder a resume of id leads to: the one that runs
-// it, or the one whose pane is named after it.
-func (s *Server) resumedAs(id string) (coder.Running, bool) {
-	if _, running, err := s.resolveRunningSession(id); err == nil {
-		return running, true
-	}
-	if _, running, err := s.resolveRunning(id); err == nil && running.TmuxSession == id {
-		return running, true
-	}
-	return coder.Running{}, false
 }
 
 // coderJSON answers a caller that asked for JSON, the way the create route

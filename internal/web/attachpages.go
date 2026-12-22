@@ -45,11 +45,14 @@ func (s *Server) handleCoderAttach(c *gin.Context) {
 	}
 	page := s.page(c, pageTitle(running.Name, projectName), "terminals")
 	page.HasTabStrip = true
-	base := acc.Base + "/coders/" + running.Identifier
+	// Under the launch the page keeps its terminal when the coder switches
+	// its session.
+	launch := running.Launch()
+	base := acc.Base + "/coders/" + launch
 	data := render.CoderAttachData{
 		Page:            page,
 		Running:         running,
-		Identifier:      running.Identifier,
+		Identifier:      launch,
 		Coder:           co.ID(),
 		Launcher:        coder.LauncherForSession(co.Coder(), running.Identifier),
 		ProjectName:     projectName,

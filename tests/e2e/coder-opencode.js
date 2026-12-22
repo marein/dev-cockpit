@@ -70,7 +70,7 @@ const { assert, sleep } = L;
       const path = await row.locator("[data-copy-file-path]").getAttribute("data-copy-file-path");
       const end = `/${name.replace(/\s+/g, "")}'`;
       const sent = [];
-      const watch = (r) => { if (/\/input$/.test(r.url()) && r.method() === "POST") sent.push(r.postData() || ""); };
+      const watch = (r) => { if (/\/input$/.test(r.url()) && r.method() === "POST") sent.push(JSON.stringify({ items: r.postDataJSON().items })); };
       const insert = async () => {
         sent.length = 0;
         if (!(await page.locator("#coder-files-modal").isVisible())) {

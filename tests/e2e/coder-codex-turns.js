@@ -207,7 +207,7 @@ const BASE = process.env.BASE_URL || "https://localhost:3010";
     await run("the conversation is readable on a phone: the typed words alone, one coder turn with its tool line", async () => {
       await open(phone, workID);
       await phone.locator("[data-terminal-copy]:visible").first().tap();
-      const view = `terminal-copy[terminal-id="${workID}"]`;
+      const view = "terminal-copy";
       await phone.waitForSelector(`${view} [data-copy-log] [data-message-id]`, { timeout: 10000 });
       const roles = await phone.locator(`${view} [data-copy-log] [data-message-id]`).evaluateAll((els) => els.map((el) => el.getAttribute("data-role")));
       assert(roles.join(",") === "user,coder,user", `the conversation holds ${roles}, want the finished turn and the words of the aborted one`);

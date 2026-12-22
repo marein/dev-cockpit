@@ -564,6 +564,10 @@ templates plus ES modules.
   under `/settings/coders/<coder>/...`. Terminal pages attach via
   `terminal-attach`/`terminal-input` islands, several per page in a split.
   Session metadata (tab order, groups, columns) lives in tmux user options.
+  A coder's id names the session it runs and changes with it. Its launch
+  (`coder.Running.Launch`) names its terminal from start to end. A view that
+  stays open through such a change, like an editor tab or the coder's page,
+  holds the launch.
 - **Editor**: One large component (`editor.js`) over the routes in the
   editor group (`/projects/:name/editor/...`). It reads git and writes it
   only through a short list of explicit actions (commit, push, pull,

@@ -103,7 +103,7 @@ const { assert, sleep } = L;
       await row.locator("[data-insert-file-path]").waitFor({ state: "visible", timeout: 15000 });
       const path = await row.locator("[data-copy-file-path]").getAttribute("data-copy-file-path");
       const sent = [];
-      const watch = (r) => { if (/\/input$/.test(r.url()) && r.method() === "POST") sent.push(r.postData() || ""); };
+      const watch = (r) => { if (/\/input$/.test(r.url()) && r.method() === "POST") sent.push(JSON.stringify({ items: r.postDataJSON().items })); };
       const insert = async () => {
         sent.length = 0;
         if (!(await page.locator("#coder-files-modal").isVisible())) {
