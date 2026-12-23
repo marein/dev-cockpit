@@ -4,6 +4,10 @@ import { ensureOk, postForm } from "@dc/http";
 import { invalid, promptView } from "@dc/prompt-view";
 import { errorText, notifyError, notifySuccess } from "@dc/toast";
 
+export function filesItem(url) {
+  return { label: "Files", icon: "ti-folder", href: `${url}/editor` };
+}
+
 export function shareItem(id) {
   return { label: "Share", icon: "ti-share", href: `/settings/sharing?assistant=${encodeURIComponent(id)}` };
 }

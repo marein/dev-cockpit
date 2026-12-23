@@ -23,8 +23,8 @@ function nativeMessage({ title, text } = {}) {
 // focus trap is satisfied: the popup keeps the focus while it stands and the
 // modal or sheet has it back when it closes. The topmost one wins, and a
 // caller that names its own target keeps it.
-function popupHost() {
-  const hosts = document.querySelectorAll(".modal.show, .offcanvas.show");
+export function popupHost() {
+  const hosts = document.querySelectorAll(".modal.show, .offcanvas.show, .offcanvas-xl.show");
   return hosts.length ? hosts[hosts.length - 1] : undefined;
 }
 
@@ -46,11 +46,21 @@ for (const type of ["hide.bs.modal", "hide.bs.offcanvas"]) {
 export const CLOSED_EVENT = "dc:dialog-closed";
 export const DEFER_CONFIRM_MS = 500;
 
+// SweetAlert gives the focus back with a scroll to it, which threw a list back to
+// its top when the focus stood on a tab above it. fire gives it back without one,
+// to what had it before the first popup of a chain.
+let focusBefore = null;
+
 function announcingClose(options) {
   const own = options.didClose;
   return {
     ...options,
+    returnFocus: false,
     didClose() {
+      if (isVisible()) return;
+      const back = focusBefore;
+      focusBefore = null;
+      back?.focus({ preventScroll: true });
       if (typeof own === "function") own.call(this);
       document.dispatchEvent(new CustomEvent(CLOSED_EVENT));
     },
@@ -135,6 +145,7 @@ export function fire({ native, deferConfirm, ...options } = {}) {
     settings.target = host;
     if (settings.heightAuto === undefined) settings.heightAuto = false;
   }
+  focusBefore ||= document.activeElement;
   const promise = window.Swal.fire(settings);
   // SweetAlert otherwise gives Enter to the first link or Cancel.
   if (delay > 0 && !options.focusCancel && !options.focusDeny) {

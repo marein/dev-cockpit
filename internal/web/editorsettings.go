@@ -151,12 +151,14 @@ type editorSettings struct {
 	// above the file tree is the only way to a fresh status.
 	GitPollSeconds int
 	// FilePollSeconds is how often the server looks at the paths an editor has
-	// on the screen. It is deliberately its own value and not the one above:
+	// on the screen, and how often it lists the workspace behind an assistant's
+	// open Files tab. It is deliberately its own value and not the one above:
 	// the two measure different work. One git status walks the whole working
 	// copy and may take a hand off the index, so it has to be rare; fifty stat
 	// calls on the open tabs and the unfolded folders cost nothing, so they may
-	// be frequent. Hanging both on one number would force one of them into the
-	// wrong frequency. Zero turns the watch off.
+	// be frequent. Listing a workspace costs more, so pollWorkspace waits longer
+	// after a slow walk. Hanging both on one number would force one of them into
+	// the wrong frequency. Zero turns both watches off.
 	FilePollSeconds int
 	// Autosave is whether the editor writes a changed buffer by itself. It
 	// describes the install, not the screen: what it moves is the working copy

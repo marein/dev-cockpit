@@ -140,12 +140,13 @@ func (t *watchedTerminal) Resnapshot(string) (terminal.Attachment, bool) { retur
 // shown answers, the ones the link shows. A link with an assistant opens
 // coders of any project, so it hears every terminals signal, one named with a
 // project off the link bare, without the name, and the assistant signal its
-// lists of jobs and triggers pull on, which is bare already, and the git,
+// lists of jobs and triggers pull on, which is bare already, the files signal
+// of an assistant on the link, which its Files tab pulls on, and the git,
 // forge and linecomments signals of a project a job of one of them names,
 // worked answers that, which its projects tab pulls on. Everything else, the
 // notifications, the other projects, the drafts, the questions git asks and
 // the costs, stays with the owner, and so does any type added later.
-func guestEvent(projects []string, assistants bool, worked func(string) bool, shown func() []string, ev eventbus.Event) (eventbus.Event, bool) {
+func guestEvent(projects, assistants []string, worked func(string) bool, shown func() []string, ev eventbus.Event) (eventbus.Event, bool) {
 	switch ev.Type {
 	case "docker", "ping":
 		return ev, true
@@ -162,8 +163,13 @@ func guestEvent(projects []string, assistants bool, worked func(string) bool, sh
 		}
 		return ActivityEvent(working), true
 	case "assistant":
-		if assistants {
+		if len(assistants) > 0 {
 			return eventbus.Event{Type: "assistant", Data: map[string]string{}}, true
+		}
+	case "assistantfiles":
+		data, _ := ev.Data.(map[string]string)
+		if id := data["assistant"]; len(assistants) > 0 && (id == "" || slices.Contains(assistants, id)) {
+			return ev, true
 		}
 	case "terminals", "git", "files", "linecomments", "lsp", "forge":
 		named := ""
@@ -172,9 +178,12 @@ func guestEvent(projects []string, assistants bool, worked func(string) bool, sh
 			named = data["project"]
 		case map[string]any:
 			named, _ = data["project"].(string)
+			if data["assistant"] != nil {
+				return eventbus.Event{}, false
+			}
 		}
 		if ev.Type == "forge" {
-			if assistants && (named == "" || worked(named)) {
+			if len(assistants) > 0 && (named == "" || worked(named)) {
 				return eventbus.Event{Type: "forge", Data: map[string]string{"project": named}}, true
 			}
 			return eventbus.Event{}, false
@@ -183,11 +192,11 @@ func guestEvent(projects []string, assistants bool, worked func(string) bool, sh
 			return ev, true
 		}
 		switch {
-		case ev.Type == "terminals" && assistants:
+		case ev.Type == "terminals" && len(assistants) > 0:
 			return eventbus.Event{Type: "terminals"}, true
-		case ev.Type == "git" && assistants && worked(named):
+		case ev.Type == "git" && len(assistants) > 0 && worked(named):
 			return eventbus.Event{Type: "git", Data: map[string]any{"project": named}}, true
-		case ev.Type == "linecomments" && assistants && worked(named):
+		case ev.Type == "linecomments" && len(assistants) > 0 && worked(named):
 			return eventbus.Event{Type: "linecomments", Data: map[string]string{"project": named}}, true
 		}
 	}
@@ -268,9 +277,10 @@ func (s *Server) handleShareEvents(c *gin.Context) {
 		{Type: "lsp", Data: map[string]string{"project": ""}},
 		{Type: "forge", Data: map[string]string{"project": ""}},
 		{Type: "assistant", Data: map[string]string{}},
+		{Type: "assistantfiles", Data: map[string]string{"assistant": ""}},
 		ActivityEvent(s.activity.Working()),
 	} {
-		ev, ok := guestEvent(on.projects, len(on.assistants) > 0, worked, shown, ev)
+		ev, ok := guestEvent(on.projects, on.assistants, worked, shown, ev)
 		if !ok {
 			continue
 		}
@@ -308,7 +318,7 @@ func (s *Server) handleShareEvents(c *gin.Context) {
 				}
 			}
 		case ev := <-busEvents:
-			ev, ok := guestEvent(on.projects, len(on.assistants) > 0, worked, shown, ev)
+			ev, ok := guestEvent(on.projects, on.assistants, worked, shown, ev)
 			if !ok {
 				continue
 			}

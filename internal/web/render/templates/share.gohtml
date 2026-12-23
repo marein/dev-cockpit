@@ -9,7 +9,7 @@
 <h1 class="dc-work-title">Sharing</h1>
 {{template "work_body.gohtml" .}}
 <div class="dc-narrow">
-  <p class="text-secondary">A link opens projects and assistants to somebody without a login, read only. For a project, the guest sees every file, <code>.env</code> and ignored files included, the git history, the line comments, every coder and shell live and the containers with their logs. For an assistant, the guest sees its whole conversation live and the running coders it steers or steered. The guest changes nothing, except line comments on a project that allows Comment. A link ends at its expiry, when you revoke it, or when its last project or assistant is gone.</p>
+  <p class="text-secondary">A link opens projects and assistants to somebody without a login, read only. For a project, the guest sees every file, <code>.env</code> and ignored files included, the git history, the line comments, every coder and shell live and the containers with their logs. For an assistant, the guest sees its whole conversation live, every file of its workspace except the ones the cockpit writes, and the running coders it steers or steered. The guest changes nothing, except line comments on a project that allows Comment. A link ends at its expiry, when you revoke it, or when its last project or assistant is gone.</p>
   <dc-share-links class="d-block"{{with .Open}} data-open="{{.}}"{{end}}>
     {{template "share_list.gohtml" .}}
   </dc-share-links>
@@ -148,7 +148,7 @@
         {{end}}
       </div>
       {{else}}
-      <div class="small text-secondary">Assistant, read only</div>
+      <div class="small text-secondary">Assistant with its files, read only</div>
       {{end}}
     </div>
     {{if .Remove}}

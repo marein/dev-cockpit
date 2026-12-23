@@ -7,9 +7,11 @@ import { openMenu, wireRowMenus } from "@dc/contextmenu";
 import { typingIn } from "@dc/editor-comments";
 import { retryPipeline } from "@dc/project-actions";
 import * as assistantActions from "@dc/assistant-actions";
+import { assistantFiles } from "@dc/assistant-files";
 import { assistantPlace, keepPlaces, unfold } from "@dc/assistant-place";
 import { projectThreads } from "@dc/assistant-project-threads";
 import { changeLists } from "@dc/assistant-changes";
+import { keepEditors } from "@dc/editor-root";
 import { wireBasePicker } from "@dc/compare-base";
 import { renameAssistant } from "@dc/rename";
 import { RowDrag } from "@dc/rowdrag";
@@ -18,16 +20,16 @@ import { refuseField, wireRowEdits } from "@dc/row-edit";
 
 const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not([hidden]), [data-skill-panel]:not([hidden]), [data-template-panel]:not([hidden])";
 
-// A self-refreshing assistant list: the projects and the steered jobs of an
-// assistant, the assistants in the list column, the memory and the message
-// templates. The list renews its [data-assistant-body] in place on the
-// assistant event, so a check that finished or an assistant that answered
-// elsewhere changes what is on screen without anybody pulling on a timer, and
-// an action acts in place. With the history attribute the rows carry a
-// context menu (right click, long press, and the kebab button) for what a row
-// does not need a page for; with the edits attribute a row edits in place
-// (@dc/row-edit), the attribute naming the kind of its rows. A dc-list-fill
-// event opens one of its forms filled in (fill).
+// A self-refreshing assistant list: the projects, the steered jobs and the
+// files of an assistant (@dc/assistant-files), the assistants in the list
+// column, the memory and the message templates. The list renews its
+// [data-assistant-body] in place on the assistant event, so a check that
+// finished or an assistant that answered elsewhere changes what is on screen
+// without anybody pulling on a timer, and an action acts in place. With the
+// history attribute the rows carry a context menu (right click, long press, and
+// the kebab button) for what a row does not need a page for; with the edits
+// attribute a row edits in place (@dc/row-edit), the attribute naming the kind
+// of its rows. A dc-list-fill event opens one of its forms filled in (fill).
 class AssistantList extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -46,6 +48,10 @@ class AssistantList extends HTMLElement {
     const follows = (this.getAttribute("follow") || "").split(" ").filter(Boolean);
     for (const type of follows) onServerEvent(type, () => void this.refresh(), { signal: this.ac.signal });
     if (follows.some(missedServerEvent)) void this.refresh();
+    this.files = null;
+    if (this.getAttribute("pane") === "files") {
+      this.files = assistantFiles(this, { signal: this.ac.signal, save: () => this.place?.save(), moved: () => this.place?.moved() });
+    }
     this.deferring = deferred(this, () => this.refresh());
     this.addEventListener("submit", (event) => void this.onAction(event), { signal: this.ac.signal });
     this.addEventListener("click", (event) => {
@@ -90,7 +96,8 @@ class AssistantList extends HTMLElement {
     this.sheet = this.closest(".offcanvas");
     this.sheet?.addEventListener("show.bs.offcanvas", () => void this.refresh(), { signal: this.ac.signal });
     this.addEventListener("dc-list-fill", (event) => void this.fill(event.detail || {}), { signal: this.ac.signal });
-    if (this.hasAttribute("watch-url")) this.wireProjects(this.ac.signal);
+    if (this.hasAttribute("view-url")) this.wireProjects(this.ac.signal);
+    if (this.files) this.wireWatch(this.ac.signal, () => void this.refresh());
 
     this.revealActive(true);
     this.dropGonePlaces();
@@ -99,6 +106,7 @@ class AssistantList extends HTMLElement {
         older: () => this.foldOlder(true),
         project: (back) => this.openProject(back.name, back.section, back),
         lists: this.changes && (() => this.changes.state()),
+        files: this.files,
       });
     }
   }
@@ -117,9 +125,6 @@ class AssistantList extends HTMLElement {
   // its project while it stands. A coder starting or stopping repaints its
   // row.
   wireProjects(signal) {
-    this.watchTimer = 0;
-    this.watchGen = 0;
-    this.watchLapsed = false;
     this.viewPulling = false;
     this.viewDirty = false;
     this.threads = projectThreads({
@@ -181,12 +186,27 @@ class AssistantList extends HTMLElement {
     this.addEventListener("hide.bs.collapse", (event) => {
       if (event.target.dataset?.assistantRest) this.unfoldRest(event.target, false);
     }, { signal });
+    if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
+      if (!this.deferring) void this.refresh();
+      void this.refreshView();
+    }
+    this.wireWatch(signal, () => {
+      void this.refresh();
+      void this.refreshView();
+    });
+    void this.threads.draw();
+  }
+
+  // wireWatch renews the watch while the list is on screen. catchUp runs when the
+  // list shows again after the watch lapsed or the hidden Files tab skipped a
+  // pull.
+  wireWatch(signal, catchUp) {
+    this.watchTimer = 0;
+    this.watchGen = 0;
+    this.watchLapsed = false;
     const back = (pull) => {
       if (!this.watchLapsed || !this.onScreen()) return;
-      if (pull) {
-        void this.refresh();
-        void this.refreshView();
-      }
+      if (pull) catchUp();
       void this.renewWatch();
     };
     document.addEventListener("visibilitychange", () => back(true), { signal });
@@ -195,12 +215,19 @@ class AssistantList extends HTMLElement {
     this.closest(".offcanvas-xl")?.addEventListener("shown.bs.offcanvas", () => back(true), { signal });
     document.addEventListener("dc:aside-fold", () => back(true), { signal });
     signal.addEventListener("abort", () => clearTimeout(this.watchTimer));
-    if (["assistant", "git", "projects", "forge", "linecomments", "terminals"].some(missedServerEvent)) {
-      if (!this.deferring) void this.refresh();
-      void this.refreshView();
-    }
     void this.renewWatch();
-    void this.threads.draw();
+  }
+
+  hasFile(path) {
+    return this.files.has(path);
+  }
+
+  // The aside may move into a fresh page body while the file loads. The list
+  // connects again then, with a new files, which opens the file.
+  async openFile(path) {
+    const { files } = this;
+    if (await files.show(path)) return true;
+    return this.files !== files && this.files.show(path);
   }
 
   // The open project lives in the markup, the view's own attributes, so it
@@ -216,8 +243,10 @@ class AssistantList extends HTMLElement {
   }
 
   // The nearest box that scrolls the tab: the aside's body, beside the
-  // thread and in the sheet alike.
+  // thread and in the sheet alike, or the box of an open file.
   scroller() {
+    const file = this.files?.scroller();
+    if (file) return file;
     for (let node = this.parentElement; node; node = node.parentElement) {
       const overflow = getComputedStyle(node).overflowY;
       if (overflow === "auto" || overflow === "scroll") return node;
@@ -405,6 +434,7 @@ class AssistantList extends HTMLElement {
     let next = 15000;
     try {
       const data = await (await postForm(this.getAttribute("watch-url"), {})).json();
+      this.files?.seen(data.sum);
       if (!data.watching) return;
       next = Math.max(5000, (Number(data.seconds) || 30) * 500);
     } catch {
@@ -438,7 +468,10 @@ class AssistantList extends HTMLElement {
 
   dropGonePlaces() {
     const living = this.querySelector("[data-assistant-living]");
-    if (living) keepPlaces(Array.from(living.querySelectorAll("[data-assistant-instance]"), (row) => row.dataset.assistantInstance));
+    if (!living) return;
+    const ids = Array.from(living.querySelectorAll("[data-assistant-instance]"), (row) => row.dataset.assistantInstance);
+    keepPlaces(ids);
+    keepEditors(ids);
   }
 
   // While the filter lists messages under the rows, the reader owns the
@@ -472,6 +505,7 @@ class AssistantList extends HTMLElement {
             else window.location.assign(url);
           },
         },
+        assistantActions.filesItem(url),
         { label: "Rename", icon: "ti-pencil", action: () => void this.renameAssistant(url, name) },
         assistantActions.shareItem(row.dataset.assistantInstance),
         ...assistantActions.botItems(row),
@@ -540,9 +574,10 @@ class AssistantList extends HTMLElement {
 
   async deleteAssistant(url, name) {
     if (!(await assistantActions.deleteAssistant(url, name))) return;
-    // The page of the deleted assistant is gone with it, the bare address opens
-    // whichever one is left; every other page just sees the row go.
-    if (window.location.pathname === url) {
+    // The page of the deleted assistant and its editor are gone with it, the
+    // bare address opens whichever one is left; every other page just sees the
+    // row go.
+    if (window.location.pathname === url || window.location.pathname.startsWith(`${url}/`)) {
       if (window.app?.navigate) window.app.navigate("/assistants");
       else window.location.assign("/assistants");
       return;
@@ -718,6 +753,11 @@ class AssistantList extends HTMLElement {
   }
 
   async pull() {
+    if (this.files) {
+      if (this.onScreen()) await this.files.pull();
+      else this.watchLapsed = true;
+      return;
+    }
     try {
       const url = this.url;
       const html = await getText(url);

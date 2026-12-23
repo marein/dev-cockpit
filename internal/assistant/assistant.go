@@ -44,6 +44,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"os"
 	"path"
@@ -111,9 +112,9 @@ func Root(stateDir string) string { return filepath.Join(stateDir, "assistant") 
 // write, and the store that deletes it with the instance.
 const FilesDirName = "assistant-files"
 
-// uploadDirName is the folder inside an instance's workspace the files a
-// message carried are stored in.
-const uploadDirName = "user-upload"
+// UploadDirName is the folder in a workspace that holds the files a message
+// carried.
+const UploadDirName = "user-upload"
 
 // workspaceDirName is the folder inside an instance's directory its turns run
 // in, the one directory of the instance a coder gets as its default scope.
@@ -175,6 +176,22 @@ func (s *Workspace) Workdir(instanceID string) (string, error) {
 		return "", errors.New("The assistant workspace is not available.")
 	}
 	return dir, nil
+}
+
+// Root makes the workspace if it is missing, but never the assistant's own
+// directory, so a request after the delete does not bring it back.
+func (s *Workspace) Root(instanceID string) (string, error) {
+	if !ValidID(instanceID) {
+		return "", ErrNotFound
+	}
+	dir := s.Dir(instanceID)
+	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
+		return "", ErrNotFound
+	}
+	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
+		return "", errors.New("The assistant workspace is not available.")
+	}
+	return filepath.EvalSymlinks(dir)
 }
 
 // IsWorkdir reports whether dir is the workspace of some instance, one that
@@ -315,7 +332,19 @@ func CleanWorkspaceRel(raw string) (string, bool) {
 	return rel, true
 }
 
+// GeneratedFiles are the files the cockpit writes at the top of every
+// workspace.
+func GeneratedFiles() []string { return slices.Clone(generatedFiles) }
+
+// IsGenerated also covers the temporary file a generated one is written
+// through, it holds the same text.
+func IsGenerated(rel string) bool {
+	top, _, _ := strings.Cut(rel, "/")
+	return isGeneratedWorkspaceFile(top)
+}
+
 func isGeneratedWorkspaceFile(rel string) bool {
+	rel = tempPattern.ReplaceAllString(strings.ToLower(rel), "")
 	return slices.ContainsFunc(generatedFiles, func(name string) bool {
 		return strings.EqualFold(name, rel)
 	})
@@ -418,6 +447,26 @@ func (s *Workspace) ResolveWorkspaceLink(instanceID, destination string) (rel, r
 		return "", "", false
 	}
 	return rel, real, true
+}
+
+// GoneWorkspaceLink returns the path of a link whose file is missing. It covers
+// assistant-files and user-upload alone, any other path may never have named a
+// file. It skips a destination with #, ?, % or :, its path is unclear.
+func (s *Workspace) GoneWorkspaceLink(instanceID, destination string) (string, bool) {
+	raw := strings.TrimSpace(destination)
+	if s == nil || !ValidID(instanceID) || strings.ContainsAny(raw, "#?%:") {
+		return "", false
+	}
+	rel, ok := CleanWorkspaceRel(raw)
+	if strings.HasPrefix(raw, "/") {
+		rel, ok = s.workspaceAbsToRel(instanceID, raw)
+	}
+	top, _, below := strings.Cut(rel, "/")
+	if !ok || !below || (top != FilesDirName && top != UploadDirName) {
+		return "", false
+	}
+	_, err := os.Lstat(filepath.Join(s.Dir(instanceID), filepath.FromSlash(rel)))
+	return rel, errors.Is(err, os.ErrNotExist)
 }
 
 func (s *Workspace) ResolveWorkspaceAbsolute(instanceID, target string) (rel, real string, ok bool) {

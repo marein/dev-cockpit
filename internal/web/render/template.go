@@ -54,7 +54,9 @@ func HTMLTemplate(assetPath func(string) string, version, assetBuild string, plu
 			}
 			return rename(coder)
 		},
+		"fileOpen":       func(open markdown.FileOpen) template.HTML { return template.HTML(open.Control()) },
 		"clipView":       func() template.HTML { return template.HTML(markdown.ClipViewControl) },
+		"list":           func(values ...any) []any { return values },
 		"join":           strings.Join,
 		"shellWord":      clirun.ShellWord,
 		"visible":        VisibleLine,

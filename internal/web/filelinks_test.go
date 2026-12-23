@@ -12,6 +12,7 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/filesystem"
+	"github.com/marein/dev-cockpit/internal/markdown"
 	"github.com/marein/dev-cockpit/internal/project"
 )
 
@@ -338,9 +339,10 @@ func TestAssistantPathLinks(t *testing.T) {
 	const dotPlan = "./assistant-files/plan.md"
 	const relShot = "assistant-files/shot.png"
 	file := root + name
-	download := `<a href="` + media.base + name + `" download>` + file + "</a>"
-	planLink := `<a href="` + media.base + plan + `" download>` + plan + "</a>"
-	dotPlanLink := `<a href="` + media.base + plan + `" download>` + dotPlan + "</a>"
+	open := func(rel string) string { return markdown.FileOpen{Path: rel, URL: media.open(rel)}.Control() }
+	download := `<a href="` + media.base + name + `" download>` + file + "</a>" + open(name)
+	planLink := `<a href="` + media.base + plan + `" download>` + plan + "</a>" + open(plan)
+	dotPlanLink := `<a href="` + media.base + plan + `" download>` + dotPlan + "</a>" + open(plan)
 	shotLink := `<a href="` + media.base + relShot + `" target="_blank" rel="noopener">` + relShot + "</a>"
 	existing := `<a href="https://example.com">` + file + "</a>"
 	existingRel := `<a href="https://example.com">` + plan + "</a>"
@@ -355,7 +357,7 @@ func TestAssistantPathLinks(t *testing.T) {
 		{template.HTML("<pre><code>" + file + "\n</code></pre>"), "<pre><code>" + download + "\n</code></pre>"},
 		{template.HTML(existing), existing},
 		{plainTextHTML(projectFile + " " + file), `<a href="/projects/shop/editor?file=a.go" data-file-link>` + projectFile + "</a> " + download},
-		{plainTextHTML(root + "assistant-files/雪#&.txt"), `<a href="` + media.base + `assistant-files/%E9%9B%AA%23&amp;.txt" download>` + root + "assistant-files/雪#&amp;.txt</a>"},
+		{plainTextHTML(root + "assistant-files/雪#&.txt"), `<a href="` + media.base + `assistant-files/%E9%9B%AA%23&amp;.txt" download>` + root + "assistant-files/雪#&amp;.txt</a>" + open("assistant-files/雪#&.txt")},
 		{plainTextHTML("See " + plan + ", " + dotPlan + " and " + relShot + ".\n" + plan), "See " + planLink + ", " + dotPlanLink + " and " + shotLink + ".<br>" + planLink},
 		{template.HTML("<p>See " + plan + ", " + dotPlan + " and " + relShot + ".</p>"), "<p>See " + planLink + ", " + dotPlanLink + " and " + shotLink + ".</p>"},
 		{template.HTML("<code>" + plan + "</code> <code>" + dotPlan + "</code> <code>" + relShot + ".</code>"), "<code>" + planLink + "</code> <code>" + dotPlanLink + "</code> <code>" + shotLink + ".</code>"},

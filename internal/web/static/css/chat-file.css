@@ -1,0 +1,40 @@
+/* The control after a file's link (markdown.FileOpen). Without nowrap a line
+   could end between its icon and its edge. */
+.dc-chat-file {
+  position: relative;
+  margin-inline: 0.3em 0.1em;
+  padding: 0.1em 0.4em;
+  border-radius: var(--tblr-border-radius);
+  background: var(--tblr-primary-lt);
+  color: var(--tblr-primary);
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+}
+.dc-chat-file::after { content: ""; position: absolute; inset: -0.25rem -0.375rem -0.25rem -0.125rem; }
+.dc-chat-file:hover { background: var(--tblr-primary); color: var(--tblr-primary-fg); text-decoration: none; }
+/* A tapped link turns a spinner once its file takes longer than 300ms, the eye in
+   the place of its icon, a link in words behind them. */
+.dc-chat-file[aria-busy] > .ti { animation: dc-chat-file-hide 0s 0.3s forwards; }
+.dc-chat-file[aria-busy]::before,
+[data-chat-file-gone][aria-busy]::after {
+  --dc-wait-gap: 0.35em;
+  content: "";
+  display: inline-block;
+  border: 0 solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -0.1em;
+  animation: dc-chat-file-wait 0s 0.3s forwards;
+}
+.dc-chat-file[aria-busy]::before { --dc-wait-gap: auto; position: absolute; inset: 0; margin: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .dc-chat-file[aria-busy]::before,
+  [data-chat-file-gone][aria-busy]::after { animation: dc-chat-file-wait 0s 0.3s forwards, dc-spin 0.9s linear infinite; }
+}
+@keyframes dc-chat-file-hide {
+  to { opacity: 0; }
+}
+@keyframes dc-chat-file-wait {
+  to { width: 0.85em; height: 0.85em; border-width: 0.14em; margin-inline-start: var(--dc-wait-gap); }
+}

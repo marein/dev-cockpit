@@ -101,7 +101,8 @@ type Server struct {
 	// fileWatchers keeps the editor's per-project file tick alive only while a
 	// client says it is watching, and holds the union of what those clients
 	// have on the screen.
-	fileWatchers *fileWatchers
+	fileWatchers   *fileWatchers
+	workspaceFiles *workspaceFiles
 	// gitWrites serializes the editor's git writes per working copy. The
 	// editor's own lock is one page's, and a working copy has more than one
 	// page on it.
@@ -257,6 +258,7 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 		assets:          assets,
 		gitWatchers:     newGitWatchers(),
 		fileWatchers:    newFileWatchers(),
+		workspaceFiles:  newWorkspaceFiles(),
 		gitWrites:       newGitWrites(),
 		commitDrafts:    newCommitDrafts(cfg.StateDir),
 		searchDrafts:    newSearchDrafts(cfg.StateDir),

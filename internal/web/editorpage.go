@@ -97,25 +97,12 @@ func (s *Server) renderProjectEditor(c *gin.Context, p project.Project) {
 	// page itself is editor action.
 	s.intel.Touch(p.Name)
 	go s.warmLSPServers(p)
-	set := s.editorSettings()
-	lspExts, lspNames := s.lspSpecs()
-	data := render.EditorData{
-		Page:         s.page(c, "Editor - "+p.Name, "editor"),
-		Project:      p,
-		MaxEditKiB:   filesystem.MaxEditableBytes / 1024,
-		MaxEditSize:  filesystem.HumanSize(filesystem.MaxEditableBytes),
-		DiffMaxLines: set.DiffMaxLines,
-		DiffMaxKiB:   set.DiffMaxKiB,
-		Autosave:     set.Autosave,
-		LSPExts:      lspExts,
-		LSPNames:     lspNames,
-		Terminal:     strings.TrimSpace(c.Query("terminal")),
-		View:         editorView(c.Query("view")),
-		File:         strings.TrimSpace(c.Query("file")),
-		Line:         positiveQuery(c, "line"),
-		Col:          positiveQuery(c, "col"),
-		Suggested:    c.Query("pair") == "suggested",
-	}
+	data := s.editorData(c, "Editor - "+p.Name, "editor")
+	data.Project = p
+	data.LSPExts, data.LSPNames = s.lspSpecs()
+	data.Terminal = strings.TrimSpace(c.Query("terminal"))
+	data.View = editorView(c.Query("view"))
+	data.Suggested = c.Query("pair") == "suggested"
 	data.From, data.To = editorPair(c.Query("from"), c.Query("to"))
 	if g, ok := guestOf(c); ok {
 		data.Projects = s.guestSwitcher(g, p.Name)
@@ -123,6 +110,21 @@ func (s *Server) renderProjectEditor(c *gin.Context, p project.Project) {
 		data.Projects = s.editorSwitcher(p.Name)
 	}
 	c.HTML(http.StatusOK, "project_editor.gohtml", data)
+}
+
+func (s *Server) editorData(c *gin.Context, title, area string) render.EditorData {
+	set := s.editorSettings()
+	return render.EditorData{
+		Page:         s.page(c, title, area),
+		MaxEditKiB:   filesystem.MaxEditableBytes / 1024,
+		MaxEditSize:  filesystem.HumanSize(filesystem.MaxEditableBytes),
+		DiffMaxLines: set.DiffMaxLines,
+		DiffMaxKiB:   set.DiffMaxKiB,
+		Autosave:     set.Autosave,
+		File:         strings.TrimSpace(c.Query("file")),
+		Line:         positiveQuery(c, "line"),
+		Col:          positiveQuery(c, "col"),
+	}
 }
 
 // editorViewPipeline is the view a failed pipeline's news opens the editor

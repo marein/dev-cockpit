@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/filesystem"
-	"github.com/marein/dev-cockpit/internal/project"
 )
 
 // fileWatchWindow is how long one client's watch keeps a project's file tick
@@ -36,12 +35,12 @@ type watchedPath struct {
 }
 
 // fileWatchers is who is watching what, and what the disk last said about it.
-// The scope is the client's to say, because it is exactly what is on that
-// screen: the open tabs and the unfolded folders. The server holds the union
-// over every client of a project, so two browsers on one project are one tick
-// over both their screens and never two, and refcounts it the way gitWatchers
-// refcounts the git poller: the tick runs while somebody renews, and the round
-// after the last window lapsed is the round that ends it.
+// projects goes by editorRoot.Key. The scope is the client's to say, because it
+// is exactly what is on that screen: the open tabs and the unfolded folders.
+// The server holds the union over every client of a project, so two browsers on
+// one project are one tick over both their screens and never two, and refcounts
+// it the way gitWatchers refcounts the git poller: the tick runs while somebody
+// renews, and the round after the last window lapsed is the round that ends it.
 //
 // The stamps live here and not in the tick, because a watch has to be able to
 // seed them: the path a client just opened is stamped from what that client
@@ -84,16 +83,16 @@ func dirKey(rel string) string  { return "d:" + rel }
 // the client read that file or listed that folder a moment ago, so its token is
 // the honest starting point, while a stamp taken by the tick's next round would
 // already carry whatever happened in between and would hide it forever.
-func (f *fileWatchers) watch(projectName, clientID string, files, dirs []watchedPath, now time.Time) bool {
+func (f *fileWatchers) watch(rootKey, clientID string, files, dirs []watchedPath, now time.Time) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	entry := f.projects[projectName]
+	entry := f.projects[rootKey]
 	if entry == nil {
 		entry = &fileWatchProject{
 			clients: map[string]fileWatchClient{},
 			stamps:  map[string]filesystem.Stamp{},
 		}
-		f.projects[projectName] = entry
+		f.projects[rootKey] = entry
 	}
 	filePaths := capPaths(files, maxWatchedFiles)
 	dirPaths := capPaths(dirs, maxWatchedDirs)
@@ -128,10 +127,10 @@ func (p *fileWatchProject) seed(paths []watchedPath, key func(string) string) {
 // with it: ok false is what ends the tick, so the next watch starts a fresh one.
 // Forgetting the stamps of what left is what makes a tab reopened later start
 // from a fresh baseline instead of a stale one.
-func (f *fileWatchers) scope(projectName string, now time.Time) (files, dirs []string, ok bool) {
+func (f *fileWatchers) scope(rootKey string, now time.Time) (files, dirs []string, ok bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	entry := f.projects[projectName]
+	entry := f.projects[rootKey]
 	if entry == nil {
 		return nil, nil, false
 	}
@@ -150,7 +149,7 @@ func (f *fileWatchers) scope(projectName string, now time.Time) (files, dirs []s
 		}
 	}
 	if len(entry.clients) == 0 {
-		delete(f.projects, projectName)
+		delete(f.projects, rootKey)
 		return nil, nil, false
 	}
 	for key := range entry.stamps {
@@ -165,10 +164,10 @@ func (f *fileWatchers) scope(projectName string, now time.Time) (files, dirs []s
 // stamps hands the tick a copy to compare against, and merge takes the fresh
 // ones back. A copy rather than the map itself, because the probing in between
 // reads the disk and holds no lock while it does.
-func (f *fileWatchers) stamps(projectName string) map[string]filesystem.Stamp {
+func (f *fileWatchers) stamps(rootKey string) map[string]filesystem.Stamp {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	entry := f.projects[projectName]
+	entry := f.projects[rootKey]
 	if entry == nil {
 		return map[string]filesystem.Stamp{}
 	}
@@ -182,10 +181,10 @@ func (f *fileWatchers) stamps(projectName string) map[string]filesystem.Stamp {
 // merge writes back what one round probed, and only that: a seed that arrived
 // while the round was running belongs to a path this round did not touch, and
 // replacing the whole map would take it with it.
-func (f *fileWatchers) merge(projectName string, next map[string]filesystem.Stamp) {
+func (f *fileWatchers) merge(rootKey string, next map[string]filesystem.Stamp) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	entry := f.projects[projectName]
+	entry := f.projects[rootKey]
 	if entry == nil {
 		return
 	}
@@ -197,10 +196,10 @@ func (f *fileWatchers) merge(projectName string, next map[string]filesystem.Stam
 // release drops a project's tick without waiting for the windows to lapse. It
 // is what the tick calls when it stops on its own, so the next watch can start
 // one again.
-func (f *fileWatchers) release(projectName string) {
+func (f *fileWatchers) release(rootKey string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	delete(f.projects, projectName)
+	delete(f.projects, rootKey)
 }
 
 // capPaths takes what a client sent, drops what repeats and keeps the order it
@@ -228,20 +227,20 @@ func sortedKeys(set map[string]bool) []string {
 	return out
 }
 
-// watchProjectFiles takes one client's scope and starts the project's tick when
+// watchFiles takes one client's scope and starts the project's tick when
 // it is the one that opened the window. A poll turned off starts nothing; the
 // answer says so and the client stops renewing.
-func (s *Server) watchProjectFiles(p project.Project, clientID string, files, dirs []watchedPath, set editorSettings) bool {
+func (s *Server) watchFiles(root editorRoot, clientID string, files, dirs []watchedPath, set editorSettings) bool {
 	if set.FilePollSeconds <= 0 || clientID == "" {
 		return false
 	}
-	if s.fileWatchers.watch(p.Name, clientID, files, dirs, time.Now()) {
-		go s.pollProjectFiles(p)
+	if s.fileWatchers.watch(root.Key, clientID, files, dirs, time.Now()) {
+		go s.pollFiles(root)
 	}
 	return true
 }
 
-// pollProjectFiles is the tick, built like the git poller and answering a
+// pollFiles is the tick, built like the git poller and answering a
 // question the git poller cannot. A git status moves when a file is created,
 // deleted or modified for the first time, and it stands still when an already
 // modified file is written again, which is the everyday case here: a coder
@@ -258,19 +257,19 @@ func (s *Server) watchProjectFiles(p project.Project, clientID string, files, di
 //
 // The interval is read again before every round instead of being cast into a
 // ticker once, so a changed setting reaches a running tick and zero ends it.
-func (s *Server) pollProjectFiles(p project.Project) {
+func (s *Server) pollFiles(root editorRoot) {
 	for {
 		seconds := s.editorSettings().FilePollSeconds
 		if seconds <= 0 {
-			s.fileWatchers.release(p.Name)
+			s.fileWatchers.release(root.Key)
 			return
 		}
 		time.Sleep(time.Duration(seconds) * time.Second)
-		files, dirs, ok := s.fileWatchers.scope(p.Name, time.Now())
+		files, dirs, ok := s.fileWatchers.scope(root.Key, time.Now())
 		if !ok {
 			return
 		}
-		movedFiles, movedDirs := s.roundProjectFiles(p, files, dirs)
+		movedFiles, movedDirs := s.roundFiles(root, files, dirs)
 		if len(movedFiles) == 0 && len(movedDirs) == 0 {
 			continue
 		}
@@ -280,25 +279,25 @@ func (s *Server) pollProjectFiles(p project.Project) {
 		// filter choices among them, which is why it is dropped here instead of
 		// being left to its staleness bound.
 		if len(movedDirs) > 0 {
-			s.quickOpen.Invalidate(p.Path)
+			s.quickOpen.Invalidate(root.Path)
 		}
-		s.publishFiles(p.Name, movedFiles, movedDirs)
+		s.publishFiles(root, movedFiles, movedDirs)
 	}
 }
 
-// roundProjectFiles probes one round's scope and answers what moved. A path the
+// roundFiles probes one round's scope and answers what moved. A path the
 // project has no stamp for at all is only recorded, never reported: nobody has
 // said what they hold for it, so there is nothing to compare against and a
 // first round without a baseline would tell everybody about a move that never
 // happened. A path a watch seeded is not that case, it carries the token of
 // what a client is showing, and a disk that says something else is a move.
-func (s *Server) roundProjectFiles(p project.Project, files, dirs []string) (movedFiles, movedDirs []string) {
-	last := s.fileWatchers.stamps(p.Name)
+func (s *Server) roundFiles(root editorRoot, files, dirs []string) (movedFiles, movedDirs []string) {
+	last := s.fileWatchers.stamps(root.Key)
 	next := make(map[string]filesystem.Stamp, len(files)+len(dirs))
 	for _, rel := range files {
 		key := fileKey(rel)
 		held, known := last[key]
-		stamp := filesystem.StampFile(p.Path, rel, held)
+		stamp := filesystem.StampFile(root.Path, rel, held)
 		next[key] = stamp
 		if known && !stamp.Same(held) {
 			movedFiles = append(movedFiles, rel)
@@ -307,12 +306,12 @@ func (s *Server) roundProjectFiles(p project.Project, files, dirs []string) (mov
 	for _, rel := range dirs {
 		key := dirKey(rel)
 		held, known := last[key]
-		stamp := filesystem.StampDir(p.Path, rel, held)
+		stamp := filesystem.StampDir(root.Path, rel, held)
 		next[key] = stamp
 		if known && !stamp.Same(held) {
 			movedDirs = append(movedDirs, rel)
 		}
 	}
-	s.fileWatchers.merge(p.Name, next)
+	s.fileWatchers.merge(root.Key, next)
 	return movedFiles, movedDirs
 }

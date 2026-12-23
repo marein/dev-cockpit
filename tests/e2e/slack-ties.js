@@ -164,7 +164,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       await L.login(side);
       await openAssistant(side, made.alpha);
       const labels = (await menuOf(side, made.alpha)).map((i) => i.label);
-      assert(JSON.stringify(labels) === JSON.stringify(["Open", "Rename", "Share", "Delete"]), `the menu reads ${labels}`);
+      assert(JSON.stringify(labels) === JSON.stringify(["Open", "Files", "Rename", "Share", "Delete"]), `the menu reads ${labels}`);
     });
 
     await run("a menu standing open says Slack has no owner, then Slack is not connected, without a reload", async () => {
@@ -172,7 +172,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       await until("connected", async () => (await status(page)).state === "connected", 20000);
       const unbound = await until("the reason in the menu", async () => { const m = await menuOf(side, made.alpha); return m.find((i) => i.label === "Slack has no owner") && m; }, 15000);
       const item = unbound.find((i) => i.label === "Slack has no owner");
-      assert(item.disabled && item.icon.includes("ti-brand-slack") && unbound.map((i) => i.label).join(",") === "Open,Rename,Share,Slack has no owner,Delete", `the menu reads ${JSON.stringify(unbound)}`);
+      assert(item.disabled && item.icon.includes("ti-brand-slack") && unbound.map((i) => i.label).join(",") === "Open,Files,Rename,Share,Slack has no owner,Delete", `the menu reads ${JSON.stringify(unbound)}`);
       await shot(side, "menu-no-owner");
       await setState(fake, { badApp: true });
       await saveTokens(page, "", "");
@@ -212,7 +212,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
 
     await run("the menu of the tied assistant opens its thread and offers Untie, in the list and in the editor's picker", async () => {
       const menu = await menuOf(page, made.alpha);
-      assert(menu.map((i) => i.label).join(",") === "Open,Rename,Share,Open Slack thread,Untie from Slack,Delete", `the menu reads ${menu.map((i) => i.label)}`);
+      assert(menu.map((i) => i.label).join(",") === "Open,Files,Rename,Share,Open Slack thread,Untie from Slack,Delete", `the menu reads ${menu.map((i) => i.label)}`);
       const open = menu.find((i) => i.label === "Open Slack thread");
       const untie = menu.find((i) => i.label === "Untie from Slack");
       assert(open.href === dmLink && open.target === "_blank" && open.icon.includes("ti-brand-slack") && untie.icon.includes("ti-unlink") && !untie.disabled, `the items read ${JSON.stringify([open, untie])}`);
@@ -366,7 +366,7 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       await until("the last note", () => posts(fake, DM, dmRoot).some((m) => m.text === `This thread is no longer tied to the assistant *alpha ${TAG}*. A new message to the bot here starts a new assistant.`), 10000);
       await marked(page, made.alpha, false);
       const menu = await menuOf(page, made.alpha);
-      assert(menu.map((i) => i.label).join(",") === "Open,Rename,Share,Tie to Slack,Delete", `the menu reads ${menu.map((i) => i.label)}`);
+      assert(menu.map((i) => i.label).join(",") === "Open,Files,Rename,Share,Tie to Slack,Delete", `the menu reads ${menu.map((i) => i.label)}`);
       await page.keyboard.press("Escape");
       const count = posts(fake, DM, dmRoot).length;
       await typeOnPage(page, made.alpha, "MAGIC after the untie");

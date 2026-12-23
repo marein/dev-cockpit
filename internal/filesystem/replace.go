@@ -53,6 +53,8 @@ type ReplaceRequest struct {
 	// would touch one of them writes nothing at all: the file on disk and the
 	// buffer would otherwise part ways without anybody being told.
 	Dirty []string
+	// Skip leaves a file out of the count and of the write.
+	Skip func(rel string) bool
 }
 
 // replacer finds the query in a file and writes the replacement over it. The
@@ -367,7 +369,7 @@ func walkReplace(root string, req ReplaceRequest, ex Exclusions, visit func(rel 
 	only := strings.Trim(strings.TrimSpace(req.OnlyPath), "/")
 	var data []byte
 	return walkScope(root, dir, ex, req.Options.Mask, func(path, rel string) error {
-		if only != "" && rel != only {
+		if (only != "" && rel != only) || (req.Skip != nil && req.Skip(rel)) {
 			return nil
 		}
 		var err error

@@ -174,3 +174,33 @@ func TestMediaVideoHasItsViewControl(t *testing.T) {
 		t.Fatalf("a recording got a control: %q", audio)
 	}
 }
+
+func TestMediaFileHasItsOpenControl(t *testing.T) {
+	open := FileOpen{Path: `a"b/<x>.md`, URL: `/editor?file=a&b`}
+	html, _, err := RenderGFMWithMediaAround("See [the *plan*](shot.md), then.\n", sizedResolver(Media{URL: "/media/shot.md", Kind: "file", Open: open}), -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	want := `<p>See <a href="/media/shot.md" download>the plan</a><a href="/editor?file=a&amp;b" class="dc-chat-file" title="Open in Files" aria-label="Open &lt;x&gt;.md in Files" data-chat-file-open="a&quot;b/&lt;x&gt;.md"><i class="ti ti-eye" aria-hidden="true"></i></a>, then.</p>`
+	if strings.TrimSpace(html) != want {
+		t.Fatalf("want %s in %q", want, html)
+	}
+	bare, _, err := RenderGFMWithMediaAround("[the plan](shot.zip)\n", sizedResolver(Media{URL: "/media/shot.zip", Kind: "file"}), -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if strings.TrimSpace(bare) != `<p><a href="/media/shot.zip" download>the plan</a></p>` {
+		t.Fatalf("a file without a view got a control: %q", bare)
+	}
+}
+
+func TestMediaMarksALinkToAGoneFile(t *testing.T) {
+	gone := sizedResolver(Media{URL: "/media/shot.md", Kind: KindGone, Open: FileOpen{Path: `a"b/<shot>.md`}})
+	html, _, err := RenderGFMWithMediaAround("[the *plan*](shot.md) ![pic](shot.png)\n", gone, -1)
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	if want := `<p><a href="/media/shot.md" data-chat-file-gone="a&quot;b/&lt;shot&gt;.md">the <em>plan</em></a> <img src="shot.png" alt="pic"></p>`; strings.TrimSpace(html) != want {
+		t.Fatalf("got  %s\nwant %s", html, want)
+	}
+}

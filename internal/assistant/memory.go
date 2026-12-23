@@ -238,6 +238,10 @@ func (s *Workspace) write(instanceID string) error {
 	return replace(s.Wrapper(instanceID), []byte(s.wrapper(instanceID)), 0o700)
 }
 
+func tempOf(path string, pid int) string { return fmt.Sprintf("%s.%d.tmp", path, pid) }
+
+var tempPattern = regexp.MustCompile(`\.[0-9]+\.tmp$`)
+
 // replace writes a generated file the atomic way, and only on a real change,
 // so an unchanged file is not touched.
 func replace(path string, want []byte, mode os.FileMode) error {
@@ -246,7 +250,7 @@ func replace(path string, want []byte, mode os.FileMode) error {
 			return nil
 		}
 	}
-	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
+	tmp := tempOf(path, os.Getpid())
 	if err := os.WriteFile(tmp, want, mode); err != nil {
 		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
 	}

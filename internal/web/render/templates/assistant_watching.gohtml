@@ -1,9 +1,9 @@
-{{/* The aside is one thing with three tabs, and this file holds what says so:
+{{/* The aside is one thing with four tabs, and this file holds what says so:
      the button that opens it and the strip that picks the tab. The coders and
      the triggers are the assistant carrying on by itself, without anybody
      asking again, which is why the aside is called Watching: a steered coder
      is watched while it works, a trigger is waited for until it fires. The
-     projects are where those coders work, so they stand first.
+     projects are where those coders work, so they stand first, the files last.
 
      They are tabs and not sections under each other, because under each other
      the second one is below the fold on every screen small enough to matter,
@@ -14,23 +14,16 @@
      the first tab, open jobs on the second, triggers that still fire on the
      third, and open jobs and triggers together on the button, because a phone
      sees nothing of the aside but that button, and neither does a desktop that
-     folded it away. From xl up the eye gives its place to the mirror of the
-     list column's fold (list_fold.gohtml), whose icon says the state and whose
-     badge shows only while the aside is folded, the tabs carry the counts
-     otherwise. All of them are the one badge the cockpit paints a count with,
-     `.dc-steer-badge`, out of the flow, so a number that comes and goes moves
-     nothing and the row stands still while jobs open and close. Only where it hangs differs: the corner of the
-     button's glyph, and on a tab the end of the label, which is the anchor
-     because it is the one thing that ends where the word ends. There it stands
-     raised, its bottom edge on the word's middle line, so it covers the upper
-     half of the ink the way a corner badge covers the top of its glyph, and
-     reads as a note at the word instead of a second word beside it. Raised it
-     still ends inside the tab's own padding, so it leaves the row's height and
-     the scroller's edge alone. The tab itself is none: it is a third of the
-     aside wide with its label centered, so every corner of it stands a
-     different distance from each word and would land on a seam between the
-     tabs. A count still hides at zero, which spares an empty circle and moves
-     nothing either way.
+     folded it away. Files has no count. From xl up the eye gives its place to
+     the mirror of the list column's fold (list_fold.gohtml), whose icon says
+     the state and whose badge shows only while the aside is folded, the tabs
+     carry the counts otherwise. All of them are the one badge the cockpit
+     paints a count with, `.dc-steer-badge`, out of the flow, so a number that
+     comes and goes moves nothing and the row stands still while jobs open and
+     close. Only where it hangs differs: at the corner of the button's glyph, on
+     a tab raised at the end of the label, and at the icon where the strip
+     stacks icon over word. A count still hides at zero, which spares an empty
+     circle and moves nothing either way.
 
      Nothing else stands in this row. What makes a trigger belongs to the
      triggers, so it stands at the head of that tab and is gone with it, which
@@ -40,13 +33,16 @@
      `flex-grow: 1` on every link, so they are equal by the row's width and
      never by their text; `nav-fill` divides what the text leaves and would
      hand the longest name the largest share, which is the crooked strip this
-     replaces. Equal thirds hold while the longest name fits into one; on a
-     phone that is the word alone, so the icons step aside below `sm`. They carry `justify-content-center` because Tabler makes a
-     `.nav-link` a flex box, so `nav-justified`'s own `text-align` reaches
-     nothing, and it is the class Tabler itself puts on a filled nav. There is
-     no gap between them: `nav-bordered` takes the horizontal padding off a
-     link, so the active tab's 2px border runs to its edges and says where the
-     tab ends, and a gap would only notch that line. */}}
+     replaces. Equal quarters hold while the longest name fits into one, so
+     the strip follows its own width (`.dc-aside-tabs`): icon beside the word
+     where both fit, the word alone where they do not, as on a phone, and the
+     icon over a small word on an aside dragged narrow. They carry
+     `justify-content-center` because Tabler makes a `.nav-link` a flex box, so
+     `nav-justified`'s own `text-align` reaches nothing, and it is the class
+     Tabler itself puts on a filled nav. There is no gap between them:
+     `nav-bordered` takes the horizontal padding off a link, so the active tab's
+     2px border runs to its edges and says where the tab ends, and a gap would
+     only notch that line. */}}
 {{define "assistant_watching_button.gohtml"}}
 <button type="button" class="btn btn-icon btn-ghost-secondary flex-shrink-0 position-relative{{if not .InTab}} d-xl-none{{end}}"{{if .InTab}} aria-haspopup="dialog"{{else}} data-bs-toggle="offcanvas" data-bs-target="#{{.DOMID}}-aside" aria-controls="{{.DOMID}}-aside"{{end}}
         aria-label="Watching" title="Watching" data-assistant-watching-button>
@@ -59,31 +55,37 @@
 {{define "assistant_watching_badge.gohtml"}}<dc-steer-badge class="dc-steer-badge{{if not .WatchingOpen}} d-none{{end}}" count="jobs triggers" scope="{{.DOMID}}-aside" aria-hidden="true">{{.WatchingOpen}}</dc-steer-badge>{{end}}
 
 {{define "assistant_watching_tabs.gohtml"}}
-<div class="nav nav-bordered nav-justified mb-2" role="tablist">
+<div class="dc-aside-tabs mb-2">
+<div class="nav nav-bordered nav-justified" role="tablist">
   <button type="button" class="nav-link justify-content-center active" id="{{.DOMID}}-projects-tab" data-bs-toggle="tab" data-bs-target="#{{.DOMID}}-projects"
           role="tab" aria-controls="{{.DOMID}}-projects" aria-selected="true" data-assistant-projects-tab>
-    <i class="ti ti-folders me-1 d-none d-sm-inline-block" aria-hidden="true"></i><span class="position-relative" data-assistant-tab-label>Projects<dc-steer-badge class="dc-steer-badge{{if not .Projects.Needs}} d-none{{end}}" count="projects" aria-hidden="true">{{.Projects.Needs}}</dc-steer-badge></span>
+    <i class="ti ti-folders" aria-hidden="true"></i><span data-assistant-tab-label>Projects<dc-steer-badge class="dc-steer-badge{{if not .Projects.Needs}} d-none{{end}}" count="projects" aria-hidden="true">{{.Projects.Needs}}</dc-steer-badge></span>
   </button>
   <button type="button" class="nav-link justify-content-center" id="{{.DOMID}}-coders-tab" data-bs-toggle="tab" data-bs-target="#{{.DOMID}}-coders"
           role="tab" aria-controls="{{.DOMID}}-coders" aria-selected="false" data-assistant-coders-tab>
-    <i class="ti ti-steering-wheel me-1 d-none d-sm-inline-block" aria-hidden="true"></i><span class="position-relative" data-assistant-tab-label>Coders<dc-steer-badge class="dc-steer-badge{{if not .JobsOpen}} d-none{{end}}" count="jobs" aria-hidden="true">{{.JobsOpen}}</dc-steer-badge></span>
+    <i class="ti ti-steering-wheel" aria-hidden="true"></i><span data-assistant-tab-label>Coders<dc-steer-badge class="dc-steer-badge{{if not .JobsOpen}} d-none{{end}}" count="jobs" aria-hidden="true">{{.JobsOpen}}</dc-steer-badge></span>
   </button>
   <button type="button" class="nav-link justify-content-center" id="{{.DOMID}}-triggers-tab" data-bs-toggle="tab" data-bs-target="#{{.DOMID}}-triggers"
           role="tab" aria-controls="{{.DOMID}}-triggers" aria-selected="false" data-assistant-triggers-tab>
-    <i class="ti ti-bolt me-1 d-none d-sm-inline-block" aria-hidden="true"></i><span class="position-relative" data-assistant-tab-label>Triggers<dc-steer-badge class="dc-steer-badge{{if not .Triggers.Open}} d-none{{end}}" count="triggers" aria-hidden="true">{{.Triggers.Open}}</dc-steer-badge></span>
+    <i class="ti ti-bolt" aria-hidden="true"></i><span data-assistant-tab-label>Triggers<dc-steer-badge class="dc-steer-badge{{if not .Triggers.Open}} d-none{{end}}" count="triggers" aria-hidden="true">{{.Triggers.Open}}</dc-steer-badge></span>
   </button>
+  <button type="button" class="nav-link justify-content-center" id="{{.DOMID}}-files-tab" data-bs-toggle="tab" data-bs-target="#{{.DOMID}}-files"
+          role="tab" aria-controls="{{.DOMID}}-files" aria-selected="false" data-assistant-files-tab>
+    <i class="ti ti-files" aria-hidden="true"></i><span data-assistant-tab-label>Files</span>
+  </button>
+</div>
 </div>
 {{end}}
 
 {{/* The aside of an assistant's page, the owner's and a guest's of a link.
      A guest reads every tab and makes nothing in them. */}}
 {{define "assistant_aside.gohtml"}}
-{{/* The aside holds the projects the assistant works in and what it
-     carries on by itself: the coders it steers and the triggers it waits
-     for. Tabs of equal standing, built alike. Beside the conversation from
-     xl up, where the last button of the head folds it away, below xl the
-     sheet the head's eye opens. The memory sheet is the layout's, opened
-     from the list column's head. */}}
+{{/* The aside holds the projects the assistant works in, the coders it
+     steers, the triggers it waits for and the files of its workspace. Tabs of
+     equal standing, built alike. Beside the conversation from xl up, where the
+     last button of the head folds it away, below xl the sheet the head's eye
+     opens. The memory sheet is the layout's, opened from the list column's
+     head. */}}
 <aside class="{{if not .InTab}}offcanvas-xl offcanvas-end {{end}}dc-assistant-aside" tabindex="-1" id="{{.DOMID}}-aside" aria-label="Watching" data-assistant-aside="{{.ID}}">
   {{/* The same head the list column and the thread wear, so all three end
        on one line; see the memory sheet in ctx_fragments.gohtml. It is
@@ -142,6 +144,9 @@
           <i class="ti ti-plus me-1" aria-hidden="true"></i>New trigger
         </a>{{end}}
         {{template "assistant_triggers_list.gohtml" .Triggers}}
+      </dc-assistant-list>
+      <dc-assistant-list class="tab-pane dc-assistant-files" id="{{.DOMID}}-files" pane="files" role="tabpanel" aria-labelledby="{{.DOMID}}-files-tab" list-url="{{.FilesURL}}" watch-url="{{.FilesURL}}/watch"{{if not .Access.Guest}} editor-url="/assistants/{{.ID}}/editor"{{end}} data-assistant-files-list deferred>
+        {{template "assistant_files.gohtml" (dict "Access" .Access "Editor" (print "/assistants/" .ID "/editor"))}}
       </dc-assistant-list>
     </div>
   </div>

@@ -1,0 +1,242 @@
+package web
+
+import (
+	"bytes"
+	"errors"
+	"html/template"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/gin-gonic/gin"
+	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/filesystem"
+	"github.com/marein/dev-cockpit/internal/web/render"
+)
+
+// The routes of the Files tab, for the owner and a guest. None of them writes, an
+// edit goes through the editor's routes, which no guest reaches.
+
+type fileScope struct {
+	id    string
+	base  string
+	guest bool
+}
+
+func (f fileScope) url(route string) string { return f.base + "/files" + route }
+
+func (s *Server) fileScope(c *gin.Context) (fileScope, bool) {
+	if g, ok := guestOf(c); ok {
+		return fileScope{id: g.assistant.ID, base: guestAssistantURL(g, g.assistant.ID), guest: true}, true
+	}
+	id := c.Param("id")
+	if _, ok := s.assistantSummary(id); !ok {
+		c.String(http.StatusNotFound, noAssistant)
+		return fileScope{}, false
+	}
+	return fileScope{id: id, base: "/assistants/" + id}, true
+}
+
+func (s *Server) registerAssistantFiles(handle func(method, path string, handlers ...gin.HandlerFunc), before gin.HandlerFunc) {
+	handle(http.MethodGet, "/assistants/:id/files", before, s.handleAssistantFiles)
+	handle(http.MethodGet, "/assistants/:id/files/view", before, s.handleAssistantFileView)
+	handle(http.MethodGet, "/assistants/:id/files/raw/*path", before, s.handleAssistantFileRaw)
+	handle(http.MethodPost, "/assistants/:id/files/watch", before, s.handleAssistantFilesWatch)
+}
+
+type listedFile struct {
+	Path     string `json:"path"`
+	Modified string `json:"modified"`
+}
+
+// handleAssistantFiles answers the newest files, and none when ?have= names the
+// current state of the workspace.
+func (s *Server) handleAssistantFiles(c *gin.Context) {
+	scope, ok := s.fileScope(c)
+	if !ok {
+		return
+	}
+	files, sum := s.listWorkspace(scope.id, false)
+	if c.Query("have") == sum {
+		c.JSON(http.StatusOK, gin.H{"sum": sum})
+		return
+	}
+	listed := []listedFile{}
+	for _, file := range files[:min(len(files), render.FilesMost)] {
+		listed = append(listed, listedFile{Path: file.Path, Modified: machineTime(file.Modified)})
+	}
+	c.JSON(http.StatusOK, gin.H{"sum": sum, "total": len(files), "files": listed})
+}
+
+func fileFacts(scope fileScope, file filesystem.RecentFile) render.AssistantFile {
+	folder, uploaded := fileFolder(file.Path)
+	stamp := stampOf(file)
+	return render.AssistantFile{
+		Path:     file.Path,
+		Name:     path.Base(file.Path),
+		Stamp:    stamp,
+		Folder:   folder,
+		Uploaded: uploaded,
+		Size:     filesystem.HumanSize(file.Size),
+		Modified: machineTime(file.Modified),
+		Raw:      scope.url("/raw/"+escapeMediaPath(file.Path)) + "?v=" + stamp,
+	}
+}
+
+// fileFolder leaves assistant-files and user-upload out of the name, the head of
+// an open file marks an upload.
+func fileFolder(rel string) (folder string, uploaded bool) {
+	dir := path.Dir(rel)
+	top, rest, _ := strings.Cut(dir, "/")
+	switch top {
+	case assistant.FilesDirName:
+		return rest, false
+	case assistant.UploadDirName:
+		return rest, true
+	case ".":
+		return "workspace", false
+	}
+	return dir, false
+}
+
+// handleAssistantFileView answers an open view, which sends its stamp as ?have=,
+// with 204 for an unchanged file and with the gone view for a missing one.
+func (s *Server) handleAssistantFileView(c *gin.Context) {
+	scope, ok := s.fileScope(c)
+	if !ok {
+		return
+	}
+	rel, target, info, ok := s.openableFile(scope.id, c.Query("path"))
+	have, open := c.GetQuery("have")
+	if !ok && open {
+		c.HTML(http.StatusOK, "assistant_file_gone.gohtml", nil)
+		return
+	}
+	if !ok {
+		c.String(http.StatusNotFound, errNoFile.Error())
+		return
+	}
+	file := fileFacts(scope, filesystem.RecentFile{Path: rel, Size: info.Size(), Modified: info.ModTime()})
+	if have == file.Stamp {
+		c.Status(http.StatusNoContent)
+		return
+	}
+	kind := assistant.MediaKind(rel)
+	view := render.AssistantFileView{Page: render.Page{Access: accessOf(c)}, File: file, Shows: kind}
+	if !scope.guest {
+		view.EditorURL = scope.base + "/editor?file=" + url.QueryEscape(rel)
+	}
+	if kind == "image" || kind == "video" {
+		view.Width, view.Height = assistantMediaSize(kind, target)
+	}
+	vector := strings.EqualFold(path.Ext(rel), ".svg")
+	if kind == "file" || vector {
+		s.showText(&view, target, info.Size(), vector)
+	}
+	c.HTML(http.StatusOK, "assistant_file_view.gohtml", view)
+}
+
+func (s *Server) openableFile(id, name string) (rel, target string, info os.FileInfo, ok bool) {
+	rel, ok = assistant.CleanWorkspaceRel(name)
+	if !ok {
+		return "", "", nil, false
+	}
+	target, err := s.workspace.ResolveWorkspaceFile(id, rel)
+	if err != nil {
+		return "", "", nil, false
+	}
+	info, err = os.Stat(target)
+	return rel, target, info, err == nil
+}
+
+func mayShowText(name string, size int64) (why string, ok bool) {
+	if strings.EqualFold(path.Ext(name), ".pdf") {
+		return "", false
+	}
+	if size > render.MaxFileShown {
+		return "This file is too large to show here.", false
+	}
+	return "", true
+}
+
+// showsAsText reads only the start of the file, because a thread asks it for
+// every file it links. The open view finds a NUL that comes later.
+func showsAsText(name, target string) bool {
+	file, err := os.Open(target)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return false
+	}
+	if _, ok := mayShowText(name, info.Size()); !ok {
+		return false
+	}
+	head := make([]byte, 8<<10)
+	n, err := io.ReadFull(file, head)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return false
+	}
+	return bytes.IndexByte(head[:n], 0) < 0
+}
+
+// showText keeps an SVG shown as a picture, its text is for the edit.
+func (s *Server) showText(view *render.AssistantFileView, target string, size int64, vector bool) {
+	if !vector {
+		view.Shows = ""
+	}
+	why, ok := mayShowText(view.File.Path, size)
+	if !ok {
+		view.Why = why
+		return
+	}
+	text, version, err := filesystem.ReadFileText(filepath.Dir(target), filepath.Base(target))
+	if err != nil {
+		if !errors.Is(err, filesystem.ErrBinary) {
+			view.Why = "This file could not be read."
+		}
+		return
+	}
+	view.Text, view.Version = text, version
+	view.CanEdit = view.EditorURL != "" && utf8.ValidString(text)
+	if vector {
+		return
+	}
+	view.Shows = "text"
+	switch strings.ToLower(path.Ext(view.File.Path)) {
+	case ".md", ".markdown":
+		if html, err := renderMarkdownPreview(text); err == nil {
+			view.Shows, view.HTML = "markdown", template.HTML(html)
+		}
+	}
+}
+
+// handleAssistantFileRaw sandboxes the file for the owner too: an assistant may
+// have written into it what a stranger's page said.
+func (s *Server) handleAssistantFileRaw(c *gin.Context) {
+	scope, ok := s.fileScope(c)
+	if !ok {
+		return
+	}
+	if err := s.serveAssistantMedia(c, scope.id, strings.TrimPrefix(c.Param("path"), "/"), true); err != nil {
+		c.String(http.StatusNotFound, errNoFile.Error())
+	}
+}
+
+func (s *Server) handleAssistantFilesWatch(c *gin.Context) {
+	scope, ok := s.fileScope(c)
+	if !ok {
+		return
+	}
+	watching := s.watchWorkspace(scope.id)
+	_, sum := s.listWorkspace(scope.id, false)
+	c.JSON(http.StatusOK, gin.H{"watching": watching, "seconds": int(fileWatchWindow / time.Second), "sum": sum})
+}

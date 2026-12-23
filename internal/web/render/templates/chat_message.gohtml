@@ -169,9 +169,11 @@
     {{else if eq .Media "audio"}}
     <audio src="{{.URL}}" class="dc-assistant-audio" controls preload="{{if .Lazy}}none{{else}}metadata{{end}}" data-assistant-file="{{.Name}}"></audio>
     {{else}}
-    <a href="{{.URL}}?download=1" download class="d-inline-flex align-items-center gap-1 text-break" data-assistant-file="{{.Name}}">
-      <i class="ti ti-paperclip flex-shrink-0"></i><span>{{.Name}}</span><span class="text-secondary small">{{.SizeText}}</span>
-    </a>
+    <div class="d-flex align-items-center">
+      <a href="{{.URL}}?download=1" download class="d-inline-flex align-items-center gap-1 text-break" data-assistant-file="{{.Name}}"{{with .Gone}} data-chat-file-gone="{{.}}"{{end}}>
+        <i class="ti ti-paperclip flex-shrink-0"></i><span>{{.Name}}</span><span class="text-secondary small">{{.SizeText}}</span>
+      </a>{{fileOpen .Open}}
+    </div>
     {{end}}
     {{end}}
   </div>

@@ -17,7 +17,7 @@ func (s *Server) handleAssistantTab(c *gin.Context) {
 	}
 	current, err := s.assistants.Get(strings.TrimSpace(c.Param("id")))
 	if err != nil {
-		c.String(http.StatusNotFound, "There is no such assistant.")
+		c.String(http.StatusNotFound, noAssistant)
 		return
 	}
 	data := s.assistantSurface(c, current)

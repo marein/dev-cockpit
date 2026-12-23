@@ -204,6 +204,7 @@ type GuestAssistantData struct {
 	ProjectsWatchURL string
 	ProjectViewURL   string
 	ProjectDiffURL   string
+	FilesURL         string
 	WatchingOpen     int
 }
 

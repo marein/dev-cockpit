@@ -32,6 +32,20 @@
 .editor-group-head > .editor-drawer-toggle {
   margin-left: 12px;
 }
+.editor-group-head > .editor-back {
+  margin-left: 12px;
+}
+.editor-group-head > .editor-back + .editor-drawer-toggle {
+  margin-left: 0;
+}
+@media (min-width: 768px) and (min-height: 501px) {
+  .editor:not(.editor-tree-folded) .editor-back {
+    display: none;
+  }
+  .editor:not(.editor-tree-folded) .editor-back + .editor-drawer-toggle {
+    margin-left: 12px;
+  }
+}
 .editor-group-head > .editor-actions {
   margin-right: 12px;
 }

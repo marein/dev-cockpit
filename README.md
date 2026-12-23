@@ -96,6 +96,9 @@ Each area of the cockpit is described below.
     a long text as a file, speak by holding the microphone to send or insert the transcript, and have
     answers spoken. Speech runs locally in Docker. A picture or a clip in the thread opens in a
     viewer that zooms pictures, plays clips and swipes through both.
+  * **Files**: A tab beside the thread lists what an assistant wrote and what you sent it as a folder
+    tree or newest first. A tap opens a file to read or edit it, also from a message. The whole workspace
+    opens in the editor with tabs, search, upload and download.
   * **Models**: The model is set per assistant for chat, checks and triggers.
   * **Messengers**: A Slack app or a Telegram bot, set up under Settings › Assistants. A direct message or
     a mention starts an assistant that answers in its Slack thread or Telegram topic. Messages of others
@@ -123,8 +126,8 @@ Each area of the cockpit is described below.
     that needs no login.
   * **Projects**: A guest sees the files, git history, line comments, coders and shells live, and the
     containers with their logs. A link can allow comments, written under its name.
-  * **Assistants**: A guest sees the conversation live with its pins, the jobs and triggers, and the coders the
-    assistant steers.
+  * **Assistants**: A guest sees the conversation live with its pins, the jobs and triggers, the files, and the
+    coders the assistant steers.
 </details>
 
 <details>

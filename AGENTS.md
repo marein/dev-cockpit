@@ -102,22 +102,27 @@ cannot show stays at that function, within the comment rule below.
   no tokens. `--as <id>` names the calling assistant, it identifies but
   does not authorize. Routes that change security or host settings
   (approvals, compose actions, backup restore, sharing, browser extension
-  tokens, the Slack and Telegram bots) refuse the local socket.
+  tokens, the Slack and Telegram bots) refuse the local socket. So do the
+  editor and the Files tab of an assistant's workspace, an assistant works on
+  its files with its own tools.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
   browser group, mirror the owner's routes from one table that refuses
   every path no link may ever reach (`neverForGuest`, of the assistants'
   tree only the reads of `guestAssistantReads`), and bind each request to
   one resource of the link: a project with its terminals and what the link
-  grants there, or an assistant with its conversation, the files its
-  messages link, its jobs, its triggers, its pins and the running coders of
-  its jobs, read only. A guest's POST carries a CSRF token derived from the
-  link's token. A write stands under the permission that grants it
-  (`guestRoutes.write`), read from the link on every request, refuses the
-  local socket and changes only what was made under the same link. The
-  token is stored as its hash, compared in constant time and never logged,
-  the access log cuts it out. A link that opens nothing, and a project or
-  an assistant that is not on it, answer the plain 404.
+  grants there, or an assistant with its conversation, the files of its
+  workspace, its jobs, its triggers, its pins and the running coders of
+  its jobs, read only. No address of a link opens the files the cockpit
+  writes into a workspace (`assistant.GeneratedFiles`), the owner's memory is
+  in them. Every file of a workspace a guest gets is sandboxed. A guest's
+  POST carries a CSRF token derived from the link's token. A write stands
+  under the permission that grants it (`guestRoutes.write`), read from the
+  link on every request, refuses the local socket and changes only what was
+  made under the same link. The token is stored as its hash, compared in
+  constant time and never logged, the access log cuts it out. A link that
+  opens nothing, and a project or an assistant that is not on it, answer the
+  plain 404.
 - `/api/` holds the routes a token opens, never a session. No session
   route lives under it, and a token opens nothing outside it.
 - A browser extension token (`internal/browserextension`) is the one way
@@ -479,9 +484,12 @@ templates plus ES modules.
   one quote selection toolbar, composer quote tray and jump with passage
   highlight (`@dc/chat-quote`, `@dc/chat-quote-tray` and `@dc/chat-quote-spot`
   over `chat_quote.gohtml`),
+  one control after a file's link in a message that opens it in the Files tab
+  (`markdown.FileOpen`, `@dc/chat-files`), without text, so nothing of it
+  reaches a quote or a copy,
   one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -575,7 +583,17 @@ templates plus ES modules.
   stash or merge UI. A save carries the version it was loaded from and
   never overwrites a file that changed on disk. Diffs are computed in the
   browser. Per screen settings live in localStorage, per install settings
-  in the settings store (`editor-*` keys).
+  in the settings store (`editor-*` keys). Its root is a project or, under
+  `/assistants/:id/editor`, an assistant's workspace. Only `editorRoot`
+  (`internal/web/editorroot.go`) and `@dc/editor-root` decide which. Both
+  roots share the file routes (`registerEditorFiles`), everything else of a
+  project is off for an assistant. What is kept per editor goes by the root's
+  key, a signal both roots send is built by `editorRoot.event`. A write route
+  calls `editorRoot.mayWrite` with every entry it changes or makes, which
+  refuses the files the cockpit writes (`assistant.GeneratedFiles`). The
+  Files tab (`handlers_assistant_files.go`, `@dc/assistant-files`,
+  `dc-file-view`) reads the workspace through one set of handlers for the
+  owner and a guest, and writes only through the editor's routes.
 - **Assistants**: `internal/assistant` holds several independent
   conversations, each with its own directory under
   `assistant/instances/<id>/` and a shared memory. A turn runs the coder

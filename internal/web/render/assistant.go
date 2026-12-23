@@ -1,5 +1,7 @@
 package render
 
+import "github.com/marein/dev-cockpit/internal/markdown"
+
 // AssistantCoderOption is one selectable coder on the new assistant control.
 type AssistantCoderOption struct {
 	ID    string
@@ -64,6 +66,10 @@ type AssistantAttachmentView struct {
 	// Lazy loads a picture only as it nears the screen and a clip or a
 	// recording only once it plays, in the box the size reserves.
 	Lazy bool
+	// Open is empty for a file that cannot be viewed beside the thread. Gone is
+	// the path of a missing file.
+	Open markdown.FileOpen
+	Gone string
 }
 
 // AssistantJobView is one steered job on the assistant page: what an assistant
@@ -165,6 +171,7 @@ type AssistantData struct {
 	ProjectsWatchURL string
 	ProjectViewURL   string
 	ProjectDiffURL   string
+	FilesURL         string
 	// JobsOpen is how many of them still wake the assistant, TriggersOpen how
 	// many triggers still fire, and WatchingOpen the two together. The button
 	// that opens the aside shows the sum, because the aside holds both kinds

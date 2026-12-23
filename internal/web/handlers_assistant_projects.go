@@ -73,7 +73,7 @@ func (s *Server) assistantProjectsOwner(c *gin.Context) (string, bool) {
 	}
 	id := strings.TrimSpace(c.Query("assistant"))
 	if _, err := s.assistants.Get(id); err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "There is no such assistant."})
+		c.JSON(http.StatusNotFound, gin.H{"error": noAssistant})
 		return "", false
 	}
 	return id, true

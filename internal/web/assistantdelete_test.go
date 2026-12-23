@@ -70,13 +70,15 @@ func TestASelfDeleteDoesNotWaitForTheCommandThatAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{
-		projects:   project.NewRepository(t.TempDir(), nil),
-		assistants: assistants,
-		docker:     docker.NewService(stateDir, func() string { return "" }),
-		watcher:    assistant.NewWatcher(assistants, assistant.NewJobs(assistant.NewStore(stateDir)), nil, nil),
-		notifier:   notify.NewService(filepath.Join(stateDir, "notifications.json"), nil),
-		bus:        eventbus.New(),
-		shares:     share.NewStore(stateDir),
+		searchDrafts:   newSearchDrafts(t.TempDir()),
+		workspaceFiles: newWorkspaceFiles(),
+		projects:       project.NewRepository(t.TempDir(), nil),
+		assistants:     assistants,
+		docker:         docker.NewService(stateDir, func() string { return "" }),
+		watcher:        assistant.NewWatcher(assistants, assistant.NewJobs(assistant.NewStore(stateDir)), nil, nil),
+		notifier:       notify.NewService(filepath.Join(stateDir, "notifications.json"), nil),
+		bus:            eventbus.New(),
+		shares:         share.NewStore(stateDir),
 	}
 	s.settings = settings.New(filepath.Join(stateDir, "settings.json"))
 	setApprovalAsks(s.settings, approvalAssistantDelete, false)

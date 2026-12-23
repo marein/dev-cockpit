@@ -78,6 +78,7 @@
     {{with .SlackURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" target="_blank" rel="noopener" aria-label="Open the Slack thread" title="Answers in a Slack thread" data-assistant-slack><i class="ti ti-brand-slack" aria-hidden="true"></i></a>{{end}}
     {{with .TelegramURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" target="_blank" rel="noopener" aria-label="Open the Telegram topic" title="Answers in a Telegram topic" data-assistant-telegram><i class="ti ti-brand-telegram" aria-hidden="true"></i></a>{{end}}
     {{if .InTab}}{{template "assistant_templates_button.gohtml"}}{{end}}
+    <a class="btn btn-icon btn-ghost-secondary flex-shrink-0" href="{{.Path}}/editor" aria-label="Files" title="Files" data-assistant-files><i class="ti ti-folder" aria-hidden="true"></i></a>
     {{template "assistant_watching_button.gohtml" .}}
   </div>
   <div class="dc-work-body dc-work-fill">

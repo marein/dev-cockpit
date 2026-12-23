@@ -129,7 +129,7 @@ func TestFileWatchCapsOneClientsScope(t *testing.T) {
 // One round of the tick: a path nobody has said anything about is recorded and
 // never reported, a file whose content moved is reported, a file that was only
 // touched is not, and a directory answers for its own entries alone.
-func TestRoundProjectFilesReportsTheSecondRound(t *testing.T) {
+func TestRoundFilesReportsTheSecondRound(t *testing.T) {
 	root := t.TempDir()
 	write := func(rel, content string) {
 		t.Helper()
@@ -159,23 +159,23 @@ func TestRoundProjectFilesReportsTheSecondRound(t *testing.T) {
 	age("src")
 
 	s := &Server{fileWatchers: newFileWatchers()}
-	p := project.Project{Name: "proj", Path: root}
+	p := projectRoot(project.Project{Name: "proj", Path: root})
 	// A client with no tokens at all: every path starts as a plain baseline.
-	s.fileWatchers.watch(p.Name, "a",
+	s.fileWatchers.watch(p.Key, "a",
 		[]watchedPath{{Path: "src/one.go"}, {Path: "src/two.go"}},
 		[]watchedPath{{Path: ""}, {Path: "src"}}, time.Now())
 	files := []string{"src/one.go", "src/two.go"}
 	dirs := []string{"", "src"}
 
 	// The first round is the baseline and says nothing.
-	if f, d := s.roundProjectFiles(p, files, dirs); len(f) > 0 || len(d) > 0 {
+	if f, d := s.roundFiles(p, files, dirs); len(f) > 0 || len(d) > 0 {
 		t.Fatalf("the first round reported %v / %v", f, d)
 	}
 
 	// A write into an open file, which is what a coder does and what the git
 	// status stops reporting after the first time.
 	write("src/one.go", "package one // and more")
-	moved, movedDirs := s.roundProjectFiles(p, files, dirs)
+	moved, movedDirs := s.roundFiles(p, files, dirs)
 	if want := []string{"src/one.go"}; !reflect.DeepEqual(moved, want) {
 		t.Fatalf("files %v, want %v", moved, want)
 	}
@@ -184,7 +184,7 @@ func TestRoundProjectFilesReportsTheSecondRound(t *testing.T) {
 	}
 
 	// Nothing at all: an idle round costs the browsers nothing.
-	if f, d := s.roundProjectFiles(p, files, dirs); len(f) > 0 || len(d) > 0 {
+	if f, d := s.roundFiles(p, files, dirs); len(f) > 0 || len(d) > 0 {
 		t.Fatalf("an idle round reported %v / %v", f, d)
 	}
 
@@ -192,7 +192,7 @@ func TestRoundProjectFilesReportsTheSecondRound(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "src", "two.go")); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
-	moved, movedDirs = s.roundProjectFiles(p, files, dirs)
+	moved, movedDirs = s.roundFiles(p, files, dirs)
 	if want := []string{"src/two.go"}; !reflect.DeepEqual(moved, want) {
 		t.Fatalf("files %v, want %v", moved, want)
 	}
@@ -203,7 +203,7 @@ func TestRoundProjectFilesReportsTheSecondRound(t *testing.T) {
 	// A file created in another watched folder is that folder's movement and no
 	// open tab's, and it does not touch the folder next to it either.
 	write("fresh.go", "package fresh")
-	moved, movedDirs = s.roundProjectFiles(p, files, dirs)
+	moved, movedDirs = s.roundFiles(p, files, dirs)
 	if len(moved) > 0 {
 		t.Fatalf("a created file reported the open tabs %v", moved)
 	}
@@ -217,7 +217,7 @@ func TestRoundProjectFilesReportsTheSecondRound(t *testing.T) {
 // baseline taken by that first round would already hold the write and would
 // hide it for good; the token the client sent is from before it, so the first
 // round reports it.
-func TestRoundProjectFilesReportsWhatMovedBeforeTheFirstRound(t *testing.T) {
+func TestRoundFilesReportsWhatMovedBeforeTheFirstRound(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "one.go")
 	if err := os.WriteFile(path, []byte("package one"), 0o644); err != nil {
@@ -234,8 +234,8 @@ func TestRoundProjectFilesReportsWhatMovedBeforeTheFirstRound(t *testing.T) {
 	sig := filesystem.DirSignature(listed)
 
 	s := &Server{fileWatchers: newFileWatchers()}
-	p := project.Project{Name: "proj", Path: root}
-	s.fileWatchers.watch(p.Name, "a",
+	p := projectRoot(project.Project{Name: "proj", Path: root})
+	s.fileWatchers.watch(p.Key, "a",
 		[]watchedPath{{Path: "one.go", Token: held}},
 		[]watchedPath{{Path: "", Token: sig}}, time.Now())
 
@@ -248,7 +248,7 @@ func TestRoundProjectFilesReportsWhatMovedBeforeTheFirstRound(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	moved, movedDirs := s.roundProjectFiles(p, []string{"one.go"}, []string{""})
+	moved, movedDirs := s.roundFiles(p, []string{"one.go"}, []string{""})
 	if want := []string{"one.go"}; !reflect.DeepEqual(moved, want) {
 		t.Fatalf("files %v, want %v", moved, want)
 	}
@@ -256,14 +256,14 @@ func TestRoundProjectFilesReportsWhatMovedBeforeTheFirstRound(t *testing.T) {
 		t.Fatalf("dirs %v, want %v", movedDirs, want)
 	}
 	// And once the client has caught up, the same round says nothing again.
-	if f, d := s.roundProjectFiles(p, []string{"one.go"}, []string{""}); len(f) > 0 || len(d) > 0 {
+	if f, d := s.roundFiles(p, []string{"one.go"}, []string{""}); len(f) > 0 || len(d) > 0 {
 		t.Fatalf("the round after reported %v / %v", f, d)
 	}
 }
 
 // A client that says it holds what the disk holds starts quiet: the seed is a
 // comparison, not an announcement.
-func TestRoundProjectFilesIsQuietWhenTheClientIsCurrent(t *testing.T) {
+func TestRoundFilesIsQuietWhenTheClientIsCurrent(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "one.go"), []byte("package one"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
@@ -277,11 +277,11 @@ func TestRoundProjectFilesIsQuietWhenTheClientIsCurrent(t *testing.T) {
 		t.Fatalf("list: %v", err)
 	}
 	s := &Server{fileWatchers: newFileWatchers()}
-	p := project.Project{Name: "proj", Path: root}
-	s.fileWatchers.watch(p.Name, "a",
+	p := projectRoot(project.Project{Name: "proj", Path: root})
+	s.fileWatchers.watch(p.Key, "a",
 		[]watchedPath{{Path: "one.go", Token: version}},
 		[]watchedPath{{Path: "", Token: filesystem.DirSignature(listed)}}, time.Now())
-	if f, d := s.roundProjectFiles(p, []string{"one.go"}, []string{""}); len(f) > 0 || len(d) > 0 {
+	if f, d := s.roundFiles(p, []string{"one.go"}, []string{""}); len(f) > 0 || len(d) > 0 {
 		t.Fatalf("a client that is up to date was told about %v / %v", f, d)
 	}
 }
@@ -289,25 +289,25 @@ func TestRoundProjectFilesIsQuietWhenTheClientIsCurrent(t *testing.T) {
 // What left the scope leaves the stamps, so a tab closed and opened again
 // starts from what that client then says it holds and never reports a move that
 // happened while nobody was looking at it.
-func TestRoundProjectFilesForgetsWhatLeftTheScope(t *testing.T) {
+func TestRoundFilesForgetsWhatLeftTheScope(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "one.go")
 	if err := os.WriteFile(path, []byte("package one"), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	s := &Server{fileWatchers: newFileWatchers()}
-	p := project.Project{Name: "proj", Path: root}
+	p := projectRoot(project.Project{Name: "proj", Path: root})
 	now := time.Now()
-	s.fileWatchers.watch(p.Name, "a", []watchedPath{{Path: "one.go"}}, nil, now)
-	s.roundProjectFiles(p, []string{"one.go"}, nil)
+	s.fileWatchers.watch(p.Key, "a", []watchedPath{{Path: "one.go"}}, nil, now)
+	s.roundFiles(p, []string{"one.go"}, nil)
 
 	// The tab closes: the client's next scope no longer names it, and the round
 	// after that finds nothing to compare it against.
-	s.fileWatchers.watch(p.Name, "a", nil, nil, now)
-	if _, _, ok := s.fileWatchers.scope(p.Name, now); !ok {
+	s.fileWatchers.watch(p.Key, "a", nil, nil, now)
+	if _, _, ok := s.fileWatchers.scope(p.Key, now); !ok {
 		t.Fatal("the client stopped watching")
 	}
-	if held := s.fileWatchers.stamps(p.Name); len(held) != 0 {
+	if held := s.fileWatchers.stamps(p.Key); len(held) != 0 {
 		t.Fatalf("the closed tab left %d stamps behind", len(held))
 	}
 	// It changed while nobody watched, and the reopened tab read it fresh, so
@@ -319,8 +319,8 @@ func TestRoundProjectFilesForgetsWhatLeftTheScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	s.fileWatchers.watch(p.Name, "a", []watchedPath{{Path: "one.go", Token: version}}, nil, now)
-	if moved, _ := s.roundProjectFiles(p, []string{"one.go"}, nil); len(moved) > 0 {
+	s.fileWatchers.watch(p.Key, "a", []watchedPath{{Path: "one.go", Token: version}}, nil, now)
+	if moved, _ := s.roundFiles(p, []string{"one.go"}, nil); len(moved) > 0 {
 		t.Fatalf("the reopened tab was told about %v", moved)
 	}
 }

@@ -149,6 +149,25 @@ func TestAssistantVideoHasItsViewControl(t *testing.T) {
 	}
 }
 
+func TestAssistantFileHasItsOpenControl(t *testing.T) {
+	open := markdown.FileOpen{Path: "user-upload/notes.txt", URL: "/editor"}
+	out := renderAssistantMessage(t, AssistantMessageView{
+		ID: "m1", User: true, Author: "You",
+		Attachments: []AssistantAttachmentView{
+			{Name: "notes.txt", URL: "/media/notes.txt", Media: "file", Open: open},
+			{Name: "was.txt", URL: "/media/was.txt", Media: "file", Gone: `user-upload/"was".txt`},
+		},
+	})
+	for _, want := range []string{"</a>" + open.Control(), `data-assistant-file="was.txt" data-chat-file-gone="user-upload/&#34;was&#34;.txt">`} {
+		if strings.Count(out, want) != 1 {
+			t.Fatalf("want %s once in %q", want, out)
+		}
+	}
+	if strings.Count(out, "data-chat-file-open") != 1 {
+		t.Fatalf("a file that is gone got a control in %q", out)
+	}
+}
+
 // A picture nobody could measure says nothing: no attributes, no ratio, no
 // invented box. Width and height stay auto, and a browser keeps the ratio of
 // such an image by itself.

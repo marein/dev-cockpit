@@ -13,16 +13,16 @@
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></span>
           </div>
           <div class="dc-shortcuts-note">Tapping bare Shift twice opens it too.</div>
-          <div class="dc-shortcuts-row">
+          {{if not .Assistant}}<div class="dc-shortcuts-row">
             <span>Go to type</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>
           </div>
-          <div class="dc-shortcuts-note">In the palette bare Shift twice switches between files and types.</div>
+          <div class="dc-shortcuts-note">In the palette bare Shift twice switches between files and types.</div>{{end}}
           <div class="dc-shortcuts-row">
             <span>File structure</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd></span>
           </div>
-          <div class="dc-shortcuts-note">It opens in the quick open palette on the symbol the cursor stands in. A markdown file lists its headings.</div>
+          <div class="dc-shortcuts-note">{{if .Assistant}}A Markdown file lists its headings in the quick open palette.{{else}}It opens in the quick open palette on the symbol the cursor stands in. A markdown file lists its headings.{{end}}</div>
           <div class="dc-shortcuts-row">
             <span>Find in files</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></span>
@@ -45,11 +45,11 @@
             <span>Find in the file</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>F</kbd></span>
           </div>
-          <div class="dc-shortcuts-row">
+          {{if not .Assistant}}<div class="dc-shortcuts-row">
             <span>Switch project</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></span>
           </div>
-          <div class="dc-shortcuts-note">Type to narrow the list, the arrow keys walk it.</div>
+          <div class="dc-shortcuts-note">Type to narrow the list, the arrow keys walk it.</div>{{end}}
           <div class="dc-shortcuts-row">
             <span>Next / previous file</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Tab</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Tab</kbd></span>
@@ -63,7 +63,7 @@
             <span>Save</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>S</kbd></span>
           </div>{{end}}
-          <div class="dc-shortcuts-row">
+          {{if not .Assistant}}<div class="dc-shortcuts-row">
             <span>Go to definition</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>B</kbd></span>
           </div>
@@ -83,7 +83,7 @@
           {{if .Access.Can "comments"}}<div class="dc-shortcuts-row">
             <span>Line comment</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>C</kbd></span>
-          </div>{{end}}
+          </div>{{end}}{{end}}
           <div class="dc-shortcuts-row">
             <span>Preview</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd></span>
@@ -97,7 +97,7 @@
             <span class="dc-shortcuts-keys"><kbd>F2</kbd></span>
           </div>{{end}}
           <div class="dc-shortcuts-note">These act on the open file, the preview only where one exists.</div>
-          {{if .Access.Can "git-local"}}<div class="dc-shortcuts-row">
+          {{if not .Assistant}}{{if .Access.Can "git-local"}}<div class="dc-shortcuts-row">
             <span>Commit</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>
           </div>
@@ -137,7 +137,7 @@
             <span>In an assistant tab</span>
             <span class="dc-shortcuts-keys"><kbd>Enter</kbd> sends, <kbd>Shift</kbd>+<kbd>Enter</kbd> new line</span>
           </div>
-          <div class="dc-shortcuts-note">The keys above work there too.</div>{{end}}
+          <div class="dc-shortcuts-note">The keys above work there too.</div>{{end}}{{end}}
         </div>
         {{if not .Access.Guest}}<div class="mt-3">
           <a href="/docs#editor" class="btn btn-outline-secondary w-100">All shortcuts and gestures</a>

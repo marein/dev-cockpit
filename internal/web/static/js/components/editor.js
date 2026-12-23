@@ -24,10 +24,15 @@ import { lspView as editorLSPView } from "@dc/editor-lsp-view";
 import { typeRow, typesStatusNote, typesWaitText } from "@dc/editor-types";
 import { filterStructure, structureRow, structureRows } from "@dc/editor-structure";
 import { GroupLayout, cornerLeaf, dropZone, encodeLayout, leaf, leafIds, mapLeaves, readGroups, removeAt, screenOrder, splitAt } from "@dc/editor-groups";
-import { COLOR_FUNCTIONS, LANGS, STREAM_LANGS, STREAM_NAMES, fileIcon, hasPreview, isArchive, isAudio, isImage, isMarkdown, isSvg, isVideo, langUrl, modeUrl } from "@dc/editor-filetypes";
+import { fileIcon, hasPreview, isArchive, isAudio, isImage, isMarkdown, isSvg, isVideo } from "@dc/editor-filetypes";
+import { languageFor } from "@dc/editor-language";
+import * as fileSave from "@dc/file-save";
 import { baseName, byteLength, commitDate, countLines, externalHint, formatSize, isoDate, parentDir, shortName } from "@dc/editor-format";
 import { showPreview, wirePreview } from "@dc/editor-preview";
 import { LAYOUT_SAVE_MS, savedEntries, savedLines, savedScroll, savedShare, savedView } from "@dc/editor-saved";
+import { collectDrop, transferEntries } from "@dc/editor-drop";
+import { editorRoot } from "@dc/editor-root";
+import { colorSwatches } from "@dc/editor-swatches";
 import { authorHead, commentRow, placeNodes, deleteCommentQuestion, deleteLineComments, deleteReplyQuestion, findUniqueQuoteLine, mayDelete, noteStart, publishComments, publishQuestion, publishWords, resolved, sortComments, writeLineComment } from "@dc/editor-comments";
 import { changeBars } from "@dc/editor-change-bars";
 import { commentGutter } from "@dc/comment-gutter";
@@ -73,24 +78,24 @@ const TREE_FOLD_KEY = "dc-editor-tree-folded";
 const COMMIT_GROUP_KEY = "dc-editor-commit-grouped";
 
 async function init(root) {
-  const name = root.dataset.editorName;
-  const base = appPath(`/projects/${encodeURIComponent(name)}/editor`);
+  const home = editorRoot(root);
+  const { name, base, assistant } = home;
   const guest = root.hasAttribute("data-editor-guest");
   const grants = new Set((root.dataset.editorGrants || "").split(" "));
   const can = (grant) => grants.has(grant);
-  const tabsKey = `dc-editor-tabs:${name}`;
-  const treeKey = `dc-editor-tree:${name}`;
-  const treeScrollKey = `${TREE_SCROLL_KEY}:${name}`;
-  const viewKey = `${VIEW_KEY}:${name}`;
+  const tabsKey = `dc-editor-tabs:${home.key}`;
+  const treeKey = `dc-editor-tree:${home.key}`;
+  const treeScrollKey = `${TREE_SCROLL_KEY}:${home.key}`;
+  const viewKey = `${VIEW_KEY}:${home.key}`;
   const readLayout = (key) => {
-    const own = store.get(`${key}:${name}`, null);
+    const own = store.get(`${key}:${home.key}`, null);
     if (own != null) return own;
     const inherited = store.get(key, "");
-    store.set(`${key}:${name}`, inherited);
+    store.set(`${key}:${home.key}`, inherited);
     return inherited;
   };
   const writeLayout = (key, value) => {
-    store.set(`${key}:${name}`, value);
+    store.set(`${key}:${home.key}`, value);
     store.set(key, value);
   };
   let tabsRestored = false;
@@ -134,6 +139,7 @@ async function init(root) {
   const readOnlyPathEl = root.querySelector("[data-editor-readonly-path]");
   const saveAllItem = root.querySelector("[data-editor-save-all]");
   const drawerToggleBtn = root.querySelector("[data-editor-drawer-toggle]");
+  const backEl = root.querySelector("[data-editor-back]");
   const backdropEl = root.querySelector("[data-editor-backdrop]");
   const splitterEl = root.querySelector("[data-editor-splitter]");
   const quickOpenEl = root.querySelector("[data-editor-quickopen]");
@@ -289,7 +295,7 @@ async function init(root) {
   let selected = null; // { path, isDir } — the tree row used as the "create in" target
   // dir paths kept open so a rebuild doesn't collapse the tree; restored per
   // project so the folder layout survives a reload like the tabs do
-  const expanded = new Set(store.getJSON(treeKey, []).filter((p) => typeof p === "string" && p));
+  const expanded = new Set(store.getJSON(treeKey, [root.dataset.editorUnfold]).filter((p) => typeof p === "string" && p));
   const opening = new Set();
   let statusTimer = 0;
   // The git status arrives as one flat list of changed paths; what a folder
@@ -321,6 +327,7 @@ async function init(root) {
   // folders, and the server answers with the paths that moved.
   let fileWatchTimer = 0;
   let fileWatching = false;
+  let gone = false; // the assistant was deleted
   let fileWatchGen = 0;
   let fileScopeTimer = 0;
   // This screen's name in the server's union. Two browsers on one project are
@@ -725,10 +732,12 @@ async function init(root) {
       headEl: el.querySelector(".editor-group-head"),
       tabsEl: el.querySelector("[data-editor-tabs]"),
       compareBarEl: el.querySelector("[data-editor-compare]"),
+      compareIconEls: { left: side("data-editor-compare-icon", "left"), right: side("data-editor-compare-icon", "right") },
       compareNameEls: { left: side("data-editor-compare-name", "left"), right: side("data-editor-compare-name", "right") },
       compareSaveBtns: { left: side("data-editor-compare-save", "left"), right: side("data-editor-compare-save", "right") },
       surfaceEl: el.querySelector("[data-editor-surface]"),
       placeholderEl: el.querySelector("[data-editor-placeholder]"),
+      generatedEl: el.querySelector("[data-editor-generated-bar]"),
       previewPaneEl: el.querySelector("[data-editor-preview-pane]"),
       viewerEl: el.querySelector("[data-editor-viewer]"),
       activePath: null,
@@ -769,7 +778,7 @@ async function init(root) {
 
   // The toolbar stands in one group's head but acts on the focused group, so
   // reaching for it must not move the focus there.
-  const chromeTarget = (e) => e.target instanceof Element && !!e.target.closest("[data-editor-actions], [data-editor-drawer-toggle]");
+  const chromeTarget = (e) => e.target instanceof Element && !!e.target.closest("[data-editor-actions], [data-editor-drawer-toggle], [data-editor-back]");
 
   function wireGroup(g) {
     const opts = { signal: g.ac.signal };
@@ -827,7 +836,7 @@ async function init(root) {
     const narrow = mobileMedia.matches;
     const start = narrow ? group : groupsById.get(cornerLeaf(layout, "start"));
     const end = narrow ? group : groupsById.get(cornerLeaf(layout, "end"));
-    if (drawerToggleBtn.parentElement !== start.headEl) start.headEl.insertBefore(drawerToggleBtn, start.tabsEl);
+    if (drawerToggleBtn.parentElement !== start.headEl) start.tabsEl.before(...(backEl ? [backEl] : []), drawerToggleBtn);
     if (actionsEl.parentElement !== end.headEl) end.headEl.appendChild(actionsEl);
   }
 
@@ -1519,6 +1528,7 @@ async function init(root) {
   let dockerSeq = 0;
 
   async function loadDocker() {
+    if (assistant) return;
     const seq = ++dockerSeq;
     try {
       const res = await fetch(`${base}/docker`, { credentials: "same-origin", signal });
@@ -1775,6 +1785,7 @@ async function init(root) {
     void applyBlame(false, g);
     void applyChangeBars(g);
     g.placeholderEl.hidden = !!tab;
+    if (g.generatedEl) g.generatedEl.hidden = !tab || !(tab.compare ? [tab.compare.left, tab.compare.right] : [tab.path]).some(home.isGenerated);
     renderTabs();
     syncPreview(g);
     paintComments();
@@ -1966,6 +1977,10 @@ async function init(root) {
     if (!force && tab.dirty && !(await confirmDialog({ title: `Discard changes in "${tab.name}"?`, kind: "danger", confirmText: "Discard" }))) {
       return;
     }
+    // An assistant's aside may hold a file with unsaved text, even while its
+    // sheet is closed.
+    const file = tab.assistant && root.querySelector(`[data-assistant-aside="${CSS.escape(tab.assistant.id)}"] dc-file-view`);
+    if (!force && file && !(await file.mayLeave())) return;
     if (!tabs.includes(tab)) return;
     const g = tab.group;
     const siblings = groupTabs(g);
@@ -2051,8 +2066,8 @@ async function init(root) {
       } : null,
       revertMenuItem(tab.path, false),
       { divider: true },
-      can("files") && { label: "Rename", icon: "ti-pencil", hint: "F2", action: () => renameEntry({ path: tab.path, name: tab.name, isDir: false }) },
-      can("files") && { label: "Delete", icon: "ti-trash", danger: true, action: () => deletePath(tab.path) },
+      can("files") && !home.isGenerated(tab.path) && { label: "Rename", icon: "ti-pencil", hint: "F2", action: () => renameEntry({ path: tab.path, name: tab.name, isDir: false }) },
+      can("files") && !home.isGenerated(tab.path) && { label: "Delete", icon: "ti-trash", danger: true, action: () => deletePath(tab.path) },
     ].filter(Boolean);
   }
 
@@ -2086,7 +2101,10 @@ async function init(root) {
     readOnlyPathEl.textContent = !external ? "" : tab.revision ? readOnlySource(tab) : `${externalHint(tab.path)}/${tab.name}`;
   }
 
-  function markDirty(tab, on) {
+  // A generated file never counts as unsaved. Its write is refused, which would
+  // keep Save all and autosave from writing the other tabs.
+  function markDirty(tab, changed) {
+    const on = changed && !home.isGenerated(tab.path);
     if (tab.dirty === on) return;
     tab.dirty = on;
     renderTabs();
@@ -2306,7 +2324,7 @@ async function init(root) {
       path,
       name,
       group: g,
-      handle: await g.editor.createDoc(data.content, name),
+      handle: await g.editor.createDoc(data.content, name, { readOnly: home.isGenerated(path) }),
       editorConfig: data.editorConfig || {},
       // The version of the bytes this buffer was built from. It rides the save
       // so the write can refuse to land on a file somebody else has written
@@ -2422,12 +2440,21 @@ async function init(root) {
   async function listDir(path) {
     const data = await getJSON(`${base}/list?path=${encodeURIComponent(path)}`, { signal });
     dirSigs.set(path, data.sig || "");
+    if (path === "") rootBare = !!data.bare;
     // A folder whose signature only arrives now has to reach the server before
     // the tick looks at that folder for the first time, or the tick's own first
     // reading becomes the baseline and whatever happened in between is never
     // reported. The renewal is debounced, so a whole tree load is one message.
     scheduleFileWatch();
     return data.entries || [];
+  }
+
+  let rootBare = false;
+  function paintBare() {
+    treeEl.querySelector("[data-editor-bare-note]")?.remove();
+    if (!rootBare) return;
+    treeEl.querySelector(":scope > .editor-empty")?.remove();
+    treeEl.append(root.querySelector("[data-editor-bare]").content.cloneNode(true));
   }
 
   // Folders that were open before a rebuild fetch their children after the first
@@ -2523,7 +2550,7 @@ async function init(root) {
     // press to the browser's own drag lift on touch, and iOS then never lets
     // the press become the row's menu; moving a file is a mouse gesture here,
     // the menu is what touch needs.
-    row.draggable = pointerMedia.matches && can("files");
+    row.draggable = pointerMedia.matches && can("files") && !home.isGenerated(entry.path);
     row.addEventListener("dragstart", (e) => {
       dragging = { path: entry.path, isDir: !!entry.isDir };
       row.classList.add("editor-dragging");
@@ -2534,6 +2561,7 @@ async function init(root) {
       row.classList.remove("editor-dragging");
       endDrag();
     }, { signal });
+    if (home.isGenerated(entry.path)) row.append(el("i", { class: "ti ti-lock small text-secondary flex-shrink-0", title: home.generatedNote, "data-editor-generated-mark": "" }));
     markGitRow(row);
     return row;
   }
@@ -2660,6 +2688,7 @@ async function init(root) {
       if (entry.isDir) items.push({ divider: true });
       items.push(revertItem);
     }
+    if (home.isGenerated(entry.path)) return items;
     items.push({ divider: true });
     items.push(can("files") && {
       label: "Rename",
@@ -2783,6 +2812,7 @@ async function init(root) {
       const fresh = await listDirFresh("");
       if (fresh === null) return;
       renderEntries(treeEl, fresh, 0);
+      paintBare();
       if (group.activePath) markTreeSelection(group.activePath);
       await drainDirLoads();
       treeEl.scrollTop = top;
@@ -2908,6 +2938,7 @@ async function init(root) {
   }
 
   async function loadGitStatus() {
+    if (assistant) return;
     const seq = ++gitSeq;
     // A fresh round replaces the pending retry of a failed one.
     clearTimeout(gitRetryTimer);
@@ -3091,7 +3122,7 @@ async function init(root) {
   // open: the next save is then the create path, which already exists.
   async function followDiskFile(path) {
     const tab = tabByPath(path);
-    if (!tab || tab.compare || tab.external) return;
+    if (gone || !tab || tab.compare || tab.external) return;
     let data;
     try {
       data = await getJSON(`${base}/file?path=${encodeURIComponent(path)}`, { signal });
@@ -3139,6 +3170,7 @@ async function init(root) {
   }
 
   async function reloadMovedDirs() {
+    if (gone) return;
     // A drag owns the tree while it lasts: it holds rows and a drop target, and
     // a redraw underneath it would leave the pointer over a node nobody is
     // listening to any more. The disk waits, it is not going anywhere.
@@ -3146,6 +3178,7 @@ async function init(root) {
       dirReloadTimer = setTimeout(() => void reloadMovedDirs(), 400);
       return;
     }
+    if (rootBare) movedDirs.add("");
     const paths = [...movedDirs];
     movedDirs.clear();
     // The palette's choices come out of the same tree, so they are stale now.
@@ -3181,6 +3214,7 @@ async function init(root) {
     const entries = await listDirFresh("");
     if (entries === null) return;
     reconcileEntries(treeEl, entries, 0);
+    paintBare();
     await drainDirLoads();
   }
 
@@ -3191,6 +3225,7 @@ async function init(root) {
   // itself is left alone, because the very first connect lands in the middle of
   // exactly that.
   function catchUpFiles() {
+    if (gone) return;
     if (Date.now() - treeLoadedAt > 3000) void catchUpTree();
     for (const tab of tabs) {
       if (tab.compare || tab.external || !tab.path || tab.path.startsWith("/")) continue;
@@ -4301,7 +4336,7 @@ async function init(root) {
   }
 
   async function loadForge() {
-    if (guest) return;
+    if (guest || assistant) return;
     const seq = ++forgeSeq;
     try {
       const text = await getText(`${forgeBase}/branch`, { signal });
@@ -5129,7 +5164,7 @@ async function init(root) {
   async function applyDiskContent(tab, data) {
     const from = tab.group;
     const view = from.editor.captureView(tab, inFront(tab));
-    const handle = await from.editor.createDoc(data.content || "", tab.name);
+    const handle = await from.editor.createDoc(data.content || "", tab.name, { readOnly: home.isGenerated(tab.path) });
     if (!tabs.includes(tab)) return;
     if (tab.group !== from) tab.group.editor.adoptDoc(handle, from.editor);
     tab.handle = handle;
@@ -5740,8 +5775,10 @@ async function init(root) {
     return el ? { forge: el.dataset.forgePublishForge, noun: el.dataset.forgePublishNoun, ref: el.dataset.forgePublishRef } : null;
   };
   function paintComments() {
-    commentsCountEl.textContent = comments.length ? String(comments.length) : "";
-    commentsCountEl.hidden = comments.length === 0;
+    if (commentsCountEl) {
+      commentsCountEl.textContent = comments.length ? String(comments.length) : "";
+      commentsCountEl.hidden = comments.length === 0;
+    }
     eachGroup((g) => {
       if (!g.editor.canComments) return;
       const tab = commentableTab(activeTabOf(g));
@@ -5752,6 +5789,7 @@ async function init(root) {
   }
 
   async function loadComments() {
+    if (assistant) return;
     let data;
     try {
       data = await getJSON(`${base}/comments`, { signal });
@@ -6098,6 +6136,7 @@ async function init(root) {
   }
 
   function openCommentsSheet() {
+    if (assistant) return;
     openSheet("comments", "Line comments");
     projectCommentTextEl?.classList.remove("is-invalid");
     adoptIntoSheet(projectCommentFormEl);
@@ -6219,10 +6258,10 @@ async function init(root) {
   // ---- file comparison -------------------------------------------------------
 
   // Two files on the disk against each other. It is the one comparison where
-  // neither side is a revision: both are real files, so both are writable and
-  // each one saves itself. Picking is two steps in the tree menu, the way every
-  // file manager does it, because the second file is usually somewhere else in
-  // the tree than the first.
+  // neither side is a revision: both are real files, so each one is writable and
+  // saves itself, except a generated one. Picking is two steps in the tree
+  // menu, the way every file manager does it, because the second file is
+  // usually somewhere else in the tree than the first.
   //
   // The tab's path is synthetic, so it can never collide with a file: it starts
   // with a double slash, which no project relative path does, and both halves
@@ -6304,8 +6343,8 @@ async function init(root) {
     g.editor.setVisible(true);
     try {
       await g.editor.setCompare({
-        left: { name: baseName(tab.compare.left), doc: tab.compare.leftDoc },
-        right: { name: baseName(tab.compare.right), doc: tab.compare.rightDoc },
+        left: { name: baseName(tab.compare.left), doc: tab.compare.leftDoc, readOnly: home.isGenerated(tab.compare.left) },
+        right: { name: baseName(tab.compare.right), doc: tab.compare.rightDoc, readOnly: home.isGenerated(tab.compare.right) },
         readOnly: !!tab.compare.readOnly,
         collapse: editorSettings.diff_collapse,
         valid: () => activeTabOf(g) === tab,
@@ -6359,6 +6398,8 @@ async function init(root) {
     else g.compareBarEl.style.removeProperty("--editor-compare-split");
   }
 
+  const compareChanged = (state, side, content) => !home.isGenerated(state[side]) && content !== state[`${side}Saved`];
+
   function syncCompareBar(g = group) {
     const tab = activeTabOf(g);
     const on = !!(tab && tab.compare);
@@ -6369,13 +6410,16 @@ async function init(root) {
       const label = state.readOnly ? `${state[`${side}Label`]} · ${state[side]}` : state[side];
       g.compareNameEls[side].textContent = label;
       g.compareNameEls[side].title = label;
-      g.compareSaveBtns[side].hidden = !!state.readOnly || !can("files");
+      const generated = home.isGenerated(state[side]);
+      g.compareSaveBtns[side].hidden = !!state.readOnly || !can("files") || generated;
+      g.compareIconEls[side].classList.toggle("ti-file", !generated);
+      g.compareIconEls[side].classList.toggle("ti-lock", generated);
     }
     // While the view is still being built there is nothing to read a buffer
     // from, and reading an empty one would call both sides changed.
     if (!g.editor.comparing()) return;
-    state.leftDirty = g.editor.compareValue("left") !== state.leftSaved;
-    state.rightDirty = g.editor.compareValue("right") !== state.rightSaved;
+    state.leftDirty = compareChanged(state, "left", g.editor.compareValue("left"));
+    state.rightDirty = compareChanged(state, "right", g.editor.compareValue("right"));
     g.compareSaveBtns.left.disabled = !state.leftDirty;
     g.compareSaveBtns.right.disabled = !state.rightDirty;
     markDirty(tab, state.leftDirty || state.rightDirty);
@@ -6450,15 +6494,15 @@ async function init(root) {
     let outcome = "saved";
     for (const side of ["left", "right"]) {
       const content = state[`${side}Doc`];
-      if (content === state[`${side}Saved`]) continue;
+      if (!compareChanged(state, side, content)) continue;
       const result = await writeCompareSide(tab, side, content);
       if (result === "kept" || (result === "reloaded" && outcome === "saved")) outcome = result;
     }
     if (inFront(tab) && tab.group.editor.comparing()) {
       syncCompareBar(tab.group);
     } else {
-      state.leftDirty = state.leftDoc !== state.leftSaved;
-      state.rightDirty = state.rightDoc !== state.rightSaved;
+      state.leftDirty = compareChanged(state, "left", state.leftDoc);
+      state.rightDirty = compareChanged(state, "right", state.rightDoc);
       markDirty(tab, state.leftDirty || state.rightDirty);
     }
     return outcome;
@@ -6466,47 +6510,9 @@ async function init(root) {
 
   // ---- file actions ----------------------------------------------------------
 
-  // A save carries the version the file was loaded with, and the server writes
-  // only while that version still describes what is on the disk, so an open
-  // buffer can never write over what a coder did to the same working copy in
-  // the meantime. What comes back is the version of what was just written, so
-  // saving twice in a row asks nothing. A refusal is not an error to show, it
-  // is a question to ask, and it travels as one: err.conflict says "changed"
-  // when somebody else wrote the file and "deleted" when it is gone.
-  async function writeFile(path, content, version) {
-    const res = await postForm(`${base}/file`, { path, content, version: version || "" });
-    if (res.status === 409) {
-      const data = await res.json().catch(() => null);
-      const err = new Error((data && data.error) || "Failed to save file.");
-      err.status = 409;
-      if (data && (data.conflict === "changed" || data.conflict === "deleted")) err.conflict = data.conflict;
-      throw err;
-    }
-    await ensureOk(res, "Failed to save file.");
-    const data = await res.json().catch(() => null);
-    return (data && data.version) || "";
-  }
-
-  // The two ways out of a refused save, and there is no third one anywhere: a
-  // save never writes over what it did not see, so neither dialog offers to
-  // force it through. Cancel is the same answer in both, the buffer stands
-  // exactly as it is and nothing is written.
-  function askReloadOverBuffer(path) {
-    return confirmDialog({
-      title: `"${path}" changed on disk.`,
-      text: "Somebody wrote the file after you opened it, a coder or git, and nothing has been saved.",
-      warning: "Reload replaces what is in the editor with what is on the disk, so your unsaved changes are gone. Cancel keeps them and writes nothing.",
-      kind: "danger", confirmText: "Reload",
-    });
-  }
-
-  function askRecreateFile(path) {
-    return confirmDialog({
-      title: `"${path}" no longer exists on the server.`,
-      text: "The file was deleted after you opened it, by a coder or by git, and nothing has been written. Create again writes what is in the editor as a new file. Cancel keeps the buffer and writes nothing.",
-      confirmText: "Create again",
-    });
-  }
+  const writeFile = (path, content, version) => fileSave.writeFile(base, path, content, version);
+  const askReloadOverBuffer = (path) => fileSave.askReloadOverBuffer(path, home.writers);
+  const askRecreateFile = (path) => fileSave.askRecreateFile(path, home.writers);
 
   // saveOutcome puts one of the three words a save ends on into a status line.
   // "kept" says nothing was written and does not repeat why: the dialog that
@@ -6626,7 +6632,7 @@ async function init(root) {
   // Every change pushes the timer back, so a run happens when somebody stops
   // typing and not while they are.
   function queueAutosave() {
-    if (!autosaveOn) return;
+    if (!autosaveOn || gone) return;
     clearTimeout(autosaveTimer);
     autosaveTimer = setTimeout(() => void runAutosave(), AUTOSAVE_DEBOUNCE_MS);
   }
@@ -6803,7 +6809,7 @@ async function init(root) {
   // folder says what saying yes costs, because everything below it goes with
   // it, the same way a file's content does.
   function confirmReplace(name, dir, isDir) {
-    const where = dir || "The project root";
+    const where = dir || `The ${home.word} root`;
     return confirmDialog({
       title: `Replace "${name}"?`,
       warning: isDir
@@ -6866,7 +6872,7 @@ async function init(root) {
   }
 
   async function createFile(dir = targetDir()) {
-    const fileName = await promptName("file", dir, name);
+    const fileName = await promptName("file", dir, home.detail);
     if (!fileName) return;
     const path = dir ? `${dir}/${fileName}` : fileName;
     status("Creating…");
@@ -6883,7 +6889,7 @@ async function init(root) {
   }
 
   async function createFolder(dir = targetDir()) {
-    const folderName = await promptName("folder", dir, name);
+    const folderName = await promptName("folder", dir, home.detail);
     if (!folderName) return;
     const path = dir ? `${dir}/${folderName}` : folderName;
     status("Creating…");
@@ -6981,7 +6987,14 @@ async function init(root) {
   // path inside a dropped folder. The folders themselves are made by the server
   // while the files land.
   async function uploadFiles(fileList, dir, { confirmFirst = true } = {}) {
-    const items = Array.from(fileList || []).map((item) => (item instanceof File ? { file: item, rel: "" } : item));
+    const all = Array.from(fileList || []).map((item) => (item instanceof File ? { file: item, rel: "" } : item));
+    const generated = all.filter((item) => home.isGenerated([dir, item.rel, item.file.name].filter(Boolean).join("/")));
+    const items = all.filter((item) => !generated.includes(item));
+    const names = generated.map((item) => item.file.name).join(", ");
+    if (generated.length && !items.length) {
+      await notice({ title: `${names} cannot be uploaded here`, text: home.generatedNote });
+      return;
+    }
     const files = items.map((item) => item.file);
     const nested = items.some((item) => item.rel);
     if (files.length === 0) return;
@@ -7000,8 +7013,9 @@ async function init(root) {
     const ask = {
       title: files.length === 1 ? "Upload 1 file" : `Upload ${files.length} files`,
       details: [
-        dir ? { as: "folder", label: "Folder", value: `${dir}/` } : { as: "project", label: "Project", value: name },
+        dir ? { as: "folder", label: "Folder", value: `${dir}/` } : home.detail,
         ...(clashes.length ? [{ as: "warning", value: warning, mark: "data-upload-clash" }] : []),
+        ...(generated.length ? [{ as: "note", value: `${names} will not be uploaded. ${home.generatedNote}`, mark: "data-upload-generated" }] : []),
         ...items.map((item) => ({
           as: "item", icon: "file", label: "File", mono: true, progress: true, mark: "data-upload-item",
           value: item.rel ? `${item.rel}/${item.file.name}` : item.file.name, id: formatSize(item.file.size),
@@ -7015,7 +7029,7 @@ async function init(root) {
       showLoaderOnConfirm: true,
       allowOutsideClick: () => !window.Swal.isLoading(),
       didOpen: () => {
-        if (!confirmFirst && !clashes.length) window.Swal.clickConfirm();
+        if (!confirmFirst && !clashes.length && !generated.length) window.Swal.clickConfirm();
       },
       preConfirm: async () => {
         const results = await runUploads(items, dir, window.Swal.getPopup(), clashes.length > 0);
@@ -7231,7 +7245,7 @@ async function init(root) {
       return;
     }
     dropHintEl.hidden = false;
-    dropHintEl.textContent = `Target → ${dir || "project root"}`;
+    dropHintEl.textContent = `Target → ${dir || `${home.word} root`}`;
   }
 
   function endDrag() {
@@ -7240,52 +7254,6 @@ async function init(root) {
     cancelHoverOpen();
     setDropHighlight(null);
     setDropHint(null);
-  }
-
-  // A dropped folder arrives as a directory entry, not as files. webkitGetAsEntry
-  // walks it in every current browser; the File System Access API would only
-  // cover Chromium. More than MAX_DROP_FILES entries is refused, an archive is
-  // the better route for a tree that size (the tree menu unpacks it again).
-  const MAX_DROP_FILES = 1000;
-
-  function readEntries(reader) {
-    return new Promise((resolve, reject) => reader.readEntries(resolve, reject));
-  }
-
-  async function walkEntry(entry, prefix, out) {
-    if (out.length > MAX_DROP_FILES) return;
-    if (entry.isFile) {
-      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-      out.push({ file, rel: prefix });
-      return;
-    }
-    const reader = entry.createReader();
-    const here = prefix ? `${prefix}/${entry.name}` : entry.name;
-    for (;;) {
-      const batch = await readEntries(reader);
-      if (!batch.length) return;
-      for (const child of batch) await walkEntry(child, here, out);
-    }
-  }
-
-  // The entries have to be read before the event handler returns, the items
-  // list is emptied afterwards. What this answers stays usable from the walk.
-  function transferEntries(items) {
-    return [...(items || [])]
-      .map((item) => (item.kind === "file" && item.webkitGetAsEntry ? item.webkitGetAsEntry() : null))
-      .filter(Boolean);
-  }
-
-  // collectDrop returns {file, rel} pairs for everything in the drop, or null
-  // when the browser hands over no directory entries (plain files then).
-  async function collectDrop(entries) {
-    if (!entries.some((entry) => entry.isDirectory)) return null;
-    const out = [];
-    for (const entry of entries) await walkEntry(entry, "", out);
-    if (out.length > MAX_DROP_FILES) {
-      throw new Error(`That folder holds more than ${MAX_DROP_FILES} files. Upload it as an archive and extract it here.`);
-    }
-    return out;
   }
 
   function wireTreeDrop() {
@@ -7416,7 +7384,7 @@ async function init(root) {
   // Only the server knows whether a link names a file or a folder. A heading
   // of a Markdown file is reached through its preview.
   async function followPreviewLink(path, hash) {
-    if (path === null) return status("That link leads out of the project.", "error");
+    if (path === null) return status(`That link leads out of the ${home.word}.`, "error");
     if (await getJSON(`${base}/list?path=${encodeURIComponent(path)}`, { signal }).then(() => true, () => false)) return void revealInTree(path, true);
     await openPath(path);
     const tab = tabByPath(path);
@@ -7791,7 +7759,7 @@ async function init(root) {
     closeSheet();
     closePalette();
     holdFocus();
-    quickOpenMode = mode === "replace" && !can("files") ? "search" : mode;
+    quickOpenMode = mode === "replace" && !can("files") ? "search" : mode === "types" && assistant ? "files" : mode;
     quickOpenView = "results";
     quickOpenEl.hidden = false;
     quickOpenInput.value = "";
@@ -7893,13 +7861,13 @@ async function init(root) {
     markQuickOpenSlot(quickOpenMaskSlot, quickOpenView === "masks");
     quickOpenFolderSlot.replaceChildren(scopeFolder
       ? filterChip(scopeFolder, () => setScopeFolder(""))
-      : plainSlotLabel("Whole project"));
+      : plainSlotLabel(`Whole ${home.word}`));
     quickOpenMaskSlot.replaceChildren(...(maskPatterns.length
       ? maskPatterns.map((pattern) => filterChip(pattern, () => toggleMaskPattern(pattern)))
       : [plainSlotLabel("All files")]));
     // The tooltip is state like the chips and the marks, so it is written here
     // and nowhere else; left behind, it named a filter that was long gone.
-    quickOpenFolderSlot.title = scopeFolder ? `Folder to search: ${scopeFolder}` : "Folder to search: whole project";
+    quickOpenFolderSlot.title = scopeFolder ? `Folder to search: ${scopeFolder}` : `Folder to search: whole ${home.word}`;
     quickOpenMaskSlot.title = maskPatterns.length
       ? `Files to search: ${maskPatterns.join(", ")}`
       : "Files to search: all files";
@@ -8221,7 +8189,8 @@ async function init(root) {
     const tab = structureFile();
     const headings = tab && isMarkdown(tab.name);
     if (!headings && !lspUsable()) {
-      lastStructure = { note: tab ? "No language server covers this file." : "Open a file to see its structure." };
+      const uncovered = assistant ? "Only a Markdown file shows its structure here." : "No language server covers this file.";
+      lastStructure = { note: tab ? uncovered : "Open a file to see its structure." };
       renderStructure();
       return;
     }
@@ -8316,7 +8285,7 @@ async function init(root) {
   // Files and types are one palette on two lists, so a switch keeps what is
   // typed and asks the other list.
   function switchQuickOpenKind(kind) {
-    if (quickOpenMode === kind) return;
+    if (quickOpenMode === kind || (kind === "types" && assistant)) return;
     if (quickOpenView !== "results") closeQuickOpenPicker();
     quickOpenMode = kind;
     quickOpenInput.placeholder = resultsPlaceholder();
@@ -8338,7 +8307,7 @@ async function init(root) {
   // stand there.
   function syncQuickOpenSwitches() {
     const show = findsInFiles() && quickOpenView === "results";
-    quickOpenKindsEl.hidden = (quickOpenMode !== "files" && quickOpenMode !== "types") || quickOpenView !== "results";
+    quickOpenKindsEl.hidden = !!assistant || (quickOpenMode !== "files" && quickOpenMode !== "types") || quickOpenView !== "results";
     for (const button of quickOpenKindBtns) {
       const on = button.dataset.editorQuickopenKind === quickOpenMode;
       button.classList.toggle("active", on);
@@ -8814,10 +8783,10 @@ async function init(root) {
       kind: "folder",
       value: "",
       icon: scopeFolder === "" ? "ti-check" : "ti-folders",
-      label: "Whole project",
+      label: `Whole ${home.word}`,
       hint: "",
       count: String(filterFacts.files),
-      title: "Whole project",
+      title: `Whole ${home.word}`,
     };
   }
 
@@ -9248,7 +9217,7 @@ async function init(root) {
 
   function wireQuickOpen() {
     quickOpenItem.addEventListener("click", () => openQuickOpen("files"), { signal });
-    typeOpenItem.addEventListener("click", () => openQuickOpen("types"), { signal });
+    typeOpenItem?.addEventListener("click", () => openQuickOpen("types"), { signal });
     for (const button of quickOpenKindBtns) {
       button.addEventListener("click", () => switchQuickOpenKind(button.dataset.editorQuickopenKind), { signal });
     }
@@ -9321,7 +9290,7 @@ async function init(root) {
   // follows only when HEAD moved, see refreshDiffHead: saving a file moves the
   // working copy, which is what the status describes, so a save never costs a
   // git show.
-  onServerEvent("git", (event) => {
+  if (!assistant) onServerEvent("git", (event) => {
     // A signal without a project is the snapshot after a reconnect: the moves
     // of the gap were published to nobody and never come again, so this page
     // pulls everything itself, the way it does when it comes back to the
@@ -9352,11 +9321,11 @@ async function init(root) {
   // as the socket was down.
   onServerEvent("files", (event) => {
     const moved = event.detail;
-    if (!moved || !moved.project) {
+    if (home.bare(moved)) {
       catchUpFiles();
       return;
     }
-    if (moved.project !== name) return;
+    if (!home.inEvent(moved)) return;
     for (const path of moved.files || []) void followDiskFile(path);
     for (const path of moved.dirs || []) reloadDirSoon(path);
   }, { signal });
@@ -9367,7 +9336,7 @@ async function init(root) {
     void pullCommitDraft();
   }, { signal });
   onServerEvent("searchdraft", (event) => {
-    if (event.detail && event.detail.project && event.detail.project !== name) return;
+    if (!home.bare(event.detail) && !home.inEvent(event.detail)) return;
     void pullSearchDraft();
   }, { signal });
   onServerEvent("linecomments", (event) => {
@@ -9909,7 +9878,7 @@ async function init(root) {
 
   filesItem.addEventListener("click", openFilesSheet, { signal });
   settingsItem.addEventListener("click", openSettingsSheet, { signal });
-  commentsItem.addEventListener("click", openCommentsSheet, { signal });
+  commentsItem?.addEventListener("click", openCommentsSheet, { signal });
   if (projectCommentFormEl) {
     projectCommentAddBtn.addEventListener("click", () => void addProjectComment(), { signal });
     projectCommentTextEl.addEventListener("input", () => projectCommentTextEl.classList.remove("is-invalid"), { signal });
@@ -9933,7 +9902,7 @@ async function init(root) {
   gitStatusBtn.addEventListener("click", () => openGitSheet(), { signal });
   forgeItem?.addEventListener("click", openForgeSheet, { signal });
   forgeStatusBtn?.addEventListener("click", openForgeSheet, { signal });
-  termStatusBtn.addEventListener("click", openTermPicker, { signal });
+  termStatusBtn?.addEventListener("click", openTermPicker, { signal });
   asstStatusBtn?.addEventListener("click", openAsstPicker, { signal });
   sheetCloseBtn.addEventListener("click", closeSheet, { signal });
   sheetEl.addEventListener("click", (e) => {
@@ -10133,6 +10102,27 @@ async function init(root) {
   });
   onServerEvent("projects", () => void refreshProjects(), { signal });
 
+  // After a delete the page stays, its unsaved text is the last copy.
+  const followAssistant = singleFlight(async () => {
+    if (gone) return;
+    try {
+      const data = await getJSON(`${base}/name`, { signal });
+      home.rename(data.name);
+    } catch (err) {
+      if (err.status !== 404) return;
+      gone = true;
+      clearTimeout(autosaveTimer);
+      clearTimeout(fileWatchTimer);
+      clearTimeout(fileScopeTimer);
+      fileWatching = false;
+      fileWatchGen += 1;
+      root.parentElement.querySelector("[data-editor-gone]").hidden = false;
+      for (const link of root.querySelectorAll("[data-editor-assistant-link], [data-editor-back]")) link.href = "/assistants";
+      measureAll();
+    }
+  });
+  if (assistant) onServerEvent("assistant", () => void followAssistant(), { signal });
+
   const termModalsHostEl = root.querySelector("[data-editor-term-modals-host]");
   let termSeq = 0;
   let terms = noTerms();
@@ -10141,6 +10131,7 @@ async function init(root) {
   const openTermTabs = () => tabs.filter((t) => t.terminal);
 
   async function loadTerminals() {
+    if (assistant) return;
     const seq = ++termSeq;
     let text;
     try {
@@ -10579,7 +10570,7 @@ async function init(root) {
   // reads its rows and a tab its name and icon off. A guest reaches no
   // assistant in the editor, nothing of this runs for one.
   const loadAssistants = singleFlight(async () => {
-    if (guest) {
+    if (guest || assistant) {
       asstFirstDone();
       return;
     }
@@ -10898,7 +10889,7 @@ async function init(root) {
   // Ahead of xterm, which takes every key its focused terminal gets, and of
   // CodeMirror, so the pickers open from inside a terminal tab and the code
   // too. Ctrl+I is the terminal's Tab character, the Tab key still sends it.
-  const PICKER_KEYS = guest ? { j: "terminals" } : { j: "terminals", i: "assistants" };
+  const PICKER_KEYS = assistant ? {} : guest ? { j: "terminals" } : { j: "terminals", i: "assistants" };
   document.addEventListener("keydown", (e) => {
     const picker = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && PICKER_KEYS[e.key.toLowerCase()];
     if (picker) {
@@ -11080,7 +11071,7 @@ async function init(root) {
     } else if (e.key === "F2" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey
       && !e.repeat && quickOpenEl.hidden) {
       const tab = activeTab();
-      if (tab && !tab.compare && !tab.external && !viewTab(tab) && can("files")) {
+      if (tab && !tab.compare && !tab.external && !viewTab(tab) && can("files") && !home.isGenerated(tab.path)) {
         e.preventDefault();
         void renameEntry({ path: tab.path, name: tab.name, isDir: false });
       }
@@ -11341,99 +11332,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     if (u.focusChanged) hooks.onFocusChange?.();
   });
 
-  class ColorSwatchWidget extends view.WidgetType {
-    constructor(color) {
-      super();
-      this.color = color;
-    }
-
-    eq(other) {
-      return other.color === this.color;
-    }
-
-    toDOM() {
-      const swatch = document.createElement("span");
-      swatch.className = "cm-dc-color-swatch";
-      const fill = document.createElement("span");
-      fill.style.backgroundColor = this.color;
-      swatch.appendChild(fill);
-      return swatch;
-    }
-
-    ignoreEvent() {
-      return false;
-    }
-  }
-
-  const colorSwatchTheme = EditorView.baseTheme({
-    ".cm-dc-color-swatch": {
-      display: "inline-block",
-      width: "0.72em",
-      height: "0.72em",
-      marginRight: "0.32em",
-      verticalAlign: "-0.03em",
-      borderRadius: "2px",
-      overflow: "hidden",
-      backgroundSize: "50% 50%",
-    },
-    ".cm-dc-color-swatch > span": {
-      display: "block",
-      width: "100%",
-      height: "100%",
-      borderRadius: "inherit",
-    },
-    "&light .cm-dc-color-swatch": {
-      backgroundImage: "conic-gradient(#a6a6a6 25%, #fff 25% 50%, #a6a6a6 50% 75%, #fff 75%)",
-    },
-    "&dark .cm-dc-color-swatch": {
-      backgroundImage: "conic-gradient(#767c88 25%, #c6cad2 25% 50%, #767c88 50% 75%, #c6cad2 75%)",
-    },
-    "&light .cm-dc-color-swatch > span": {
-      boxShadow: "inset 0 0 0 1px rgba(0, 0, 0, 0.28)",
-    },
-    "&dark .cm-dc-color-swatch > span": {
-      boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.33)",
-    },
-  });
-
-  function swatchColorAt(docState, ref) {
-    if (ref.name === "ColorLiteral") return docState.sliceDoc(ref.from, ref.to);
-    if (ref.name !== "CallExpression" || ref.to - ref.from > 160) return null;
-    const callee = ref.node.getChild("Callee");
-    if (!callee || !COLOR_FUNCTIONS.has(docState.sliceDoc(callee.from, callee.to).toLowerCase())) return null;
-    return docState.sliceDoc(ref.from, ref.to);
-  }
-
-  function buildColorSwatches(v) {
-    const swatches = [];
-    for (const range of v.visibleRanges) {
-      language.syntaxTree(v.state).iterate({
-        from: range.from,
-        to: range.to,
-        enter: (ref) => {
-          const color = swatchColorAt(v.state, ref);
-          if (color && !color.includes("var(") && CSS.supports("color", color)) {
-            swatches.push(Decoration.widget({ widget: new ColorSwatchWidget(color), side: 1 }).range(ref.from));
-          }
-        },
-      });
-    }
-    return Decoration.set(swatches, true);
-  }
-
-  const colorSwatchPlugin = view.ViewPlugin.fromClass(class {
-    constructor(v) {
-      this.decorations = buildColorSwatches(v);
-    }
-
-    update(u) {
-      if (u.docChanged || u.viewportChanged || language.syntaxTree(u.state) !== language.syntaxTree(u.startState)) {
-        this.decorations = buildColorSwatches(u.view);
-      }
-    }
-  }, { decorations: (p) => p.decorations });
-
-  const colorSwatchExtension = [colorSwatchPlugin, colorSwatchTheme];
+  const colorSwatchExtension = colorSwatches(view, language);
 
   // Everything both sides share. The compartments live in both, so a font or
   // theme change reaches the read only side of a diff as well.
@@ -11664,6 +11563,10 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     return true;
   };
 
+  // A command has to check EditorState.readOnly itself, and Enter in Markdown
+  // does not. The filter drops such a change.
+  const refusesChanges = [EditorState.readOnly.of(true), EditorState.changeFilter.of(() => false)];
+
   const editableExtensions = (langExt, blame = []) => [
     keymap.of([
       { key: "Ctrl-f", run: search.openSearchPanel },
@@ -11684,7 +11587,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     sharedExtensions(langExt),
     keymap.of([indentWithTab]),
     lspNav.extension,
-    hooks.readOnly ? EditorState.readOnly.of(true) : [],
+    hooks.readOnly ? refusesChanges : [],
     mergeConf.of([]),
     blameConf.of(blame),
     commentsConf.of(commentsExtension(commentData)),
@@ -11706,7 +11609,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
   const readOnlyExtensions = (langExt) => [
     sharedExtensions(langExt),
     mergeConf.of([]),
-    EditorState.readOnly.of(true),
+    refusesChanges,
     EditorView.editable.of(false),
   ];
 
@@ -11764,39 +11667,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     }
   }
 
-  // A file without a known extension still says what it is on its first line.
-  // Only the shells are read that way, their shebang is unambiguous.
-  function shebangMode(firstLine) {
-    const m = /^#!\s*(\S+)(?:\s+(\S+))?/.exec(firstLine || "");
-    if (!m) return null;
-    const interpreter = (m[1].endsWith("/env") ? m[2] || "" : m[1]).split("/").pop();
-    return /^(sh|bash|zsh|ksh|dash|ash|fish)$/.test(interpreter || "") ? "shell" : null;
-  }
-
-  async function langFor(filename, firstLine) {
-    const name = (filename || "").toLowerCase();
-    const ext = name.includes(".") ? name.split(".").pop() : STREAM_NAMES[name] || "";
-    // Dockerfile.dev and friends keep the type in front of the dot.
-    const byName = STREAM_NAMES[name] || (name.startsWith("dockerfile.") ? "dockerfile" : "");
-    const known = STREAM_LANGS[byName || ext];
-    const shebang = !known && !LANGS[ext] ? shebangMode(firstLine) : null;
-    const stream = known || (shebang ? [shebang, shebang] : null);
-    try {
-      if (stream) {
-        const [mode, fn] = stream;
-        const mod = await import(modeUrl(mode));
-        return language.StreamLanguage.define(mod[fn]);
-      }
-      const spec = LANGS[ext];
-      if (!spec) return [];
-      const [pkg, fn, arg] = spec;
-      const mod = await import(langUrl(pkg));
-      return arg ? mod[fn](arg) : mod[fn]();
-    } catch (err) {
-      console.warn("language load failed", err);
-      return [];
-    }
-  }
+  const langFor = (filename, firstLine) => languageFor(language, filename, firstLine);
 
   function refreshLanguage(filename) {
     const seq = ++langSeq;
@@ -11898,10 +11769,10 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     syncSurface();
   }
 
-  // setCompare builds the comparison of two files on disk. Both sides are
-  // writable, because both are real files; the revision side of a diff is not,
-  // which is the whole difference between this and setDiff. Each side gets the
-  // language of its own name, so comparing a .js against a .txt still reads.
+  // setCompare builds the comparison of two files on disk. Both are real files,
+  // so a side is writable unless its readOnly is set; the revision side of a diff
+  // never is, which is the difference to setDiff. Each side gets the language of
+  // its own name, so comparing a .js against a .txt still reads.
   async function setCompare(spec) {
     const merge = await loadMerge();
     const [leftLang, rightLang] = await Promise.all([
@@ -11917,10 +11788,12 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     dropMergeView();
     // Built without a parent and hung up afterwards, so a constructor that
     // throws leaves no empty surface behind, exactly like setDiff.
-    const sideExtensions = spec.readOnly ? readOnlyExtensions : editableExtensions;
+    const sideExtensions = (side, langExt) => (spec.readOnly
+      ? readOnlyExtensions(langExt)
+      : [editableExtensions(langExt), side.readOnly ? refusesChanges : []]);
     const view = new merge.MergeView({
-      a: { doc: spec.left.doc, extensions: sideExtensions(leftLang) },
-      b: { doc: spec.right.doc, extensions: sideExtensions(rightLang) },
+      a: { doc: spec.left.doc, extensions: sideExtensions(spec.left, leftLang) },
+      b: { doc: spec.right.doc, extensions: sideExtensions(spec.right, rightLang) },
       collapseUnchanged: collapseOption(spec.collapse),
       highlightChanges: true,
       gutter: true,
@@ -12050,7 +11923,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
   // marker and its undo history stay exactly as they are.
   async function setOriginal(spec) {
     if (mergeView) {
-      mergeView.a.dispatch({ changes: { from: 0, to: mergeView.a.state.doc.length, insert: spec.original } });
+      mergeView.a.dispatch({ changes: { from: 0, to: mergeView.a.state.doc.length, insert: spec.original }, filter: false });
       return;
     }
     const merge = await loadMerge();
@@ -12157,7 +12030,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     // cannot be read with the keyboard either.
     async createDoc(content, filename, { readOnly = false } = {}) {
       const langExt = await langFor(filename, (content || "").split("\n", 1)[0]);
-      const extensions = readOnly ? [baseExtensions(langExt), EditorState.readOnly.of(true)] : baseExtensions(langExt);
+      const extensions = readOnly ? [baseExtensions(langExt), refusesChanges] : baseExtensions(langExt);
       const state = EditorState.create({ doc: content, extensions });
       return { state, saved: state.doc };
     },
@@ -12168,7 +12041,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       const st = handle.state;
       const own = baseExtensions(source.languageOf(st));
       handle.state = EditorState.fromJSON(st.toJSON({ history: commands.historyField }), {
-        extensions: st.readOnly ? [own, EditorState.readOnly.of(true)] : own,
+        extensions: st.readOnly ? [own, refusesChanges] : own,
       }, { history: commands.historyField });
     },
     showDoc(tab) {
@@ -12365,10 +12238,10 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
 // promptName asks for just a name; the location (selected folder, or project
 // root) is shown so the user never types a path. Returns the trimmed name, or
 // null when cancelled/empty.
-async function promptName(kind, dir, project) {
+async function promptName(kind, dir, place) {
   return promptText({
     title: `New ${kind}`,
-    details: [dir ? { as: "folder", label: "Folder", value: `${dir}/` } : { as: "project", label: "Project", value: project }],
+    details: [dir ? { as: "folder", label: "Folder", value: `${dir}/` } : place],
     icon: `${kind}-plus`,
     placeholder: kind === "folder" ? "folder name" : "file name",
     confirmText: "Create",

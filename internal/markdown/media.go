@@ -3,6 +3,7 @@ package markdown
 import (
 	"bytes"
 	"fmt"
+	"path"
 	"strconv"
 
 	"github.com/yuin/goldmark"
@@ -18,7 +19,7 @@ import (
 type Media struct {
 	// URL is where the browser loads the file.
 	URL string
-	// Kind is image, video, audio or file.
+	// Kind is image, video, audio, file or KindGone.
 	Kind string
 	// Width and Height are the size a picture or a clip is shown at, zero when
 	// the resolver could not read it. They are rendered as the element's
@@ -31,6 +32,29 @@ type Media struct {
 	// screen, decoded off the thread that scrolls, a clip or a recording when
 	// it plays. Its box stands from the start all the same.
 	Lazy bool
+	// Open is empty for a file that cannot be viewed beside the thread. For
+	// KindGone it holds the path alone.
+	Open FileOpen
+}
+
+// KindGone is a file that is missing when its message is rendered.
+const KindGone = "gone"
+
+// GoneAttribute holds the path on the link, @dc/chat-files looks for the file
+// again on a click.
+const GoneAttribute = "data-chat-file-gone"
+
+// FileOpen is the control after a file's link that opens the file beside the
+// thread. URL is what it opens in a new tab.
+type FileOpen struct{ Path, URL string }
+
+// Control renders no text, so nothing of it reaches a quote or a copy.
+func (o FileOpen) Control() string {
+	if o.Path == "" {
+		return ""
+	}
+	escape := func(s string) string { return string(util.EscapeHTML([]byte(s))) }
+	return `<a href="` + escape(o.URL) + `" class="dc-chat-file" title="Open in Files" aria-label="Open ` + escape(path.Base(o.Path)) + ` in Files" data-chat-file-open="` + escape(o.Path) + `"><i class="ti ti-eye" aria-hidden="true"></i></a>`
 }
 
 // MediaResolver maps a destination as written in the Markdown onto a Media.
@@ -139,6 +163,13 @@ func (t *mediaTransformer) Transform(doc *ast.Document, reader text.Reader, _ pa
 		}
 		media, ok := t.resolve(string(destination))
 		if !ok {
+			return ast.WalkContinue, nil
+		}
+		if media.Kind == KindGone {
+			if link, isLink := n.(*ast.Link); isLink {
+				link.Destination = []byte(media.URL)
+				link.SetAttributeString(GoneAttribute, []byte(media.Open.Path))
+			}
 			return ast.WalkContinue, nil
 		}
 		if media.Kind == "image" {
@@ -261,7 +292,7 @@ func (r *mediaRenderer) render(w util.BufWriter, _ []byte, node ast.Node, enteri
 	case "audio":
 		fmt.Fprintf(w, `<audio src="%s" class="dc-assistant-audio" controls preload="%s"></audio>`, url, preload)
 	default:
-		fmt.Fprintf(w, `<a href="%s" download>%s</a>`, url, label)
+		fmt.Fprintf(w, `<a href="%s" download>%s</a>%s`, url, label, n.media.Open.Control())
 	}
 	return ast.WalkSkipChildren, nil
 }

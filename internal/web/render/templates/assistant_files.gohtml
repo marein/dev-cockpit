@@ -1,0 +1,106 @@
+{{/* The Files tab, for the owner and a guest. @dc/assistant-files builds the rows
+     from GET /assistants/:id/files. */}}
+{{define "assistant_files.gohtml"}}
+<div class="dc-file-wait" role="status" data-file-wait>
+  <div class="dc-file-wait-note border rounded shadow-sm px-3 py-2 small" hidden><span class="spinner-border spinner-border-sm text-secondary flex-shrink-0" aria-hidden="true"></span><span class="text-truncate" data-file-wait-text></span></div>
+</div>
+<div data-files-list>
+  <div class="d-flex gap-2 mb-1" data-files-head>
+    <div class="flex-fill min-w-0">{{template "assistant_filter_box.gohtml" "files"}}</div>
+    {{if not .Access.Guest}}<a class="btn btn-icon btn-ghost-secondary flex-shrink-0" href="{{.Editor}}" aria-label="Open the files in the editor" title="Open the files in the editor" data-files-editor><i class="ti ti-code" aria-hidden="true"></i></a>{{end}}
+  </div>
+  <div class="list-group list-group-flush" data-assistant-listed-files>
+    <div class="placeholder-glow small" aria-hidden="true">
+      {{range (list 5 7 4 6 5 8)}}<div class="px-2 py-1"><span class="placeholder col-{{.}}"></span></div>{{end}}
+    </div>
+  </div>
+  <div class="small text-secondary px-2 py-1" data-files-cut hidden></div>
+  <template data-assistant-listed-row>
+    <div class="dc-changes-file user-select-none">
+      <button type="button" class="list-group-item list-group-item-action border-0 rounded px-2 py-1" data-file-open>
+        <span class="dc-file-line small">
+          <span class="d-flex align-items-center gap-2">
+            <i class="ti text-secondary text-center flex-shrink-0 w-3" aria-hidden="true" data-file-icon></i>
+            <span class="text-truncate min-w-0 font-monospace" data-assistant-listed-name></span>
+          </span>
+          <dc-time class="text-secondary" relative></dc-time>
+        </span>
+        <span class="d-block small text-secondary text-break font-monospace ps-4" data-assistant-listed-dir></span>
+      </button>
+    </div>
+  </template>
+</div>
+<div class="dc-file-view" hidden data-file-view-box></div>
+{{end}}
+
+{{/* The filter over a list of files in the aside with its count and clear button
+     and the switch between the tree and the flat list (@dc/aside-file-list). The
+     dot names the list. */}}
+{{define "assistant_filter_box.gohtml"}}
+<div class="d-flex align-items-center border rounded">
+  <div class="editor-commit-filter flex-fill min-w-0 border-0 rounded">
+    <i class="ti ti-search" aria-hidden="true"></i>
+    <input type="text" class="editor-commit-filter-input" data-assistant-{{.}}-filter placeholder="Filter files" aria-label="Filter the files" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">
+    <span class="editor-commit-filter-side">
+      <span class="editor-commit-filter-count" data-assistant-{{.}}-filter-count></span>
+      <button type="button" class="editor-commit-filter-clear" data-assistant-{{.}}-filter-clear aria-label="Clear the filter" title="Clear the filter"><i class="ti ti-x" aria-hidden="true"></i></button>
+    </span>
+  </div>
+  <button type="button" class="btn btn-sm btn-ghost-secondary bg-primary-lt p-1 flex-shrink-0 me-1" data-assistant-{{.}}-group aria-pressed="true" aria-label="Group by folder" title="Group by folder"><i class="ti ti-folders" aria-hidden="true"></i></button>
+</div>
+{{end}}
+
+{{define "assistant_file_name.gohtml"}}<span class="text-truncate">{{range visible .NameHead}}{{.Text}}{{end}}</span>{{with .NameTail}}<span class="flex-shrink-0">{{range visible .}}{{.Text}}{{end}}</span>{{end}}{{end}}
+
+{{define "assistant_file_facts.gohtml"}}<span class="dc-file-facts">
+  {{- if .Uploaded}}<span class="flex-shrink-0 text-blue" data-file-uploaded><i class="ti ti-upload me-1" aria-hidden="true"></i>Uploaded</span>{{end}}
+  {{- with .Folder}}<span class="d-flex min-w-0"><span class="text-truncate" data-file-folder>{{range visible .}}{{.Text}}{{end}}</span></span>{{end}}
+  <span class="flex-shrink-0">{{.Size}}</span><dc-time class="flex-shrink-0" datetime="{{.Modified}}" relative></dc-time></span>
+{{end}}
+
+{{define "assistant_file_view.gohtml"}}
+<dc-file-view class="dc-file-view-body" data-file-path="{{.File.Path}}" data-file-name="{{.File.Name}}" data-file-stamp="{{.File.Stamp}}" data-file-shows="{{.Shows}}"{{if .Version}} data-file-version="{{.Version}}"{{end}}>
+  <div class="dc-file-head" data-file-head>
+    <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Back to the files" title="Back to the files" data-file-back><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Cancel" title="Cancel" data-file-cancel hidden><i class="ti ti-x" aria-hidden="true"></i></button>
+    <div class="min-w-0" data-file-title>
+      <h3 class="dc-file-name mb-0" title="{{range visible .File.Path}}{{.Text}}{{end}}">{{template "assistant_file_name.gohtml" .File}}</h3>
+      {{template "assistant_file_facts.gohtml" .File}}
+    </div>
+    {{if .CanEdit}}<button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Edit" title="Edit" data-file-edit><i class="ti ti-pencil" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-sm btn-icon btn-primary" aria-label="Save" title="Save (Ctrl+S)" data-file-save hidden disabled><i class="ti ti-device-floppy" aria-hidden="true"></i></button>{{end}}
+    {{with .EditorURL}}<a class="btn btn-sm btn-icon btn-ghost-secondary" href="{{.}}" aria-label="Open in the editor" title="Open in the editor" data-file-editor><i class="ti ti-code" aria-hidden="true"></i></a>
+    <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="More actions" title="More actions" data-file-menu><i class="ti ti-dots-vertical" aria-hidden="true"></i></button>
+    {{else}}<a class="btn btn-sm btn-icon btn-ghost-secondary" href="{{$.File.Raw}}&amp;download=1" download aria-label="Download" title="Download" data-file-download><i class="ti ti-download" aria-hidden="true"></i></a>{{end}}
+  </div>
+  <div class="alert alert-warning rounded-0 mb-0 px-3 py-2 small" role="status" data-file-notice hidden><div class="d-flex align-items-center gap-2"><span class="flex-fill min-w-0 text-body" data-file-notice-text></span><button type="button" class="btn btn-sm flex-shrink-0" data-file-reload hidden>Reload</button></div></div>
+  <div class="dc-file-body" tabindex="-1" data-file-body>
+    {{template "assistant_file_shown.gohtml" .}}
+  </div>
+  <div class="dc-file-edit" data-file-edit-box hidden></div>
+  {{if .Version}}<script type="application/json" data-file-text>{{.Text}}</script>{{end}}
+</dc-file-view>
+{{end}}
+
+{{define "assistant_file_gone.gohtml"}}<dc-file-view data-file-gone></dc-file-view>{{end}}
+
+{{define "assistant_file_shown.gohtml"}}
+{{if eq .Shows "image"}}
+<dc-lightbox class="d-block"><a href="{{.File.Raw}}" data-no-pe data-assistant-file="{{.File.Name}}"><img class="dc-assistant-media dc-file-picture" src="{{.File.Raw}}" alt="{{.File.Name}}"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio: {{.Width}} / {{.Height}}"{{end}}></a></dc-lightbox>
+{{else if eq .Shows "video"}}
+<dc-lightbox class="d-flex flex-column"><video class="dc-assistant-media dc-file-picture" src="{{.File.Raw}}" controls playsinline preload="metadata"{{if .Width}} width="{{.Width}}" height="{{.Height}}" style="--dc-media-ratio: {{.Width}} / {{.Height}}"{{end}} data-assistant-file="{{.File.Name}}"></video>{{clipView}}</dc-lightbox>
+{{else if eq .Shows "audio"}}
+<audio class="w-100" src="{{.File.Raw}}" controls preload="metadata"></audio>
+{{else if eq .Shows "markdown"}}
+<template data-file-html>{{.HTML}}</template>
+<div class="editor-preview markdown dc-file-markdown" data-file-markdown data-no-pe></div>
+{{else if eq .Shows "text"}}
+<div class="dc-file-code" data-file-code></div>
+{{else}}
+<div class="text-center py-4" data-file-facts>
+  <div class="dc-file-glyph text-secondary mb-2" aria-hidden="true"><i class="ti" data-file-icon></i></div>
+  <p class="text-secondary small mb-3">{{or .Why "This kind of file has no preview."}}</p>
+  <a class="btn btn-sm btn-primary" href="{{.File.Raw}}&amp;download=1" download data-file-download-main><i class="ti ti-download me-1" aria-hidden="true"></i>Download</a>
+</div>
+{{end}}
+{{end}}

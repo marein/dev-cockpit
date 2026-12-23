@@ -144,7 +144,7 @@ L.runFeature("telegram-ties", async ({ page, run, browser }) => {
       await L.login(side);
       await openAssistant(side, made.alpha);
       const menu = await menuOf(side, made.alpha);
-      assert(labels(menu) === "Open,Rename,Share,Delete", `the menu reads ${labels(menu)}`);
+      assert(labels(menu) === "Open,Files,Rename,Share,Delete", `the menu reads ${labels(menu)}`);
     });
 
     await run("a menu standing open says Telegram has no owner, then Telegram is not connected, without a reload", async () => {
@@ -152,7 +152,7 @@ L.runFeature("telegram-ties", async ({ page, run, browser }) => {
       await until("connected", async () => (await status(page)).state === "connected", 20000);
       const unbound = await until("the reason in the menu", async () => { const m = await menuOf(side, made.alpha); return m.find((i) => i.label === "Telegram has no owner") && m; }, 15000);
       const item = unbound.find((i) => i.label === "Telegram has no owner");
-      assert(item.disabled && item.icon.includes("ti-brand-telegram") && labels(unbound) === "Open,Rename,Share,Telegram has no owner,Delete", `the menu reads ${JSON.stringify(unbound)}`);
+      assert(item.disabled && item.icon.includes("ti-brand-telegram") && labels(unbound) === "Open,Files,Rename,Share,Telegram has no owner,Delete", `the menu reads ${JSON.stringify(unbound)}`);
       await shot(side, "menu-no-owner");
       await control(fake, "state", { conflict: 1000 });
       await control(fake, "message", { user: 1002, text: "wakes the poll" });
@@ -190,7 +190,7 @@ L.runFeature("telegram-ties", async ({ page, run, browser }) => {
     await run("the menu of the brought assistant opens its topic and offers Untie, in the list and in the editor's picker", async () => {
       const link = `${BOT_LINK}/${topic}`;
       const menu = await menuOf(page, made.alpha);
-      assert(labels(menu) === "Open,Rename,Share,Open in Telegram,Untie from Telegram,Delete", `the menu reads ${labels(menu)}`);
+      assert(labels(menu) === "Open,Files,Rename,Share,Open in Telegram,Untie from Telegram,Delete", `the menu reads ${labels(menu)}`);
       const open = menu.find((i) => i.label === "Open in Telegram");
       const untie = menu.find((i) => i.label === "Untie from Telegram");
       assert(open.href === link && open.target === "_blank" && open.icon.includes("ti-brand-telegram") && untie.icon.includes("ti-unlink") && !untie.disabled, `the items read ${JSON.stringify([open, untie])}`);
@@ -251,7 +251,7 @@ L.runFeature("telegram-ties", async ({ page, run, browser }) => {
       await chooseItem(page, "Bring to Telegram");
       const opened = await until("beta's topic", () => topicsOf(fake).slice(before).find((t) => t.name === `beta ${TAG}`), 10000);
       const menu = await menuOf(page, made.beta);
-      assert(labels(menu) === "Open,Rename,Share,Open Slack thread,Untie from Slack,Open in Telegram,Untie from Telegram,Delete", `the menu reads ${labels(menu)}`);
+      assert(labels(menu) === "Open,Files,Rename,Share,Open Slack thread,Untie from Slack,Open in Telegram,Untie from Telegram,Delete", `the menu reads ${labels(menu)}`);
       await shot(page, "menu-both");
       await page.keyboard.press("Escape");
       await typeOnPage(page, made.beta, "ECHO_ANSWER\ntyped for both");
@@ -279,7 +279,7 @@ L.runFeature("telegram-ties", async ({ page, run, browser }) => {
       assert(note.html.includes(`<b>alpha ${TAG}</b>`), `the note reads ${note.html}`);
       await marked(page, made.alpha, false);
       const menu = await menuOf(page, made.alpha);
-      assert(labels(menu) === "Open,Rename,Share,Bring to Telegram,Delete", `the menu reads ${labels(menu)}`);
+      assert(labels(menu) === "Open,Files,Rename,Share,Bring to Telegram,Delete", `the menu reads ${labels(menu)}`);
       await page.keyboard.press("Escape");
       const count = botIn(fake, topic).length;
       const answers = async () => (await transcript(page, made.alpha)).filter((m) => m.role === "assistant" && m.content.includes("AIRPORT")).length;

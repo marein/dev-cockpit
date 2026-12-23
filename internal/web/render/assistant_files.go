@@ -1,0 +1,56 @@
+package render
+
+import "html/template"
+
+// The limits of the Files tab, /docs names them.
+const (
+	// FilesMost is the number of files the list holds.
+	FilesMost = 10000
+	// MaxFileShown is the size up to which the tab shows a text.
+	MaxFileShown = 2 << 20
+)
+
+// AssistantFile is what the head of an open file says. Folder is empty for a file
+// directly in assistant-files or user-upload, Uploaded marks one from
+// user-upload.
+type AssistantFile struct {
+	Path     string
+	Name     string
+	Stamp    string
+	Folder   string
+	Uploaded bool
+	Size     string
+	Modified string
+	Raw      string
+}
+
+// NameHead and NameTail split the name, so a narrow head still shows its end.
+func (f AssistantFile) NameHead() string { head, _ := splitName(f.Name); return head }
+func (f AssistantFile) NameTail() string { _, tail := splitName(f.Name); return tail }
+
+const nameTail = 9
+
+func splitName(name string) (string, string) {
+	runes := []rune(name)
+	if len(runes) <= 2*nameTail {
+		return name, ""
+	}
+	return string(runes[:len(runes)-nameTail]), string(runes[len(runes)-nameTail:])
+}
+
+// AssistantFileView is one file opened in place of the list. Shows is image,
+// video, audio, markdown or text, or empty for the facts alone, Why then holds
+// the reason if there is one to name. An edit starts from Text and Version.
+type AssistantFileView struct {
+	Page
+	File      AssistantFile
+	Shows     string
+	HTML      template.HTML
+	Text      string
+	Version   string
+	CanEdit   bool
+	Why       string
+	Width     int
+	Height    int
+	EditorURL string
+}

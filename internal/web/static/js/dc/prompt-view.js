@@ -5,6 +5,7 @@ const LINK_TAIL = /[.,:!?)\]]+$/;
 const TONES = ["danger", "error", "success", "git", "docker", "script", "steer"];
 const CHIPS = {
   project: { icon: "folder" },
+  assistant: { icon: "sparkles" },
   folder: { icon: "folder", mono: true },
   branch: { icon: "git-branch", mono: true },
   target: { icon: "git-branch", mono: true, after: "arrow-right" },

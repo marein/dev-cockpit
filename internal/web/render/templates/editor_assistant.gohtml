@@ -1,0 +1,23 @@
+{{define "editor_assistant_head.gohtml"}}
+<a class="editor-project-switch d-flex align-items-center min-w-0 flex-fill text-decoration-none" href="{{.URL}}" title="Back to {{.Name}}" data-editor-assistant-link>
+  <i class="ti ti-arrow-left icon icon-xs flex-shrink-0" aria-hidden="true"></i>
+  <span class="dc-trunc" data-editor-assistant-name>{{.Name}}</span>
+</a>
+{{end}}
+
+{{define "editor_assistant_bare.gohtml"}}
+<div class="text-secondary small p-3" data-editor-bare-note>
+  <div class="fw-medium mb-1">No files yet.</div>
+  <div>Files the assistant writes and files you send it show here.</div>
+</div>
+{{end}}
+
+{{define "editor_assistant_gone.gohtml"}}
+<div class="alert alert-danger rounded-0 mb-0" role="alert" data-editor-gone hidden>
+  <div class="d-flex align-items-start gap-2">
+    <i class="ti ti-alert-circle icon alert-icon" aria-hidden="true"></i>
+    <div class="flex-fill min-w-0">This assistant and its files were deleted. Nothing can be saved here. Copy the text you still need.</div>
+    <a class="btn btn-sm flex-shrink-0" href="/assistants">Assistants</a>
+  </div>
+</div>
+{{end}}

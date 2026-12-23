@@ -182,7 +182,7 @@ func TestEditorSearchDraftSaveIsAnnounced(t *testing.T) {
 		if ev.Type != "searchdraft" {
 			t.Fatalf("event type = %q", ev.Type)
 		}
-		data, ok := ev.Data.(map[string]string)
+		data, ok := ev.Data.(map[string]any)
 		if !ok || data["project"] != "demo" {
 			t.Fatalf("want the project named, got %#v", ev.Data)
 		}

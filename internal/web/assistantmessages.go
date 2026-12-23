@@ -1,10 +1,13 @@
 package web
 
 import (
+	"cmp"
 	"errors"
 	"html/template"
+	"mime"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,11 +43,13 @@ func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool,
 // the address they hang under, the owner's media route or a guest's shared
 // link. linked, when set, collects those files as paths inside the workspace.
 // lazy loads them only once they are needed, so a long thread pulls only what
-// is read.
+// is read. open returns what the control after a file opens in a new tab,
+// without it no such control renders.
 type chatMedia struct {
 	base   string
 	linked map[string]bool
 	lazy   bool
+	open   func(rel string) string
 }
 
 func (m chatMedia) url(rel string) string {
@@ -63,7 +68,16 @@ func escapeMediaPath(rel string) string {
 }
 
 func ownerMedia(instanceID string) chatMedia {
-	return chatMedia{base: "/assistants/" + instanceID + "/media/", lazy: true}
+	return chatMedia{base: "/assistants/" + instanceID + "/media/", lazy: true, open: func(rel string) string {
+		return "/assistants/" + instanceID + "/editor?file=" + url.QueryEscape(rel)
+	}}
+}
+
+func (m chatMedia) fileOpen(rel, target string) markdown.FileOpen {
+	if m.open == nil || !showsAsText(rel, target) {
+		return markdown.FileOpen{}
+	}
+	return markdown.FileOpen{Path: rel, URL: m.open(rel)}
 }
 
 // assistantMessageView is a message of the owner's chat. Only it carries the
@@ -110,7 +124,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		if rel, ok := s.workspaceRel(instanceID, path); ok {
 			url = media.url(rel)
 		}
-		view.Attachments = append(view.Attachments, render.AssistantAttachmentView{
+		attached := render.AssistantAttachmentView{
 			Name:     a.Name,
 			URL:      url,
 			Media:    a.Media,
@@ -118,7 +132,16 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 			Width:    width,
 			Height:   height,
 			Lazy:     media.lazy,
-		})
+		}
+		if a.Media == "file" {
+			if rel, target, ok := s.workspace.ResolveWorkspaceLink(instanceID, path); ok {
+				attached.Open = media.fileOpen(rel, target)
+			}
+			if rel, gone := s.workspace.GoneWorkspaceLink(instanceID, path); gone {
+				attached.Gone = rel
+			}
+		}
+		view.Attachments = append(view.Attachments, attached)
 	}
 	if view.Note != nil || view.Compact != nil {
 		view.Author = "Cockpit"
@@ -229,17 +252,22 @@ func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut 
 	before, after, err := markdown.RenderGFMWithMediaAround(src, func(destination string) (markdown.Media, bool) {
 		rel, absolute, ok := s.workspace.ResolveWorkspaceLink(instanceID, destination)
 		if !ok {
-			return markdown.Media{}, false
+			gone, ok := s.workspace.GoneWorkspaceLink(instanceID, destination)
+			return markdown.Media{URL: media.base + escapeMediaPath(gone), Kind: markdown.KindGone, Open: markdown.FileOpen{Path: gone}}, ok
 		}
 		kind := assistant.MediaKind(rel)
 		width, height := assistantMediaSize(kind, absolute)
-		return markdown.Media{
+		shown := markdown.Media{
 			URL:    media.url(rel),
 			Kind:   kind,
 			Width:  width,
 			Height: height,
 			Lazy:   media.lazy,
-		}, true
+		}
+		if kind == "file" {
+			shown.Open = media.fileOpen(rel, absolute)
+		}
+		return shown, true
 	}, cut)
 	if err != nil {
 		return "", ""
@@ -351,7 +379,7 @@ func messageIndex(messages []assistant.Message, id string) int {
 func (s *Server) handleAssistantEarlier(c *gin.Context) {
 	current, err := s.assistants.Get(c.Param("id"))
 	if err != nil {
-		c.String(http.StatusNotFound, "There is no such assistant.")
+		c.String(http.StatusNotFound, noAssistant)
 		return
 	}
 	start, end, err := batchSpan(current.Messages, c.Request.URL.Query())
@@ -454,18 +482,29 @@ func (s *Server) serveAssistantMedia(c *gin.Context, id, rel string, sandboxed b
 	if err != nil {
 		return err
 	}
+	file, err := os.Open(target)
+	if err != nil {
+		return errNoFile
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return errNoFile
+	}
 	c.Header("Cache-Control", "no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
 	if sandboxed {
 		c.Header("Content-Security-Policy", "sandbox")
 	}
 	if c.Query("download") == "1" {
-		c.FileAttachment(target, filepath.Base(target))
-		return nil
+		c.Header("Content-Disposition", cmp.Or(mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(target)}), "attachment"))
 	}
-	c.File(target)
+	// http.ServeFile would redirect an index.html to its folder.
+	http.ServeContent(c.Writer, c.Request, filepath.Base(target), info.ModTime(), file)
 	return nil
 }
+
+var errNoFile = errors.New("File not found.")
 
 // linkOwnerChat links the owner's bubbles of an assistant's chat: the files of
 // every project its absolute paths name, and the coders of its jobs.

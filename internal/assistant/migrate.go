@@ -168,7 +168,7 @@ func moveWorkspace(workspace, memoryDir, instancesDir, kept string) error {
 			return fmt.Errorf("remove the old %s: %w", name, err)
 		}
 	}
-	uploads := filepath.Join(workspace, uploadDirName)
+	uploads := filepath.Join(workspace, UploadDirName)
 	if entries, err := os.ReadDir(uploads); err == nil {
 		for _, entry := range entries {
 			if entry.Name() == kept {

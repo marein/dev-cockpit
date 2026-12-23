@@ -1,7 +1,11 @@
 {{define "editor_group.gohtml"}}
 <div class="editor-group{{if .Chrome}} editor-group-focused{{end}}" data-editor-group>
   <div class="dc-work-head editor-pane-header editor-group-head">
-    {{- if .Chrome}}
+    {{- if .Chrome}}{{with .Editor.Assistant}}
+    <a class="btn btn-icon btn-ghost-secondary editor-back" href="{{.URL}}" aria-label="Back to {{.Name}}" title="Back to {{.Name}}" data-editor-back>
+      <i class="ti ti-arrow-left" aria-hidden="true"></i>
+    </a>
+    {{- end}}
     <button type="button" class="btn btn-icon btn-ghost-secondary editor-drawer-toggle" data-editor-drawer-toggle aria-label="Toggle file tree" title="Files">
       <i class="ti ti-folder" aria-hidden="true"></i>
     </button>
@@ -17,18 +21,18 @@
           <i class="ti ti-dots" aria-hidden="true"></i>
         </button>
         <div class="dropdown-menu dropdown-menu-end" data-editor-menu-list>
-          <button type="button" class="dropdown-item" data-editor-project-item>
+          {{if not .Editor.Assistant}}<button type="button" class="dropdown-item" data-editor-project-item>
             <i class="ti ti-folders me-2"></i>Switch project
-          </button>
+          </button>{{end}}
           <button type="button" class="dropdown-item" data-editor-files-item>
             <i class="ti ti-files me-2"></i>Open files<span class="badge bg-secondary-lt ms-2" data-editor-files-count></span>
           </button>
           <button type="button" class="dropdown-item" data-editor-quick-open-item>
             <i class="ti ti-file-search me-2"></i>Go to file
           </button>
-          <button type="button" class="dropdown-item" data-editor-type-open-item>
+          {{if not .Editor.Assistant}}<button type="button" class="dropdown-item" data-editor-type-open-item>
             <i class="ti ti-box me-2"></i>Go to type
-          </button>
+          </button>{{end}}
           <button type="button" class="dropdown-item" data-editor-find-item disabled>
             <i class="ti ti-search me-2"></i>Find in file
           </button>
@@ -41,25 +45,25 @@
           <button type="button" class="dropdown-item" data-editor-goto disabled>
             <i class="ti ti-arrow-bar-to-down me-2"></i>Go to line
           </button>
-          {{if not .Editor.Access.Guest}}<button type="button" class="dropdown-item" data-editor-reindex-item hidden>
+          {{if not (or .Editor.Access.Guest .Editor.Assistant)}}<button type="button" class="dropdown-item" data-editor-reindex-item hidden>
             <i class="ti ti-refresh me-2"></i>Reindex
           </button>{{end}}
           <div class="dropdown-divider"></div>
           <button type="button" class="dropdown-item" data-editor-settings-item>
             <i class="ti ti-adjustments me-2"></i>Editor settings
           </button>
-          <button type="button" class="dropdown-item" data-editor-term-open-item>
+          {{if not .Editor.Assistant}}<button type="button" class="dropdown-item" data-editor-term-open-item>
             <i class="ti ti-terminal-2 me-2"></i>Open terminal
           </button>
           {{if not .Editor.Access.Guest}}<button type="button" class="dropdown-item" data-editor-asst-open-item>
             <i class="ti ti-sparkles me-2"></i>Open assistant
-          </button>{{end}}
+          </button>{{end}}{{end}}
           <button type="button" class="dropdown-item" data-editor-docker-item hidden>
             <i class="ti ti-brand-docker me-2"></i>Docker
           </button>
-          <button type="button" class="dropdown-item" data-editor-comments-item>
+          {{if not .Editor.Assistant}}<button type="button" class="dropdown-item" data-editor-comments-item>
             <i class="ti ti-messages me-2"></i>Line comments<span class="badge bg-secondary-lt ms-2" data-editor-comments-count hidden></span>
-          </button>
+          </button>{{end}}
           <button type="button" class="dropdown-item" data-editor-git-item hidden>
             <i class="ti ti-git-branch me-2"></i>Git<span class="badge bg-secondary-lt ms-2" data-editor-git-item-count hidden></span>
           </button>
@@ -81,20 +85,23 @@
   </div>
   <div class="d-flex align-items-stretch border-bottom" data-editor-compare hidden>
     <div class="d-flex align-items-center gap-2 px-2 py-1 min-w-0 editor-compare-left">
-      <i class="ti ti-file flex-shrink-0"></i>
+      <i class="ti ti-file flex-shrink-0" data-editor-compare-icon="left"></i>
       <span class="small text-truncate" data-editor-compare-name="left"></span>
       <button type="button" class="btn btn-sm btn-primary ms-auto flex-shrink-0" data-editor-compare-save="left" disabled>
         <i class="ti ti-device-floppy"></i><span class="d-none d-sm-inline ms-1">Save</span>
       </button>
     </div>
     <div class="d-flex align-items-center gap-2 px-2 py-1 flex-fill min-w-0 border-start">
-      <i class="ti ti-file flex-shrink-0"></i>
+      <i class="ti ti-file flex-shrink-0" data-editor-compare-icon="right"></i>
       <span class="small text-truncate" data-editor-compare-name="right"></span>
       <button type="button" class="btn btn-sm btn-primary ms-auto flex-shrink-0" data-editor-compare-save="right" disabled>
         <i class="ti ti-device-floppy"></i><span class="d-none d-sm-inline ms-1">Save</span>
       </button>
     </div>
   </div>
+  {{with .Editor.Assistant}}<div class="d-flex align-items-start gap-2 px-3 py-2 border-bottom small text-secondary" data-editor-generated-bar hidden>
+    <i class="ti ti-lock mt-1" aria-hidden="true"></i><span>{{.Note}}</span>
+  </div>{{end}}
   <div class="editor-surface" data-editor-surface>
     <div class="editor-placeholder text-secondary" data-editor-placeholder>
       <i class="ti ti-files fs-1 d-block mb-2"></i>
@@ -115,13 +122,13 @@
         <kbd>Ctrl</kbd>+<kbd>F</kbd> find in file
         <span class="mx-1">·</span>
         <kbd>Ctrl</kbd>+<kbd>Tab</kbd> next tab
-        <span class="mx-1 d-none d-md-inline">·</span>
+        {{if not .Editor.Assistant}}<span class="mx-1 d-none d-md-inline">·</span>
         <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> switch project</span>
         <span class="mx-1 d-none d-md-inline">·</span>
-        <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>B</kbd> go to definition</span>
+        <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>B</kbd> go to definition</span>{{end}}
         <span class="mx-1 d-none d-md-inline">·</span>
         <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> close tab</span>
-        {{if .Editor.Access.Can "git-local"}}<span class="mx-1 d-none d-md-inline">·</span>
+        {{if not .Editor.Assistant}}{{if .Editor.Access.Can "git-local"}}<span class="mx-1 d-none d-md-inline">·</span>
         <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>K</kbd> commit</span>{{end}}
         <span class="mx-1 d-none d-md-inline">·</span>
         <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd> git</span>
@@ -130,7 +137,7 @@
         <span class="mx-1 d-none d-md-inline">·</span>
         <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>J</kbd> terminals</span>
         <span class="mx-1 d-none d-md-inline">·</span>
-        <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> docker</span>
+        <span class="d-none d-md-inline"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd> docker</span>{{end}}
       </div>
     </div>
     <div class="editor-merge" data-editor-merge hidden></div>

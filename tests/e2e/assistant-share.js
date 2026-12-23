@@ -38,8 +38,8 @@ const { projectsCheck } = require("./assistant-share-projects");
 // by their short id, one it steers and one of the project on the link, a
 // file of that project; a file of a project off it, a stopped coder, another
 // assistant's coder and every other path of the cockpit stay text, a link
-// naming the cockpit's host stays a link. Of the workspace
-// the guest reads the file a message links and nothing else. The questions of
+// naming the cockpit's host stays a link. The media address
+// serves the guest only the files messages link. The questions of
 // an answer stand read only, with nothing of what the owner picked and wrote
 // in them so far, live or on a load. A sent quote reads as a quote, and a
 // selection offers the guest no Quote. The terminals page's keys open, ask and
@@ -276,7 +276,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       const edit = page.locator("[data-form-modal].show [data-share-edit-form]");
       await edit.waitFor({ state: "visible", timeout: 10000 });
       assert(await edit.locator(`[data-picker-value="assistant:${fx.b}"]`).count() === 1 && await edit.locator(`[data-picker-value="assistant:${fx.a}"]`).count() === 0, "the link's Add does not offer the other assistant alone");
-      assert((await edit.locator(`[data-share-assistant="${fx.a}"]`).textContent()).includes("Assistant, read only"), "the Edit does not list the assistant read only");
+      assert((await edit.locator(`[data-share-assistant="${fx.a}"]`).textContent()).includes("Assistant with its files, read only"), "the Edit does not list the assistant read only");
       await page.click("[data-form-modal].show .btn-close");
     });
 
@@ -293,14 +293,14 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       await page.click(`[data-assistant-rows] [data-assistant-instance="${fx.b}"]`, { button: "right" });
       await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 6000 });
       const labels = await page.$$eval(".dc-context-menu .dropdown-item", (els) => els.map((el) => el.textContent.trim()));
-      assert(labels.join(",") === "Open,Rename,Share,Delete", `the row menu reads ${labels}`);
+      assert(labels.join(",") === "Open,Files,Rename,Share,Delete", `the row menu reads ${labels}`);
       await page.locator(".dc-context-menu .dropdown-item", { hasText: "Share" }).click();
       await page.waitForSelector("[data-form-modal].show [data-share-new]", { timeout: 10000 });
       const picked = await page.$$eval("[data-share-new] [data-picker-value]:checked", (els) => els.map((el) => `${el.name}=${el.value}`));
       const at = new URL(page.url());
       assert(picked.join(",") === `assistant=${fx.b}` && at.pathname === "/settings/sharing" && !at.search, `Sharing opened at ${page.url()} with ${picked}`);
       const entry = page.locator(`[data-form-modal].show [data-share-entries] [data-share-picked="assistant:${fx.b}"]`);
-      assert(await entry.isVisible() && (await entry.textContent()).includes("Assistant, read only") && await entry.locator("[data-share-grant]").count() === 0, "the assistant does not stand in New link's list read only");
+      assert(await entry.isVisible() && (await entry.textContent()).includes("Assistant with its files, read only") && await entry.locator("[data-share-grant]").count() === 0, "the assistant does not stand in New link's list read only");
       await page.click("[data-form-modal].show .btn-close");
     });
 

@@ -1,3 +1,5 @@
+import { popupHost } from "@dc/dialog";
+
 const PICTURE = "img.dc-assistant-media";
 const CLIP = "video.dc-assistant-media";
 const MEDIA = `${PICTURE}, ${CLIP}`;
@@ -164,6 +166,7 @@ class Lightbox extends HTMLElement {
     const viewer = new PhotoSwipe({
       dataSource: items.map(slideOf),
       index,
+      appendToEl: popupHost() || document.body,
       loop: false,
       bgOpacity: 1,
       paddingFn: () => ({ top: viewer.topBar?.getBoundingClientRect().bottom || 0 }),
@@ -199,6 +202,12 @@ class Lightbox extends HTMLElement {
     window.history.pushState({ lightbox: true }, "");
     entry = { url: window.location.href, viewer };
     viewer.init();
+    // Escape would also close the sheet around the viewer.
+    viewer.element.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      viewer.close();
+    });
   }
 
   // A clip in the viewer is a player of its own that takes over from the

@@ -44,7 +44,7 @@ func pinView(m assistant.Message, pins assistant.Pins, owner bool) *render.ChatP
 func (s *Server) handleAssistantPins(c *gin.Context) {
 	current, err := s.assistants.Get(c.Param("id"))
 	if err != nil {
-		c.String(http.StatusNotFound, "There is no such assistant.")
+		c.String(http.StatusNotFound, noAssistant)
 		return
 	}
 	c.HTML(http.StatusOK, "assistant_pins.gohtml", s.ownerPins(c, current))

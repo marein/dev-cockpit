@@ -37,6 +37,8 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	t.Helper()
 	ss := newSharingSession(t)
 	s := ss.s
+	s.searchDrafts = newSearchDrafts(t.TempDir())
+	s.workspaceFiles = newWorkspaceFiles()
 	stateDir := t.TempDir()
 	assistants, workspace, err := assistant.New(stateDir, sessionTurnCoder{dir: t.TempDir()}, assistant.Cockpit{StateDir: stateDir})
 	if err != nil {
@@ -228,8 +230,8 @@ func TestAGuestsAssistantRowsAreTheOwnersOfItsLink(t *testing.T) {
 	}
 }
 
-// Of the workspace a guest reaches exactly the files the shown messages link,
-// served sandboxed, and nothing beside them.
+// The media address serves a guest exactly the files the shown messages link,
+// sandboxed.
 func TestAGuestReadsOnlyTheFilesTheMessagesLink(t *testing.T) {
 	sa := newSharedAssistant(t)
 	base := sa.link(t, nil, sa.id) + "/assistants/" + sa.id + "/media/"
@@ -269,7 +271,7 @@ func TestALinkOfAnAssistantAloneOpensOnItsConversation(t *testing.T) {
 		}
 	}
 	edit := sa.get(shareEditPath(sa.s.shares.List()[0].ID))
-	for _, want := range []string{`name="resource" value="assistant:` + sa.id + `"`, "Assistant, read only", `name="assistant" value="` + sa.other + `" hidden`} {
+	for _, want := range []string{`name="resource" value="assistant:` + sa.id + `"`, "Assistant with its files, read only", `name="assistant" value="` + sa.other + `" hidden`} {
 		if !strings.Contains(edit, want) {
 			t.Fatalf("the link's Edit lacks %s", want)
 		}
@@ -582,6 +584,9 @@ func TestGuestWorkspacePaths(t *testing.T) {
 	}
 	for name, attr := range map[string]string{"bare.txt": "download", "bare.png": `target="_blank" rel="noopener"`} {
 		anchor := `<a href="` + media + name + `" ` + attr + ">" + root + "/" + name + "</a>"
+		if attr == "download" {
+			anchor += guestMedia(base).fileOpen(name, root+"/"+name).Control()
+		}
 		if strings.Count(page, anchor) != 2 || !strings.Contains(page, "<code>"+anchor+"</code>") {
 			t.Errorf("want %s in prose and code", anchor)
 		}
@@ -594,6 +599,9 @@ func TestGuestWorkspacePaths(t *testing.T) {
 		{"assistant-files/relshot.png", "assistant-files/relshot.png", `target="_blank" rel="noopener"`},
 	} {
 		anchor := `<a href="` + media + tc.rel + `" ` + tc.attr + ">" + tc.shown + "</a>"
+		if tc.attr == "download" {
+			anchor += guestMedia(base).fileOpen(tc.rel, root+"/"+tc.rel).Control()
+		}
 		if strings.Count(page, anchor) != 2 || !strings.Contains(page, "<code>"+anchor+"</code>") {
 			t.Errorf("want %s in prose and code", anchor)
 		}

@@ -24,7 +24,7 @@ func seedLegacy(t *testing.T, root string, index []legacySummary, transcripts ma
 	statefile.Save(filepath.Join(root, "assistant.json"), 0o600, index)
 	for id, c := range transcripts {
 		statefile.Save(filepath.Join(root, legacyTranscripts, id+".json"), 0o600, c)
-		mustWrite(t, filepath.Join(root, legacyWorkspace, uploadDirName, id, "pic.png"), "PNG of "+id)
+		mustWrite(t, filepath.Join(root, legacyWorkspace, UploadDirName, id, "pic.png"), "PNG of "+id)
 	}
 	statefile.Save(filepath.Join(root, legacyJobs), 0o600, jobs)
 	mustWrite(t, filepath.Join(root, legacyWorkspace, legacyMemory, "likes-go.md"), "---\ntitle: Go\n---\nyes")
@@ -96,7 +96,7 @@ func TestMigrationKeepsTheLiveConversationAndDropsTheRest(t *testing.T) {
 	own := filepath.Join(root, "instances", live, workspaceDirName)
 	for _, path := range []string{
 		filepath.Join(own, FilesDirName, "note.txt"),
-		filepath.Join(own, uploadDirName, "pic.png"),
+		filepath.Join(own, UploadDirName, "pic.png"),
 		filepath.Join(root, "memory", "likes-go.md"),
 	} {
 		if _, err := os.Stat(path); err != nil {
@@ -104,8 +104,8 @@ func TestMigrationKeepsTheLiveConversationAndDropsTheRest(t *testing.T) {
 		}
 	}
 	for _, path := range []string{
-		filepath.Join(own, uploadDirName, old),
-		filepath.Join(own, uploadDirName, live),
+		filepath.Join(own, UploadDirName, old),
+		filepath.Join(own, UploadDirName, live),
 		filepath.Join(own, "memory"),
 		filepath.Join(root, legacyWorkspace),
 	} {

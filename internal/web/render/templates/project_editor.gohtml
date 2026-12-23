@@ -3,11 +3,16 @@
 <main class="dc-work">
   <div class="dc-work-body dc-work-fill">
     {{template "flash.gohtml" .}}
+    {{if .Assistant}}{{template "editor_assistant_gone.gohtml"}}{{end}}
 <dc-editor class="editor"
-     data-editor-name="{{.Project.Name}}"
-     data-editor-project-path="{{.Project.Path}}"
-     data-editor-grants="{{.Access.Grants}}"{{if .Access.Guest}}
-     data-editor-guest{{end}}
+     data-editor-name="{{.RootName}}"
+     data-editor-project-path="{{.RootPath}}"
+     data-editor-grants="{{.Grants}}"{{if .Access.Guest}}
+     data-editor-guest{{end}}{{with .Assistant}}
+     data-editor-assistant="{{.ID}}"
+     data-editor-unfold="{{.FilesDir}}"
+     data-editor-generated="{{.Generated}}"
+     data-editor-generated-note="{{.Note}}"{{end}}
      data-editor-max-kib="{{.MaxEditKiB}}"
      data-editor-diff-max-lines="{{.DiffMaxLines}}"
      data-editor-diff-max-kib="{{.DiffMaxKiB}}"
@@ -25,13 +30,13 @@
   <div class="editor-body">
     <div class="editor-tree-col">
       <div class="dc-ctx-head editor-pane-header">
-        <button type="button" class="editor-project-switch d-flex align-items-center min-w-0 flex-fill" data-editor-project-switch aria-haspopup="dialog" aria-expanded="false" aria-label="Switch project" title="Switch project (Ctrl+Shift+P)">
+        {{with .Assistant}}{{template "editor_assistant_head.gohtml" .}}{{else}}<button type="button" class="editor-project-switch d-flex align-items-center min-w-0 flex-fill" data-editor-project-switch aria-haspopup="dialog" aria-expanded="false" aria-label="Switch project" title="Switch project (Ctrl+Shift+P)">
           <span class="dc-trunc dc-mono">{{.Project.Name}}</span>
           <i class="ti ti-chevron-down icon icon-xs editor-project-caret" aria-hidden="true"></i>
         </button>
         <div data-editor-project-list hidden>
           {{template "editor_projects.gohtml" .}}
-        </div>
+        </div>{{end}}
         <div class="dc-ctx-tools">
           <button type="button" class="btn btn-icon btn-ghost-secondary" data-editor-commit-toggle aria-pressed="false" aria-label="Commit changes" title="Commit changes" hidden>
             <i class="ti ti-git-commit" aria-hidden="true"></i>
@@ -47,6 +52,7 @@
       <div class="editor-tree" data-editor-tree role="tree">
         <div class="text-secondary small p-3">Loading…</div>
       </div>
+      {{if .Assistant}}<template data-editor-bare>{{template "editor_assistant_bare.gohtml"}}</template>{{end}}
       <div class="editor-commit" data-editor-commit hidden>
         <div class="d-flex align-items-center gap-2 px-2 py-2 border-bottom">
           <span class="small fw-medium text-truncate flex-fill">Commit to <span class="fw-bold" data-editor-commit-branch></span></span>
@@ -177,12 +183,12 @@
         <button type="button" class="btn btn-sm py-0 px-2 min-w-0 border-0 bg-transparent text-secondary text-nowrap d-inline-flex align-items-center gap-1 flex-shrink-0" data-editor-docker-status hidden>
           <i class="ti ti-brand-docker" aria-hidden="true"></i><span data-editor-docker-status-text data-statusbar-text hidden></span>
         </button>
-        <button type="button" class="btn btn-sm py-0 px-2 min-w-0 border-0 bg-transparent text-secondary d-inline-flex align-items-center flex-shrink-0" data-editor-term-status aria-label="Terminals" title="Terminals (Ctrl+J)">
+        {{if not .Assistant}}<button type="button" class="btn btn-sm py-0 px-2 min-w-0 border-0 bg-transparent text-secondary d-inline-flex align-items-center flex-shrink-0" data-editor-term-status aria-label="Terminals" title="Terminals (Ctrl+J)">
           <i class="ti ti-terminal-2" aria-hidden="true"></i>
         </button>
         {{if not .Access.Guest}}<button type="button" class="btn btn-sm py-0 px-2 min-w-0 border-0 bg-transparent text-purple d-inline-flex align-items-center flex-shrink-0" data-editor-asst-status aria-label="Assistants" title="Assistants (Ctrl+I)">
           <i class="ti ti-sparkles" aria-hidden="true"></i>
-        </button>{{end}}
+        </button>{{end}}{{end}}
         <span class="text-secondary text-nowrap d-inline-flex align-items-center gap-1 px-2 flex-shrink-0" data-editor-readonly hidden>
           <i class="ti ti-lock" aria-hidden="true"></i><span class="d-inline-flex align-items-center gap-1 min-w-0" data-statusbar-text>Read only<span class="text-truncate d-none d-md-inline" style="max-width: 20rem" data-editor-readonly-path></span></span>
         </span>
@@ -268,7 +274,7 @@
       </div>
     </div>
 
-    <div class="editor-palette" data-editor-palette hidden>
+    {{if not .Assistant}}<div class="editor-palette" data-editor-palette hidden>
       <div class="editor-palette-panel" role="dialog" aria-label="Switch project">
         <div class="editor-palette-head">
           <input type="text" class="form-control" placeholder="Switch project…" data-editor-project-filter autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" aria-label="Switch project" enterkeyhint="go">
@@ -279,7 +285,7 @@
       </div>
     </div>
 
-    <div class="editor-quickopen" data-editor-quickopen hidden>
+    {{end}}<div class="editor-quickopen" data-editor-quickopen hidden>
       <div class="editor-quickopen-panel">
         <div class="position-relative flex-shrink-0">
           <input type="text" class="form-control" placeholder="Go to file…" data-editor-quickopen-input autocomplete="off" spellcheck="false" aria-label="Go to file">
@@ -294,7 +300,7 @@
         </div>
         <input type="text" class="form-control" placeholder="Replace with…" data-editor-quickopen-replace autocomplete="off" spellcheck="false" aria-label="Replace with" hidden>
         <div class="editor-quickopen-context d-flex align-items-center gap-2 px-3 py-1 small text-secondary border-bottom" data-editor-quickopen-context hidden>
-          <span class="editor-quickopen-slot" role="button" tabindex="0" data-editor-quickopen-folder-slot title="Folder to search: whole project"></span>
+          <span class="editor-quickopen-slot" role="button" tabindex="0" data-editor-quickopen-folder-slot title="Folder to search: whole {{if .Assistant}}workspace{{else}}project{{end}}"></span>
           <span class="editor-quickopen-slot ms-auto justify-content-end" role="button" tabindex="0" data-editor-quickopen-mask-slot title="Files to search: all files"></span>
           <span class="text-truncate" data-editor-quickopen-structure hidden></span>
         </div>
@@ -308,12 +314,12 @@
     </div>
   </div>
   <div data-editor-term-modals-host></div>
-  {{if .Access.Can "comments"}}<div hidden>
+  {{if and (.Access.Can "comments") (not .Assistant)}}<div hidden>
     <div style="padding: 0.25rem 0.75rem 0.5rem" data-editor-sheet-unfiltered data-editor-project-comment-form>
       {{template "project_comment_field.gohtml" (dict "Small" false)}}
     </div>
   </div>{{end}}
-  {{- if .Access.Can "comments"}}
+  {{- if and (.Access.Can "comments") (not .Assistant)}}
   {{/* The field a press on a line number opens under the line. */}}
   <template data-editor-line-comment>
     {{- if .Access.Guest}}{{template "line_comment_field.gohtml" (dict "Hint" "The comment follows this line as the file changes, but works best when the line keeps its content.")}}

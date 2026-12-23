@@ -5,9 +5,9 @@ const path = require("path");
 const { execFileSync } = require("child_process");
 
 // The Projects tab of an assistant's aside (GET /assistants/projects, the
-// watch POST /assistants/projects/watch), chromium: the first of three tabs
+// watch POST /assistants/projects/watch), chromium: the first of four tabs
 // and the one that opens, on the desktop aside and in the phone's sheet, the
-// three in equal thirds on one line down to a 360px phone. One sentence while
+// four in equal quarters on one line down to a 360px phone. One sentence while
 // the assistant has no job. A card per project a job of the assistant names,
 // the ones with an open job first: the name leading to the project, a line
 // into its editor, tapped on the phone, the checked out branch, ahead and
@@ -174,10 +174,10 @@ const badge = (p) => p.evaluate(() => {
   return el && el.getClientRects().length ? Number(el.textContent) : 0;
 });
 
-// strip measures the three tabs: each a third of the row, one line, its
+// strip measures the four tabs: each a quarter of the row, one line, its
 // icon, words and count inside it.
 const strip = (p) => p.evaluate(() => {
-  const tabs = ["projects", "coders", "triggers"].map((name) => document.querySelector(`[data-assistant-${name}-tab]`));
+  const tabs = ["projects", "coders", "triggers", "files"].map((name) => document.querySelector(`[data-assistant-${name}-tab]`));
   const row = tabs[0].parentElement.getBoundingClientRect();
   return {
     row: row.width,
@@ -185,7 +185,7 @@ const strip = (p) => p.evaluate(() => {
       const rect = tab.getBoundingClientRect();
       const label = tab.querySelector("[data-assistant-tab-label]").getBoundingClientRect();
       const icon = tab.querySelector(".ti");
-      const iconWidth = getComputedStyle(icon).display === "none" ? 0 : icon.getBoundingClientRect().width + parseFloat(getComputedStyle(icon).marginRight);
+      const iconWidth = getComputedStyle(icon).display === "none" ? 0 : icon.getBoundingClientRect().width + parseFloat(getComputedStyle(tab).columnGap);
       const style = getComputedStyle(tab);
       return {
         width: rect.width,
@@ -199,11 +199,11 @@ const strip = (p) => p.evaluate(() => {
 
 function fits(where, m) {
   for (const [i, tab] of m.tabs.entries()) {
-    assert(Math.abs(tab.width - m.row / 3) <= 1, `${where}: tab ${i} is not a third: ${JSON.stringify(m)}`);
+    assert(Math.abs(tab.width - m.row / 4) <= 1, `${where}: tab ${i} is not a quarter: ${JSON.stringify(m)}`);
     assert(tab.lines === 1, `${where}: tab ${i} wrapped: ${JSON.stringify(m)}`);
     assert(tab.content <= tab.width, `${where}: tab ${i} does not fit: ${JSON.stringify(m)}`);
   }
-  assert(m.tabs[0].active && !m.tabs[1].active && !m.tabs[2].active, `${where}: Projects is not the open tab: ${JSON.stringify(m)}`);
+  assert(m.tabs[0].active && m.tabs.slice(1).every((tab) => !tab.active), `${where}: Projects is not the open tab: ${JSON.stringify(m)}`);
 }
 
 L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
@@ -581,7 +581,7 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       return "no underline hovered, a ring on keyboard focus";
     });
 
-    await run("three tabs share a desktop aside and a phone's sheet, Projects open, a card's editor line tapped", async () => {
+    await run("four tabs share a desktop aside and a phone's sheet, Projects open, a card's editor line tapped", async () => {
       await openPage(page, owner);
       fits("desktop 1360", await strip(page));
       if (SHOTS_DIR) await page.screenshot({ path: path.join(SHOTS_DIR, "assistant-projects-desktop.png") });
@@ -618,7 +618,7 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       await mp.tap(`#assistant-aside.show [data-assistant-project="${REPO}"] [data-assistant-project-editor]`);
       await mp.waitForURL((u) => u.pathname === `/projects/${REPO}/editor` && !u.search, { timeout: 15000 });
       await mp.waitForSelector("dc-editor", { state: "attached", timeout: 15000 });
-      return "thirds on one line at 1360, 390 and 360, the editor line tapped into the editor";
+      return "quarters on one line at 1360, 390 and 360, the editor line tapped into the editor";
     });
 
     await run("the aside drags at its left edge like the list column, live and kept, the phone's sheet stays", async () => {

@@ -69,15 +69,17 @@ func newComposeFixture(t *testing.T) *composeFixture {
 	store := settings.New(filepath.Join(stateDir, "settings.json"))
 	notifier := notify.NewService(filepath.Join(stateDir, "notifications.json"), nil)
 	s := &Server{
-		projects:      project.NewRepository(root, nil),
-		docker:        dockerService,
-		assistants:    assistants,
-		watcher:       assistant.NewWatcher(assistants, assistant.NewJobs(assistant.NewStore(stateDir)), nil, nil),
-		notifier:      notifier,
-		bus:           eventbus.New(),
-		settings:      store,
-		askpassBroker: broker,
-		shares:        share.NewStore(stateDir),
+		searchDrafts:   newSearchDrafts(t.TempDir()),
+		workspaceFiles: newWorkspaceFiles(),
+		projects:       project.NewRepository(root, nil),
+		docker:         dockerService,
+		assistants:     assistants,
+		watcher:        assistant.NewWatcher(assistants, assistant.NewJobs(assistant.NewStore(stateDir)), nil, nil),
+		notifier:       notifier,
+		bus:            eventbus.New(),
+		settings:       store,
+		askpassBroker:  broker,
+		shares:         share.NewStore(stateDir),
 	}
 	s.gitPromptNoticed = map[string]bool{}
 	s.approvals = s.newApprovals(stateDir)

@@ -4,12 +4,16 @@ import (
 	"strings"
 
 	"github.com/marein/dev-cockpit/internal/project"
+	"github.com/marein/dev-cockpit/internal/share"
 )
 
-// EditorData is the model for the per-project code editor page.
+// EditorData is the model for the code editor page of a project or of an
+// assistant's workspace.
 type EditorData struct {
 	Page
-	Project    project.Project
+	Project project.Project
+	// Assistant is set for an assistant's workspace, Project is empty then.
+	Assistant  *EditorAssistant
 	MaxEditKiB int64
 	// MaxEditSize is the same limit as the file tree writes its sizes, so the
 	// sentence in the empty editor reads like the rows next to it rather than
@@ -57,6 +61,42 @@ type EditorData struct {
 	// one, as a commit of an assistant's Changes does, both empty otherwise.
 	From string
 	To   string
+}
+
+type EditorAssistant struct {
+	ID   string
+	Name string
+	// URL is the conversation, Path the workspace on this host.
+	URL  string
+	Path string
+	// FilesDir is the folder the tree unfolds on the first visit.
+	FilesDir string
+	// Generated names assistant.GeneratedFiles, separated by spaces. Note says
+	// why they are read only.
+	Generated string
+	Note      string
+}
+
+func (d EditorData) RootName() string {
+	if d.Assistant != nil {
+		return d.Assistant.Name
+	}
+	return d.Project.Name
+}
+
+func (d EditorData) RootPath() string {
+	if d.Assistant != nil {
+		return d.Assistant.Path
+	}
+	return d.Project.Path
+}
+
+// Grants is the files grant alone for an assistant's workspace.
+func (d EditorData) Grants() string {
+	if d.Assistant != nil {
+		return string(share.Files)
+	}
+	return d.Access.Grants()
 }
 
 // EditorProjectsData feeds the switcher fragment, the very rows the editor

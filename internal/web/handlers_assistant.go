@@ -102,7 +102,7 @@ func (s *Server) handleAssistantPage(c *gin.Context) {
 	id := strings.TrimSpace(c.Param("id"))
 	current, err := s.assistants.Get(id)
 	if err != nil {
-		s.renderError(c, http.StatusNotFound, "Assistant not found", "There is no such assistant.")
+		s.renderError(c, http.StatusNotFound, "Assistant not found", noAssistant)
 		return
 	}
 	data := s.assistantSurface(c, current)
@@ -151,6 +151,7 @@ func (s *Server) assistantSurface(c *gin.Context, current assistant.Instance) re
 	data.Page = s.page(c, title, "assistants")
 	data.Triggers = s.assistantTriggersData(render.Page{CSRFToken: s.csrfToken(c)}, current.ID, false)
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs("", current.ID)
+	data.FilesURL = data.Path + "/files"
 	data.PinsListURL = data.Path + "/pins"
 	data.Pins = s.ownerPins(c, current)
 	// A pull keeps the aside it stands beside, so it renders no cards.
@@ -178,10 +179,11 @@ func (s *Server) assistantCtxData(c *gin.Context, path, prefix string) *render.A
 	if i := strings.IndexByte(clean, '?'); i >= 0 {
 		clean = clean[:i]
 	}
-	activeID := strings.TrimPrefix(clean, "/assistants/")
+	activeID, _ := strings.CutPrefix(clean, "/assistants/")
 	if activeID == clean {
 		activeID = ""
 	}
+	activeID, _, _ = strings.Cut(activeID, "/")
 	return &render.AssistantCtxData{
 		Page:       render.Page{CSRFToken: s.csrfToken(c)},
 		Path:       clean,
@@ -545,6 +547,7 @@ func (s *Server) deleteAssistant(id string) ([]assistant.Job, error) {
 	s.approvals.DeclineOwner(id)
 	s.docker.Disown(id)
 	s.notifier.MarkTargetRead(id)
+	s.forgetAssistantEditor(id)
 	return held, nil
 }
 

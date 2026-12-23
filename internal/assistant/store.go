@@ -83,7 +83,7 @@ func (s *Store) UploadDir(id string) (string, error) {
 	if !ValidID(id) {
 		return "", errors.New("Invalid assistant.")
 	}
-	return filepath.Join(s.WorkspaceDir(id), uploadDirName), nil
+	return filepath.Join(s.WorkspaceDir(id), UploadDirName), nil
 }
 
 // List returns the index in the order the user put it in. The file is the

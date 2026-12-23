@@ -136,9 +136,10 @@ type SettingsEditorData struct {
 	SettingsNav    SettingsNav
 	Section        string
 	GitPollSeconds int
-	// FilePollSeconds is the Files tab's own interval, how often an open
-	// editor's tabs and unfolded folders are looked at on disk. Deliberately
-	// not the git one: the two cost different things.
+	// FilePollSeconds is the interval of the settings' Files tab, how often an
+	// open editor's tabs and unfolded folders are looked at on disk and the
+	// workspace of an assistant's open Files tab is listed. Deliberately not
+	// the git one: the two cost different things.
 	FilePollSeconds int
 	// Autosave is the Files tab's switch, on unless it was switched off.
 	Autosave     bool

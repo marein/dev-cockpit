@@ -20,11 +20,12 @@ import (
 
 // An assistant on a link is a guest face of the owner's assistant page: its
 // conversation, read only and live, from its last messages back a batch at a
-// time like the owner's, the files its messages link, its
-// jobs and its triggers beside it, and the running coders of its jobs among
-// the link's terminals. Nothing of its composer, memory, approvals, drafts,
-// model picks, uploads or speech reaches a guest, no job or trigger is made,
-// changed or ended from there, and nothing a guest does starts a turn.
+// time like the owner's, its jobs, its triggers and the files of its workspace
+// beside it, and the running coders of its jobs among the link's terminals.
+// A guest never gets assistant.GeneratedFiles, the owner's memory is in them.
+// Nothing of its composer, memory, approvals, drafts, model picks, uploads or
+// speech reaches a guest, no job, trigger or file is made, changed or ended
+// from there, and nothing a guest does starts a turn.
 
 func guestAssistantURL(g *guest, id string) string {
 	return g.base + "/assistants/" + id
@@ -137,6 +138,7 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		TriggersListURL: g.base + assistantTriggersPath + "?assistant=" + url.QueryEscape(inst.ID),
 	}
 	data.ProjectsListURL, data.ProjectsWatchURL, data.ProjectViewURL, data.ProjectDiffURL = assistantProjectsURLs(g.base, inst.ID)
+	data.FilesURL = base + "/files"
 	data.PinsListURL = base + "/pins"
 	data.Pins = s.guestPins(g)
 	if c.GetHeader(pullHeader) == "" {
@@ -277,9 +279,9 @@ func guestFrame(_ assistant.Instance, ev assistant.StreamEvent) (assistant.Strea
 }
 
 // handleShareAssistantMedia serves a file of a shared conversation: one that
-// a message of it links, read inside that assistant's workspace, and nothing
-// else of the workspace. A file the assistant wrote may be HTML or SVG, and
-// it is served from the cockpit's own origin, so a guest's copy is sandboxed.
+// a message of it links, read inside that assistant's workspace. The Files tab
+// serves the others. A file the assistant wrote may be HTML or SVG, and it is
+// served from the cockpit's own origin, so a guest's copy is sandboxed.
 func (s *Server) handleShareAssistantMedia(c *gin.Context) {
 	g, _ := guestOf(c)
 	rel, ok := assistant.CleanWorkspaceRel(strings.TrimPrefix(c.Param("path"), "/"))
@@ -408,12 +410,12 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 	views := make([]render.AssistantMessageView, 0, to-from)
 	sets := make([]chatFileSet, 0, to-from)
 	pageBase := guestAssistantURL(g, inst.ID)
-	mediaBase := pageBase + "/media/"
+	media := guestMedia(pageBase)
 	pins := s.assistants.Pins(inst)
 	for i := from; i < to; i++ {
 		m := inst.Messages[i]
 		set := chatFileSet{sum: messagePrint(m), files: map[string]bool{}}
-		view := s.messageView(inst.ID, m, false, false, inst.CoderID, pageBase, chatMedia{base: mediaBase, linked: set.files, lazy: true})
+		view := s.messageView(inst.ID, m, false, false, inst.CoderID, pageBase, media.noting(set.files))
 		sets = append(sets, set)
 		view.AudioURL = ""
 		view.Pin = pinView(m, pins, false)
@@ -425,7 +427,7 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 		guestViewAnchors(&views[i], g.base, reach)
 	}
 	on := guestProjectNames(s.guestProjects(g))
-	paths := s.assistantPathLinker(inst.ID, chatMedia{base: mediaBase, lazy: true})
+	paths := s.assistantPathLinker(inst.ID, media)
 	paths.base = g.base
 	paths.allowed = func(name string) bool { return slices.Contains(on, name) }
 	budget := copyLinkBudget
@@ -436,6 +438,19 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 	}
 	linkChatViews(views, newCoderLinker(s.guestShownCoders(g), g.base).linkedText)
 	return views
+}
+
+// guestMedia opens a file in a new tab as its sandboxed bytes, a guest has no
+// editor of the workspace.
+func guestMedia(base string) chatMedia {
+	return chatMedia{base: base + "/media/", lazy: true, open: func(rel string) string {
+		return base + "/files/raw/" + escapeMediaPath(rel)
+	}}
+}
+
+func (m chatMedia) noting(linked map[string]bool) chatMedia {
+	m.linked = linked
+	return m
 }
 
 func guestViewAnchors(view *render.AssistantMessageView, base string, reach func(string) (string, bool)) {

@@ -164,6 +164,11 @@ func (s *Server) handleEventStream(c *gin.Context) {
 	if err := writeEnvelope(w, eventbus.Event{Type: "assistant", Data: map[string]string{}}); err != nil {
 		return
 	}
+	// And a bare assistantfiles signal, it names no assistant: every visible
+	// Files tab pulls its list.
+	if err := writeEnvelope(w, eventbus.Event{Type: "assistantfiles", Data: map[string]string{"assistant": ""}}); err != nil {
+		return
+	}
 	// And the standing git questions: the dialog is a mirror of server state,
 	// so a page that just loaded, reconnected or woke pulls the list and shows
 	// or clears its dialog accordingly. Without this a question parked while
@@ -294,19 +299,15 @@ func (s *Server) publishGit(projectName string, base bool) {
 	s.bus.Publish(eventbus.Event{Type: "git", Data: map[string]any{"project": projectName, "base": base}})
 }
 
-// publishFiles signals that paths of one project moved on disk while an editor
-// had them on the screen. Like the git event it carries the movement and never
+// publishFiles signals that paths of one root moved on disk while an editor had
+// them on the screen. Like the git event it carries the movement and never
 // the state: the paths say where to look, the client pulls the directory
 // listing or the file itself and decides what that means for its own buffer.
 // Files and directories travel apart because what they ask for is not the same
 // request, /editor/file against /editor/list, and because only a directory can
 // have made the quick open index wrong.
-func (s *Server) publishFiles(projectName string, files, dirs []string) {
-	s.bus.Publish(eventbus.Event{Type: "files", Data: map[string]any{
-		"project": projectName,
-		"files":   files,
-		"dirs":    dirs,
-	}})
+func (s *Server) publishFiles(root editorRoot, files, dirs []string) {
+	s.bus.Publish(root.event("files", map[string]any{"files": files, "dirs": dirs}))
 }
 
 // publishCommitDraft signals that one project's commit draft moved: a device
@@ -316,12 +317,12 @@ func (s *Server) publishCommitDraft(projectName string) {
 	s.bus.Publish(eventbus.Event{Type: "commitdraft", Data: map[string]string{"project": projectName}})
 }
 
-// publishSearchDraft signals that one project's palette moved: a device typed
+// publishSearchDraft signals that one editor's palette moved: a device typed
 // in the search, picked a folder or a mask, or threw a switch. Like the commit
 // draft it carries the movement and never the state, every open palette pulls
 // the draft itself.
-func (s *Server) publishSearchDraft(projectName string) {
-	s.bus.Publish(eventbus.Event{Type: "searchdraft", Data: map[string]string{"project": projectName}})
+func (s *Server) publishSearchDraft(root editorRoot) {
+	s.bus.Publish(root.event("searchdraft", nil))
 }
 
 // publishLineComments signals that one project's line comments moved: a

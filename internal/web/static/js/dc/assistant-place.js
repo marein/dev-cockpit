@@ -26,7 +26,8 @@ const landed = new WeakSet();
 // assistant and per device: the open tab, the project open in Projects with
 // its section, its unfolded lists, the filter, folded folders and grown batch
 // of each list of its Changes and the scroll its cards had, the scroll, the
-// unfolded rows and the older projects. Each list of the aside calls it
+// unfolded rows, the older projects, and of Files the same of its list, the
+// open file and both scrolls. Each list of the aside calls it
 // whenever it connects. The first time a list puts its own part back: its
 // rows unfold and its tab opens at once, what has to be pulled first (the
 // project, the older projects) comes while the aside's body waits invisible,
@@ -37,8 +38,10 @@ const landed = new WeakSet();
 // open tab's list gives it back, as it does when the aside unfolds (@dc/ctx,
 // toggleAsideFold). restore lends the list's pulls: older(), and
 // project(saved), which answers whether the project stands with its rows as
-// far as saved.scroll reaches, and the Projects list lends lists(), what the
-// lists of the open project's Changes keep.
+// far as saved.scroll reaches, the Projects list lends lists(), what the
+// lists of the open project's Changes keep, and the Files list lends files, which
+// reads and restores its own part. save stores the place at once, moved once the
+// scroll rests.
 export function assistantPlace(list, restore) {
   const aside = list.closest("[data-assistant-aside]");
   const id = aside?.dataset.assistantAside;
@@ -55,6 +58,7 @@ export function assistantPlace(list, restore) {
     else show(place);
   }
   if (restore.lists) place.lists = restore.lists;
+  if (restore.files) place.files = restore.files;
   wire(place, list);
   if (!landed.has(list)) {
     landed.add(list);
@@ -63,7 +67,7 @@ export function assistantPlace(list, restore) {
     const scroller = list.scroller();
     if (scroller.getClientRects().length) scroller.scrollTop = place.top;
   }
-  return { save: () => save(place) };
+  return { save: () => save(place), moved: () => later(place) };
 }
 
 function wire(place, list) {
@@ -78,7 +82,7 @@ function wire(place, list) {
   }, { signal });
   const scroller = list.scroller();
   scroller.addEventListener("scroll", () => {
-    if (!list.classList.contains("active")) return;
+    if (!list.classList.contains("active") || list.scroller() !== scroller) return;
     place.top = Math.round(scroller.scrollTop);
     later(place);
   }, { passive: true, signal });
@@ -107,9 +111,14 @@ function land(place, list, restore) {
       if (!stands) top = saved.project.list;
     }));
   }
+  // A hidden Files tab pulls its files once it shows.
+  if (pane === "files") {
+    const back = restore.files.restore(saved.files);
+    if (shows) pulls.push(back);
+  }
   const settle = () => {
     if (place.shown) return;
-    if (shows && list.isConnected && list.classList.contains("active")) list.scroller().scrollTop = top;
+    if (shows && pane !== "files" && list.isConnected && list.classList.contains("active")) list.scroller().scrollTop = top;
     place.landing -= 1;
     later(place);
     if (!place.landing && lists(place).every((each) => landed.has(each))) show(place);
@@ -168,6 +177,7 @@ function save(place) {
       .map((fold) => fold.id),
     older: all.filter(foldsBack).map((list) => list.getAttribute("pane")),
     project: opened ? { name: view.dataset.project, section: view.dataset.section || "", more: view.dataset.more || "", list: Number(view.dataset.listScroll) || 0, lists: keptLists(place.lists?.()) } : null,
+    files: keptFiles(place.files?.state()),
     at: Date.now(),
   });
   if (first) prune();
@@ -201,36 +211,46 @@ function prune() {
   for (const { key } of kept.slice(KEPT)) store.remove(key);
 }
 
-// keptLists bounds what the lists of Changes keep: a few lists, each with a
-// filter of a sane length, its newest folded folders and a batch.
+// keptLists bounds what the lists of Changes keep: a few lists, each as keptList
+// says.
 function keptLists(lists) {
-  const text = (value) => (typeof value === "string" ? value : "");
   const kept = {};
   for (const [name, list] of Object.entries(lists && typeof lists === "object" ? lists : {}).slice(0, KEPT_LISTS)) {
-    if (!name || !list || typeof list !== "object") continue;
-    kept[name] = {
-      filter: text(list.filter).slice(0, KEPT_FILTER),
-      folded: (Array.isArray(list.folded) ? list.folded : []).filter((dir) => typeof dir === "string" && dir).slice(-KEPT_FOLDS),
-      shown: Number.isFinite(list.shown) && list.shown > 0 ? Math.round(list.shown) : 0,
-    };
+    if (name && list && typeof list === "object") kept[name] = keptList(list);
   }
   return kept;
 }
+
+// keptList keeps a filter of a sane length, the newest folded folders and the
+// batch.
+function keptList(list) {
+  return {
+    filter: textOf(list?.filter).slice(0, KEPT_FILTER),
+    folded: (Array.isArray(list?.folded) ? list.folded : []).filter((dir) => typeof dir === "string" && dir).slice(-KEPT_FOLDS),
+    shown: Math.round(offsetOf(list?.shown)),
+  };
+}
+
+function keptFiles(files) {
+  return { list: keptList(files?.list), path: textOf(files?.path), top: offsetOf(files?.top), at: offsetOf(files?.at) };
+}
+
+const textOf = (value) => (typeof value === "string" ? value : "");
+const offsetOf = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
 
 // recall reads a place back as only the cockpit writes it, whatever the
 // storage holds.
 function recall(id) {
   const saved = store.getJSON(PREFIX + id, null);
   if (!saved || typeof saved !== "object") return null;
-  const text = (value) => (typeof value === "string" ? value : "");
   const texts = (value) => (Array.isArray(value) ? value.filter((each) => typeof each === "string" && each) : []);
-  const offset = (value) => (Number.isFinite(value) && value > 0 ? value : 0);
-  const project = saved.project && typeof saved.project === "object" && text(saved.project.name) ? saved.project : null;
+  const project = saved.project && typeof saved.project === "object" && textOf(saved.project.name) ? saved.project : null;
   return {
-    tab: text(saved.tab),
-    scroll: offset(saved.scroll),
+    tab: textOf(saved.tab),
+    scroll: offsetOf(saved.scroll),
     folds: texts(saved.folds),
     older: texts(saved.older),
-    project: project && { name: project.name, section: text(project.section), more: text(project.more), list: offset(project.list), lists: keptLists(project.lists) },
+    project: project && { name: project.name, section: textOf(project.section), more: textOf(project.more), list: offsetOf(project.list), lists: keptLists(project.lists) },
+    files: keptFiles(saved.files),
   };
 }

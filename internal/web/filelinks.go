@@ -115,19 +115,23 @@ func (l *pathLinker) workspaceLink(token string) (string, int, bool) {
 	}
 	trimmed := strings.TrimRight(token, ".,:;!?")
 	var (
-		rel string
-		ok  bool
+		rel, target string
+		ok          bool
 	)
 	if filepath.IsAbs(trimmed) {
-		rel, _, ok = l.workspace.ResolveWorkspaceAbsolute(l.assistant, trimmed)
+		rel, target, ok = l.workspace.ResolveWorkspaceAbsolute(l.assistant, trimmed)
 	} else if isAssistantFilesToken(trimmed) {
-		rel, _, ok = l.workspace.ResolveWorkspaceLink(l.assistant, trimmed)
+		rel, target, ok = l.workspace.ResolveWorkspaceLink(l.assistant, trimmed)
 	}
 	if !ok {
 		return "", 0, false
 	}
-	href := l.media.url(rel)
-	return workspaceAnchor(href, assistant.MediaKind(rel), trimmed), len(trimmed), true
+	kind := assistant.MediaKind(rel)
+	anchor := workspaceAnchor(l.media.url(rel), kind, trimmed)
+	if kind == "file" {
+		anchor += l.media.fileOpen(rel, target).Control()
+	}
+	return anchor, len(trimmed), true
 }
 
 func workspaceAnchor(href, kind, shown string) string {

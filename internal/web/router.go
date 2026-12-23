@@ -234,6 +234,10 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST("/assistants/:id/stt", s.handleAssistantSTT)
 	auth.GET("/assistants/:id/messages/:messageId/audio", s.handleAssistantMessageAudio)
 	auth.GET("/assistants/:id/media/*path", s.handleAssistantMedia)
+	auth.GET("/assistants/:id/editor", s.refuseLocalEditor, s.handleAssistantEditor)
+	auth.GET("/assistants/:id/editor/name", s.refuseLocalEditor, s.handleAssistantEditorName)
+	s.registerEditorFiles(auth.Group("/assistants/:id/editor", s.refuseLocalEditor, s.invalidateQuickOpenAfterWrite))
+	s.registerAssistantFiles(func(method, path string, handlers ...gin.HandlerFunc) { auth.Handle(method, path, handlers...) }, s.refuseLocalEditor)
 	// The @ of a message box: the projects as rows, then one project's files
 	// out of the quick open index, each with the text that names it.
 	auth.GET("/mention/projects", s.handleMentionProjects)
@@ -468,29 +472,9 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// index on its way out. Putting it here rather than in each handler means a
 	// route added later cannot forget to invalidate.
 	editor := auth.Group("/projects/:name/editor", s.invalidateQuickOpenAfterWrite)
-	editor.GET("/list", s.handleEditorList)
-	editor.GET("/file", s.handleEditorReadFile)
-	editor.GET("/raw", s.handleEditorRaw)
-	editor.GET("/archive", s.handleEditorArchive)
-	editor.POST("/file", s.handleEditorSaveFile)
-	editor.POST("/create", s.handleEditorCreateFile)
-	editor.POST("/mkdir", s.handleEditorCreateDir)
-	editor.POST("/delete", s.handleEditorDeletePath)
-	editor.POST("/rename", s.handleEditorRename)
-	editor.POST("/move", s.handleEditorMove)
-	editor.POST("/copy", s.handleEditorCopy)
-	editor.POST("/extract", s.handleEditorExtract)
-	editor.GET("/files", s.handleEditorFiles)
+	s.registerEditorFiles(editor)
 	editor.GET("/terminals", s.handleEditorTerminals)
 	editor.GET("/docker", s.handleEditorDocker)
-	editor.GET("/search", s.handleEditorSearch)
-	editor.GET("/filters", s.handleEditorFilters)
-	editor.POST("/replace", s.handleEditorReplace)
-	editor.GET("/search-draft", s.handleEditorSearchDraft)
-	editor.POST("/search-draft", s.handleEditorSearchDraftSave)
-	editor.POST("/upload", s.handleEditorUpload)
-	editor.POST("/preview", s.handleEditorPreview)
-	editor.POST("/headings", editorPoll, s.handleEditorHeadings)
 	editor.GET("/comments", s.handleEditorComments)
 	editor.GET("/comments/text", s.handleEditorCommentsText)
 	editor.GET("/comments/thread", s.handleEditorCommentThread)
@@ -521,12 +505,39 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	editor.POST("/git/tag/delete", s.handleEditorGitTagDelete)
 	editor.POST("/git/revert", s.handleEditorGitRevert)
 	editor.POST("/git/clone", s.handleEditorGitClone)
-	// The two watch renewals write nothing, so they are marked as the polls
-	// they are and leave the quick open index alone, see editorPoll. The file
-	// watch is what makes an open editor follow the disk without a reload: the
-	// git event moves for a first modification and stands still for every write
-	// after it, which is the everyday case when a coder works in an open file.
 	editor.POST("/git/watch", editorPoll, s.handleEditorGitWatch)
+}
+
+// registerEditorFiles adds the routes a project and an assistant's workspace
+// share, see findEditorRoot.
+func (s *Server) registerEditorFiles(editor *gin.RouterGroup) {
+	editor.GET("/list", s.handleEditorList)
+	editor.GET("/file", s.handleEditorReadFile)
+	editor.GET("/raw", s.handleEditorRaw)
+	editor.GET("/archive", s.handleEditorArchive)
+	editor.POST("/file", s.handleEditorSaveFile)
+	editor.POST("/create", s.handleEditorCreateFile)
+	editor.POST("/mkdir", s.handleEditorCreateDir)
+	editor.POST("/delete", s.handleEditorDeletePath)
+	editor.POST("/rename", s.handleEditorRename)
+	editor.POST("/move", s.handleEditorMove)
+	editor.POST("/copy", s.handleEditorCopy)
+	editor.POST("/extract", s.handleEditorExtract)
+	editor.GET("/files", s.handleEditorFiles)
+	editor.GET("/search", s.handleEditorSearch)
+	editor.GET("/filters", s.handleEditorFilters)
+	editor.POST("/replace", s.handleEditorReplace)
+	editor.GET("/search-draft", s.handleEditorSearchDraft)
+	editor.POST("/search-draft", s.handleEditorSearchDraftSave)
+	editor.POST("/upload", s.handleEditorUpload)
+	editor.POST("/preview", s.handleEditorPreview)
+	editor.POST("/headings", editorPoll, s.handleEditorHeadings)
+	// The two watch renewals, this one and the git one, write nothing, so they
+	// are marked as the polls they are and leave the quick open index alone,
+	// see editorPoll. The file watch is what makes an open editor follow the
+	// disk without a reload: the git event moves for a first modification and
+	// stands still for every write after it, which is the everyday case when a
+	// coder works in an open file.
 	editor.POST("/watch", editorPoll, s.handleEditorWatch)
 }
 

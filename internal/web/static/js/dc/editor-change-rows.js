@@ -154,7 +154,7 @@ export function groupRow(node, { label, depth, folded }, ctx) {
 // stands for them. The waiting ones are picked and committed with the rest
 // regardless, because a row nobody can see must not read as a change
 // nobody can commit.
-export function moreRow(rest, { step, filtered, picks, more, signal }) {
+export function moreRow(rest, { step, filtered, nouns = ["change", "changes"], picks, more, signal }) {
   const row = document.createElement("div");
   row.className = "px-2 py-2 border-top";
   row.dataset.editorCommitRest = String(rest);
@@ -165,7 +165,7 @@ export function moreRow(rest, { step, filtered, picks, more, signal }) {
   btn.dataset.editorCommitShowMore = "";
   btn.textContent = `Show ${Math.min(rest, step)} more`;
   btn.addEventListener("click", () => more(), { signal });
-  const kind = filtered ? ["match", "matches"] : ["change", "changes"];
+  const kind = filtered ? ["match", "matches"] : nouns;
   const note = document.createElement("div");
   note.className = "small text-secondary mt-1";
   const tail = picks ? (rest === 1 ? " The box above picks it with the rest." : " The box above picks them with the rest.") : "";

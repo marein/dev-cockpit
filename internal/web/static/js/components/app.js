@@ -163,6 +163,17 @@ document.addEventListener("click", (event) => {
   event.preventDefault();
   openFileLink(link.href, event);
 });
+document.addEventListener("click", (event) => {
+  const link = event.target instanceof Element && event.target.closest("a[data-chat-file-open], a[data-chat-file-gone]");
+  if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (link.hasAttribute("aria-busy")) return;
+  link.setAttribute("aria-busy", "true");
+  import("@dc/chat-files")
+    .then(({ openChatFile }) => openChatFile(link))
+    .catch((err) => notifyError(err?.message || "The file could not be opened."))
+    .finally(() => link.removeAttribute("aria-busy"));
+});
 window.addEventListener("pe:submit", (e) => e.detail.form.closest("[data-no-pe]") && e.preventDefault());
 
 // The work surface is the column that scrolls, never the page, so a move

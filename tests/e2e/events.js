@@ -5,8 +5,8 @@ const { assert, BASE, sleep } = L;
 // form (POST /assistants/triggers with form=new, the path and the fields
 // `trigger-new` posts, opened in the create dialog like every other form
 // that makes something), the row in the aside's Triggers tab, New trigger
-// standing at the head of that tab and nowhere else, the three tabs sharing
-// the row in equal thirds down to a phone, the count on a tab standing raised at
+// standing at the head of that tab and nowhere else, the four tabs sharing
+// the row in equal quarters down to a phone, the count on a tab standing raised at
 // the word with its bottom edge on the label's middle line and moving nothing
 // when it comes and goes, a shut row still carrying its actions while it folds
 // only its text, a coder's row leading to no trigger form,
@@ -519,12 +519,12 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
     return "haiku on the row and in the list, refused when wrong, cleared by an empty post";
   });
 
-  // The three tabs are thirds of the row's width and not of their text: a
+  // The four tabs are quarters of the row's width and not of their text: a
   // longer name would take a larger share, which leaves the strip crooked.
-  // Equal thirds only hold while the longest name fits into one, so this is
+  // Equal quarters only hold while the longest name fits into one, so this is
   // measured where the room runs out, on the phone, where the icons step
   // aside.
-  await run("the three tabs share the row in equal thirds, on a phone too", async () => {
+  await run("the four tabs share the row in equal quarters, on a phone too", async () => {
     const measure = (p) => p.evaluate(() => {
       const strip = document.querySelector("[data-assistant-coders-tab]").parentElement;
       const read = (sel) => {
@@ -532,7 +532,7 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
         const rect = el.getBoundingClientRect();
         const style = getComputedStyle(el);
         // The content is the icon, the words and the count, measured as they
-        // are laid out, so what is left over is the room the third still has.
+        // are laid out, so what is left over is the room the quarter still has.
         let content = 0;
         for (const node of el.childNodes) {
           if (node.nodeType === Node.TEXT_NODE) {
@@ -556,15 +556,15 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
         strip: strip.getBoundingClientRect().width,
         projects: read("[data-assistant-projects-tab]"),
         coders: read("[data-assistant-coders-tab]"),
-        triggers: read("[data-assistant-triggers-tab]"),
+        triggers: read("[data-assistant-triggers-tab]"), files: read("[data-assistant-files-tab]"),
       };
     });
     const check = (where, m) => {
-      const tabs = [["Projects", m.projects], ["Coders", m.coders], ["Triggers", m.triggers]];
+      const tabs = [["Projects", m.projects], ["Coders", m.coders], ["Triggers", m.triggers], ["Files", m.files]];
       for (const [name, tab] of tabs) {
-        assert(Math.abs(tab.width - m.strip / 3) <= 1, `${where}: ${name} is not a third: ${JSON.stringify(m)}`);
+        assert(Math.abs(tab.width - m.strip / 4) <= 1, `${where}: ${name} is not a quarter: ${JSON.stringify(m)}`);
         assert(tab.lines === 1, `${where}: ${name} wrapped: ${JSON.stringify(m)}`);
-        assert(tab.content <= tab.width, `${where}: ${name} does not fit its third: ${JSON.stringify(m)}`);
+        assert(tab.content <= tab.width, `${where}: ${name} does not fit its quarter: ${JSON.stringify(m)}`);
       }
     };
 
@@ -581,7 +581,7 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
     await sleep(400);
     const phone = await measure(mp);
     check("phone", phone);
-    return `thirds ${desktop.coders.width.toFixed(0)}px on the desktop, ${phone.coders.width.toFixed(0)}px on the phone, the longest name needing ${phone.coders.content.toFixed(0)}px`;
+    return `quarters ${desktop.coders.width.toFixed(0)}px on the desktop, ${phone.coders.width.toFixed(0)}px on the phone, the longest name needing ${phone.coders.content.toFixed(0)}px`;
   });
 
   // The count is a note at the word, not a second word beside it: it stands
@@ -772,10 +772,10 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
     await page.click("[data-assistant-triggers-tab]");
     await page.click(`[data-assistant-trigger="${jobSub}"] [data-assistant-trigger-fold]`);
     await page.waitForSelector(`[data-assistant-trigger="${jobSub}"] [data-assistant-trigger-details].show`, { timeout: 8000 });
-    // Both bodies are marked, so what follows proves they really were
-    // swapped and not merely left alone.
+    // The bodies are marked, so what follows proves they really were swapped.
+    // The hidden Files tab pulls nothing.
     await page.evaluate(() => {
-      for (const body of document.querySelectorAll("#assistant-aside [data-assistant-body]")) body.dataset.probe = "1";
+      for (const body of document.querySelectorAll("#assistant-aside :not([pane=files]) > [data-assistant-body]")) body.dataset.probe = "1";
     });
 
     const made = await postTo(page, "/assistants/triggers", {

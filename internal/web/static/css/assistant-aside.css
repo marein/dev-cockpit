@@ -22,17 +22,17 @@
 @keyframes dc-aside-waited {
   to { opacity: 0; display: none; }
 }
-/* The box the lists of Changes scroll in while a batch put back grows
-   (@dc/assistant-changes). */
+/* The box the lists of files scroll in while a batch put back grows
+   (@dc/aside-file-list). */
 .dc-changes-growing {
   overflow-anchor: none;
 }
-/* A file row of Changes marked by the keyboard walk (@dc/editor-changes),
+/* A file row of Changes and of Files marked by the keyboard walk (@dc/editor-changes),
    the way the editor marks its change rows. */
 .dc-changes-file:focus {
   outline: none;
 }
-.dc-changes-file.active > [data-assistant-changed-toggle] {
+.dc-changes-file.active > button {
   background: var(--tblr-active-bg);
 }
 /* The icon and the badge follow the attribute the layout's first script sets,
@@ -44,3 +44,97 @@ dc-aside-fold { display: contents; }
 @media (min-width: 1200px) {
   .dc-app[data-aside-folded] .dc-assistant-body > .dc-assistant-aside { display: none; }
 }
+/* The strip follows the width of the aside, not of the window, because the aside
+   can be dragged. */
+.dc-aside-tabs { container: dc-aside-tabs / inline-size; }
+.dc-aside-tabs .nav-link { position: relative; min-width: 0; gap: 0.25rem; }
+.dc-aside-tabs [data-assistant-tab-label] { position: relative; }
+@container dc-aside-tabs (max-width: 23.5rem) {
+  .dc-aside-tabs .nav-link > .ti { display: none; }
+}
+@container dc-aside-tabs (max-width: 19rem) {
+  .dc-aside-tabs .nav-link { flex-direction: column; gap: 0; font-size: 0.6875rem; letter-spacing: -0.01em; padding-block: 0.25rem 0.375rem; }
+  .dc-aside-tabs .nav-link > .ti { display: inline-block; font-size: 1.125rem; }
+  .dc-aside-tabs [data-assistant-tab-label] { position: static; }
+  .dc-aside-tabs [data-assistant-tab-label] > .dc-steer-badge { top: 0; bottom: auto; left: 50%; margin-left: 0.25rem; }
+}
+.dc-assistant-files { container: dc-assistant-files / inline-size; }
+[data-files-head] > .btn { width: 2.375rem; min-width: 0; height: auto; min-height: 0; }
+/* Beside the way into the editor a narrow aside leaves no room for the typed text,
+   the count takes a line of its own there. */
+@container dc-assistant-files (max-width: 16rem) {
+  [data-files-head] .editor-commit-filter { flex-wrap: wrap; row-gap: 0; }
+  [data-files-head] .editor-commit-filter > .ti { display: none; }
+  [data-files-head] .editor-commit-filter-input { padding-right: 1.5rem; }
+  [data-files-head] .editor-commit-filter-side { display: contents; }
+  [data-files-head] .editor-commit-filter-count { flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; }
+  [data-files-head] .editor-commit-filter-count:empty { display: none; }
+  [data-files-head] .editor-commit-filter-clear { position: absolute; top: 0.5rem; right: 0.4rem; }
+}
+/* A name that needs the whole line pushes the age out of it. */
+.dc-file-line { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: 0.5rem; height: 1lh; overflow: hidden; }
+.dc-file-line > * { max-width: 100%; }
+.dc-file-name { display: flex; min-width: 0; font-size: 0.875rem; font-weight: 500; line-height: 1.25rem; white-space: pre; }
+.dc-file-facts { display: flex; flex-wrap: wrap; column-gap: 0.75rem; min-width: 0; overflow: hidden; font-size: 0.75rem; line-height: 1rem; color: var(--tblr-secondary); white-space: nowrap; }
+/* The dot stands left of its fact, so the box cuts it off at the start of a
+   line. */
+.dc-file-facts > * { position: relative; max-width: 100%; }
+.dc-file-facts > :has(> [data-file-folder]) { flex: 1 1 4rem; max-width: max-content; }
+.dc-file-facts > * + *::before { content: "·"; position: absolute; left: -0.75rem; width: 0.75rem; text-align: center; }
+/* It takes no height and no tap, so the rows under it stay where they are and
+   another one can be tapped. */
+.dc-file-wait { position: sticky; top: 0; z-index: 1; flex: none; height: 0; pointer-events: none; }
+.dc-file-wait-note {
+  position: absolute;
+  top: 4rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: 100%;
+  background: var(--tblr-bg-surface);
+}
+/* CodeMirror stacks its gutters high. */
+.dc-file-view { isolation: isolate; }
+/* An open file scrolls inside its own box, so its head stays in view. */
+.dc-assistant-aside-body:has(> .tab-content > .dc-assistant-files.active > .dc-file-view:not([hidden])) { overflow: hidden; }
+.dc-assistant-aside-body:has(> .tab-content > .dc-assistant-files.active > .dc-file-view:not([hidden])) > .tab-content,
+.dc-assistant-files.active:has(> .dc-file-view:not([hidden])),
+.dc-file-view, .dc-file-view-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* The files scroll in the aside's body in the editor's sheet too, the loading
+   note sticks to it. */
+.editor-sheet-body:has(.dc-assistant-files.active),
+.editor-sheet-body:has(.dc-assistant-files.active) > .dc-assistant-aside,
+.editor-sheet-body:has(.dc-assistant-files.active) .dc-assistant-aside-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.editor-sheet-body:has(.dc-assistant-files.active) { padding-bottom: 0; }
+.editor-sheet-body:has(.dc-assistant-files.active) .dc-assistant-aside-body { overscroll-behavior: contain; }
+.dc-file-head { display: flex; align-items: center; gap: 0.25rem; padding-bottom: 0.5rem; border-bottom: 1px solid var(--tblr-border-color); }
+.dc-file-head > .btn { flex: none; }
+.dc-file-head > [data-file-title] { flex: 1 1 auto; padding-inline: 0.25rem; }
+@container dc-assistant-files (max-width: 16rem) {
+  .dc-file-head { flex-wrap: wrap; }
+  .dc-file-head > :is([data-file-back], [data-file-cancel]) { margin-inline-end: auto; }
+  .dc-file-head > [data-file-title] { order: 1; flex-basis: 100%; }
+}
+.dc-file-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0.75rem; outline: none; }
+.dc-file-body.dc-file-body-fill { padding: 0; overflow: hidden; }
+.dc-file-code { height: 100%; }
+.dc-file-edit { flex: 1 1 auto; min-height: 0; }
+.dc-file-code > .cm-editor, .dc-file-edit > .cm-editor { outline: none; }
+.dc-file-markdown { padding: 0; background: none; overflow: visible; overflow-wrap: anywhere; }
+.dc-file-markdown img { max-width: 100%; }
+.dc-file-picture { --dc-media-cap: 70vh; --dc-media-width: 100%; margin-inline: auto; }
+.dc-file-glyph { font-size: 3rem; line-height: 1; }

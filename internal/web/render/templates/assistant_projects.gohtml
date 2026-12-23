@@ -378,7 +378,7 @@
 
 {{/* A list of changed files of Changes, which the page builds from the
      files it carries with the editor's change list, see
-     @dc/assistant-changes: the filter with its count and clear button, the
+     @dc/assistant-changes and @dc/aside-file-list: the filter with its count and clear button, the
      switch between the tree and the flat list, the rows in batches, each a
      copy of the row template, the editor's mark, the file's name, the lines
      that came and went with a bar of their share, under it the folder or
@@ -387,17 +387,7 @@
      may go there. The end says so where git's output cap cut the list. */}}
 {{define "assistant_changed_files.gohtml"}}
 <div data-assistant-changes-list="{{.List}}" data-version="{{.Version}}" data-fold-prefix="{{.FoldPrefix}}"{{with .FileURL}} data-file-url="{{.}}"{{end}}>
-  <div class="d-flex align-items-center border rounded mb-1">
-    <div class="editor-commit-filter flex-fill min-w-0 border-0 rounded">
-      <i class="ti ti-search" aria-hidden="true"></i>
-      <input type="text" class="editor-commit-filter-input" data-assistant-changes-filter placeholder="Filter files" aria-label="Filter the files" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off">
-      <span class="editor-commit-filter-side">
-        <span class="editor-commit-filter-count" data-assistant-changes-filter-count></span>
-        <button type="button" class="editor-commit-filter-clear" data-assistant-changes-filter-clear aria-label="Clear the filter" title="Clear the filter"><i class="ti ti-x" aria-hidden="true"></i></button>
-      </span>
-    </div>
-    <button type="button" class="btn btn-sm btn-ghost-secondary bg-primary-lt p-1 flex-shrink-0 me-1" data-assistant-changes-group aria-pressed="true" aria-label="Group by folder" title="Group by folder"><i class="ti ti-folders" aria-hidden="true"></i></button>
-  </div>
+  <div class="mb-1">{{template "assistant_filter_box.gohtml" "changes"}}</div>
   <div class="list-group list-group-flush" data-assistant-changed-files="{{.List}}"></div>
   <template data-assistant-changed-row>
     <div class="dc-changes-file" data-assistant-changed-file>

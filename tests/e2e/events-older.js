@@ -48,7 +48,7 @@ function rowCount(page, tab, want) {
 
 function probe(page) {
   return page.evaluate(() => {
-    for (const body of document.querySelectorAll("#assistant-aside [data-assistant-body]")) body.dataset.probe = "1";
+    for (const body of document.querySelectorAll("#assistant-aside :not([pane=files]) > [data-assistant-body]")) body.dataset.probe = "1";
   });
 }
 

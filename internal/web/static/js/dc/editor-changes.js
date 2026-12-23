@@ -24,9 +24,10 @@ const BLOCK_ROWS = 200;
 // rest waits behind a button whose numbers count changes, and the picks,
 // the summary and the commit always speak for the whole list. A list of its
 // own rows brings fileRow (@dc/editor-change-rows has the editor's), keepOrder
-// keeps the flat view in the order the list came in instead of by path, and
-// onRender hears every time rows were built.
-export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf, canOpen, open, active, onPick, onFilter, empty, stateKey, grouped, status, signal, fileRow: ownFileRow, keepOrder, onRender }) {
+// keeps the flat view in the order the list came in instead of by path, nouns
+// name an entry and entries where it is no change, and onRender hears every time
+// rows were built.
+export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf, canOpen, open, active, onPick, onFilter, empty, stateKey, grouped, status, signal, fileRow: ownFileRow, keepOrder, nouns, onRender }) {
   let changes = [];
   let changesSig = null;
   let sorted = [];
@@ -241,7 +242,7 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
   }
 
   function moreEnd(rest) {
-    return moreRow(rest, { step: COMMIT_ROWS_STEP, filtered: query !== "", picks, more: () => extend(), signal });
+    return moreRow(rest, { step: COMMIT_ROWS_STEP, filtered: query !== "", nouns, picks, more: () => extend(), signal });
   }
 
   // paint builds the rows the list shows. With keep a row built for the same

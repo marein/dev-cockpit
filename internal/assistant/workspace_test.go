@@ -314,3 +314,41 @@ func TestWorkspaceLinksStayWithTheirAssistant(t *testing.T) {
 		}
 	}
 }
+
+func TestAGeneratedFileIsKnownUnderItsTemporaryName(t *testing.T) {
+	for _, name := range GeneratedFiles() {
+		for _, rel := range []string{name, tempOf(name, os.Getpid()), strings.ToUpper(tempOf(name, 7)), tempOf(name, 7) + "/below"} {
+			if !IsGenerated(rel) {
+				t.Errorf("%q is taken for the assistant's own", rel)
+			}
+		}
+		for _, rel := range []string{name + ".tmp", name + ".x.tmp", tempOf(name, 7) + ".md", "assistant-files/" + tempOf(name, 7), "my-" + name} {
+			if IsGenerated(rel) {
+				t.Errorf("%q is taken for one of the cockpit's", rel)
+			}
+		}
+	}
+}
+
+func TestAGoneFileIsKnownFromItsLink(t *testing.T) {
+	_, w, err := New(t.TempDir(), nil, Cockpit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "11111111-1111-4111-8111-111111111111"
+	ws := w.Dir(id)
+	mustWrite(t, ws+"/assistant-files/here.md", "here")
+	if err := os.Symlink("/etc/passwd", ws+"/assistant-files/away.txt"); err != nil {
+		t.Fatal(err)
+	}
+	for _, dest := range []string{"assistant-files/was.md", "./assistant-files/sub/was.md", "user-upload/was.pdf", ws + "/assistant-files/was.md"} {
+		if rel, ok := w.GoneWorkspaceLink(id, dest); !ok || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, ".") {
+			t.Errorf("%q is not known as gone: %q", dest, rel)
+		}
+	}
+	for _, dest := range []string{"", "assistant-files", "assistant-files/", "assistant-files/here.md", "assistant-files/away.txt", "assistant-files/here.md#top", "assistant-files/here.md:12", "assistant-files/my%20file.md", "assistant-files/../was.md", "was.md", "CLAUDE.md", "docs/was.md", "/etc/was", "https://example.com/assistant-files/was.md"} {
+		if rel, ok := w.GoneWorkspaceLink(id, dest); ok {
+			t.Errorf("%q is taken for a gone file %q", dest, rel)
+		}
+	}
+}

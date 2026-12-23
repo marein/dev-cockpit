@@ -294,19 +294,19 @@ var neverTrees = []string{
 
 // guestAssistantReads are the reads of the assistants' tree a link reaches,
 // each a GET: the area's entry, the conversation, its batches of earlier
-// messages, its stream, the files the messages link, the lists of its
-// projects, jobs, triggers and pins, a project opened in that list and the
-// diff of a file it lists. Everything
-// else of it, the memory, the trigger forms, the drafts, the uploads, the
-// model picks and the speech, stays the owner's like the rest of the trees
-// above. guestAssistantPolls are its POSTs that write nothing, the watch that
-// keeps the git of the projects tab polled.
+// messages, its stream, the files its messages link, the routes of its Files
+// tab, the lists of its projects, jobs, triggers and pins, a project opened in
+// that list and the diff of a file it lists. Everything else of it, the memory,
+// the trigger forms, the drafts, the uploads, the model picks and the speech,
+// stays the owner's like the rest of the trees above. guestAssistantPolls are
+// its POSTs that write nothing, the watches of the Projects and the Files tab.
 var (
 	guestAssistantReads = []string{
 		"/assistants", "/assistants/:id", "/assistants/:id/messages", "/assistants/:id/pins", "/assistants/:id/stream", "/assistants/:id/media/*path",
+		"/assistants/:id/files", "/assistants/:id/files/view", "/assistants/:id/files/raw/*path",
 		assistantProjectsPath, assistantProjectViewPath, assistantProjectDiffPath, assistantJobsPath, assistantTriggersPath,
 	}
-	guestAssistantPolls = []string{assistantProjectsWatchPath}
+	guestAssistantPolls = []string{assistantProjectsWatchPath, "/assistants/:id/files/watch"}
 )
 
 // guestMayRead answers whether a guest route may mirror an owner's route.
@@ -417,6 +417,7 @@ func (s *Server) registerShareRoutes(r *gin.Engine) {
 	g.read(http.MethodGet, "/assistants/:id/pins", s.guestAssistant, s.handleShareAssistantPins)
 	g.read(http.MethodGet, "/assistants/:id/stream", s.guestAssistant, s.handleShareAssistantStream)
 	g.read(http.MethodGet, "/assistants/:id/media/*path", s.guestAssistant, s.handleShareAssistantMedia)
+	s.registerAssistantFiles(g.read, s.guestAssistant)
 
 	shell := s.guestTerminal("shell")
 	g.read(http.MethodGet, "/shells/:id", shell, s.handleShellAttach)
