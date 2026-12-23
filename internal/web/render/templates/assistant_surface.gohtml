@@ -108,13 +108,13 @@
       </div>
       {{end}}
     </div>
-    {{/* The button beside the box wears two faces: the microphone while nothing
-         stands in the box, the send once words or a finished attachment do.
-         The server renders the send, the face a host without the engine or
-         without a microphone keeps, and the element paints the microphone once
-         it knows both are there (syncSendFace). Over it stands the lock pill a
-         held recording is slid up into, shown by the element while a finger
-         holds the button. */}}
+    {{/* The button beside the box wears three faces: the microphone while nothing
+         stands in the box, the send once words or a finished attachment do, and
+         Quote while a finger's selection stands in a message. The server renders
+         the send, the element paints every other face (syncSendFace), the
+         microphone only once it knows the engine and a microphone are there.
+         Over it stands the lock pill a held recording is slid up into, shown by
+         the element while a finger holds the button. */}}
     {{if .SttURL}}
     <div class="position-relative flex-shrink-0">
       <span class="badge bg-secondary-lt text-secondary rounded-pill position-absolute bottom-100 start-50 translate-middle-x mb-3 d-inline-flex flex-column align-items-center gap-1 py-2 px-2 d-none" data-assistant-talk-lock aria-hidden="true"><i class="ti ti-lock-open"></i><i class="ti ti-chevron-up"></i></span>

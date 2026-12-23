@@ -527,6 +527,8 @@ templates plus ES modules.
   one quote selection toolbar, composer quote tray and jump with passage
   highlight (`@dc/chat-quote`, `@dc/chat-quote-tray` and `@dc/chat-quote-spot`
   over `chat_quote.gohtml`),
+  one painter of the button at the end of a message box, whatever it stands for
+  (`@dc/send-face`),
   one control after a file's link in a message that opens it in the Files tab
   (`markdown.FileOpen`, `@dc/chat-files`), without text, so nothing of it
   reaches a quote or a copy,

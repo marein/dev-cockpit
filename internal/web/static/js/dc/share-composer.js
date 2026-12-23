@@ -2,6 +2,7 @@ import { Attachments, pictureThumb } from "@dc/assistant-attach";
 import { countText, growTextarea, jumpTextEdge, keepGrown } from "@dc/dom";
 import { conversationRefused, csrfToken, ensureOk, postForm } from "@dc/http";
 import { QuoteTray } from "@dc/chat-quote-tray";
+import { paintSendFace } from "@dc/send-face";
 import { notifyError } from "@dc/toast";
 import * as store from "@dc/store";
 
@@ -41,6 +42,7 @@ export class ShareComposer {
     this.quotesKey = `dc-share-quotes:${form.dataset.assistantId}`;
     this.filesKey = `dc-share-files:${form.dataset.assistantId}`;
     this.sending = false;
+    this.quoting = false;
     if (!this.input.value) this.input.value = store.get(this.key);
     this.quotes = new QuoteTray({
       container: form.querySelector("[data-share-quotes]"),
@@ -131,7 +133,13 @@ export class ShareComposer {
 
   sync() {
     const over = countText(this.counter, this.quotes.framedBytes(this.input.value), this.maxBytes);
-    this.button.disabled = over || this.sending || this.files.busy();
+    this.off = over || this.sending || this.files.busy();
+    paintSendFace(this.button, { quote: this.quoting, off: this.off, title: "Send" });
+  }
+
+  wearQuote(on) {
+    this.quoting = on;
+    this.sync();
   }
 
   say(words) {
@@ -186,8 +194,8 @@ export class ShareComposer {
   async send() {
     const typed = this.input.value;
     const files = this.files.ready();
-    if (this.sending || this.button.disabled || !(typed.trim() || files.length || this.quotes.hasComments())) return;
-    const quoted = this.quotes.items;
+    if (this.off || !(typed.trim() || files.length || this.quotes.hasComments())) return;
+    const quoted = [...this.quotes.items];
     const fields = new URLSearchParams({ form: "message", message: typed });
     if (quoted.length) fields.set("quotes", JSON.stringify(this.quotes.payload()));
     for (const file of files) fields.append("attachment", file.name);

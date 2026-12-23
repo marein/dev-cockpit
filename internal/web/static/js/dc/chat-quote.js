@@ -5,8 +5,14 @@ import { watchQuoteCards } from "@dc/chat-quote-spot";
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 const QUOTE_CLASS = "text-secondary my-1 py-1 ps-3 pe-2 dc-user-quote";
 const GAP_PX = 6;
-const TOUCH_CLEAR_PX = 28;
 const COPY_FEEDBACK_MS = 700;
+// A tap already on its way when Quote left the button was meant for Quote.
+const LATE_TAP_MS = 350;
+const CLICK_WAIT_MS = 400;
+// A streaming answer drawn again takes the selection with it, not the quote.
+const REDRAWN_MS = 3000;
+
+let lapsed = null;
 
 export function cleanQuoteText(text) {
   const lines = String(text || "").replace(/\r\n?/g, "\n").replace(/\xa0/g, " ").split("\n").map((line) => line.trimEnd());
@@ -14,10 +20,6 @@ export function cleanQuoteText(text) {
   while (kept.length && !kept[0]) kept.shift();
   while (kept.length && !kept[kept.length - 1]) kept.pop();
   return kept.join("\n");
-}
-
-function previewSnippet(text) {
-  return String(text || "").replace(/[\s\u00a0]+/g, " ").trim();
 }
 
 export function readMessageQuote(bubble) {
@@ -165,18 +167,24 @@ function overlayOpen() {
 }
 
 // Keep captured text and metadata across streaming redraws so a redraw never
-// drops a pending quote.
-export function watchQuote(host, { log, scroller, earlier, input, pop, hears, busy, onQuote, signal }) {
+// drops a pending quote. A mouse gets the toolbar beside its selection, a finger
+// gets Quote on button, the one at the end of the message box: onFace tells the
+// owner of its face, busy says when that button is the recorder's.
+export function watchQuote(host, { log, scroller, earlier, input, button, pop, hears, busy, onFace, onQuote, signal }) {
   watchQuoteCards(host, { log, scroller, earlier, signal });
   if (!log || !scroller || !input || !pop) return;
   const quoteBtn = pop.querySelector("[data-assistant-quote]");
   const copyBtn = pop.querySelector("[data-assistant-quote-copy]");
-  const preview = pop.querySelector("[data-assistant-quote-preview]");
   if (!quoteBtn) return;
 
   let held = null;
   let touch = COARSE;
+  let worn = false;
+  let press = null;
   let pressed = false;
+  let pointer = 0;
+  let settling = 0;
+  let fading = 0;
   let dragging = false;
   let copying = false;
   let copyTimer = 0;
@@ -190,14 +198,37 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
     if (icon) icon.className = "ti ti-copy";
   };
 
-  const hide = () => {
-    held = null;
-    resetCopy();
-    pop.removeAttribute("data-touch-raised");
-    if (!pop.hidden) pop.hidden = true;
+  const dropped = () => Boolean(held) && (!held.message.isConnected || !held.start.isConnected);
+
+  const redrawn = () => dropped() && Boolean(log.querySelector(`[data-message-id="${CSS.escape(held.message.dataset.messageId)}"]`));
+
+  const leaving = new MutationObserver(() => {
+    if (dropped()) read();
+  });
+
+  const wear = (on) => {
+    if (on === worn) return;
+    worn = on;
+    if (on) leaving.observe(log, { childList: true, subtree: true });
+    else leaving.disconnect();
+    onFace(on);
   };
 
-  const dropped = () => Boolean(held) && (!held.message.isConnected || !held.start.isConnected);
+  const wears = () => worn && !busy?.();
+
+  const lapse = (entry) => {
+    lapsed = { host, entry, until: performance.now() + LATE_TAP_MS };
+  };
+
+  const hide = (late = null) => {
+    if (wears()) lapse(late);
+    held = null;
+    window.clearTimeout(fading);
+    fading = 0;
+    resetCopy();
+    if (!pop.hidden) pop.hidden = true;
+    wear(false);
+  };
 
   const capture = (taken) => {
     const clean = cleanQuoteText(readRange(taken.range, taken.message) || taken.text);
@@ -206,85 +237,41 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
     return { ...taken, clean, meta };
   };
 
+  const overBox = (width, height) => {
+    const form = input.form.getBoundingClientRect();
+    return { left: (form.left + form.right - width) / 2, top: input.getBoundingClientRect().bottom - height };
+  };
+
+  const beside = (rects, view, width, height) => {
+    const last = held.backward ? rects[0] : rects[rects.length - 1];
+    if (!last || last.bottom < view.top || last.top > view.bottom) return null;
+    const above = (top) => top - height - GAP_PX;
+    const tops = held.backward
+      ? [above(last.top), Math.max(...rects.map((rect) => rect.bottom)) + GAP_PX]
+      : [last.bottom + GAP_PX, above(Math.min(...rects.map((rect) => rect.top)))];
+    const end = host.querySelector("[data-chat-end]")?.getBoundingClientRect();
+    for (const top of tops) {
+      const bottom = top + height;
+      if (top < view.top + GAP_PX || bottom > view.bottom - GAP_PX) continue;
+      const meetsEnd = end?.height && top < end.bottom + GAP_PX && bottom > end.top - GAP_PX;
+      const limit = meetsEnd ? end.left : view.right;
+      const x = held.backward ? last.left : last.right;
+      const left = Math.max(Math.min(x - width / 2, limit - width - GAP_PX), view.left + GAP_PX);
+      if (!rects.some((rect) => rect.top < bottom && rect.bottom > top && rect.left < left + width && rect.right > left)) return { left, top };
+    }
+    return null;
+  };
+
   const place = () => {
-    if (!held) return;
-    pop.classList.toggle("dc-quote-pop-touch", touch);
-    if (copyBtn) copyBtn.hidden = touch;
-    if (preview) {
-      if (touch) {
-        const snippet = previewSnippet(held.clean || held.text);
-        preview.textContent = snippet;
-        preview.hidden = !snippet;
-      } else {
-        preview.hidden = true;
-      }
-    }
+    if (!held || held.touch || pop.hidden && dragging) return;
     pop.hidden = false;
-    if (touch) {
-      pop.style.removeProperty("left");
-      if (dropped()) return;
-      pop.removeAttribute("data-touch-raised");
-      pop.style.removeProperty("top");
-      const view = scroller.getBoundingClientRect();
-      const dock = pop.getBoundingClientRect();
-      const rects = [...held.range.getClientRects()].filter((rect) => rect.width > 0 || rect.height > 0);
-      const bounds = held.range.getBoundingClientRect();
-      if (!rects.length && bounds.width === 0 && bounds.height === 0) return;
-      const selTop = rects.length ? Math.min(...rects.map((rect) => rect.top)) : bounds.top;
-      const selBottom = rects.length ? Math.max(...rects.map((rect) => rect.bottom)) : bounds.bottom;
-      if (selBottom <= view.top || selTop >= view.bottom) return;
-      if (selBottom + TOUCH_CLEAR_PX <= dock.top || selTop - TOUCH_CLEAR_PX >= dock.bottom) return;
-      const base = pop.offsetParent?.getBoundingClientRect() || view;
-      const height = dock.height || pop.offsetHeight;
-      const minTop = view.top + GAP_PX;
-      const maxTop = Math.max(minTop, view.bottom - height - GAP_PX);
-      const aboveTop = selTop - height - TOUCH_CLEAR_PX;
-      const belowTop = selBottom + TOUCH_CLEAR_PX;
-      let targetTop = minTop;
-      if (aboveTop >= minTop) targetTop = aboveTop;
-      else if (belowTop + height <= view.bottom - GAP_PX) targetTop = belowTop;
-      else if (selTop - height - GAP_PX >= minTop) targetTop = selTop - height - GAP_PX;
-      targetTop = Math.min(Math.max(targetTop, minTop), maxTop);
-      pop.setAttribute("data-touch-raised", "");
-      pop.style.top = `${Math.round(targetTop - base.top)}px`;
-      return;
-    }
-    pop.removeAttribute("data-touch-raised");
     if (dropped()) return;
-    const rects = [...held.range.getClientRects()].filter((rect) => rect.width > 0);
-    const rect = held.backward ? rects[0] : rects[rects.length - 1];
     const view = scroller.getBoundingClientRect();
-    if (!rect || rect.bottom < view.top || rect.top > view.bottom) {
-      pop.hidden = true;
-      return;
-    }
-    const base = pop.offsetParent?.getBoundingClientRect() || view;
-    const width = pop.offsetWidth;
-    const height = pop.offsetHeight;
-    const minTop = view.top + GAP_PX;
-    const maxTop = Math.max(minTop, view.bottom - height - GAP_PX);
-    const selTop = Math.min(...rects.map((item) => item.top));
-    const selBottom = Math.max(...rects.map((item) => item.bottom));
-    const fits = (y) => y >= minTop && y + height <= view.bottom - GAP_PX;
-    const aboveEnd = rect.top - height - GAP_PX;
-    const belowEnd = rect.bottom + GAP_PX;
-    const aboveAll = selTop - height - GAP_PX;
-    const belowAll = selBottom + GAP_PX;
-    let top = held.backward ? aboveEnd : belowEnd;
-    if (held.backward) {
-      if (aboveEnd < minTop) {
-        if (fits(belowAll)) top = belowAll;
-        else if (fits(belowEnd)) top = belowEnd;
-      }
-    } else if (belowEnd + height > view.bottom - GAP_PX) {
-      if (fits(aboveAll)) top = aboveAll;
-      else if (fits(aboveEnd)) top = aboveEnd;
-    }
-    top = Math.min(Math.max(top, minTop), maxTop);
-    const x = held.backward ? rect.left : rect.right;
-    const left = Math.min(Math.max(x - width / 2, view.left + GAP_PX), view.right - width - GAP_PX);
-    pop.style.left = `${Math.round(left - base.left)}px`;
-    pop.style.top = `${Math.round(top - base.top)}px`;
+    const rects = [...held.range.getClientRects()].filter((rect) => rect.width > 0);
+    const { width, height } = pop.getBoundingClientRect();
+    const at = beside(rects, view, width, height) || overBox(width, height);
+    pop.style.left = `${Math.round(at.left)}px`;
+    pop.style.top = `${Math.round(at.top)}px`;
   };
 
   const read = () => {
@@ -294,6 +281,7 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
       if (dragging) {
         held = taken;
         pop.hidden = true;
+        wear(false);
         return;
       }
       const next = capture(taken);
@@ -301,37 +289,74 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
         hide();
         return;
       }
-      held = next;
+      held = { ...next, touch };
+      window.clearTimeout(fading);
+      fading = 0;
       resetCopy();
+      if (touch) pop.hidden = true;
+      wear(touch);
       place();
       return;
     }
-    if (pressed || dropped()) return;
-    hide();
+    if (pressed || !held) return;
+    const ended = document.getSelection()?.isCollapsed !== false;
+    if (!held.touch && dropped()) return;
+    if (ended && redrawn()) {
+      fading ||= window.setTimeout(() => {
+        fading = 0;
+        if (!pressed) hide();
+      }, REDRAWN_MS);
+      return;
+    }
+    hide(ended && !dropped() ? held : null);
   };
 
-  const commit = (entry) => {
+  const settle = () => {
+    press = null;
+    pressed = false;
+    if (held && !selected(log)) read();
+  };
+
+  // What the finger went down on counts, whatever the button wears once it is
+  // lifted: the face can turn under it, iOS drops a selection at the touch.
+  const pressOn = () => {
+    if (wears()) return { quote: true, entry: held };
+    if (lapsed && performance.now() < lapsed.until && !busy?.()) return { quote: true, entry: lapsed.host === host ? lapsed.entry : null };
+    return { quote: false };
+  };
+
+  const commit = (entry, focus = true) => {
     if (!entry) return;
     const text = cleanQuoteText((!dropped() && entry.range && entry.message?.isConnected && readRange(entry.range, entry.message)) || entry.clean || entry.text);
     const meta = entry.meta || (entry.range && entry.message?.isConnected ? readSelectionMeta(entry.range, entry.message, host) : null);
     hide();
     if (!text || !meta?.messageId) return;
     document.getSelection()?.removeAllRanges();
-    onQuote?.({ ...meta, text, whole: false });
+    onQuote?.({ ...meta, text, whole: false }, { focus });
   };
 
   document.addEventListener("selectionchange", read, { signal });
   document.addEventListener("pointerdown", (event) => {
+    const onButton = button.contains(event.target);
+    if (press?.quote && !onButton && !event.isPrimary) return;
+    window.clearTimeout(settling);
+    pointer = event.pointerId;
+    press = onButton ? pressOn() : null;
+    if (press?.quote) event.preventDefault();
     const headQuote = event.target.closest?.("[data-assistant-quote-msg]");
-    pressed = pop.contains(event.target) || Boolean(headQuote && log.contains(headQuote));
+    pressed = Boolean(press?.quote) || pop.contains(event.target) || Boolean(headQuote && log.contains(headQuote));
     if (pressed) return;
     touch = event.pointerType === "touch";
     dragging = !touch;
-    if (dropped()) hide();
+    if (held && !selected(log)) hide();
   }, { signal, capture: true });
   for (const type of ["pointerup", "pointercancel"]) {
-    document.addEventListener(type, () => {
-      if (type === "pointercancel") pressed = false;
+    document.addEventListener(type, (event) => {
+      if (event.pointerId === pointer && (press || pressed)) {
+        window.clearTimeout(settling);
+        if (type === "pointercancel") settle();
+        else settling = window.setTimeout(settle, CLICK_WAIT_MS);
+      }
       if (!dragging) return;
       dragging = false;
       read();
@@ -370,6 +395,17 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
     onQuote?.({ ...entry.meta, text: entry.clean, whole });
   }, { signal });
 
+  button.addEventListener("click", (event) => {
+    const { quote, entry } = press || pressOn();
+    window.clearTimeout(settling);
+    press = null;
+    pressed = false;
+    if (!quote) return;
+    event.preventDefault();
+    commit(entry, false);
+    lapse(null);
+  }, { signal, capture: true });
+
   quoteBtn.addEventListener("click", () => {
     pressed = false;
     commit(held);
@@ -394,7 +430,7 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
   document.addEventListener("keydown", (event) => {
     if (input.disabled || (hears && !hears()) || overlayOpen()) return;
     if (event.key === "Escape") {
-      if (pop.hidden || (busy && busy())) return;
+      if ((pop.hidden && !worn) || busy?.()) return;
       event.preventDefault();
       document.getSelection()?.removeAllRanges();
       hide();
@@ -404,22 +440,25 @@ export function watchQuote(host, { log, scroller, earlier, input, pop, hears, bu
     if (isEditable(document.activeElement) || isEditable(event.target)) return;
     if (dragging) return;
     const active = selected(log);
-    const target = active ? capture(active) : (!pop.hidden ? held : null);
+    const target = active ? capture(active) : (!pop.hidden || worn ? held : null);
     if (!target) return;
     event.preventDefault();
     commit(target);
   }, { signal });
 
   scroller.addEventListener("scroll", () => {
-    if (touch) {
-      if (!dropped()) place();
-      return;
-    }
+    if (held?.touch) return;
     if (dropped()) hide();
     else place();
   }, { signal, passive: true });
   window.addEventListener("resize", () => place(), { signal });
-  signal?.addEventListener("abort", resetCopy, { once: true });
+  const sizer = new ResizeObserver(() => place());
+  sizer.observe(scroller);
+  signal?.addEventListener("abort", () => {
+    sizer.disconnect();
+    window.clearTimeout(settling);
+    hide();
+  }, { once: true });
 }
 
 function selected(log) {

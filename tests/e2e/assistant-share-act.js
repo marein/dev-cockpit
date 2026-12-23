@@ -12,7 +12,8 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // and of two who answer at once one goes in, the other reads so. The guest
 // quotes a message by its head and a selected passage, replies to each in a
 // tray of their own that outlasts a reload and leaves the owner's alone, and
-// the cards jump. A waiting message is taken back only through the link it
+// the cards jump. The send button is Quote while a finger's selection stands.
+// A waiting message is taken back only through the link it
 // came through, and an answer is stopped only while every message it answers
 // came through the guest's link, also by hand built requests. The owner reads
 // who stopped it. Without Write nothing of it stands. With Write taken away
@@ -73,10 +74,10 @@ const cards = (p) => p.evaluate(() => [...[...document.querySelectorAll('[data-r
   author: el.querySelector(".dc-quote-author").textContent, text: el.querySelector("[data-quote-body]").textContent, reply: el.querySelector("[data-quote-reply]")?.innerText || "",
 })));
 
-// select marks words in the last answer, a finger down before it like a long
+// select marks words in the last answer that has them, a finger down before it like a long
 // press leaves behind.
 const select = (p, words) => p.evaluate((words) => {
-  const body = [...document.querySelectorAll('[data-role="assistant"] [data-assistant-text]')].at(-1);
+  const body = [...document.querySelectorAll('[data-role="assistant"] [data-assistant-text]')].filter((el) => el.textContent.includes(words)).at(-1);
   body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
   const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
   for (let node = walk.nextNode(); node; node = walk.nextNode()) {
@@ -85,6 +86,8 @@ const select = (p, words) => p.evaluate((words) => {
   }
   throw new Error(`no ${words}`);
 }, words);
+
+const sendFace = (p) => sleep(80).then(() => p.$eval("[data-share-send]", (el) => `${el.getAttribute("aria-label")} ${el.querySelector("i").className} ${el.title} ${el.disabled}`));
 
 L.runFeature("assistant-share-act", async ({ browser, page, run, bag }) => {
   const fx = { links: [], bodies: [] };
@@ -217,8 +220,8 @@ L.runFeature("assistant-share-act", async ({ browser, page, run, bag }) => {
       await gp.locator('[data-role="user"] [data-assistant-quote-msg]').last().tap();
       await gp.fill("[data-share-input]", "what is this?");
       await select(gp, "worth quoting");
-      await gp.locator("[data-assistant-quote-pop]").waitFor({ state: "visible" });
-      await gp.tap("[data-assistant-quote]");
+      assert(await sendFace(gp) === "Quote ti ti-quote Quote false" && !(await gp.isVisible("[data-assistant-quote-pop]")), `the guest's button reads ${await sendFace(gp)}`);
+      await gp.tap("[data-share-send]");
       await gp.fill("[data-share-input]", "and this?");
       const want = [{ author: "Owner", reply: "what is this?" }, { author: "Claude", reply: "" }];
       const holds = (t) => t.length === 2 && t.every((q, i) => q.author === want[i].author && q.reply === want[i].reply) && t[1].text === "worth quoting" && t[0].text.startsWith("ECHO_ANSWER");
@@ -238,6 +241,45 @@ L.runFeature("assistant-share-act", async ({ browser, page, run, bag }) => {
       await gp.locator("[data-quote-jump]").last().tap();
       const spot = await gp.waitForSelector("[data-quote-spot]");
       assert(await spot.getAttribute("data-role") === "assistant" && gp.url() === address, "the card does not jump to its answer");
+    });
+
+    await run("the guest's send button is Quote for a finger's selection alone, sends nothing then and gives back the state it has by then", async () => {
+      const { gp, rp } = fx;
+      const count = (await thread(gp)).length;
+      const rest = "Send message ti ti-send Send";
+      const blur = () => gp.evaluate(() => document.activeElement.blur());
+      const box = () => gp.locator("[data-share-send]").boundingBox().then(JSON.stringify);
+      await gp.fill("[data-share-input]", "first line\nsecond line");
+      await blur();
+      const at = await box();
+      assert(await sendFace(gp) === `${rest} false`, `the button starts as ${await sendFace(gp)}`);
+      await select(gp, "worth quoting");
+      assert(await sendFace(gp) === "Quote ti ti-quote Quote false" && await box() === at, `with a selection it reads ${await sendFace(gp)}`);
+      await gp.keyboard.press("Escape");
+      await until(() => sendFace(gp), (face) => face === `${rest} false`, "Esc");
+      await sleep(400);
+      let release = () => {};
+      const held = new Promise((resolve) => { release = resolve; });
+      const hold = async (route) => {
+        if ((route.request().postData() || "").includes("form=message")) await held;
+        await route.continue().catch(() => {});
+      };
+      await gp.route(`**${fx.anna.at}`, hold);
+      await gp.tap("[data-share-send]");
+      await until(() => sendFace(gp), (face) => face === `${rest} true`, "a send on its way");
+      await select(gp, "worth quoting");
+      assert(await sendFace(gp) === "Quote ti ti-quote Quote false", `while it sends the button reads ${await sendFace(gp)}`);
+      await gp.tap("[data-share-send]");
+      await until(() => tray(gp), (t) => t.length === 1 && t[0].text === "worth quoting", "the quote taken meanwhile");
+      assert(await sendFace(gp) === `${rest} true` && await gp.evaluate(() => document.activeElement.tagName) !== "TEXTAREA", `after the quote it reads ${await sendFace(gp)}`);
+      release();
+      await until(() => thread(gp), (seen) => seen.length === count + 2, "one message and its answer");
+      await gp.unroute(`**${fx.anna.at}`, hold);
+      await settled(gp, "the answer");
+      assert((await tray(gp)).length === 1 && await gp.inputValue("[data-share-input]") === "" && await sendFace(gp) === `${rest} false`, "the send took the later quote along");
+      await gp.tap("[data-quote-tray-remove]");
+      await select(rp, "worth quoting");
+      assert(!(await rp.$("[data-share-send], [data-assistant-quote-pop], .ti-quote[data-assistant-quote]")), "a reader's page offers Quote");
     });
 
     await run("a waiting message goes back only through the link it came through", async () => {

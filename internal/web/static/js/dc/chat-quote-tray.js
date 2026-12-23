@@ -464,7 +464,7 @@ export class QuoteTray {
     if (this.items.length > 0 && !this.input?.value.trim()) this.pairable = true;
   }
 
-  add(raw) {
+  add(raw, { focus = true } = {}) {
     if (this.input?.disabled) return false;
     const entry = normalizeEntry(raw);
     if (!entry) return false;
@@ -472,7 +472,7 @@ export class QuoteTray {
     const dupIndex = this.items.findIndex((q) => q.messageId === entry.messageId && q.text === entry.text && q.whole === entry.whole);
     if (dupIndex >= 0) {
       this.pulse(dupIndex);
-      this.focusMain();
+      if (focus) this.focusMain();
       return false;
     }
     if (this.items.length >= MAX_QUOTES) {
@@ -494,7 +494,7 @@ export class QuoteTray {
     this.render();
     const list = this.container?.querySelector(".dc-quote-tray-list");
     if (list) list.scrollTop = list.scrollHeight;
-    this.focusMain();
+    if (focus) this.focusMain();
     this.onChange?.({ immediate: true });
     return true;
   }

@@ -5,7 +5,7 @@ const { assert, BASE, sleep } = L;
 // own that they delete again. Quote over a selection inside one message of
 // the thread (@dc/chat-quote and @dc/chat-quote-tray): under a mouse the
 // toolbar shows beside the selection's end once the mouse lets go, on a phone
-// as a pill with a preview above the composer, apart from the selection.
+// the send button turns into Quote (assistant-quote-send.js has the rest of it).
 // Quote queues the selection into the quote tray while keeping any existing
 // draft text untouched, focused and saved as the draft. Several quotes stack
 // in order, a list keeps its bullets and numbers, a code block its indentation
@@ -18,7 +18,7 @@ const { assert, BASE, sleep } = L;
 const BOX = "dc-assistant [data-assistant-input]";
 const POP = "dc-assistant [data-assistant-quote-pop]";
 const QUOTE = "dc-assistant [data-assistant-quote]";
-const PREVIEW = "dc-assistant [data-assistant-quote-preview]";
+const SEND = "dc-assistant [data-assistant-send]";
 const ANSWER = '[data-assistant-log] [data-role="assistant"]';
 const LINES = [
   "First paragraph with a [link to docs](https://example.com/docs) inside.",
@@ -268,48 +268,33 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
   });
 
   let mp = null;
-  await run("on a phone a touch selection offers the Quote pill above the composer, apart from the selection, and a tap quotes it into the tray", async () => {
+  await run("on a phone a touch selection turns the send button into Quote, and a tap quotes it into the tray and leaves the keyboard closed", async () => {
     assert(id, "the first quote check did not run");
     mp = await mobilePage();
     await openAssistant(mp, id);
     await mp.fill(BOX, "");
+    await mp.evaluate(() => document.activeElement?.blur());
     const para = mp.locator(ANSWER).first().locator("p").first();
     await para.scrollIntoViewIfNeeded();
     const b = await para.boundingBox();
     await mp.touchscreen.tap(b.x + 30, b.y + b.height / 2);
+    const rest = await mp.getAttribute(SEND, "aria-label");
+    const before = await mp.locator(SEND).boundingBox();
     await pick(mp, "link to docs", "link to docs");
-    await sleep(250);
-    const q = await quoteBox(mp);
-    const geo = await mp.evaluate((previewSel) => {
-      const r = getSelection().getRangeAt(0).getBoundingClientRect();
-      const foot = document.querySelector("dc-assistant [data-assistant-footer]").getBoundingClientRect();
-      const end = document.querySelector("[data-chat-end]").getBoundingClientRect();
-      const prev = document.querySelector(previewSel);
-      return {
-        sel: { top: r.top, bottom: r.bottom },
-        foot: foot.top,
-        end: { left: end.left, top: end.top, bottom: end.bottom },
-        width: innerWidth,
-        preview: prev && !prev.hidden ? prev.textContent.trim() : "",
-      };
-    }, PREVIEW);
-    assert(q.shown, "Quote does not show for a touch selection");
-    assert(geo.preview === "link to docs", `touch preview reads ${JSON.stringify(geo.preview)}`);
-    assert(q.height >= 44 && Math.abs((q.left + q.right) / 2 - geo.width / 2) < 2, `Quote is ${q.height}px high at ${q.left}..${q.right}`);
-    assert(q.bottom <= geo.foot && q.bottom > geo.foot - 80, `Quote ends at ${q.bottom}, the composer starts at ${geo.foot}`);
-    assert(q.top > geo.sel.bottom || q.bottom < geo.sel.top, "Quote covers the selection");
-    assert(q.right < geo.end.left || q.bottom < geo.end.top || q.top > geo.end.bottom, "Quote covers the jump to the end");
-    const btnBox = await mp.locator(QUOTE).boundingBox();
-    await mp.touchscreen.tap(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
+    await mp.waitForSelector(`${SEND}[aria-label="Quote"] .ti-quote`, { timeout: 5000 });
+    const at = await mp.locator(SEND).boundingBox();
+    assert(JSON.stringify(at) === JSON.stringify(before), `the button moved from ${JSON.stringify(before)} to ${JSON.stringify(at)}`);
+    assert(!(await quoteBox(mp)).shown, "the mouse's toolbar shows for a finger");
+    await mp.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
     await sleep(300);
     const st = await box(mp);
     const cards = await trayQuotes(mp);
     assert(cards.length === 1 && cards[0].text === "link to docs", `phone tray reads ${JSON.stringify(cards)}`);
-    assert(st.value === "" && st.focused && st.placeholder === "Reply to quote", `phone box reads ${JSON.stringify(st)}`);
-    assert(!(await quoteBox(mp)).shown, "Quote stays after the tap");
+    assert(st.value === "" && !st.focused && st.placeholder === "Reply to quote", `phone box reads ${JSON.stringify(st)}`);
+    assert(await mp.getAttribute(SEND, "aria-label") === rest, "Quote stays after the tap");
     await mp.locator("dc-assistant [data-quote-tray-remove]").tap();
     await sleep(200);
-    return `Quote pill ${Math.round(q.height)}px high with preview, centred ${Math.round(geo.foot - q.bottom)}px over the composer`;
+    return `${rest} and back`;
   });
 
   await run("a selection in an answer that is drawn again while it streams still quotes what was selected", async () => {
@@ -326,16 +311,13 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
     await mp.touchscreen.tap(b.x + 30, b.y + 40);
     await pick(mp, "streamed words", "streamed words");
     await sleep(200);
-    assert((await quoteBox(mp)).shown, "Quote does not show over the streaming answer");
-    await mp.waitForFunction((sel) => [...document.querySelectorAll(sel)].pop()?.dataset.state === "complete", ANSWER, { timeout: 30000 });
-    await sleep(300);
-    assert(await mp.evaluate(() => getSelection().isCollapsed), "the settled answer kept the selection, nothing was drawn again");
-    const q = await quoteBox(mp);
-    assert(q.shown, "Quote went with the answer drawn again");
-    await mp.fill(BOX, "");
-    await mp.evaluate(() => document.activeElement?.blur());
-    const btnBox = await mp.locator(QUOTE).boundingBox();
+    assert(await mp.getAttribute(SEND, "aria-label") === "Quote", "Quote does not show over the streaming answer");
+    await mp.waitForFunction(() => getSelection().isCollapsed, null, { timeout: 30000, polling: 50 });
+    await sleep(500);
+    assert(await mp.getAttribute(SEND, "aria-label") === "Quote", "Quote went with the answer drawn again");
+    const btnBox = await mp.locator(SEND).boundingBox();
     await mp.touchscreen.tap(btnBox.x + btnBox.width / 2, btnBox.y + btnBox.height / 2);
+    await mp.waitForFunction((sel) => [...document.querySelectorAll(sel)].pop()?.dataset.state === "complete", ANSWER, { timeout: 30000 });
     await sleep(300);
     const cards = await trayQuotes(mp);
     const settledId = await mp.evaluate((sel) => [...document.querySelectorAll(sel)].pop()?.dataset.messageId || "", ANSWER);

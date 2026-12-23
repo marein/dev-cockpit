@@ -450,7 +450,6 @@ func TestQuoteCommentsHTTPInputCapRenderAndHash(t *testing.T) {
 		`"@dc/chat-quote-tray":`,
 		`data-assistant-quote-pop`,
 		`data-assistant-quote-copy`,
-		`data-assistant-quote-preview`,
 		`data-assistant-quotes`,
 		`data-quote-entry`,
 		`data-quote-reply`,

@@ -6,11 +6,11 @@ const { guestPage } = require("./project-share-guest");
 // scratch assistant and project for a 390px touch phone, an editor assistant
 // tab and a read only guest share link.
 
-const PREVIEW = "dc-assistant [data-assistant-quote-preview]";
+const SEND = "dc-assistant [data-assistant-send]";
 const ORIGIN = new URL(BASE).origin;
 
 async function surfaceChecks({ browser, page, run, mobilePage, bag, fx, helpers }) {
-  const { TAG, BOX, POP, QUOTE, fetchRaw, postAs, postJSON, openAssistant, waitIdle, snapshotTurn, waitTurnSettled, sendEcho, visibleBox, pickInScope, readTray, readEntries, readLastPromptFile, readFollowState, verifySpotlight } = helpers;
+  const { TAG, BOX, POP, fetchRaw, postAs, postJSON, openAssistant, waitIdle, snapshotTurn, waitTurnSettled, sendEcho, visibleBox, pickInScope, readTray, readEntries, readLastPromptFile, readFollowState, verifySpotlight } = helpers;
 
   await run("voice dictation, leading slash skill, manual quotes and Markdown blockquotes stay compatible", async () => {
     await openAssistant(page, fx.id);
@@ -159,7 +159,7 @@ async function surfaceChecks({ browser, page, run, mobilePage, bag, fx, helpers 
     return "light and dark contrast and speaker borders verified";
   });
 
-  await run("390px touch phone shows preview pill clear of selection and jump to end, compact tray buttons, head fold Quote and jump spotlight", async () => {
+  await run("390px touch phone turns the send button into Quote, compact tray buttons, head fold Quote and jump spotlight", async () => {
     const mp = await mobilePage();
     try {
       await openAssistant(mp, fx.id);
@@ -237,41 +237,11 @@ async function surfaceChecks({ browser, page, run, mobilePage, bag, fx, helpers 
       const picked = await pickInScope(mp, target.phrase, target.phrase, { msgId: target.id, scroll: false });
       const wantText = target.phrase.replace(/[\s\u00a0]+/g, " ").trim();
       assert(picked.includes(target.phrase), `phone selection read ${JSON.stringify(picked)}`);
-      await mp.waitForFunction((sel) => {
-        const pop = document.querySelector(sel);
-        return Boolean(pop && !pop.hidden && getComputedStyle(pop).display !== "none" && pop.getBoundingClientRect().height > 0);
-      }, POP, { timeout: 5000 });
+      await mp.waitForSelector(`${SEND}[aria-label="Quote"] .ti-quote`, { timeout: 5000 });
+      assert(!(await visibleBox(mp, POP)).shown, "the mouse's toolbar shows on the phone");
+      assert(await mp.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), "phone page overflowed horizontally with a selection");
 
-      const geo = await mp.evaluate(({ popSel, prevSel }) => {
-        const pop = document.querySelector(popSel);
-        const prev = document.querySelector(prevSel);
-        const end = document.querySelector("dc-assistant [data-chat-end]");
-        const foot = document.querySelector("dc-assistant [data-assistant-footer]");
-        const pr = pop.getBoundingClientRect();
-        const sr = getSelection().getRangeAt(0).getBoundingClientRect();
-        const fr = foot.getBoundingClientRect();
-        const er = end ? end.getBoundingClientRect() : null;
-        const endShown = Boolean(end && !end.hidden && er.width > 0 && er.height > 0 && getComputedStyle(end).display !== "none" && getComputedStyle(end).visibility !== "hidden");
-        return {
-          shown: !pop.hidden && getComputedStyle(pop).display !== "none" && pr.height > 0,
-          pop: { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, height: pr.height },
-          sel: { top: sr.top, bottom: sr.bottom },
-          footTop: fr.top,
-          endShown,
-          end: er ? { left: er.left, right: er.right, top: er.top, bottom: er.bottom } : null,
-          preview: prev && !prev.hidden ? prev.textContent.trim() : "",
-          overflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-        };
-      }, { popSel: POP, prevSel: PREVIEW });
-      assert(geo.shown && geo.pop.height >= 44 && geo.preview.includes(wantText), `phone pill geometry: ${JSON.stringify(geo)}`);
-      assert(geo.pop.bottom <= geo.footTop + 1, `phone pill below composer: ${JSON.stringify(geo)}`);
-      assert(geo.pop.top > geo.sel.bottom || geo.pop.bottom < geo.sel.top, `phone pill overlaps selection: ${JSON.stringify(geo)}`);
-      assert(geo.endShown, `chat end button was hidden during phone pill check: ${JSON.stringify(geo)}`);
-      const clearOfEnd = geo.pop.right < geo.end.left || geo.pop.left > geo.end.right || geo.pop.bottom < geo.end.top || geo.pop.top > geo.end.bottom;
-      assert(clearOfEnd, `phone pill overlaps chat end button: ${JSON.stringify(geo)}`);
-      assert(!geo.overflow, "phone page overflowed horizontally with pill open");
-
-      const qBtn = await mp.locator(QUOTE).boundingBox();
+      const qBtn = await mp.locator(SEND).boundingBox();
       await mp.touchscreen.tap(qBtn.x + qBtn.width / 2, qBtn.y + qBtn.height / 2);
       await sleep(250);
       const trayCheck = await mp.evaluate(() => {
@@ -313,7 +283,7 @@ async function surfaceChecks({ browser, page, run, mobilePage, bag, fx, helpers 
       assert(targetId === target.id, `phone quote card id ${targetId} did not match quoted message ${target.id}`);
       await jumpCard.tap();
       await verifySpotlight(mp, targetId, wantText);
-      return "phone pill, chat end clearance, compact tray, head fold Quote and spotlight verified";
+      return "phone send button as Quote, compact tray, head fold Quote and spotlight verified";
     } finally {
       await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" }).catch(() => {});
     }

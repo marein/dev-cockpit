@@ -79,7 +79,7 @@ class ShareChat extends HTMLElement {
   write(signal) {
     const { log, scroller, earlier, composer } = this;
     this.querySelector("[data-assistant-compact]")?.addEventListener("click", () => void this.compact(), { signal });
-    watchQuote(this, { log, scroller, earlier, input: composer.input, pop: this.querySelector("[data-assistant-quote-pop]"), onQuote: (entry) => composer.quotes.add(entry), signal });
+    watchQuote(this, { log, scroller, earlier, input: composer.input, button: composer.button, pop: this.querySelector("[data-assistant-quote-pop]"), onFace: (on) => composer.wearQuote(on), onQuote: (entry, how) => composer.quotes.add(entry, how), signal });
     this.addEventListener("dc-choices-send", () => this.follow.pin(), { signal });
     this.addEventListener("dc-choices-swap", () => this.follow.settle(), { signal });
     this.addEventListener("dc-choices-grow", (event) => {

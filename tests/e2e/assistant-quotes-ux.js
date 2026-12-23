@@ -3,6 +3,8 @@ const https = require("https");
 const L = require("./lib");
 const { assert, BASE, sleep, dismissUpdate } = L;
 const { surfaceChecks } = require("./assistant-quotes-ux-surfaces");
+const { placeChecks } = require("./assistant-quote-place");
+const { sendChecks } = require("./assistant-quote-send");
 
 // Quotes of an assistant's thread (internal/assistant/quotes.go,
 // internal/web/assistantquotes.go, chat_quote.gohtml, chat-quote.css,
@@ -14,7 +16,9 @@ const { surfaceChecks } = require("./assistant-quotes-ux-surfaces");
 // with passage highlight, overflow toggles with ChatFollow pinned, voice,
 // slash skill, manual quotes, Markdown blockquotes, light and dark contrast,
 // plus 390px phone, editor tab and read only guest link checks in
-// assistant-quotes-ux-surfaces.js.
+// assistant-quotes-ux-surfaces.js, where a mouse finds Quote in
+// assistant-quote-place.js and the button that turns into Quote for a finger in
+// assistant-quote-send.js.
 //
 // Chromium only. Instance: tests/e2e/fakes ahead of real CLIs on PATH and a
 // scratch HOME. Deletes its assistants, project and share link.
@@ -728,9 +732,13 @@ L.runFeature("ASSISTANT-QUOTES-UX", async ({ engine, browser, ctx, page, run, mo
       return "paginated jump, CSS spotlight, real overflow and ChatFollow verified";
     });
 
+    await placeChecks({ page, run, fx, helpers: { postJSON, openAssistant, sendEcho } });
+
+    await sendChecks({ page, run, mobilePage, fx, helpers: { postJSON, openAssistant, sendEcho } });
+
     await surfaceChecks({
       browser, page, run, mobilePage, bag, fx,
-      helpers: { TAG, BOX, POP, QUOTE, fetchRaw, postAs, postJSON, openAssistant, waitIdle, snapshotTurn, waitTurnSettled, sendEcho, visibleBox, pickInScope, readTray, readEntries, readLastPromptFile, readFollowState, verifySpotlight },
+      helpers: { TAG, BOX, POP, fetchRaw, postAs, postJSON, openAssistant, waitIdle, snapshotTurn, waitTurnSettled, sendEcho, visibleBox, pickInScope, readTray, readEntries, readLastPromptFile, readFollowState, verifySpotlight },
     });
   } finally {
     await page.evaluate(() => {

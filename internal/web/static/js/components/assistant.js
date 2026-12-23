@@ -13,6 +13,7 @@ import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
 import { QuoteTray, buildUserBubble, serializeQuotes } from "@dc/chat-quote-tray";
 import { ChatPins } from "@dc/chat-pins";
+import { paintSendFace } from "@dc/send-face";
 import { Attachments, renderAttachment } from "@dc/assistant-attach";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -138,7 +139,7 @@ class Assistant extends HTMLElement {
       }
     }, { signal });
     this.setupVoice(signal);
-    watchQuote(this, { log: this.log, scroller: this.scroller, earlier: this.earlier, input: this.input, pop: this.querySelector("[data-assistant-quote-pop]"), hears: () => this.hearsKeys(), busy: () => this.talkActive(), onQuote: (entry) => this.quotes?.add(entry), signal });
+    watchQuote(this, { log: this.log, scroller: this.scroller, earlier: this.earlier, input: this.input, button: this.sendButton, pop: this.querySelector("[data-assistant-quote-pop]"), hears: () => this.hearsKeys(), busy: () => this.talkActive(), onFace: (on) => this.wearQuote(on), onQuote: (entry, how) => this.quotes?.add(entry, how), signal });
     document.addEventListener("visibilitychange", () => {
       this.stream?.check();
       void this.catchUp();
@@ -632,11 +633,11 @@ class Assistant extends HTMLElement {
 
   refreshComposer() {
     this.autoGrow();
+    if (this.input && this.counter) {
+      const used = this.quotes ? this.quotes.framedBytes(this.input.value) : new TextEncoder().encode(this.input.value).length;
+      this.over = countText(this.counter, used, this.maxBytes);
+    }
     this.syncSendFace();
-    if (!this.input || !this.counter) return;
-    const used = this.quotes ? this.quotes.framedBytes(this.input.value) : new TextEncoder().encode(this.input.value).length;
-    const over = countText(this.counter, used, this.maxBytes);
-    if (this.sendButton) this.sendButton.disabled = over;
   }
 
   setRunning(running, since) {
@@ -1160,7 +1161,7 @@ class Assistant extends HTMLElement {
   // A finger held on the send face records too while auto submit is off, so
   // a tap still sends and only a hold past SEND_HOLD_MS starts the recording.
   beginPress(event) {
-    if (!this.talkReady || this.press) return;
+    if (!this.talkReady || this.press || event.defaultPrevented) return;
     if (event.pointerType === "mouse" && event.button !== 0) return;
     if (!this.canTalk()) return;
     if (this.talkFace()) {
@@ -1489,8 +1490,7 @@ class Assistant extends HTMLElement {
   // while the clip transcribes, and none, and paints everything for it.
   // Escape means cancel exactly as long as a recording runs: the listener
   // lives exactly as long, so the key keeps every other meaning it has in the
-  // app the rest of the time. The reset hands the disabled flag back to the
-  // length rule the composer's input applies.
+  // app the rest of the time.
   setTalkState(state) {
     this.talkState = state;
     if (!this.sendButton) return;
@@ -1501,35 +1501,30 @@ class Assistant extends HTMLElement {
       this.disarmTalkEscape();
       this.stopClock();
     }
-    if (state === "busy") {
-      this.sendButton.disabled = true;
-      this.renderTalk();
-    } else {
-      this.onInput();
-      this.renderTalk();
-    }
+    if (state !== "busy") this.onInput();
+    this.renderTalk();
+  }
+
+  wearQuote(on) {
+    this.quoting = on;
+    this.syncSendFace();
   }
 
   syncSendFace() {
-    const button = this.sendButton;
-    if (!button || !this.talkReady) return;
-    const holding = this.talkMode === "hold";
+    if (!this.sendButton) return;
+    const hold = this.talkMode === "hold";
     const locked = this.talkMode === "locked";
     const busy = this.talkState === "busy";
-    const mic = holding || (!locked && !busy && this.talkFace());
-    const sends = this.hasAttribute("auto-submit");
-    button.classList.toggle("btn-danger", holding);
-    button.classList.toggle("btn-primary", !holding);
-    button.style.transform = holding && this.press ? "scale(1.5)" : "";
-    const icon = button.querySelector("i");
-    if (icon) icon.className = mic ? "ti ti-microphone" : busy ? "ti ti-send dc-icon-spinner" : locked && !sends ? "ti ti-check" : "ti ti-send";
-    if (holding) button.setAttribute("aria-pressed", "true");
-    else if (mic) button.setAttribute("aria-pressed", "false");
-    else button.removeAttribute("aria-pressed");
-    const release = sends ? "send" : "insert";
-    button.setAttribute("aria-label", holding ? `Recording, release to ${release}` : locked ? `${sends ? "Send" : "Insert"} the recording` : mic ? "Hold to record" : "Send message");
-    if (mic && !holding) button.title = `Hold to record and release to ${release}. Slide left to cancel, slide up to keep recording without holding. A click keeps recording too, and Alt Alt does from anywhere`;
-    else button.removeAttribute("title");
+    paintSendFace(this.sendButton, {
+      quote: this.quoting && !this.talkActive(),
+      off: this.over || busy,
+      hold,
+      grown: hold && Boolean(this.press),
+      locked,
+      busy,
+      mic: !locked && !busy && this.talkFace(),
+      sends: this.hasAttribute("auto-submit"),
+    });
   }
 
   // The released clip is transcribed and, with auto submit on, sent right away
