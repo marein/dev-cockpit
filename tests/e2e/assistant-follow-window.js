@@ -137,7 +137,9 @@ const watched = (page, v) => page.addInitScript(({ scroll, log }) => {
 }, { scroll: v.scroll, log: v.log });
 
 // read is where the thread stands: its messages, the message read at the top
-// of the screen, the scroller, the rooms and lines around the thread, and
+// of the screen, the gap between two messages, where a reader stands on the
+// thread too with the next message that far down (read skips one that shows
+// a last pixel), the scroller, the rooms and lines around the thread, and
 // what watched and counted noted since the last read.
 const read = (page, v) => page.evaluate(({ scroll, log }) => {
   const s = document.querySelector(scroll);
@@ -154,7 +156,7 @@ const read = (page, v) => page.evaluate(({ scroll, log }) => {
     ids: nodes.map((n) => n.dataset.messageId), read: top?.dataset.messageId, screen: top ? Math.round(top.getBoundingClientRect().top - box.top) : null,
     height: s.scrollHeight, rest: Math.round(s.scrollHeight - s.scrollTop - s.clientHeight), earlier: line("earlier"), later: line("later"),
     most: w.most, frames: w.frames, blank: w.blank, writes: writes.n, by: writes.by.slice(0, 4), button: !document.querySelector("[data-chat-end]").hidden,
-    above: Math.round(box.top - s.querySelector(log).getBoundingClientRect().top),
+    above: Math.round(box.top - s.querySelector(log).getBoundingClientRect().top), gap: parseFloat(getComputedStyle(s.querySelector(log)).rowGap),
     places: w.places, shift: Math.round(w.shift * 10) / 10,
   };
   w.most = nodes.length;
@@ -350,7 +352,7 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
           const at = await read(p, v);
           const first = fx.ids.indexOf(at.ids[0]);
           assert(Math.abs(at.rest - moved.rest) <= 2 && Math.abs(at.height - start.height) <= 2 && !at.writes, `the reader went from ${moved.rest}px off the end to ${at.rest}px, the scroller from ${start.height}px to ${at.height}px, ${at.writes} writes (${at.by.join(", ")})`);
-          assert(at.above >= 0 && fx.ids.includes(at.read) && at.screen <= 0 && first > 0 && isRun(fx.ids, at.ids) && at.most <= BOUND, `the thread stands ${-at.above}px below the top of the screen, ${at.ids.length} messages from message ${first}, ${at.most} at most, the message read ${at.read} at ${at.screen}px`);
+          assert(at.above >= 0 && fx.ids.includes(at.read) && at.screen <= at.gap + 1 && first > 0 && isRun(fx.ids, at.ids) && at.most <= BOUND, `the thread stands ${-at.above}px below the top of the screen, ${at.ids.length} messages from message ${first}, ${at.most} at most, the message read ${at.read} at ${at.screen}px`);
           assert(log.most === 1 && log.asked.length >= 3 && log.asked.every((ask) => ask.startsWith("?before=")), `the batches asked ${JSON.stringify(log.asked.slice(0, 3))}, ${log.asked.length} in all, ${log.most} at once`);
           return `${moved.rest}px off the end throughout, the thread there after ${log.asked.length} batches, from message ${first}`;
         } finally {
@@ -406,7 +408,7 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
         const end = await read(p, v);
         assert(end.ids.length === 50 && isRun(fx.ids, end.ids) && end.ids.at(-1) === fx.ids.at(-1) && !end.later.shown && !end.later.room, `the thread holds ${end.ids.length} messages to ${end.ids.at(-1)}, ${JSON.stringify(end.later)}`);
         assert(Math.abs(end.rest - moved.rest) <= 2 && Math.abs(end.height - before.height) <= 2 && end.button && !end.writes, `the reader went from ${moved.rest}px off the end to ${end.rest}px, the scroller from ${before.height}px to ${end.height}px, button ${end.button}, ${end.writes} writes (${end.by.join(", ")})`);
-        assert(end.ids.includes(end.read) && end.screen <= 0 && end.above >= 0, `the message read is ${end.read} at ${end.screen}px, the thread ${-end.above}px below the top of the screen`);
+        assert(end.ids.includes(end.read) && end.screen <= end.gap + 1 && end.above >= 0, `the message read is ${end.read} at ${end.screen}px, the thread ${-end.above}px below the top of the screen`);
         assert(JSON.stringify(log.asked.slice(asked)) === JSON.stringify([""]), `the jump asked ${JSON.stringify(log.asked.slice(asked, asked + 5))}, ${log.asked.length - asked} in all`);
         return `${end.rest}px above the end in the last ${end.ids.length} messages, one request`;
       } finally {

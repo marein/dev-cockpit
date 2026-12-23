@@ -109,6 +109,16 @@ export function growTextarea(input, surface) {
   if (scrolls && input === document.activeElement) showCaret(input);
 }
 
+// countText shows how much of its bound a message holds once it nears it,
+// and answers whether it is over.
+export function countText(counter, used, max) {
+  const over = used > max;
+  counter?.classList.toggle("d-none", used < max * 0.8);
+  counter?.classList.toggle("text-danger", over);
+  if (counter) counter.textContent = `${Math.round(used / 1024)} of ${Math.round(max / 1024)} KB`;
+  return over;
+}
+
 const WRAP = ["font-family", "font-size", "font-weight", "font-style", "font-stretch", "font-variant", "font-kerning", "font-feature-settings", "line-height", "letter-spacing", "word-spacing", "text-transform", "text-indent", "tab-size", "white-space", "word-break", "overflow-wrap", "direction", "padding-top", "padding-right", "padding-bottom", "padding-left"];
 
 // A textarea tells nothing about where its caret stands, so the caret's line

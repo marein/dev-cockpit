@@ -27,3 +27,15 @@
 </div>
 {{end}}
 {{end}}
+
+{{/* Quote, over the thread while text inside one message is selected
+     (@dc/chat-quote), where the page can send. */}}
+{{define "chat_quote_pop"}}
+<div class="position-relative">
+  <div class="dc-quote-pop shadow position-absolute z-3" role="toolbar" aria-label="Selection actions" data-assistant-quote-pop hidden>
+    <span class="dc-quote-pop-preview" data-assistant-quote-preview hidden></span>
+    <button type="button" class="btn btn-sm dc-quote-pop-btn" title="Quote (Q)" data-assistant-quote><i class="ti ti-quote" aria-hidden="true"></i><span>Quote</span><kbd class="dc-quote-pop-kbd" aria-hidden="true">Q</kbd></button>
+    <button type="button" class="btn btn-sm btn-ghost-secondary dc-quote-pop-copy" title="Copy" aria-label="Copy" data-assistant-quote-copy><i class="ti ti-copy" aria-hidden="true"></i></button>
+  </div>
+</div>
+{{end}}

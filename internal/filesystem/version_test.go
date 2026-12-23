@@ -4,6 +4,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -166,5 +169,27 @@ func TestReadFileTextAnswersTheVersionOfWhatItRead(t *testing.T) {
 	}
 	if emptyVersion == version {
 		t.Fatal("two different files answered the same version")
+	}
+}
+
+func TestOnlyOneOfTwoSavesOfOneVersionLands(t *testing.T) {
+	root := t.TempDir()
+	writeDisk(t, root, "a.txt", "one\n")
+	version := versionOf([]byte("one\n"))
+	var landed atomic.Int32
+	var wg sync.WaitGroup
+	for i := range 20 {
+		wg.Go(func() {
+			_, _, err := WriteFileTextIfUnchanged(root, "a.txt", []byte(strconv.Itoa(i)), version)
+			if err == nil {
+				landed.Add(1)
+			} else if !errors.Is(err, ErrFileChanged) {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if landed.Load() != 1 {
+		t.Fatalf("%d saves landed", landed.Load())
 	}
 }

@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,12 +35,13 @@ var shareUnits = []render.ShareUnit{
 	{Value: "days", Label: "days"},
 }
 
-// sharePermissions are the permissions a link grants on a project today, in
-// the order of share.All. One that share knows and no route keeps yet is
-// offered nowhere and refused from a hand built form, so no link holds a
-// grant before the cockpit enforces it.
+// sharePermissions are the permissions a link grants today, in the order of
+// share.All, each on the kind share grants it on. One that share knows and no
+// route keeps yet is offered nowhere and refused from a hand built form, so
+// no link holds a grant before the cockpit enforces it.
 var sharePermissions = []render.SharePermission{
 	{Value: share.Comments, Label: "Comment", Hint: "Add line comments, and edit and delete their own.", Icon: "ti-message-circle"},
+	{Value: share.Write, Label: "Write", Hint: "Send messages and files, answer questions, edit files, pick models and compact the conversation.", Icon: "ti-send", Warning: "With Write, the guest can pick the assistant's models, change and delete its files and have it run anything it can run on this host."},
 }
 
 var errShareGrant = errors.New("A link cannot allow that.")
@@ -53,37 +55,56 @@ func sharePermission(value string) (render.SharePermission, bool) {
 	return render.SharePermission{}, false
 }
 
-// shareGranted reads what a form grants each project it lists, New link's
-// and Edit's alike: a field per permission offered, its values the projects
-// switched on, at most limit of them. A value naming no project listed
-// grants nothing.
-func shareGranted(c *gin.Context, limit int) (func(project string) []share.Permission, error) {
-	fields := make(map[share.Permission][]string, len(sharePermissions))
-	for _, p := range sharePermissions {
-		values := c.PostFormArray("grant:" + string(p.Value))
-		if len(values) > limit {
-			return nil, errShareGrant
-		}
-		fields[p.Value] = values
-	}
-	return func(project string) []share.Permission {
+// shareGrant answers what a form or an address grants a resource it lists.
+type shareGrant func(kind share.Kind, target string) []share.Permission
+
+// readShareGrants reads the grants out of values, which answers a field of a
+// form or an address: a field per permission offered, its values the targets
+// switched on, each granted on the kind the permission is for alone.
+func readShareGrants(values func(field string) []string) shareGrant {
+	return func(kind share.Kind, target string) []share.Permission {
 		granted := []share.Permission{}
 		for _, p := range sharePermissions {
-			if slices.Contains(fields[p.Value], project) {
+			if kind.Grantable(p.Value) && slices.Contains(values("grant:"+string(p.Value)), target) {
 				granted = append(granted, p.Value)
 			}
 		}
 		return granted
-	}, nil
+	}
 }
 
-// shareOffers are the permissions a project can be granted, each on that
-// grants or picks it.
-func shareOffers(on func(share.Permission) bool) []render.SharePermission {
-	out := make([]render.SharePermission, 0, len(sharePermissions))
+// shareGranted reads what a form grants each resource it lists, New link's
+// and Edit's alike. A switch naming a listed resource of the other kind, a
+// project's permission on an assistant or an assistant's on a project,
+// refuses the form, one naming nothing listed grants nothing.
+func shareGranted(c *gin.Context, projects, assistants []string) (shareGrant, error) {
 	for _, p := range sharePermissions {
-		p.On = on(p.Value)
-		out = append(out, p)
+		own, other := projects, assistants
+		if share.KindAssistant.Grantable(p.Value) {
+			own, other = assistants, projects
+		}
+		values := c.PostFormArray("grant:" + string(p.Value))
+		if len(values) > len(projects)+len(assistants) {
+			return nil, errShareGrant
+		}
+		for _, value := range values {
+			if slices.Contains(other, value) && !slices.Contains(own, value) {
+				return nil, errShareGrant
+			}
+		}
+	}
+	return readShareGrants(c.PostFormArray), nil
+}
+
+// shareOffers are the permissions a resource of the kind can be granted, each
+// on that granted holds.
+func shareOffers(kind share.Kind, granted []share.Permission) []render.SharePermission {
+	var out []render.SharePermission
+	for _, p := range sharePermissions {
+		if kind.Grantable(p.Value) {
+			p.On = slices.Contains(granted, p.Value)
+			out = append(out, p)
+		}
 	}
 	return out
 }
@@ -159,15 +180,14 @@ func (s *Server) sharePicks(c *gin.Context) (projects, assistants []string, err 
 }
 
 // shareResources are the resources of the projects and the assistants
-// picked, each project granting what grants answers for it, each assistant
-// read only.
-func shareResources(projects, assistants []string, grants func(string) []share.Permission) []share.Resource {
+// picked, each granting what grants answers for it.
+func shareResources(projects, assistants []string, grants shareGrant) []share.Resource {
 	resources := make([]share.Resource, 0, len(projects)+len(assistants))
 	for _, name := range projects {
-		resources = append(resources, share.Resource{Kind: share.KindProject, Target: name, Permissions: grants(name)})
+		resources = append(resources, share.Resource{Kind: share.KindProject, Target: name, Permissions: grants(share.KindProject, name)})
 	}
 	for _, id := range assistants {
-		resources = append(resources, share.Resource{Kind: share.KindAssistant, Target: id})
+		resources = append(resources, share.Resource{Kind: share.KindAssistant, Target: id, Permissions: grants(share.KindAssistant, id)})
 	}
 	return resources
 }
@@ -218,6 +238,24 @@ func (s *Server) liveShareAssistant(sh share.Share, id string) (assistant.Instan
 func (s *Server) unshareAssistant(id string) {
 	s.shares.RemoveTarget(share.KindAssistant, id)
 	s.guestFiles.drop(id)
+}
+
+// sharedAssistants answers which assistants a standing link opens. It reads the
+// links once, so a list calls it once, not once per row.
+func (s *Server) sharedAssistants() map[string]bool {
+	on := map[string]bool{}
+	for _, sh := range s.shares.List() {
+		for _, id := range sh.Targets(share.KindAssistant) {
+			on[id] = true
+		}
+	}
+	return on
+}
+
+// handleAssistantShareMark serves the share mark of an assistant's head, which
+// its dc-share-mark pulls on every shares event.
+func (s *Server) handleAssistantShareMark(c *gin.Context) {
+	c.HTML(http.StatusOK, "assistant_share_mark.gohtml", s.sharedAssistants()[c.Param("id")])
 }
 
 // liveShareAssistants answers the assistants of a link that stand right now,

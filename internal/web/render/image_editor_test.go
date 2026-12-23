@@ -7,18 +7,19 @@ import (
 	"github.com/marein/dev-cockpit/internal/share"
 )
 
-// The picture editor stands once beside the page region, for the owner
-// alone: only the owner's composer uploads. Its tools are pen, text, arrow,
+// The picture editor stands once beside the page region, for the owner and for
+// a guest, whose message box attaches pictures too, and not on the login. Its tools are pen, text, arrow,
 // rectangle and crop, each an icon with a name for a screen reader, six
 // colors and three sizes with one of each picked, undo, redo and Save, the
 // field of a text with its move, delete and place buttons and the crop's
 // Apply, and the tray it is opened from keeps a plain chip at its own height
 // beside a picture's.
-func TestThePictureEditorStandsOnTheOwnersPagesAlone(t *testing.T) {
+func TestThePictureEditorStandsOnTheOwnersAndTheGuestsPages(t *testing.T) {
 	owner := renderPart(t, "app_close.gohtml", Page{User: "admin"})
 	guest := renderPart(t, "app_close.gohtml", Page{Access: guestOf(share.KindAssistant)})
-	if strings.Count(owner, "<dc-image-editor>") != 1 || strings.Contains(guest, "dc-image-editor") {
-		t.Fatalf("the editor stands %d times for the owner, for a guest: %v", strings.Count(owner, "<dc-image-editor>"), strings.Contains(guest, "dc-image-editor"))
+	login := renderPart(t, "app_close.gohtml", Page{})
+	if strings.Count(owner, "<dc-image-editor>") != 1 || strings.Count(guest, "<dc-image-editor>") != 1 || strings.Contains(login, "dc-image-editor") {
+		t.Fatalf("the editor stands %d times for the owner, %d times for a guest, on the login: %v", strings.Count(owner, "<dc-image-editor>"), strings.Count(guest, "<dc-image-editor>"), strings.Contains(login, "dc-image-editor"))
 	}
 	for part, want := range map[string]int{
 		`name="dc-image-tool"`:                  5,

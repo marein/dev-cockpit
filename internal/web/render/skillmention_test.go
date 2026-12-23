@@ -46,7 +46,7 @@ func TestSkillMentionRendersInPageAndEditorTab(t *testing.T) {
 	}
 }
 
-func TestSkillMentionOmittedWhenBlockedOrGuest(t *testing.T) {
+func TestSkillMentionOmittedWhenBlockedOrReadOnly(t *testing.T) {
 	blocked := renderAssistantWork(t, AssistantData{
 		ID:        "a1",
 		PostURL:   "/assistants/a1",
@@ -57,13 +57,13 @@ func TestSkillMentionOmittedWhenBlockedOrGuest(t *testing.T) {
 		t.Error("blocked assistant composer rendered dc-skill-mention")
 	}
 
-	guest := renderPart(t, "guest_assistant.gohtml", GuestAssistantData{
+	readOnly := renderPart(t, "guest_assistant.gohtml", GuestAssistantData{
 		Page: Page{Access: Access{Guest: true, Base: "/share/tok", Assistants: true}},
 		ID:   "a1",
 		Name: "Shared",
 		Ctx:  &AssistantCtxData{Path: "/assistants/a1"},
 	})
-	if strings.Contains(guest, "<dc-skill-mention") || strings.Contains(guest, "data-skill-panel") {
-		t.Error("guest assistant view rendered dc-skill-mention")
+	if strings.Contains(readOnly, "<dc-skill-mention") || strings.Contains(readOnly, "<dc-file-mention") {
+		t.Error("a guest who may not write has the popups of a message box")
 	}
 }

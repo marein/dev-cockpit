@@ -12,6 +12,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/activity"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/notify"
+	"github.com/marein/dev-cockpit/internal/share"
 )
 
 // oneCoder is a single installed coder, enough to start an assistant. The
@@ -50,6 +51,7 @@ func TestThePageReadsLeaveTheNotificationUnread(t *testing.T) {
 		watcher:    assistant.NewWatcher(conversations, assistant.NewJobs(assistant.NewStore(stateDir)), nil, nil),
 		notifier:   notifier,
 		activity:   activity.NewTracker(),
+		shares:     share.NewStore(stateDir),
 	}
 
 	// The three reads the page is made of, behind the session middleware the

@@ -49,10 +49,10 @@ func (compactParser) Finish() error                      { return nil }
 func (compactParser) Diagnose(err error, _ string) error { return err }
 
 // The page offers the compaction in the ring's menu for a coder that has one,
-// off before the first answer, and never to a guest or a local process: a
-// guest has no route to post it to, a process on the socket is refused. The
-// line it writes reads the same to the owner and to the guest.
-func TestTheCompactionIsTheOwnersOnTheAssistantsPage(t *testing.T) {
+// off before the first answer, and never to a guest without Write. A call over
+// the local socket is refused. The line it writes reads the same to the owner
+// and to the guest.
+func TestTheCompactionStandsOnTheOwnersPage(t *testing.T) {
 	sa := newSharedAssistant(t)
 	if page := sa.get("/assistants/" + sa.id); strings.Contains(page, "Compact conversation") {
 		t.Fatal("a coder without compaction offers one")
@@ -127,6 +127,10 @@ func TestTheCompactionLineSaysHowItWent(t *testing.T) {
 		if view == nil || view.Line != tc.line || view.Mark != tc.mark {
 			t.Fatalf("%s %s reads %+v", tc.state, tc.outcome, view)
 		}
+	}
+	byGuest := assistant.Message{Role: assistant.RoleCockpit, State: assistant.StateCancelled, Compact: &assistant.Compaction{StoppedBy: "Anna"}}
+	if line := compactHeadline(byGuest); line != "Anna stopped the compaction." {
+		t.Fatalf("a compaction a guest stopped reads %q", line)
 	}
 	if compactView(assistant.Message{Role: assistant.RoleCockpit}) != nil || compactHeadline(assistant.Message{}) != "" {
 		t.Fatal("a message without a compaction reads as one")

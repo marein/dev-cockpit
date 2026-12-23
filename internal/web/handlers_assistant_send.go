@@ -249,6 +249,18 @@ func (s *Server) handleAssistantUpload(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	s.takeUploads(c, dir, func(a assistant.Attachment) gin.H {
+		file := gin.H{"url": s.assistantMediaURL(id, a.Path)}
+		if width, height := assistantMediaSize(a.Media, a.Path); width > 0 {
+			file["width"], file["height"] = width, height
+		}
+		return file
+	})
+}
+
+// takeUploads stores the files of a request in dir and answers their names,
+// kinds and sizes, each with what more adds.
+func (s *Server) takeUploads(c *gin.Context, dir string, more func(assistant.Attachment) gin.H) {
 	form, err := c.MultipartForm()
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "The upload could not be read."})
@@ -276,15 +288,8 @@ func (s *Server) handleAssistantUpload(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": userFacingError(c, err)})
 			return
 		}
-		file := gin.H{
-			"name":  attachment.Name,
-			"media": attachment.Media,
-			"size":  attachment.Size,
-			"url":   s.assistantMediaURL(id, attachment.Path),
-		}
-		if width, height := assistantMediaSize(attachment.Media, attachment.Path); width > 0 {
-			file["width"], file["height"] = width, height
-		}
+		file := more(attachment)
+		file["name"], file["media"], file["size"] = attachment.Name, attachment.Media, attachment.Size
 		saved = append(saved, file)
 	}
 	c.JSON(http.StatusOK, gin.H{"files": saved})

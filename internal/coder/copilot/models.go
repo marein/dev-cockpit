@@ -39,8 +39,9 @@ func (p *Coder) CheckEffort(model, level string) error {
 	return errors.New("Copilot's auto takes only the effort level none.")
 }
 
-// copilotModelsNote is the line under every select over copilot's list.
-const copilotModelsNote = "auto, your recent Copilot models, and what you add here."
+// copilotModelsNote is the line under every select over copilot's list. A guest
+// of a shared link reads it too, so it never says you.
+const copilotModelsNote = "auto, Copilot's recent models and names added in the cockpit."
 
 // ModelRepository implements coder.ModelKeeper, the one list the New coder
 // dialog and the assistant's selects both read.

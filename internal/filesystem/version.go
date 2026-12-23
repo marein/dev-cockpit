@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"os"
+	"sync"
 )
 
 // A file's version is the token that travels between reading a file and writing
@@ -46,6 +47,9 @@ var (
 	ErrFileDeleted = errors.New("The file no longer exists on disk.")
 )
 
+// versionedWrite keeps two saves of one version from both finding it unchanged.
+var versionedWrite sync.Mutex
+
 // WriteFileTextIfUnchanged writes content to root/rel, but only while the file
 // on disk is still the one version was taken from. A file somebody else wrote
 // in the meantime is ErrFileChanged and a file that is gone is ErrFileDeleted;
@@ -58,6 +62,8 @@ var (
 // the buffer as a new file is a decision somebody made in front of the dialog,
 // not a save that overwrote something silently.
 func WriteFileTextIfUnchanged(root, rel string, content []byte, version string) (Entry, string, error) {
+	versionedWrite.Lock()
+	defer versionedWrite.Unlock()
 	if version == "" {
 		entry, err := WriteFileText(root, rel, content)
 		if err != nil {

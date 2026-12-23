@@ -477,8 +477,8 @@ func TestQuoteCommentsValidationFramingSearchTitleAndDraftSync(t *testing.T) {
 	}
 
 	sentMsg := loaded.Messages[len(loaded.Messages)-2]
-	if got := wholeQuoteFallback(sentMsg); got != "  Clarify zenithreply token" {
-		t.Fatalf("wholeQuoteFallback from comment = %q", got)
+	if got := sentMsg.Words(); got != "  Clarify zenithreply token" {
+		t.Fatalf("Words from a comment = %q", got)
 	}
 
 	if title := deriveTitle(Message{

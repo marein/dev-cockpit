@@ -115,6 +115,9 @@ func TestEveryKindIsBuiltTheSameWayRound(t *testing.T) {
 		{"guest project comment", "Guest commented.", "Anna on shop: Rename it", func() (string, string) {
 			return commentNews(web.GuestComment{Project: "shop", Guest: "Anna", OnProject: true, Text: "Rename it"})
 		}},
+		{"guest message", "Guest wrote a message.", "Anna to Shop helper: Ship *it*? now", func() (string, string) {
+			return guestMessageNews("Shop helper", web.GuestMessage{Guest: "Anna", Text: "Ship *it*?\n\nnow"})
+		}},
 		{"guest comment on a long path", "Guest commented.", "Anna on " + strings.Repeat("d/", 70) + "…:1 in shop: x", func() (string, string) {
 			return commentNews(web.GuestComment{Project: "shop", Guest: "Anna", Path: strings.Repeat("d/", 2000) + "a.go", Line: 1, Text: "x"})
 		}},

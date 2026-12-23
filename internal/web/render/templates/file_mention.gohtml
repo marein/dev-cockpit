@@ -5,9 +5,11 @@
      arrive from file_mention_projects.gohtml into the hidden source, a file or
      folder row is the template below, so none of this markup is built a
      second time in the browser. Its ids start with the surface's, several
-     assistants stand side by side as editor tabs. */}}
+     assistants stand side by side as editor tabs. A guest's asks under the
+     link's address (Base, Query) and is quiet: it stays closed while the link
+     has no project. None says so with the page, before the first @ asks. */}}
 {{define "file_mention.gohtml"}}
-<dc-file-mention input="[data-assistant-input]" bound=".dc-assistant-main" projects-url="/mention/projects" files-url="/mention/files">
+<dc-file-mention input="{{.Input}}" bound=".dc-assistant-main" projects-url="{{.Base}}/mention/projects{{.Query}}" files-url="{{.Base}}/mention/files{{.Query}}"{{if .Base}} quiet{{end}}{{if .None}} none{{end}}>
   <div class="card dc-mention" data-mention-panel hidden>
     <div class="d-flex align-items-center gap-1 ps-2 pe-3 py-1 border-bottom position-relative dc-mention-head">
       <button type="button" class="btn btn-icon btn-sm btn-ghost-secondary border-0" data-mention-back aria-label="Back to the projects" title="Back to the projects" hidden><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
@@ -17,7 +19,7 @@
       <span class="ms-auto ps-2 small text-secondary text-nowrap" data-mention-count aria-live="polite"></span>
       <div class="progress progress-sm rounded-0 position-absolute start-0 bottom-0 w-100 dc-mention-busy" data-mention-busy hidden><div class="progress-bar progress-bar-indeterminate"></div></div>
     </div>
-    <div class="dc-mention-list" role="listbox" id="{{.}}-mention-list" aria-label="Projects, folders and files to mention" data-mention-list></div>
+    <div class="dc-mention-list" role="listbox" id="{{.DOMID}}-mention-list" aria-label="Projects, folders and files to mention" data-mention-list></div>
     <div class="d-flex flex-wrap gap-3 px-3 py-1 border-top small text-secondary dc-mention-foot" aria-hidden="true">
       <span><kbd>&uarr;</kbd> <kbd>&darr;</kbd> move</span>
       <span><kbd>Enter</kbd> or <kbd>Tab</kbd> pick</span>

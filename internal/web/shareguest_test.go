@@ -34,7 +34,8 @@ func guestRouteTable(t *testing.T) []gin.RouteInfo {
 // No route of a guest deletes a coder or a shell, resizes a pane or reaches
 // anything else no link may ever reach, every one mirrors a path of the
 // owner's or is one of the guest's own few, and the only writes are the line
-// comments, which a link grants (sharecomments_test.go).
+// comments (sharecomments_test.go) and what share.Write opens of an assistant,
+// which a link grants.
 func TestGuestRoutesNeverReachWhatNoLinkMay(t *testing.T) {
 	guestOnly := map[string]bool{
 		"":                                   true,
@@ -47,6 +48,11 @@ func TestGuestRoutesNeverReachWhatNoLinkMay(t *testing.T) {
 		"POST /projects/:name/editor/comments/reply":        true,
 		"POST /projects/:name/editor/comments/reply/delete": true,
 		"POST /projects/:name/editor/comments/resolve":      true,
+		"POST /assistants/:id":                              true,
+		"POST /assistants/:id/user-upload":                  true,
+		"POST /assistants/:id/editor/file":                  true,
+		"POST /assistants/:id/editor/rename":                true,
+		"POST /assistants/:id/editor/delete":                true,
 	}
 	routes := guestRouteTable(t)
 	if len(routes) == 0 {
@@ -57,7 +63,7 @@ func TestGuestRoutesNeverReachWhatNoLinkMay(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s %s stands outside the link's address", route.Method, route.Path)
 		}
-		if !guestMayRead(route.Method, path) {
+		if !guestMayRead(route.Method, path) && !guestMayWrite(share.Write, route.Method, path) && (route.Method != http.MethodGet || !guestMayReadUnder(share.Write, path)) {
 			t.Fatalf("%s %s is never a guest's", route.Method, route.Path)
 		}
 		if granted[route.Method+" "+path] {
@@ -93,6 +99,7 @@ func TestGuestRoutesRefuseEveryTerminalDeletion(t *testing.T) {
 		"/assistants/memory", "/assistants/templates", "/assistants/triggers", "/assistants/jobs", "/assistants/:id/draft",
 		"/assistants/:id/user-upload", "/assistants/:id/stt", "/assistants/:id/messages/:messageId/audio",
 		"/assistants/models", "/assistants/instances/:id",
+		"/assistants/:id/editor/file", "/assistants/:id/editor/create", "/assistants/:id/editor/upload", "/assistants/:id/editor/replace",
 	} {
 		func() {
 			defer func() {
@@ -510,7 +517,7 @@ func TestAGuestHearsTheWorkingSetOfItsTerminalsAlone(t *testing.T) {
 
 func TestTheZeroAccessIsTheOwnersAndAGuestsGrantsNothingYet(t *testing.T) {
 	owner := render.Access{}
-	guest := render.GuestAccess("/share/x", share.Share{Resources: linkTo("shop")}, "shop")
+	guest := render.GuestAccess("/share/x", share.Share{Resources: linkTo("shop")}, share.KindProject, "shop")
 	for _, p := range share.All {
 		if !owner.Can(p) || guest.Can(p) {
 			t.Fatalf("%s: owner %v, guest %v", p, owner.Can(p), guest.Can(p))
@@ -519,7 +526,7 @@ func TestTheZeroAccessIsTheOwnersAndAGuestsGrantsNothingYet(t *testing.T) {
 	granted := render.GuestAccess("/share/x", share.Share{Resources: []share.Resource{
 		{Kind: share.KindProject, Target: "shop", Permissions: []share.Permission{share.Files}},
 		{Kind: share.KindProject, Target: "blog"},
-	}}, "blog")
+	}}, share.KindProject, "blog")
 	if granted.Can(share.Files) || granted.Project != "blog" {
 		t.Fatalf("blog borrowed what shop grants: %+v", granted)
 	}

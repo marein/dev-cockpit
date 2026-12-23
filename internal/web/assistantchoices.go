@@ -23,12 +23,15 @@ func choicesView(messageID string, choices assistant.Choices) *render.ChatChoice
 	return view
 }
 
-// choicesAnswering is how a page answers the open blocks: the owner's
-// assistant it posts to and what is picked and written in them so far. The
-// zero value answers nothing, a guest's page and a blocked assistant show the
-// blocks read only and nothing of the draft.
+// choicesAnswering is how a page answers the open blocks: the assistant and the
+// address it posts to, and for the owner's page the draft with what is
+// picked and written in them so far. A guest who may write has no draft on the
+// server, their picks stay in their browser. The zero value answers nothing: a
+// guest who only reads and a blocked assistant show the blocks read only.
 type choicesAnswering struct {
 	instanceID string
+	base       string
+	draftURL   string
 	drafts     map[string][]assistant.Pick
 }
 
@@ -39,7 +42,8 @@ func (s *Server) ownerChoices(instanceID string, writable bool) choicesAnswering
 		return choicesAnswering{}
 	}
 	draft, _ := s.assistants.Draft(instanceID)
-	return choicesAnswering{instanceID: instanceID, drafts: draft.Answers}
+	base := "/assistants/" + instanceID
+	return choicesAnswering{instanceID: instanceID, base: base, draftURL: base + "/draft", drafts: draft.Answers}
 }
 
 // answerChoices settles the questions of the message at index. The first
@@ -72,12 +76,11 @@ func answerChoices(view *render.ChatMessageView, messages []assistant.Message, i
 		}
 	case passed:
 		choices.Passed = true
-	case answering.instanceID != "":
-		base := "/assistants/" + answering.instanceID
+	case answering.base != "":
 		choices.AssistantID = answering.instanceID
-		choices.PostURL = base
-		choices.FragmentURL = base + "/messages/" + choices.MessageID
-		choices.DraftURL = base + "/draft"
+		choices.PostURL = answering.base
+		choices.FragmentURL = answering.base + "/messages/" + choices.MessageID
+		choices.DraftURL = answering.draftURL
 		for i, pick := range answering.drafts[choices.MessageID] {
 			if i >= len(choices.Questions) {
 				break

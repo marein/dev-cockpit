@@ -228,6 +228,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.GET("/assistants/:id/messages/:messageId", s.handleAssistantMessage)
 	auth.GET("/assistants/:id/draft", s.handleAssistantDraft)
 	auth.GET("/assistants/:id/skills", s.handleAssistantSkills)
+	auth.GET("/assistants/:id/share-mark", s.handleAssistantShareMark)
 	auth.POST("/assistants/:id/user-upload", s.handleAssistantUpload)
 	// The two voice routes: a recorded clip in and its transcript out, and
 	// one answer spoken, synthesized per request.

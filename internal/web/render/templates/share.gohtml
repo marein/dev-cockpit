@@ -9,7 +9,7 @@
 <h1 class="dc-work-title">Sharing</h1>
 {{template "work_body.gohtml" .}}
 <div class="dc-narrow">
-  <p class="text-secondary">A link opens projects and assistants to somebody without a login, read only. For a project, the guest sees every file, <code>.env</code> and ignored files included, the git history, the line comments, every coder and shell live and the containers with their logs. For an assistant, the guest sees its whole conversation live, every file of its workspace except the ones the cockpit writes, and the running coders it steers or steered. The guest changes nothing, except line comments on a project that allows Comment. A link ends at its expiry, when you revoke it, or when its last project or assistant is gone.</p>
+  <p class="text-secondary">A link opens projects and assistants to somebody without a login, read only unless you allow more. For a project, the guest sees every file, <code>.env</code> and ignored files included, the git history, the line comments, every coder and shell live and the containers with their logs. For an assistant, the guest sees its whole conversation live, every file of its workspace except the ones the cockpit writes, and the running coders it steers or steered. On a project that allows Comment, the guest adds line comments. On an assistant that allows Write, the guest sends messages and files, answers its questions, and edits, renames and deletes its files. The guest can then have it run anything it can run on this host. A link ends at its expiry, when you revoke it, or when its last project or assistant is gone.</p>
   <dc-share-links class="d-block"{{with .Open}} data-open="{{.}}"{{end}}>
     {{template "share_list.gohtml" .}}
   </dc-share-links>
@@ -127,9 +127,9 @@
 {{end}}
 
 {{/* One project or assistant in a dialog's list of what a link opens: its
-     kind, its full name, what a project grants and its remove. One on the
-     link (Remove, the id of its toggle) names itself for the save and comes
-     off with Save, one just picked comes off with its pick. */}}
+     kind, its full name, what it grants and its remove. One on the link
+     (Remove, the id of its toggle) names itself for the save and comes off
+     with Save, one just picked comes off with its pick. */}}
 {{define "share_entry.gohtml"}}{{$r := .R}}
 <div class="list-group-item py-2 px-3" data-share-{{$r.Kind}}="{{$r.Target}}"{{if .Remove}} data-share-resource{{else}} data-share-picked="{{$r.Key}}"{{end}}>
   {{if .Remove}}<input type="hidden" name="resource" value="{{$r.Key}}">{{end}}
@@ -137,9 +137,8 @@
     <i class="ti {{if eq $r.Kind "assistant"}}ti-sparkles{{else}}ti-folder{{end}} text-secondary flex-none mt-1" aria-hidden="true"></i>
     <div class="flex-fill min-w-0" data-share-resource-body>
       <div class="text-break" data-share-resource-name>{{$r.Name}}</div>
-      {{if eq $r.Kind "project"}}
       <div class="d-flex flex-wrap align-items-center column-gap-3 small text-secondary">
-        <span>Project</span>
+        <span>{{if eq $r.Kind "assistant"}}Assistant with its files{{else}}Project{{end}}</span>
         {{range $r.Permissions}}
         <label class="form-switch d-inline-flex align-items-center gap-2 ps-0 mb-0" title="{{.Hint}}">
           <input class="form-check-input m-0" type="checkbox" name="grant:{{.Value}}" value="{{$r.Target}}"{{if .On}} checked{{end}} data-share-grant="{{.Value}}">
@@ -147,9 +146,7 @@
         </label>
         {{end}}
       </div>
-      {{else}}
-      <div class="small text-secondary">Assistant with its files, read only</div>
-      {{end}}
+      {{range $r.Permissions}}{{with .Warning}}<div class="small text-secondary" data-share-warning>{{.}}</div>{{end}}{{end}}
     </div>
     {{if .Remove}}
     <input type="checkbox" class="btn-check" name="drop" value="{{$r.Key}}" id="{{.Remove}}" autocomplete="off" data-share-remove>
@@ -214,9 +211,9 @@
 {{template "app_end.gohtml" .}}
 {{end}}
 
-{{/* A link's Edit: what it opens, each project with its grants, each with
-     its remove, which takes it off on Save; Add from the same dropdown New
-     link picks from, each pick listed with the rest at once with its
+{{/* A link's Edit: what it opens, each with its grants and its
+     remove, which takes it off on Save; Add from the same dropdown New link
+     picks from, each pick listed with the rest at once with its
      switches; the expiry. A link keeps its name, the form has no field for it
      and the save reads none. Revoke is a form of its own and asks first. */}}
 {{define "share_edit_form.gohtml"}}

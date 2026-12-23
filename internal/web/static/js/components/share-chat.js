@@ -1,10 +1,13 @@
 import { ChatStream, appendLive, keepUnfolded, showTool, writeLive } from "@dc/chat-stream";
+import { compactConversation, syncCompact, takeContext } from "@dc/assistant-ring";
 import { ChatFollow } from "@dc/chat-follow";
 import { ChatEarlier, placeLine, pullPath } from "@dc/chat-earlier";
 import { resolveHostlessLinks } from "@dc/docker";
 import { markWorking } from "@dc/dom";
 import { ChatPins } from "@dc/chat-pins";
+import { watchQuote } from "@dc/chat-quote";
 import { watchQuoteCards } from "@dc/chat-quote-spot";
+import { ShareComposer } from "@dc/share-composer";
 
 // A bubble that stands keeps what the guest unfolded in it until it moves:
 // its state, or the questions it asks, which end while its state holds.
@@ -23,10 +26,15 @@ class ShareChat extends HTMLElement {
     this.ac = new AbortController();
     const { signal } = this.ac;
     this.live = null;
+    this.over = false;
     this.follow = new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), signal });
     this.earlier = new ChatEarlier(this.thread, this.log, this.follow, signal, () => void this.pull());
     this.pins = new ChatPins(this, this.log, "", signal, this.earlier);
-    watchQuoteCards(this, { log: this.log, scroller: this.scroller, earlier: this.earlier, signal });
+    const form = this.querySelector("[data-share-composer]");
+    this.composer = form ? new ShareComposer(form, { root: this, follow: this.follow, scroller: this.scroller, earlier: this.earlier, sent: () => this.pull(), signal }) : null;
+    this.busy(Number(this.headIcon?.dataset.workingSince) || 0);
+    if (this.composer) this.write(signal);
+    else watchQuoteCards(this, { log: this.log, scroller: this.scroller, earlier: this.earlier, signal });
     resolveHostlessLinks(this.thread);
     // A microtask later, like the owner's: a boosted navigation pushes the
     // address it lands on after the element connected.
@@ -39,6 +47,7 @@ class ShareChat extends HTMLElement {
       onFrame: (frame) => this.onFrame(frame),
       onOpen: () => {
         this.live = null;
+        this.over = false;
         void this.pull();
       },
       onClosed: () => this.end(),
@@ -54,6 +63,39 @@ class ShareChat extends HTMLElement {
     this.stream = null;
   }
 
+  // busy marks since when a turn or a compaction runs, 0 for none.
+  busy(since) {
+    this.toggleAttribute("running", since > 0);
+    if (this.headIcon) markWorking(this.headIcon, since);
+    syncCompact(this, since > 0);
+  }
+
+  async compact() {
+    if (await compactConversation(this, this.getAttribute("page-url"))) void this.pull();
+  }
+
+  // What a guest who may write does in the thread itself: quote it, answer its
+  // questions, take a waiting message back and compact it.
+  write(signal) {
+    const { log, scroller, earlier, composer } = this;
+    this.querySelector("[data-assistant-compact]")?.addEventListener("click", () => void this.compact(), { signal });
+    watchQuote(this, { log, scroller, earlier, input: composer.input, pop: this.querySelector("[data-assistant-quote-pop]"), onQuote: (entry) => composer.quotes.add(entry), signal });
+    this.addEventListener("dc-choices-send", () => this.follow.pin(), { signal });
+    this.addEventListener("dc-choices-swap", () => this.follow.settle(), { signal });
+    this.addEventListener("dc-choices-grow", (event) => {
+      event.preventDefault();
+      this.follow.keep(event.detail);
+    }, { signal });
+    log.addEventListener("click", async (event) => {
+      const button = event.target.closest("[data-assistant-discard]");
+      if (!button) return;
+      const id = button.getAttribute("data-assistant-discard");
+      button.disabled = true;
+      if (await composer.post({ form: "discard", message_id: id }, "The message could not be taken back.")) earlier.bubble(id)?.remove();
+      else button.disabled = false;
+    }, { signal });
+  }
+
   landOnHash() {
     const hash = window.location.hash;
     return hash.startsWith("#message-") && this.earlier.land(decodeURIComponent(hash.slice("#message-".length)));
@@ -63,8 +105,11 @@ class ShareChat extends HTMLElement {
     switch (frame.kind) {
       case "start":
         this.live = { id: frame.messageId, html: frame.html || "", text: frame.text || "", tool: null };
-        if (this.headIcon) markWorking(this.headIcon, Number(frame.since || this.headIcon.dataset.workingSince) || 0);
+        this.over = false;
+        this.busy(Number(frame.since || this.headIcon?.dataset.workingSince) || 0);
         this.paint(true);
+        // The page says whether the guest may stop this answer.
+        if (this.composer && !this.earlier.ended()) void this.pull();
         break;
       case "html":
         if (this.live?.id !== frame.messageId) break;
@@ -87,13 +132,20 @@ class ShareChat extends HTMLElement {
         break;
       case "end":
         this.live = null;
-        if (this.headIcon) markWorking(this.headIcon, 0);
+        this.over = true;
+        this.busy(0);
+        this.composer?.stoppable("");
         void this.pull();
         break;
       case "message":
       case "gone":
         void this.pull();
         break;
+      case "models": {
+        const picks = this.querySelector("dc-assistant-picks");
+        if (picks) void customElements.whenDefined("dc-assistant-picks").then(() => picks.apply(frame.models, false));
+        break;
+      }
       case "pins":
         this.pins.apply(frame.pins);
         break;
@@ -163,13 +215,17 @@ class ShareChat extends HTMLElement {
   // then stands alone. A thread that does not hold its end, its reader far
   // up, takes nothing of it: the end comes with the reader. A pull asked from
   // a message so far back that it ends before the thread does says nothing of
-  // the end, the next one asks for the window.
+  // the end, the next one asks for the window. An unchanged bubble never leaves
+  // the page: a field in it would lose its focus and what is typed next.
   apply(html) {
     const doc = window.pe.parse(html);
     const fresh = doc.querySelector("[data-share-log]");
     if (!fresh) return;
     const head = doc.querySelector("[data-share-head-icon]");
-    if (this.headIcon && head) markWorking(this.headIcon, head.classList.contains("working") ? Number(head.dataset.workingSince) || 0 : 0);
+    takeContext(this, doc);
+    // The end of a turn is told a moment before the server counts it as over.
+    if (head) this.busy(this.over ? 0 : Number(head.dataset.workingSince) || 0);
+    this.composer?.stoppable(doc.querySelector("[data-share-stop]")?.dataset.shareStop || "");
     if (!this.earlier.ended()) return;
     if (doc.querySelector("[data-assistant-later]:not([hidden])")) {
       this.removeAttribute("pull-from");
@@ -191,8 +247,17 @@ class ShareChat extends HTMLElement {
       return adopted;
     });
     const older = first?.previousElementSibling ?? null;
-    while (this.log.lastChild && this.log.lastChild !== older) this.log.lastChild.remove();
-    this.log.append(...nodes);
+    const start = () => (older ? older.nextElementSibling : this.log.firstElementChild);
+    const stays = new Set(nodes);
+    for (let node = start(), next; node; node = next) {
+      next = node.nextElementSibling;
+      if (!stays.has(node)) node.remove();
+    }
+    let at = start();
+    for (const node of nodes) {
+      if (node === at) at = at.nextElementSibling;
+      else this.log.insertBefore(node, at);
+    }
     this.thread.querySelector("[data-share-empty]")?.toggleAttribute("hidden", this.log.children.length > 0);
     const from = doc.querySelector("dc-share-chat")?.getAttribute("pull-from");
     if (from) this.setAttribute("pull-from", from);

@@ -578,6 +578,7 @@ func seedAssistant(t *testing.T, dirs testDirs) {
 		"instances/c1/workspace/assistant-files/note.txt":  "scratch",
 		"instances/c1/workspace/assistant-files/AGENTS.md": "written by the assistant for the user",
 		"instances/c1/workspace/user-upload/pic.png":       "PNG",
+		"instances/c1/link-upload/l1/pic.png":              "a guest's, never sent",
 		"instances/c1/workspace/user-upload/cockpit":       "a file the user uploaded under that name",
 		"memory/likes-go.md":                               "---\ntitle: Go\n---\nyes",
 	}
@@ -597,6 +598,7 @@ func seedAssistant(t *testing.T, dirs testDirs) {
 // archive. Memory, the assistant's own files and the attachments a message
 // carried are not, and that holds for a file of the same name one level
 // deeper: an AGENTS.md the assistant wrote for the user is the user's file.
+// What a guest attached and never sent stays behind like its shared link.
 func TestAssistantExportLeavesTheGeneratedInstructionsOut(t *testing.T) {
 	src, srcDirs := testService(t)
 	seedAssistant(t, srcDirs)
@@ -610,6 +612,7 @@ func TestAssistantExportLeavesTheGeneratedInstructionsOut(t *testing.T) {
 		"data/assistant/instances/c1/workspace/CLAUDE.md",
 		"data/assistant/instances/c1/workspace/AGENTS.md",
 		"data/assistant/instances/c1/workspace/cockpit",
+		"data/assistant/instances/c1/link-upload/l1/pic.png",
 	} {
 		if slices.Contains(names, gone) {
 			t.Fatalf("%s traveled: %v", gone, names)

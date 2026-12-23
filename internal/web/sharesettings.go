@@ -82,21 +82,20 @@ func (s *Server) sharePicker(id string, offers func(share.Kind, string) bool, pi
 }
 
 // shareEntries are the choices of a picker kept as the dialog lists them, each
-// with its kind and full name, a project with its permissions, those grants
-// answers for it on.
-func shareEntries(picker render.Picker, keep func(render.PickerChoice) bool, grants func(string) []share.Permission) []render.ShareResource {
+// with its kind, its full name and its permissions, those grants answers for
+// it on.
+func shareEntries(picker render.Picker, keep func(render.PickerChoice) bool, grants shareGrant) []render.ShareResource {
 	var entries []render.ShareResource
 	for _, kind := range picker.Kinds {
 		for _, choice := range kind.Choices {
 			if !keep(choice) {
 				continue
 			}
-			entry := render.ShareResource{Kind: kind.Field, Target: choice.Value, Name: choice.Label}
-			if share.Kind(kind.Field) == share.KindProject {
-				granted := grants(choice.Value)
-				entry.Permissions = shareOffers(func(p share.Permission) bool { return slices.Contains(granted, p) })
-			}
-			entries = append(entries, entry)
+			of := share.Kind(kind.Field)
+			entries = append(entries, render.ShareResource{
+				Kind: kind.Field, Target: choice.Value, Name: choice.Label,
+				Permissions: shareOffers(of, grants(of, choice.Value)),
+			})
 		}
 	}
 	return entries
@@ -105,7 +104,7 @@ func shareEntries(picker render.Picker, keep func(render.PickerChoice) bool, gra
 // shareOffered lists every choice of a picker as the entry it becomes once
 // picked, nothing granted yet.
 func shareOffered(picker render.Picker) []render.ShareResource {
-	return shareEntries(picker, func(render.PickerChoice) bool { return true }, func(string) []share.Permission { return nil })
+	return shareEntries(picker, func(render.PickerChoice) bool { return true }, func(share.Kind, string) []share.Permission { return nil })
 }
 
 // shareRows lists the links that still open a project or an assistant, each
@@ -139,11 +138,15 @@ func (s *Server) shareResourceViews(sh share.Share) []render.ShareResource {
 		r, _ := sh.Resource(share.KindProject, p.Name)
 		out = append(out, render.ShareResource{
 			Kind: string(share.KindProject), Target: p.Name, Name: p.Name,
-			Permissions: shareOffers(func(q share.Permission) bool { return slices.Contains(r.Permissions, q) }),
+			Permissions: shareOffers(share.KindProject, r.Permissions),
 		})
 	}
 	for _, inst := range s.liveShareAssistants(sh) {
-		out = append(out, render.ShareResource{Kind: string(share.KindAssistant), Target: inst.ID, Name: inst.Title})
+		r, _ := sh.Resource(share.KindAssistant, inst.ID)
+		out = append(out, render.ShareResource{
+			Kind: string(share.KindAssistant), Target: inst.ID, Name: inst.Title,
+			Permissions: shareOffers(share.KindAssistant, r.Permissions),
+		})
 	}
 	return out
 }
@@ -173,8 +176,8 @@ func (s *Server) shareRefuseLocal(c *gin.Context) bool {
 }
 
 // handleShareNew renders the form that makes a link, with the projects and
-// assistants the address names picked, each project granting what the
-// address names for it.
+// assistants the address names picked, each granting what the address names
+// for it.
 func (s *Server) handleShareNew(c *gin.Context) {
 	s.renderShareNew(c, nil)
 }
@@ -183,21 +186,12 @@ func (s *Server) renderShareNew(c *gin.Context, created *render.ShareCreated) {
 	picks := append(c.QueryArray("project"), c.QueryArray("assistant")...)
 	lifetime, _ := shareLifetime(strconv.Itoa(shareDefaultAmount), shareDefaultUnit)
 	opens := s.sharePicker("share-opens", func(share.Kind, string) bool { return true }, picks)
-	granted := func(project string) []share.Permission {
-		var on []share.Permission
-		for _, p := range sharePermissions {
-			if slices.Contains(c.QueryArray("grant:"+string(p.Value)), project) {
-				on = append(on, p.Value)
-			}
-		}
-		return on
-	}
 	data := render.ShareNewData{
 		Page:        s.page(c, "Settings", "settings"),
 		SettingsNav: s.settingsNav("sharing"),
 		Modal:       inFormModal(c),
 		Opens:       opens,
-		Entries:     shareEntries(opens, func(choice render.PickerChoice) bool { return choice.Picked }, granted),
+		Entries:     shareEntries(opens, func(choice render.PickerChoice) bool { return choice.Picked }, readShareGrants(c.QueryArray)),
 		Offers:      shareOffered(opens),
 		Units:       shareUnits,
 		Amount:      shareDefaultAmount,
@@ -217,7 +211,7 @@ func (s *Server) renderShareNew(c *gin.Context, created *render.ShareCreated) {
 }
 
 // handleShareCreate makes a link to the projects and assistants picked, each
-// project granting what its entry switched on, and shows it, this once: only
+// granting what its entry switched on, and shows it, this once: only
 // its hash is stored, so the answer is the one place the token ever stands. A
 // refusal keeps the dialog over what was typed, or leads the page back to the
 // form with what it resolved picked and switched on again.
@@ -229,15 +223,15 @@ func (s *Server) handleShareCreate(c *gin.Context) {
 	if err == nil && len(projects)+len(assistants) == 0 {
 		err = errSharePick
 	}
-	grants, grantErr := shareGranted(c, len(projects))
+	grants, grantErr := shareGranted(c, projects, assistants)
 	if err == nil {
 		err = grantErr
 	}
 	picked := url.Values{"project": projects, "assistant": assistants}
 	if grantErr == nil {
-		for _, name := range projects {
-			for _, p := range grants(name) {
-				picked.Add("grant:"+string(p), name)
+		for _, r := range shareResources(projects, assistants, grants) {
+			for _, p := range r.Permissions {
+				picked.Add("grant:"+string(p), r.Target)
 			}
 		}
 	}
@@ -264,7 +258,8 @@ func (s *Server) handleShareCreate(c *gin.Context) {
 		if r.Kind == share.KindAssistant {
 			inst, _ := s.assistants.Get(r.Target)
 			opened.Name = inst.Title
-		} else if len(r.Permissions) > 0 {
+		}
+		if len(r.Permissions) > 0 {
 			opened.Grants = shareGrants(r)
 		}
 		opens = append(opens, opened)
@@ -289,7 +284,7 @@ func (s *Server) standingShare(c *gin.Context) (share.Share, bool) {
 	return share.Share{}, false
 }
 
-// handleShareEdit renders a link's Edit: what it opens with what each project
+// handleShareEdit renders a link's Edit: what it opens with what each entry
 // grants, what could still go on it and its expiry. A link that no longer
 // stands leads back to the list.
 func (s *Server) handleShareEdit(c *gin.Context) {
@@ -339,8 +334,8 @@ func shareKey(key string) (share.Resource, bool) {
 }
 
 // shareChange reads a save of a link's Edit: the resources it showed with
-// what each project grants now, those taken off, those picked to go on with
-// what each of those projects grants, and, with a number, a new expiry. A
+// what each grants now, those taken off, those picked to go on with what each
+// of those grants, and, with a number, a new expiry. A
 // resource that left the link since the form was rendered is passed over.
 // The name is never read, a link keeps it.
 func (s *Server) shareChange(c *gin.Context, sh share.Share) (share.Change, error) {
@@ -357,12 +352,14 @@ func (s *Server) shareChange(c *gin.Context, sh share.Share) (share.Change, erro
 		change.Remove = append(change.Remove, r)
 	}
 	var kept []share.Resource
+	listed := map[share.Kind][]string{}
 	for _, key := range shown {
 		r, ok := shareKey(key)
 		if !ok {
 			return change, errShareShown
 		}
-		if _, on := sh.Resource(r.Kind, r.Target); on && !slices.Contains(removed, key) && r.Kind == share.KindProject {
+		listed[r.Kind] = append(listed[r.Kind], r.Target)
+		if _, on := sh.Resource(r.Kind, r.Target); on && !slices.Contains(removed, key) {
 			kept = append(kept, r)
 		}
 	}
@@ -370,12 +367,12 @@ func (s *Server) shareChange(c *gin.Context, sh share.Share) (share.Change, erro
 	if err != nil {
 		return change, err
 	}
-	grants, err := shareGranted(c, len(shown)+len(projects))
+	grants, err := shareGranted(c, append(listed[share.KindProject], projects...), append(listed[share.KindAssistant], assistants...))
 	if err != nil {
 		return change, err
 	}
 	for _, r := range kept {
-		r.Permissions = grants(r.Target)
+		r.Permissions = grants(r.Kind, r.Target)
 		change.Grants = append(change.Grants, r)
 	}
 	change.Add = shareResources(projects, assistants, grants)

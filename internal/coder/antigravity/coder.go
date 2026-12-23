@@ -82,6 +82,10 @@ func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instruc
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 
+func (p *Coder) WorkdirFiles() []string {
+	return []string{"AGENTS.md", "GEMINI.md", "CLAUDE.md"}
+}
+
 // ActivityProfile: agy's status line reports every turn of a session from
 // its start, its end after Escape and Ctrl+C included, see StatusLine, so
 // neither its transcript nor its screen has a vote. The transcript dates a

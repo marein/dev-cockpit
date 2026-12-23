@@ -115,18 +115,6 @@ func TestAssistantSkillsRequiresAuth(t *testing.T) {
 	}
 }
 
-func TestAssistantSkillsIsOwnerOnly(t *testing.T) {
-	if !neverForGuest("/assistants/a1/skills") {
-		t.Fatal("expected /assistants/a1/skills to be refused for guests")
-	}
-	if guestMayRead(http.MethodGet, "/assistants/:id/skills") {
-		t.Fatal("expected GET /assistants/:id/skills to be refused by guestMayRead")
-	}
-	sa := newSharedAssistant(t)
-	base := sa.link(t, []string{"shop"}, sa.id)
-	sa.notFound(t, "assistant skills", base+"/assistants/"+sa.id+"/skills")
-}
-
 func TestAssistantSkillsReturns404ForUnknownAssistant(t *testing.T) {
 	_, s := modelSettingsServer(t)
 	send, _ := ownerSession(t, s)

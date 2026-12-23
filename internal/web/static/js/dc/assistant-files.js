@@ -4,7 +4,7 @@ import { confirm, promptText } from "@dc/dialog";
 import { el, flash } from "@dc/dom";
 import { fileIcon } from "@dc/editor-filetypes";
 import { onServerEvent } from "@dc/events";
-import { ensureOk, getJSON, getText, postForm } from "@dc/http";
+import { ensureOk, getJSON, getText, onLink, postForm } from "@dc/http";
 import { notifyError } from "@dc/toast";
 import "dc-time";
 
@@ -12,6 +12,10 @@ const WAIT_MS = 300;
 const MOST_FLASHED = 50;
 
 export const FILE_GONE = "This file was moved or deleted.";
+const ENDED = "This assistant is no longer shared. Nothing was changed.";
+
+// A guest's write answers 404 only once the link no longer opens the assistant.
+export const writeRefused = (err, lost) => (onLink() && err?.status === 404 ? ENDED : err?.message || lost);
 
 export const rawUrl = (files, path) => `${files}/raw/${path.split("/").map(encodeURIComponent).join("/")}`;
 
@@ -23,6 +27,7 @@ export const rawUrl = (files, path) => `${files}/raw/${path.split("/").map(encod
 export function assistantFiles(list, { signal, save, moved }) {
   const files = list.getAttribute("list-url");
   const editor = list.getAttribute("editor-url") || "";
+  const writes = list.getAttribute("write-url") || "";
   const id = list.closest("[data-assistant-aside]")?.dataset.assistantAside || "";
   const home = list.querySelector("[data-files-list]");
   const cut = home.querySelector("[data-files-cut]");
@@ -239,46 +244,46 @@ export function assistantFiles(list, { signal, save, moved }) {
     link.remove();
   }
 
-  function menuItems(path, opened) {
+  function menuItems(path, opened, write) {
     const name = path.split("/").pop();
     return [
       !opened && { label: "Open", icon: "ti-file", action: () => void open(path) },
       !opened && editor && { label: "Open in the editor", icon: "ti-code", href: `${editor}?file=${encodeURIComponent(path)}` },
       { label: "Download", icon: "ti-download", action: () => download(path) },
-      editor && { divider: true },
-      editor && { label: "Rename", icon: "ti-pencil", action: () => void rename(path, name) },
-      editor && { label: "Delete", icon: "ti-trash", danger: true, action: () => void remove(path, name) },
+      write && { divider: true },
+      write && { label: "Rename", icon: "ti-pencil", action: () => void rename(write, path, name) },
+      write && { label: "Delete", icon: "ti-trash", danger: true, action: () => void remove(write, path, name) },
     ];
   }
 
   function openFor(holder, x, y) {
     if (!holder) return null;
-    const { filePath, assistantListedFile } = holder.dataset;
-    return openMenu({ x, y, signal, items: menuItems(filePath || assistantListedFile, !!filePath) });
+    const { filePath, fileWrite, assistantListedFile } = holder.dataset;
+    return openMenu({ x, y, signal, items: menuItems(filePath || assistantListedFile, !!filePath, fileWrite || writes) });
   }
 
-  async function rename(path, name) {
+  async function rename(write, path, name) {
     const next = await promptText({ title: `Rename "${name}"`, value: name, confirmText: "Rename", validatorMessage: "Please enter a name." });
     if (!next || next === name) return;
     try {
-      const response = await postForm(`${editor}/rename`, { path, newName: next });
+      const response = await postForm(`${write}/rename`, { path, newName: next });
       await ensureOk(response, "The file could not be renamed.");
       follow(path, (await response.json()).entry?.path);
       await list.refresh();
     } catch (err) {
-      notifyError(err?.message || "The file could not be renamed.");
+      notifyError(writeRefused(err, "The file could not be renamed."));
     }
   }
 
-  async function remove(path, name) {
+  async function remove(write, path, name) {
     const ok = await confirm({ title: `Delete "${name}"?`, warning: "Links to it in the conversation stop working. This cannot be undone.", kind: "delete", confirmText: "Delete" });
     if (!ok) return;
     try {
-      await ensureOk(await postForm(`${editor}/delete`, { path }), "The file could not be deleted.");
+      await ensureOk(await postForm(`${write}/delete`, { path }), "The file could not be deleted.");
       if (kept.path === path) close();
       await list.refresh();
     } catch (err) {
-      notifyError(err?.message || "The file could not be deleted.");
+      notifyError(writeRefused(err, "The file could not be deleted."));
     }
   }
 

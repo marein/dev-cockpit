@@ -1,7 +1,8 @@
-import { postForm, ensureOk, getText, getJSON } from "@dc/http";
+import { conversationRefused, postForm, ensureOk, getText, getJSON } from "@dc/http";
 import { notifyError } from "@dc/toast";
 import { growTextarea, isModEnter, keepGrown } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
+import * as store from "@dc/store";
 
 // The composer's draft waits the same 200ms for the same reason: a word being
 // typed is not a request.
@@ -15,16 +16,19 @@ const DRAFT_DEBOUNCE_MS = 200;
 // answer, the block reloads itself and the server renders it over. What is
 // picked and typed belongs to the assistant's draft, like the composer's
 // words: saved when the hand rests, rendered back by the server on every
-// page, and pulled again when another device saved.
+// page, and pulled again when another device saved. A block without a draft
+// address is a guest's: their picks stay in this browser and go with the block.
 class AssistantChoices extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
     this.form = this.querySelector("[data-choices-form]");
     this.postUrl = this.getAttribute("post-url");
+    this.draftUrl = this.getAttribute("draft-url");
+    this.key = `dc-share-answers:${this.getAttribute("message-id")}`;
+    if (["answered", "passed"].includes(this.dataset.choicesState)) store.remove(this.key);
     if (!this.form || !this.postUrl) return;
     this.ac = new AbortController();
     const { signal } = this.ac;
-    this.draftUrl = this.getAttribute("draft-url");
     this.fieldset = this.form.querySelector("fieldset");
     this.sendButton = this.querySelector("[data-choices-send]");
     this.count = this.querySelector("[data-choices-count]");
@@ -32,6 +36,7 @@ class AssistantChoices extends HTMLElement {
     this.saveSeq = 0;
     this.saved = this.answers();
     this.picked = this.readPicked();
+    if (!this.draftUrl) this.show(store.getJSON(this.key, []));
     this.form.addEventListener("click", (event) => this.onClick(event), { signal });
     this.form.addEventListener("input", (event) => {
       if (event.target.matches("textarea")) this.grow(event.target);
@@ -105,18 +110,43 @@ class AssistantChoices extends HTMLElement {
   // answers reads the block in the shape the server stores, one pick per
   // question, so what the page shows and what the draft holds compare as text.
   answers() {
-    return this.shape(this.questions().map((q) => ({
-      option: Number(q.querySelector('input[type="radio"]:checked')?.value ?? -1),
-      options: [...q.querySelectorAll('input[type="checkbox"]:checked')].map((box) => Number(box.value)),
-      text: q.querySelector("textarea")?.value || "",
-    })));
+    return this.shape(this.picks());
   }
 
   shape(picks) {
     return JSON.stringify(this.questions().map((_, i) => [picks[i]?.option ?? -1, picks[i]?.options || [], picks[i]?.text || ""]));
   }
 
+  picks() {
+    return this.questions().map((q) => ({
+      option: Number(q.querySelector('input[type="radio"]:checked')?.value ?? -1),
+      options: [...q.querySelectorAll('input[type="checkbox"]:checked')].map((box) => Number(box.value)),
+      text: q.querySelector("textarea")?.value || "",
+    }));
+  }
+
+  // show paints picks in the shape the server stores them.
+  show(picks) {
+    this.questions().forEach((q, i) => {
+      const option = String(picks[i]?.option ?? -1);
+      const options = (picks[i]?.options || []).map(String);
+      q.querySelectorAll("input").forEach((input) => { input.checked = input.value === option || options.includes(input.value); });
+      const note = q.querySelector("textarea");
+      if (note && note.value !== (picks[i]?.text || "")) {
+        note.value = picks[i]?.text || "";
+        this.grow(note);
+      }
+    });
+    this.picked = this.readPicked();
+    this.sync();
+  }
+
   queueSave() {
+    if (!this.draftUrl) {
+      if (this.answers() === this.shape([])) store.remove(this.key);
+      else store.setJSON(this.key, this.picks());
+      return;
+    }
     window.clearTimeout(this.saveTimer);
     this.saveTimer = window.setTimeout(() => void this.save(), DRAFT_DEBOUNCE_MS);
   }
@@ -189,19 +219,8 @@ class AssistantChoices extends HTMLElement {
       return;
     }
     if (shown !== this.saved) return;
-    this.questions().forEach((q, i) => {
-      const option = String(picks[i]?.option ?? -1);
-      const options = (picks[i]?.options || []).map(String);
-      q.querySelectorAll("input").forEach((input) => { input.checked = input.value === option || options.includes(input.value); });
-      const note = q.querySelector("textarea");
-      if (note && note.value !== (picks[i]?.text || "")) {
-        note.value = picks[i]?.text || "";
-        this.grow(note);
-      }
-    });
-    this.picked = this.readPicked();
+    this.show(picks);
     this.saved = stored;
-    this.sync();
   }
 
   async send() {
@@ -215,16 +234,15 @@ class AssistantChoices extends HTMLElement {
     this.sync();
     this.dispatchEvent(new CustomEvent("dc-choices-send", { bubbles: true }));
     try {
-      const response = await postForm(this.postUrl, body);
-      await ensureOk(response, "The answers could not be sent.");
+      await ensureOk(await postForm(this.postUrl, body), "The answers could not be sent.");
       await this.reload();
     } catch (error) {
-      notifyError(error.message || "The answers could not be sent.");
+      notifyError(conversationRefused(error, "The answers could not be sent."));
       this.sending = false;
       this.fieldset.disabled = false;
       this.sync();
       this.queueSave();
-      if (error.status) void this.reload();
+      if (error.status && error.status !== 403) void this.reload();
     }
   }
 

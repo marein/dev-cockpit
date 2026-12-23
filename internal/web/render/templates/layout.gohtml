@@ -147,6 +147,7 @@
       "@dc/chat-quote-spot": "{{asset "/js/dc/chat-quote-spot.js"}}",
       "@dc/chat-quote-tray": "{{asset "/js/dc/chat-quote-tray.js"}}",
       "@dc/chat-pins": "{{asset "/js/dc/chat-pins.js"}}",
+      "@dc/share-composer": "{{asset "/js/dc/share-composer.js"}}",
       "@dc/single-flight": "{{asset "/js/dc/single-flight.js"}}",
       "dc-notifications": "{{asset "/js/components/notifications.js"}}",
       "dc-update-check": "{{asset "/js/components/update-check.js"}}",
@@ -157,6 +158,7 @@
       "dc-song-volume": "{{asset "/js/components/song-volume.js"}}",
       "dc-cost-status": "{{asset "/js/components/cost-status.js"}}",
       "dc-costs": "{{asset "/js/components/costs.js"}}",
+      "dc-share-mark": "{{asset "/js/components/share-mark.js"}}",
       "dc-steered-mark": "{{asset "/js/components/steered-mark.js"}}",
       "dc-working": "{{asset "/js/components/working.js"}}",
       "dc-steer-badge": "{{asset "/js/components/steer-badge.js"}}",
@@ -405,8 +407,8 @@
       </div>
     </div>
   </dc-form-modal>
-  {{template "image_editor.gohtml"}}
   {{end}}
+  {{if or .User .Access.Guest}}{{template "image_editor.gohtml"}}{{end}}
 </body>
 </html>{{end}}
 

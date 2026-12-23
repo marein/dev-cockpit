@@ -275,9 +275,15 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       const listTop = await scrollTo(page, Math.min(cards.max, 60));
       await page.click(`[data-assistant-project="${REPO}"] [data-assistant-project-changes]`);
       await page.waitForSelector("#assistant-projects [data-assistant-project-changes-section]", { state: "visible", timeout: 10000 });
-      fx.fileFold = await page.evaluate(() => document.querySelector('#assistant-projects [data-assistant-changed-file="src/f13.txt"] [data-assistant-changed-toggle]')?.getAttribute("aria-controls"));
-      assert(fx.fileFold, "src/f13.txt has no row in Changes");
-      await unfoldBy(page, '#assistant-projects [data-assistant-changed-file="src/f13.txt"] [data-assistant-changed-toggle]', fx.fileFold);
+      // A folded row names no fold, there is none yet, an unfolded one its own.
+      const fileRow = '#assistant-projects [data-assistant-changed-file="src/f13.txt"]';
+      const names = () => page.$eval(`${fileRow} > [data-assistant-changed-toggle]`, (el) => el.getAttribute("aria-controls"));
+      assert(await names() === null, `the folded src/f13.txt names the fold ${await names()}`);
+      await page.click(`${fileRow} > [data-assistant-changed-toggle]`);
+      await page.waitForSelector(`${fileRow} > [data-assistant-fold].show`, { state: "attached", timeout: 8000 });
+      await sleep(450);
+      fx.fileFold = await names();
+      assert(fx.fileFold && fx.fileFold === await page.$eval(`${fileRow} > [data-assistant-fold]`, (el) => el.id), `the unfolded src/f13.txt names ${fx.fileFold}`);
       await page.waitForSelector(`#${fx.fileFold} [data-assistant-diff-view] .cm-editor`, { state: "visible", timeout: 15000 });
       const opened = await aside(page);
       assert(opened.view === `${REPO}/changes` && opened.more === "" && opened.max > 100, `the view does not stand to scroll: ${JSON.stringify(opened)}`);

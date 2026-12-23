@@ -1,5 +1,5 @@
 import { confirm } from "@dc/dialog";
-import { ensureOk, postForm } from "@dc/http";
+import { conversationRefused, ensureOk, postForm } from "@dc/http";
 import { notifyError } from "@dc/toast";
 
 export function setContext(host, percent, pending) {
@@ -26,6 +26,14 @@ export function setContext(host, percent, pending) {
   const label = words ? `${button.getAttribute("data-assistant-new-label")}. ${words}` : button.getAttribute("data-assistant-new-label");
   button.setAttribute("title", label);
   button.setAttribute("aria-label", label);
+}
+
+// takeContext brings the ring to what a page pulled again renders.
+export function takeContext(host, doc) {
+  const ring = doc.querySelector("[data-assistant-ring]");
+  if (!ring) return;
+  setContext(host, parseInt(ring.querySelector("[data-assistant-ring-fill]").getAttribute("stroke-dasharray"), 10), ring.hasAttribute("data-assistant-ring-pending"));
+  if (doc.querySelector("[data-assistant-compact-ready]")) compactReady(host);
 }
 
 export function syncCompact(host, running) {
@@ -65,7 +73,7 @@ export async function compactConversation(host, postUrl) {
     return await response.json().catch(() => ({}));
   } catch (error) {
     syncCompact(host, host.hasAttribute("running"));
-    notifyError(error.message || "The conversation could not be compacted.");
+    notifyError(conversationRefused(error, "The conversation could not be compacted."));
     return null;
   }
 }

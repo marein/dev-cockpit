@@ -25,6 +25,9 @@ function appBase() {
   return cachedBase;
 }
 
+// onLink tells a guest's page of a shared link from the owner's.
+export const onLink = () => appBase() !== "";
+
 export function appPath(path) {
   return appBase() + path;
 }
@@ -60,6 +63,13 @@ export async function ensureOk(response, fallback) {
   // must not act on the other. A rejection without it came from the transport.
   error.status = response.status;
   throw error;
+}
+
+// conversationRefused words why an assistant's conversation refused a write. An
+// address of a link that opens nothing anymore answers a guest a bare 404.
+export function conversationRefused(error, lost) {
+  if (onLink() && error?.status === 404) return "This conversation is no longer shared.";
+  return error instanceof TypeError ? lost : error?.message || lost;
 }
 
 export function postForm(url, fields, { accept = "application/json", signal } = {}) {

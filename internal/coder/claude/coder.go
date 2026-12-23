@@ -205,6 +205,10 @@ func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instruc
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 
+func (p *Coder) WorkdirFiles() []string {
+	return []string{"CLAUDE.md", "CLAUDE.local.md", "AGENTS.md"}
+}
+
 // ActivityProfile: the hooks report every turn from the session's start, see
 // TurnSignal, so the screen never stands in. The transcript is watched for
 // the two moments no hook reports, see readActivity. Interrupt keys count

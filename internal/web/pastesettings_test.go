@@ -196,7 +196,7 @@ func TestTheCoderFilesDialogGetsThePasteThreshold(t *testing.T) {
 		}
 		return out.String()
 	}
-	guest := render.GuestAccess("/share/t", share.Share{}, "shop")
+	guest := render.GuestAccess("/share/t", share.Share{}, share.KindProject, "shop")
 	s.settings.Set(coderPaste.charsKey, "900")
 	if got := dialog(render.Access{}); !strings.Contains(got, `data-coder-file-upload-form data-paste-file-chars="900" data-paste-file-bytes="16000" data-no-pe`) {
 		t.Fatalf("the owner's dialog lacks the threshold: %s", got)

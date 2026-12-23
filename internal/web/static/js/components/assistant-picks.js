@@ -1,4 +1,4 @@
-import { postForm, ensureOk } from "@dc/http";
+import { conversationRefused, postForm, ensureOk } from "@dc/http";
 import { notifyError, showToast } from "@dc/toast";
 
 const KINDS = {
@@ -14,7 +14,7 @@ class AssistantPicks extends HTMLElement {
     const { signal } = this.ac;
     this.at = "";
     this.held = new Map();
-    this.saved = this.key(this.values());
+    this.saved = this.values();
     const save = this.querySelector("[data-assistant-model-save]");
     if (save) {
       save.hidden = true;
@@ -78,8 +78,31 @@ class AssistantPicks extends HTMLElement {
     return out;
   }
 
-  key(values) {
-    return Object.keys(KINDS).map((kind) => `${values[kind].model}\u0000${values[kind].effort}`).join("\u0000");
+  // moved are the fields of the picks that differ from the saved ones. Only
+  // those are posted, somebody else may have changed the others meanwhile.
+  moved(values) {
+    const fields = {};
+    for (const [kind, names] of Object.entries(KINDS)) {
+      for (const part of ["model", "effort"]) {
+        if (this.control(kind, part) && values[kind][part] !== this.saved[kind][part]) fields[names[part]] = values[kind][part];
+      }
+    }
+    return fields;
+  }
+
+  // show puts the saved picks into the selects. A select somebody is in keeps
+  // its value until they leave it, unless own says the picks are theirs.
+  show(own) {
+    if (own) this.held.clear();
+    for (const kind of Object.keys(KINDS)) {
+      for (const part of ["model", "effort"]) {
+        const control = this.control(kind, part);
+        if (!control) continue;
+        if (!own && control.contains(document.activeElement)) this.held.set(control, this.saved[kind][part]);
+        else this.put(control, this.saved[kind][part]);
+      }
+      this.control(kind, "effort")?.closest("dc-effort-pick")?.follow?.(this.saved[kind].model);
+    }
   }
 
   apply(models, own) {
@@ -91,7 +114,7 @@ class AssistantPicks extends HTMLElement {
     for (const [kind, names] of Object.entries(KINDS)) {
       next[kind] = { model: models[names.frameModel] || "", effort: models[names.frameEffort] || "" };
     }
-    this.saved = this.key(next);
+    this.saved = next;
     const launched = models.launcher === "ollama";
     for (const icon of this.querySelectorAll("[data-assistant-ring-icon]")) icon.toggleAttribute("hidden", launched);
     for (const icon of this.querySelectorAll("[data-assistant-ring-launcher]")) icon.toggleAttribute("hidden", !launched);
@@ -100,37 +123,27 @@ class AssistantPicks extends HTMLElement {
       warning.textContent = models.warning || "";
       warning.hidden = !models.warning;
     }
-    if (own) this.held.clear();
-    for (const kind of Object.keys(KINDS)) {
-      for (const part of ["model", "effort"]) {
-        const control = this.control(kind, part);
-        if (!control) continue;
-        if (!own && control.contains(document.activeElement)) this.held.set(control, next[kind][part]);
-        else this.put(control, next[kind][part]);
-      }
-      this.control(kind, "effort")?.closest("dc-effort-pick")?.follow?.(next[kind].model);
-    }
+    this.show(own);
   }
 
   async save() {
     if (this.saving) return;
-    const values = this.values();
-    if (this.key(values) === this.saved) return;
+    const fields = this.moved(this.values());
+    if (!Object.keys(fields).length) return;
     this.saving = true;
     this.held.clear();
-    const fields = { form: "model" };
-    for (const [kind, names] of Object.entries(KINDS)) {
-      fields[names.model] = values[kind].model;
-      fields[names.effort] = values[kind].effort;
-    }
     try {
-      const response = await postForm(this.getAttribute("post-url"), fields);
+      const response = await postForm(this.getAttribute("post-url"), { form: "model", ...fields });
       await ensureOk(response, "The models could not be saved.");
       const data = await response.json().catch(() => ({}));
       this.apply(data.models, true);
       showToast({ icon: "success", title: data.message || "Models saved." });
     } catch (error) {
-      notifyError(error);
+      // A pick the coder refuses stays, the next pick may complete it. A page
+      // that may no longer change the picks goes back to the ones it showed
+      // before.
+      if (error.status === 403 || error.status === 404) this.show(true);
+      notifyError(conversationRefused(error, "The models could not be saved."));
     } finally {
       this.saving = false;
     }

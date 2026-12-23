@@ -129,8 +129,8 @@ func (s *Server) handleEventStream(c *gin.Context) {
 	if err := writeEnvelope(w, eventbus.Event{Type: "linecomments", Data: map[string]string{"project": ""}}); err != nil {
 		return
 	}
-	// And the links of Settings › Sharing, which a page open through a gap
-	// pulls again.
+	// And the links of Settings › Sharing and the marks of the shared
+	// assistants, which a page open through a gap pulls again.
 	if err := writeEnvelope(w, eventbus.Event{Type: "shares"}); err != nil {
 		return
 	}

@@ -23,6 +23,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/recent"
 	"github.com/marein/dev-cockpit/internal/settings"
+	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/tmux"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -60,6 +61,7 @@ func modelSettingsServer(t *testing.T) (*gin.Engine, *Server) {
 		assets:          assets,
 		plugins:         pluginhost.NewSet(serves, nil),
 		projects:        projects,
+		shares:          share.NewStore(stateDir),
 		settings:        store,
 		coders:          []*coder.Manager{coder.NewManager(config.Config{}, tmux.New(), coderclaude.New(t.TempDir(), "", store, ollama.New(store, "http://127.0.0.1:1/catalog", "")), projects)},
 	}

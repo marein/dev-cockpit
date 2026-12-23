@@ -63,6 +63,10 @@ func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instruc
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 
+func (p *Coder) WorkdirFiles() []string {
+	return []string{"AGENTS.md", "CLAUDE.md", "GEMINI.md"}
+}
+
 // ActivityProfile: the event log is a readable record, so it is watched.
 // Interrupt keys stay off: copilot writes its log densely enough that an
 // abort speaks for itself, and the bell closes finished turns besides. The

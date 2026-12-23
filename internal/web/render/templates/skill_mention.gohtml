@@ -1,5 +1,5 @@
 {{define "skill_mention.gohtml"}}
-<dc-skill-mention input="[data-assistant-input]" bound=".dc-assistant-main" skills-url="{{.SkillsURL}}">
+<dc-skill-mention input="{{.Input}}" bound=".dc-assistant-main" skills-url="{{.SkillsURL}}">
   <div class="card dc-mention" data-skill-panel hidden>
     <div class="d-flex align-items-center gap-1 ps-2 pe-3 py-1 border-bottom position-relative dc-mention-head">
       <span class="d-flex align-items-center gap-2 min-w-0 ps-1 small fw-medium">

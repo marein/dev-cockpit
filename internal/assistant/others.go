@@ -39,20 +39,26 @@ const (
 
 // From names where a message came from and who wrote it: the Source by its
 // id, like FromSlack, the Place there, like #general or a direct message,
-// and the Author. Voice says the message holds the transcript of what the
-// Author said in a voice message.
+// empty where the source has none, and the Author. Voice says the message
+// holds the transcript of what the Author said in a voice message. Link is the
+// id of the shared link a guest wrote through: two links can carry one name,
+// so it alone says whose message it is, see Message.Through. It reaches no
+// page. Skill says the message opens with a skill the assistant's coder lists.
 type From struct {
 	Source string `json:"source"`
 	Place  string `json:"place"`
 	Author string `json:"author"`
 	Voice  bool   `json:"voice,omitempty"`
+	Link   string `json:"link,omitempty"`
+	Skill  bool   `json:"skill,omitempty"`
 }
 
-// FromSlack and FromTelegram are the Source of a message written in Slack
-// and in Telegram.
+// FromSlack, FromTelegram and FromLink are the Source of a message written in
+// Slack, in Telegram and through a shared link.
 const (
 	FromSlack    = "slack"
 	FromTelegram = "telegram"
+	FromLink     = "link"
 )
 
 // MessageSource is a place off the page a message comes from, as the
@@ -65,6 +71,7 @@ type MessageSource struct{ Label, Icon string }
 var messageSources = map[string]MessageSource{
 	FromSlack:    {Label: "Slack", Icon: "ti-brand-slack"},
 	FromTelegram: {Label: "Telegram", Icon: "ti-brand-telegram"},
+	FromLink:     {Label: "a shared link", Icon: "ti-share"},
 }
 
 // SourceOf is the place a message came from, for an id this cockpit does not
@@ -79,7 +86,11 @@ func SourceOf(id string) MessageSource {
 // Line is where and by whom a message was written, the way its head on the
 // page names it.
 func (f From) Line() string {
-	line := "From " + SourceOf(f.Source).Label + ", " + f.Place + ", by " + f.Author
+	line := "From " + SourceOf(f.Source).Label
+	if f.Place != "" {
+		line += ", " + f.Place
+	}
+	line += ", by " + f.Author
 	if f.Voice {
 		line += ", transcribed from a voice message"
 	}
@@ -106,7 +117,7 @@ func fitFrom(from *From) *From {
 	if from == nil || fitName(from.Author) == "" {
 		return nil
 	}
-	return &From{Source: fitName(from.Source), Place: fitName(from.Place), Author: fitName(from.Author), Voice: from.Voice}
+	return &From{Source: fitName(from.Source), Place: fitName(from.Place), Author: fitName(from.Author), Voice: from.Voice, Link: from.Link, Skill: from.Skill}
 }
 
 // fitName is a name on one line, cut to the length a name may have.
@@ -153,15 +164,22 @@ func promptOf(m Message) string {
 
 // withFrom opens the user's message with the cockpit's line of where it was
 // written and by whom, the author quoted, so a name never takes the place of
-// the cockpit's line.
+// the cockpit's line. A coder runs a skill only as the first thing it reads, so
+// a message that opens with one comes before the line.
 func withFrom(from *From, prompt string) string {
 	if from == nil {
 		return prompt
 	}
-	return render("from.md.tmpl", struct {
-		Source, Place, Author, Prompt string
-		Voice                         bool
-	}{SourceOf(from.Source).Label, from.Place, strconv.Quote(from.Author), prompt, from.Voice})
+	line := func(prompt string) string {
+		return render("from.md.tmpl", struct {
+			Source, Place, Author, Prompt string
+			Voice                         bool
+		}{SourceOf(from.Source).Label, from.Place, strconv.Quote(from.Author), prompt, from.Voice})
+	}
+	if _, _, ok := ParseSlashSkill(prompt); ok && from.Skill {
+		return strings.TrimRight(prompt, "\n") + "\n\n" + strings.TrimRight(line(""), "\n")
+	}
+	return line(prompt)
 }
 
 type othersData struct {

@@ -38,6 +38,10 @@ func TestASlackMessageNamesItsSenderAndPlaceInItsHead(t *testing.T) {
 	if got := bubble(ChatMessageView{ID: "u4", User: true, Author: "You", Time: "2026-12-18T10:00:00Z", From: from}); strings.Contains(got, "data-from-voice") || strings.Contains(got, "ti-microphone") {
 		t.Fatalf("a written message wears the voice mark: %s", got)
 	}
+	guest := bubble(ChatMessageView{ID: "u6", User: true, Author: "You", Time: "2026-12-18T10:00:00Z", From: &ChatFromView{Label: "a shared link", Author: "Anna", Line: "From a shared link, by Anna", Icon: "ti-share"}})
+	if !strings.Contains(guest, `<i class="ti ti-share`) || !strings.Contains(guest, `<span class="text-truncate">Anna</span>`) || strings.Contains(guest, "data-assistant-from-place") || strings.Contains(guest, ">You<") {
+		t.Fatalf("a guest's message reads %s", guest)
+	}
 	spoken := *from
 	spoken.Voice = true
 	if got := bubble(ChatMessageView{ID: "u5", User: true, Author: "You", Time: "2026-12-18T10:00:00Z", From: &spoken}); !strings.Contains(got, " data-from-voice>") || !strings.Contains(got, `<i class="ti ti-microphone`) {

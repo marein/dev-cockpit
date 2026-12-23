@@ -134,8 +134,12 @@ func TestCreateRefusesWhatCannotBeShared(t *testing.T) {
 			_, _, err := s.Create("Anna", []Resource{{Kind: "terminal", Target: "x"}}, time.Hour)
 			return err
 		},
-		"an assistant granting more than reading": func() error {
+		"an assistant granting what a project does": func() error {
 			_, _, err := s.Create("Anna", []Resource{{Kind: KindAssistant, Target: "a1b2c3d4", Permissions: []Permission{Files}}}, time.Hour)
+			return err
+		},
+		"a project granting Write": func() error {
+			_, _, err := s.Create("Anna", []Resource{{Kind: KindProject, Target: "x", Permissions: []Permission{Write}}}, time.Hour)
 			return err
 		},
 		"unknown permission": func() error {
@@ -427,11 +431,10 @@ func TestAnAssistantStandsOnALinkBesideItsProjects(t *testing.T) {
 	}
 }
 
-// What a project of a standing link grants changes under the same token, a
-// project put on grants what it was put on with, and nothing grants an
-// assistant anything or a project what no permission names, which refuses the
-// whole save.
-func TestApplyChangesWhatAProjectGrants(t *testing.T) {
+// What an entry of a standing link grants changes under the same token, one
+// put on grants what it was put on with, and nothing grants one a permission
+// of the other kind or what no permission names, which refuses the whole save.
+func TestApplyChangesWhatAnEntryGrants(t *testing.T) {
 	s, now := newTestStore(t)
 	sh, token := mustCreate(t, s, "Anna", time.Hour, "shop", "blog")
 	if err := s.Apply(sh.ID, Change{Add: []Resource{{Kind: KindAssistant, Target: "a1b2c3d4"}, {Kind: KindProject, Target: "docs", Permissions: []Permission{Comments}}}}); err != nil {
@@ -488,8 +491,54 @@ func TestApplyChangesWhatAProjectGrants(t *testing.T) {
 	if got := grants("shop"); got == nil || len(got) != 0 {
 		t.Fatalf("shop grants %#v after the take away", got)
 	}
+	write := []Resource{{Kind: KindAssistant, Target: "a1b2c3d4", Permissions: []Permission{Write}}}
+	if err := s.Apply(sh.ID, Change{Grants: write}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Lookup(token); got.Resources[2].Target != "a1b2c3d4" || !slices.Equal(got.Resources[2].Permissions, []Permission{Write}) || len(grants("shop")) != 0 {
+		t.Fatalf("after Write went on the assistant: %+v", got.Resources)
+	}
+	if err := s.Apply(sh.ID, Change{Grants: []Resource{{Kind: KindProject, Target: "shop", Permissions: []Permission{Write}}}}); err == nil {
+		t.Fatal("a project took Write")
+	}
 	*now = now.Add(2 * time.Hour)
 	if err := s.Apply(sh.ID, Change{Grants: comment}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("an expired link took a grant: %v", err)
+	}
+}
+
+// An expiry writes nothing, yet the callback runs and the waiters wake, also
+// for a link an earlier process made. A link that still stands causes neither.
+func TestAnExpiryTellsLikeAWrite(t *testing.T) {
+	dir := t.TempDir()
+	first := NewStore(dir)
+	soon, _ := mustCreate(t, first, "Anna", time.Hour, "shop")
+	mustCreate(t, first, "Bert", 2*time.Hour, "shop")
+	s := NewStore(dir)
+	skew := time.Hour - 300*time.Millisecond
+	s.now = func() time.Time { return time.Now().Add(skew) }
+	told := make(chan int, 8)
+	s.OnChange(func() { told <- len(s.List()) })
+	changed := s.Changed()
+	select {
+	case standing := <-told:
+		if standing != 1 {
+			t.Fatalf("%d links stand after the first expired", standing)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("an expiry told nobody")
+	}
+	select {
+	case <-changed:
+	case <-time.After(10 * time.Second):
+		t.Fatal("an expiry woke nobody")
+	}
+	if _, ok := s.Current(soon); ok {
+		t.Fatal("the expired link stands")
+	}
+	select {
+	case <-told:
+		t.Fatal("the link that still stands was told of")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

@@ -10,8 +10,8 @@ import (
 // Access is who a page is rendered for and what that one may do. The zero
 // value is the signed in owner, who may do everything. A guest of a link reads
 // the link's projects and assistants under the link's address and does in the
-// project its request is bound to what the link grants there, which a template
-// asks with Can and a script reads from Grants.
+// project or the assistant its request is bound to what the link grants
+// there, which a template asks with Can and a script reads from Grants.
 type Access struct {
 	Guest bool
 	// Base stands in front of every address of the cockpit a page links or
@@ -27,9 +27,14 @@ type Access struct {
 	grants     []share.Permission
 }
 
-// GuestAccess is a guest's on the link at base, in project.
-func GuestAccess(base string, sh share.Share, project string) Access {
-	r, _ := sh.Resource(share.KindProject, project)
+// GuestAccess is a guest's on the link at base, in the resource of the link
+// its request is bound to, none for an empty target.
+func GuestAccess(base string, sh share.Share, kind share.Kind, target string) Access {
+	r, _ := sh.Resource(kind, target)
+	project := ""
+	if kind == share.KindProject {
+		project = target
+	}
 	return Access{
 		Guest:      true,
 		Base:       base,
@@ -63,19 +68,21 @@ type ShareUnit struct {
 	Label string
 }
 
-// SharePermission is one permission a link can grant on a project, the way a
-// form offers it. On marks it switched on for the project.
+// SharePermission is one permission a link can grant on a resource, the way a
+// form offers it. Hint names what it lets the guest do, Warning stands under
+// the switch and says what else comes with it. On marks it switched on.
 type SharePermission struct {
-	Value share.Permission
-	Label string
-	Hint  string
-	Icon  string
-	On    bool
+	Value   share.Permission
+	Label   string
+	Hint    string
+	Warning string
+	Icon    string
+	On      bool
 }
 
 // ShareResource is one project or assistant on a link, Target what a form
-// names it by, Name what the list shows. Permissions are what a project can
-// be granted, each on or off.
+// names it by, Name what the list shows. Permissions are what it can be
+// granted, each on or off.
 type ShareResource struct {
 	Kind        string
 	Target      string
@@ -108,14 +115,14 @@ type ShareCreated struct {
 	ExpiresAt string
 }
 
-// ShareOpened is a project or an assistant of a link just made, Grants what a
-// project grants beyond reading, empty when nothing.
+// ShareOpened is a project or an assistant of a link just made, Grants what
+// the link grants there, empty when that is reading alone.
 type ShareOpened struct {
 	Name   string
 	Grants string
 }
 
-// Granted reports whether any of the projects grants more than reading.
+// Granted reports whether any of them grants more than reading.
 func (c ShareCreated) Granted() bool {
 	return slices.ContainsFunc(c.Opens, func(o ShareOpened) bool { return o.Grants != "" })
 }
@@ -179,6 +186,7 @@ type ShareEditData struct {
 // stream it follows and the page it pulls again from PullFrom on, the owner's
 // list column of the link's assistants, the turn running since when, and the
 // aside of the owner's page under the names AssistantData gives it, read only.
+// Composer is nil where the link does not grant writing.
 type GuestAssistantData struct {
 	Page
 	ID               string
@@ -206,6 +214,40 @@ type GuestAssistantData struct {
 	ProjectDiffURL   string
 	FilesURL         string
 	WatchingOpen     int
+	Composer         *GuestComposer
+}
+
+// GuestComposer is the message box of a guest whose link grants writing to
+// the assistant: As the link's name every message carries, Text and Error a
+// refused message and why, Blocked while the assistant takes none, Stop the
+// answer the guest may stop right now, by its id. UploadURL takes the files of
+// a message, each up to MaxUploadBytes, and a paste longer than PasteFileChars
+// becomes one, 0 leaves it text. SkillsURL answers the skills / lists,
+// MentionQuery is the query of the addresses @ asks, it names the assistant.
+// Context is the ring beside the box.
+type GuestComposer struct {
+	As             string
+	Text           string
+	Error          string
+	MaxBytes       int
+	Blocked        bool
+	Stop           string
+	UploadURL      string
+	MaxUploadBytes int64
+	PasteFileChars int
+	SkillsURL      string
+	MentionQuery   string
+	Context        GuestContext
+}
+
+// GuestContext is the context ring beside a guest's message box and its menu,
+// each field as AssistantData gives it to the owner's.
+type GuestContext struct {
+	CoderID string
+	Percent int
+	Pending bool
+	Models  *AssistantModels
+	Compact *AssistantCompact
 }
 
 // InTab is false, a guest's assistant stands on its page alone.

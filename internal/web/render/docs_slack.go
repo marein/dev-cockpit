@@ -32,7 +32,7 @@ func docsSlackTopic() DocsTopic {
 			},
 			{
 				Title: "Direct messages",
-				Desc:  `A direct message to the bot starts a new assistant, on the coder the Coder step sets. The bot answers in a thread under it, and a reply there goes to the same assistant. An hourglass reaction marks the message while the turn runs. Everything the assistant posts lands in the thread: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Telegram as <em>Written in Telegram</em>. Markdown arrives in Slack's format, tables as code blocks. A long answer is split between paragraphs. A message Slack refuses formatted is sent again as plain text. Nothing is sent twice, and what came during a restart follows after it.`,
+				Desc:  `A direct message to the bot starts a new assistant, on the coder the Coder step sets. The bot answers in a thread under it, and a reply there goes to the same assistant. An hourglass reaction marks the message while the turn runs. Everything the assistant posts lands in the thread: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Telegram as <em>Written in Telegram</em>, a guest's as <em>Written by</em> the link's name <em>through a shared link</em>. Markdown arrives in Slack's format, tables as code blocks. A long answer is split between paragraphs. A message Slack refuses formatted is sent again as plain text. Nothing is sent twice, and what came during a restart follows after it.`,
 			},
 			{
 				Title: "Who wrote it",

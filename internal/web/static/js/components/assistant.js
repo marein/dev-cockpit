@@ -1,9 +1,8 @@
 import { postForm, ensureOk, getText, getJSON, csrfHeaders } from "@dc/http";
-import { notifyError, notifyInfo, showToast } from "@dc/toast";
+import { notifyError, showToast } from "@dc/toast";
 import { missedServerEvent, onServerEvent } from "@dc/events";
-import { growTextarea, jumpTextEdge, keepGrown, markWorking } from "@dc/dom";
+import { countText, growTextarea, jumpTextEdge, keepGrown, markWorking } from "@dc/dom";
 import { DoubleTap } from "@dc/doubletap";
-import { watchFileDrop } from "@dc/filedrop";
 import { resolveHostlessLinks } from "@dc/docker";
 import { SwipeNav, isCurrentPage, swipeBlockedAt, watchSwipe } from "@dc/swipe";
 import { ChatStream, appendLive, keepUnfolded, showTool as showToolLine, writeLive } from "@dc/chat-stream";
@@ -14,7 +13,7 @@ import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
 import { QuoteTray, buildUserBubble, serializeQuotes } from "@dc/chat-quote-tray";
 import { ChatPins } from "@dc/chat-pins";
-import { mediaKind, pastedFile, renderAttachment, renderTray, transferFile, watchTray } from "@dc/assistant-attach";
+import { Attachments, renderAttachment } from "@dc/assistant-attach";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 
@@ -65,11 +64,9 @@ class Assistant extends HTMLElement {
     this.postUrl = this.getAttribute("post-url");
     this.streamUrl = this.getAttribute("stream-url");
     this.messageUrl = this.getAttribute("message-url");
-    this.uploadUrl = this.getAttribute("upload-url");
     this.draftUrl = this.getAttribute("draft-url");
     this.maxBytes = Number(this.getAttribute("max-bytes")) || 32768;
     this.maxFileBytes = Number(this.getAttribute("max-file-bytes")) || 0;
-    this.pasteChars = Number(this.getAttribute("paste-file-chars")) || 0;
     this.log = this.querySelector("[data-assistant-log]");
     resolveHostlessLinks(this.log);
     this.form = this.querySelector("[data-assistant-form]");
@@ -80,15 +77,18 @@ class Assistant extends HTMLElement {
     this.headIcon = this.querySelector("[data-assistant-head-icon]");
     this.counter = this.querySelector("[data-assistant-count]");
     this.empty = this.querySelector("[data-assistant-empty]");
-    this.attachButton = this.querySelector("[data-assistant-attach]");
-    // The input, not a file of a message: a sent attachment carries the same
-    // attribute and sits above the composer, so an unscoped lookup finds its
-    // link and the paperclip stops working for the rest of the thread.
-    this.fileInput = this.querySelector("input[data-assistant-file]");
-    this.attachTray = this.querySelector("[data-assistant-attachments]");
     this.quoteTray = this.querySelector("[data-assistant-quotes]");
-    this.attached = [];
     if (!this.log || !this.postUrl) return;
+    this.attachments = new Attachments(this, {
+      input: this.input,
+      uploadUrl: this.getAttribute("upload-url"),
+      maxFileBytes: this.maxFileBytes,
+      maxBytes: this.maxBytes,
+      pasteChars: Number(this.getAttribute("paste-file-chars")) || 0,
+      drawn: () => this.syncSendFace(),
+      changed: () => this.onInput(),
+      signal,
+    });
     this.quotes = new QuoteTray({ container: this.quoteTray, input: this.input, earlier: () => this.earlier, scroller: this.scroller, signal, onChange: ({ immediate } = {}) => this.onQuotesChanged(immediate), onSubmit: () => void this.send() });
     this.restoreDraft();
 
@@ -151,27 +151,6 @@ class Assistant extends HTMLElement {
     // from reading as a hang.
     onServerEvent("voice-warming", (event) => this.onVoiceWarming(event.detail), { signal });
 
-    if (this.uploadUrl) {
-      this.attachButton?.addEventListener("click", () => this.fileInput?.click(), { signal });
-      this.fileInput?.addEventListener("change", () => {
-        void this.upload(Array.from(this.fileInput.files || []));
-        this.fileInput.value = "";
-      }, { signal });
-      this.input?.addEventListener("paste", (event) => {
-        const files = Array.from(event.clipboardData?.files || []);
-        if (files.length) {
-          event.preventDefault();
-          void this.upload(files);
-          return;
-        }
-        const file = pastedFile(this.input, event.clipboardData?.getData("text/plain") || "", this.pasteChars, this.maxBytes);
-        if (!file) return;
-        event.preventDefault();
-        void this.upload([file]).then((attached) => attached && notifyInfo("Pasted as a file."));
-      }, { signal });
-      watchFileDrop(this, (files) => void this.upload(files), { signal });
-      if (this.attachTray) watchTray(this.attachTray, { files: () => this.attached, change: (files) => this.setAttached(files), uploadUrl: this.uploadUrl, maxBytes: this.maxFileBytes, signal });
-    }
     keepGrown(this.input, () => this.autoGrow(), signal);
 
     // Another device may have moved the thread on, or a message arrived
@@ -503,15 +482,14 @@ class Assistant extends HTMLElement {
   // it until the next save: the page renders it back into the box, the chips
   // come from the files the draft carried.
   restoreDraft() {
-    this.draftSaved = { text: this.input?.value || "", files: this.attachmentNames([]), quotes: this.quotes?.restoreAttr(this.getAttribute("draft-quotes")) || "" };
+    this.draftSaved = { text: this.input?.value || "", files: "", quotes: this.quotes?.restoreAttr(this.getAttribute("draft-quotes")) || "" };
     this.draftAt = "";
     this.draftSeq = 0;
     let files = [];
     try { files = JSON.parse(this.getAttribute("draft-files") || "[]"); } catch { files = []; }
     if (!Array.isArray(files) || !files.length) return;
-    this.attached = files.map((file) => ({ ...file, progress: 1 }));
-    this.renderAttachments();
-    this.draftSaved.files = this.attachmentNames(this.attached);
+    this.attachments.set(files);
+    this.draftSaved.files = this.attachments.names();
   }
 
   // Another device saved a draft for this assistant. The event says which
@@ -545,24 +523,23 @@ class Assistant extends HTMLElement {
     }
     const at = draft.updatedAt || "";
     if (at && this.draftAt && at <= this.draftAt) return;
-    const files = (draft.files || []).map((file) => ({ ...file, progress: 1 }));
-    const names = this.attachmentNames(files);
+    const files = draft.files || [];
+    const names = files.map((file) => file.name).join("\n");
     const quotes = Array.isArray(draft.quotes) ? draft.quotes : [];
     const quoteSig = this.quotes?.signatureOf(quotes) || "";
     const curQuotes = this.quotes?.signature() || "";
-    if (draft.text === this.input.value && names === this.attachmentNames(this.attached) && quoteSig === curQuotes) {
+    if (draft.text === this.input.value && names === this.attachments.names() && quoteSig === curQuotes) {
       this.draftAt = at;
       return;
     }
-    if (!this.draftSaved || this.draftSaved.text !== this.input.value || this.draftSaved.files !== this.attachmentNames(this.attached) || this.draftSaved.quotes !== curQuotes) {
+    if (!this.draftSaved || this.draftSaved.text !== this.input.value || this.draftSaved.files !== this.attachments.names() || this.draftSaved.quotes !== curQuotes) {
       this.draftMissed = true;
       return;
     }
     this.draftAt = at;
     this.draftSaved = { text: draft.text || "", files: names, quotes: quoteSig };
     this.input.value = draft.text || "";
-    this.attached = files;
-    this.renderAttachments();
+    this.attachments.set(files);
     this.quotes?.set(quotes, { silent: true });
     this.refreshComposer();
   }
@@ -583,10 +560,6 @@ class Assistant extends HTMLElement {
     void this.saveDraft();
   }
 
-  attachmentNames(files) {
-    return files.filter((file) => file.progress >= 1).map((file) => file.name).join("\n");
-  }
-
   // A draft is saved when the typing stops, not while it runs. It is a file of
   // its own on the server, small and next to the thread, so the wait is short:
   // long enough that a word being typed is not a request, short enough that
@@ -602,9 +575,9 @@ class Assistant extends HTMLElement {
   async saveDraft() {
     if (!this.input || this.hasAttribute("blocked")) return;
     window.clearTimeout(this.draftTimer);
-    const ready = this.attached.filter((file) => file.progress >= 1);
+    const ready = this.attachments.ready();
     const text = this.input.value;
-    const names = this.attachmentNames(ready);
+    const names = this.attachments.names();
     const quoteSig = this.quotes?.signature() || "";
     if (this.draftSaved && this.draftSaved.text === text && this.draftSaved.files === names && this.draftSaved.quotes === quoteSig) return;
     this.draftSaved = { text, files: names, quotes: quoteSig };
@@ -662,10 +635,7 @@ class Assistant extends HTMLElement {
     this.syncSendFace();
     if (!this.input || !this.counter) return;
     const used = this.quotes ? this.quotes.framedBytes(this.input.value) : new TextEncoder().encode(this.input.value).length;
-    const over = used > this.maxBytes;
-    this.counter.classList.toggle("d-none", used < this.maxBytes * 0.8);
-    this.counter.classList.toggle("text-danger", over);
-    this.counter.textContent = `${Math.round(used / 1024)} of ${Math.round(this.maxBytes / 1024)} KB`;
+    const over = countText(this.counter, used, this.maxBytes);
     if (this.sendButton) this.sendButton.disabled = over;
   }
 
@@ -1184,7 +1154,7 @@ class Assistant extends HTMLElement {
   }
 
   composerFilled() {
-    return Boolean(this.input?.value.trim()) || (this.attached || []).some((file) => file.progress >= 1) || Boolean(this.quotes?.hasComments());
+    return Boolean(this.input?.value.trim()) || Boolean(this.attachments?.ready().length) || Boolean(this.quotes?.hasComments());
   }
 
   // A finger held on the send face records too while auto submit is off, so
@@ -1748,45 +1718,6 @@ class Assistant extends HTMLElement {
     }
   }
 
-  async upload(files) {
-    if (!this.uploadUrl || !files.length) return 0;
-    let attached = 0;
-    for (const file of files) {
-      if (this.maxFileBytes && file.size > this.maxFileBytes) {
-        notifyError(`${file.name} is too large.`);
-        continue;
-      }
-      const pending = { name: file.name, media: mediaKind(file.name), size: file.size, progress: 0, local: file };
-      this.attached.push(pending);
-      this.renderAttachments();
-      try {
-        const saved = await transferFile(this.uploadUrl, file, (progress) => {
-          pending.progress = progress;
-          this.renderAttachments();
-        });
-        Object.assign(pending, saved, { progress: 1 });
-        attached += 1;
-      } catch (error) {
-        this.attached = this.attached.filter((entry) => entry !== pending);
-        notifyError(error.message || "The file could not be attached.");
-      }
-      this.renderAttachments();
-    }
-    this.onInput();
-    return attached;
-  }
-
-  renderAttachments() {
-    this.syncSendFace();
-    if (this.attachTray) renderTray(this.attachTray, this.attached);
-  }
-
-  setAttached(files) {
-    this.attached = files;
-    this.renderAttachments();
-    this.queueDraft();
-  }
-
   async send() {
     if (!this.input) return;
     if (this.earlier?.ended() === false) {
@@ -1794,7 +1725,7 @@ class Assistant extends HTMLElement {
       if (!(await this.earlier.end())) return;
     }
     const text = this.input.value.trim();
-    const ready = this.attached.filter((file) => file.progress >= 1);
+    const ready = this.attachments.ready();
     const quoted = this.quotes ? this.quotes.snapshot() : [];
     if (!text && !ready.length && !this.quotes?.hasComments()) return;
     const used = this.quotes ? this.quotes.framedBytes(text) : new TextEncoder().encode(text).length;
@@ -1809,8 +1740,7 @@ class Assistant extends HTMLElement {
     this.refreshComposer();
     if (!COARSE) this.input.focus();
     const bubble = this.appendUserMessage(text, ready, quoted);
-    this.attached = [];
-    this.renderAttachments();
+    this.attachments.set([]);
     try {
       const body = new URLSearchParams();
       body.set("form", "message");
@@ -1832,8 +1762,7 @@ class Assistant extends HTMLElement {
     } catch (error) {
       bubble?.remove();
       this.input.value = text;
-      this.attached = ready;
-      this.renderAttachments();
+      this.attachments.set(ready);
       this.quotes?.restore(quoted);
       this.onInput();
       notifyError(error.message || "The message could not be sent.");

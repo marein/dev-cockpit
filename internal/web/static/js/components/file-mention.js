@@ -36,7 +36,7 @@ class FileMention extends HTMLElement {
     this.anchor = -1;
     this.filesSeq = 0;
     this.shownSeq = 0;
-    this.loaded = false;
+    this.loaded = this.hasAttribute("none");
     this.form.addEventListener("keydown", (event) => this.onKeydown(event), { signal, capture: true });
     this.input.addEventListener("input", (event) => this.onInput(event), { signal });
     this.input.addEventListener("focus", () => void this.loadProjects(), { signal });
@@ -79,6 +79,10 @@ class FileMention extends HTMLElement {
   }
 
   open(anchor) {
+    if (this.nothing()) {
+      void this.pullProjects();
+      return;
+    }
     this.form.querySelector("dc-skill-mention")?.close?.();
     this.form.querySelector("dc-template-picker")?.close?.();
     this.anchor = anchor;
@@ -121,6 +125,10 @@ class FileMention extends HTMLElement {
     if (this.anchor > 0 && !WORD_BREAK.test(value[this.anchor - 1])) return null;
     const text = value.slice(this.anchor + 1, caret);
     return /^\s|[\r\n]/.test(text) ? null : text;
+  }
+
+  nothing() {
+    return this.hasAttribute("quiet") && this.loaded && !this.sourceRows().length;
   }
 
   sourceRows() {
@@ -206,6 +214,7 @@ class FileMention extends HTMLElement {
     this.filesSeq += 1;
     this.settle();
     if (!this.loaded) {
+      this.count.textContent = "";
       this.note(this.failed || "Loading projects…");
       return;
     }
@@ -251,10 +260,12 @@ class FileMention extends HTMLElement {
   async fetchFiles(seq) {
     const project = this.project;
     const query = this.query;
-    const params = new URLSearchParams({ project, q: query });
+    const url = new URL(this.getAttribute("files-url"), window.location.href);
+    url.searchParams.set("project", project);
+    url.searchParams.set("q", query);
     let data;
     try {
-      data = await getJSON(`${this.getAttribute("files-url")}?${params}`, { signal: this.requests?.signal });
+      data = await getJSON(url.pathname + url.search, { signal: this.requests?.signal });
     } catch (error) {
       if (seq !== this.filesSeq || this.anchor < 0) return;
       this.settle();
@@ -404,7 +415,7 @@ class FileMention extends HTMLElement {
 
   waiting() {
     if (this.step === "files") return this.list.getAttribute("aria-busy") === "true";
-    return !this.loaded;
+    return !this.loaded && !this.failed;
   }
 
   onClick(event) {
@@ -507,8 +518,14 @@ class FileMention extends HTMLElement {
       this.loaded = true;
     } catch (error) {
       if (!this.ac || this.ac.signal.aborted) return;
-      this.failed = error.message || "The projects could not be loaded.";
+      this.failed = error.status && error.message !== "Request failed." ? error.message : "The projects could not be loaded.";
+      if (error.status === 403 || error.status === 404) {
+        this.loaded = false;
+        this.sourceHTML = "";
+        this.source.replaceChildren();
+      }
     }
+    if (this.nothing()) this.close();
     if (this.anchor >= 0) this.sync(this.step !== "files", this.rows()[this.index]?.dataset.projectName || "");
   }
 

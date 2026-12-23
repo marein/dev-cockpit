@@ -11,10 +11,11 @@
      column is this one over the link's assistants under the link's address,
      refreshing alike, without the menu, the grip, the message search, the
      memory, the templates and the control that makes one. The owner's column
-     follows the Slack bot too, its menu ties to Slack only while the bot
-     can. */}}
+     follows the chat bots too, its menu ties to one only while the bot can.
+     It also follows the shared links, a row carries the share mark while a
+     link opens its assistant. */}}
 {{define "assistant_ctx.gohtml"}}
-<dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history follow="slack telegram"{{end}} data-assistant-rows>
+<dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history follow="slack telegram shares"{{end}} data-assistant-rows>
   <div class="dc-ctx-head">
     <button type="button" class="btn btn-icon btn-ghost-secondary dc-work-toggle" data-dc-focus="work" aria-label="Back"><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
     <h1 class="dc-ctx-title">Assistants</h1>
@@ -64,7 +65,7 @@
          they say is read down the column, so a title long enough to truncate
          must not carry them out of line with the rows above and below. */}}
     <span class="d-flex align-items-center gap-2 min-w-0"><span class="dc-trunc">{{template "assistant_title.gohtml" .Title}}</span>{{if or .OpenJobs .Unfinished}}<span class="d-flex align-items-center gap-2 ms-auto flex-shrink-0">{{if .OpenJobs}}<span class="badge bg-purple-lt" title="Steers {{.OpenJobs}} coder{{if ne .OpenJobs 1}}s{{end}}"><i class="ti ti-steering-wheel me-1" aria-hidden="true"></i>{{.OpenJobs}}</span>{{end}}{{if .Unfinished}}<span class="badge bg-orange-lt">Unfinished</span>{{end}}</span>{{end}}</span>
-    <span class="text-secondary small dc-trunc">{{if and .SlackURL (not $.Guest)}}<i class="ti ti-brand-slack me-1" title="Answers in a Slack thread" aria-label="Slack thread" data-assistant-slack-mark></i>{{end}}{{if and .TelegramURL (not $.Guest)}}<i class="ti ti-brand-telegram me-1" title="Answers in a Telegram topic" aria-label="Telegram topic" data-assistant-telegram-mark></i>{{end}}{{.CoderLabel}} · {{.Messages}} message{{if ne .Messages 1}}s{{end}}{{if .Updated}} · <dc-time datetime="{{.Updated}}"></dc-time>{{end}}</span>
+    <span class="text-secondary small dc-trunc">{{if and .SlackURL (not $.Guest)}}<i class="ti ti-brand-slack me-1" title="Answers in a Slack thread" aria-label="Slack thread" data-assistant-slack-mark></i>{{end}}{{if and .TelegramURL (not $.Guest)}}<i class="ti ti-brand-telegram me-1" title="Answers in a Telegram topic" aria-label="Telegram topic" data-assistant-telegram-mark></i>{{end}}{{if .Shared}}<i class="ti ti-share me-1" title="On a shared link" aria-label="Shared link" data-assistant-share-mark></i>{{end}}{{.CoderLabel}} · {{.Messages}} message{{if ne .Messages 1}}s{{end}}{{if .Updated}} · <dc-time datetime="{{.Updated}}"></dc-time>{{end}}</span>
   </span>
   {{if not $.Guest}}
   <span class="terminal-tab-menu" role="button" tabindex="-1" aria-label="Assistant actions" title="Actions" data-assistant-menu><i class="ti ti-dots" aria-hidden="true"></i></span>

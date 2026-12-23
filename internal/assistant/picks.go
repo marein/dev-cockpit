@@ -38,23 +38,66 @@ type ModelChoice struct {
 // that moves a pick stamps UpdatedAt, because that stamp is what orders the
 // models frames.
 func (s *Service) SetModels(id string, choice ModelChoice) (Instance, error) {
-	current, err := s.Get(id)
-	if err != nil {
-		return Instance{}, err
+	for {
+		current, err := s.Get(id)
+		if err != nil {
+			return Instance{}, err
+		}
+		next, err := choice.over(current.Summary)
+		if err != nil {
+			return Instance{}, err
+		}
+		if err := s.checkPairs(current.Summary, next); err != nil {
+			return Instance{}, err
+		}
+
+		s.mu.Lock()
+		c, ok := s.store.Load(id)
+		if !ok {
+			s.mu.Unlock()
+			return Instance{}, ErrNotFound
+		}
+		// The check may ask the coder and runs off the lock. If somebody saved
+		// meanwhile, this save starts over on top of theirs, so both hold.
+		if c.picks() != current.picks() {
+			s.mu.Unlock()
+			continue
+		}
+		if c.picks() == next.picks() {
+			s.mu.Unlock()
+			return c, nil
+		}
+		c.Model, c.CheckModel, c.TriggerModel = next.Model, next.CheckModel, next.TriggerModel
+		c.Effort, c.CheckEffort, c.TriggerEffort = next.Effort, next.CheckEffort, next.TriggerEffort
+		c.UpdatedAt = s.now().UTC()
+		s.store.Save(c)
+		s.mu.Unlock()
+
+		frame := c.ModelPicks()
+		s.hub.publish(c.ID, StreamEvent{Kind: FrameModels, Models: &frame})
+		s.changed()
+		return c, nil
 	}
-	next := current.Summary
+}
+
+func (s Summary) picks() [6]string {
+	return [6]string{s.Model, s.CheckModel, s.TriggerModel, s.Effort, s.CheckEffort, s.TriggerEffort}
+}
+
+// over is sum with the fields the choice names, each cleaned.
+func (choice ModelChoice) over(sum Summary) (Summary, error) {
 	for _, pick := range []struct {
 		set    bool
 		raw    string
 		effort bool
 		field  *string
 	}{
-		{choice.ChatSet, choice.Chat, false, &next.Model},
-		{choice.CheckSet, choice.Check, false, &next.CheckModel},
-		{choice.TriggerSet, choice.Trigger, false, &next.TriggerModel},
-		{choice.ChatEffortSet, choice.ChatEffort, true, &next.Effort},
-		{choice.CheckEffortSet, choice.CheckEffort, true, &next.CheckEffort},
-		{choice.TriggerEffortSet, choice.TriggerEffort, true, &next.TriggerEffort},
+		{choice.ChatSet, choice.Chat, false, &sum.Model},
+		{choice.CheckSet, choice.Check, false, &sum.CheckModel},
+		{choice.TriggerSet, choice.Trigger, false, &sum.TriggerModel},
+		{choice.ChatEffortSet, choice.ChatEffort, true, &sum.Effort},
+		{choice.CheckEffortSet, choice.CheckEffort, true, &sum.CheckEffort},
+		{choice.TriggerEffortSet, choice.TriggerEffort, true, &sum.TriggerEffort},
 	} {
 		if !pick.set {
 			continue
@@ -65,35 +108,11 @@ func (s *Service) SetModels(id string, choice ModelChoice) (Instance, error) {
 		}
 		value, err := clean(pick.raw)
 		if err != nil {
-			return Instance{}, err
+			return Summary{}, err
 		}
 		*pick.field = value
 	}
-	if err := s.checkPairs(current.Summary, next); err != nil {
-		return Instance{}, err
-	}
-
-	s.mu.Lock()
-	c, ok := s.store.Load(id)
-	if !ok {
-		s.mu.Unlock()
-		return Instance{}, ErrNotFound
-	}
-	was := c.Summary
-	c.Model, c.CheckModel, c.TriggerModel = next.Model, next.CheckModel, next.TriggerModel
-	c.Effort, c.CheckEffort, c.TriggerEffort = next.Effort, next.CheckEffort, next.TriggerEffort
-	if c.Summary == was {
-		s.mu.Unlock()
-		return c, nil
-	}
-	c.UpdatedAt = s.now().UTC()
-	s.store.Save(c)
-	s.mu.Unlock()
-
-	frame := c.ModelPicks()
-	s.hub.publish(c.ID, StreamEvent{Kind: FrameModels, Models: &frame})
-	s.changed()
-	return c, nil
+	return sum, nil
 }
 
 // checkPairs is CheckPicks over this assistant's coder.

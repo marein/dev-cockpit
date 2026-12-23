@@ -53,6 +53,9 @@ func compactView(m assistant.Message) *render.ChatCompactView {
 		}
 	case assistant.StateCancelled:
 		view.Line = "You stopped the compaction."
+		if m.Compact.StoppedBy != "" {
+			view.Line = m.Compact.StoppedBy + " stopped the compaction."
+		}
 	case assistant.StateInterrupted:
 		view.Line = "The compaction was interrupted."
 	default:

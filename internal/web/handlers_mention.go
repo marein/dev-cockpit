@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/filesystem"
+	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -23,11 +24,26 @@ const (
 )
 
 // handleMentionProjects answers the project step's rows: the editor palette's
-// own entries, so both palettes order, match and name projects the same.
+// own entries, so both palettes order, match and name projects the same. A
+// guest's are the projects of their link.
 func (s *Server) handleMentionProjects(c *gin.Context) {
-	c.HTML(http.StatusOK, "file_mention_projects.gohtml", render.EditorProjectsData{
-		Projects: s.editorSwitcher(""),
-	})
+	var projects []render.EditorProject
+	if g, ok := guestOf(c); ok {
+		projects = s.guestSwitcher(g, "")
+	} else {
+		projects = s.editorSwitcher("")
+	}
+	c.HTML(http.StatusOK, "file_mention_projects.gohtml", render.EditorProjectsData{Projects: projects})
+}
+
+// mentionProject answers the project a mention names, for a guest only one of
+// their link.
+func (s *Server) mentionProject(c *gin.Context, name string) (project.Project, bool) {
+	if g, ok := guestOf(c); ok {
+		return s.liveShareProject(g.share, name)
+	}
+	p, err := s.projects.FindByName(name)
+	return p, err == nil
 }
 
 type mentionFile struct {
@@ -52,8 +68,8 @@ func (s *Server) handleMentionFiles(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Project not found."})
 		return
 	}
-	p, err := s.projects.FindByName(name)
-	if err != nil {
+	p, ok := s.mentionProject(c, name)
+	if !ok {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Project not found."})
 		return
 	}

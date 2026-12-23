@@ -1,4 +1,4 @@
-import { FILE_GONE, rawUrl } from "@dc/assistant-files";
+import { FILE_GONE, rawUrl, writeRefused } from "@dc/assistant-files";
 import { codeView } from "@dc/code-view";
 import { confirm } from "@dc/dialog";
 import { takeOver } from "@dc/dom";
@@ -26,9 +26,7 @@ class FileView extends HTMLElement {
     if (this.ac) return;
     this.ac = new AbortController();
     const { signal } = this.ac;
-    const list = this.closest("dc-assistant-list");
-    this.files = list.getAttribute("list-url");
-    this.editor = list.getAttribute("editor-url") || "";
+    this.files = this.closest("dc-assistant-list").getAttribute("list-url");
     this.text = readText(this);
     this.code = null;
     this.dirty = false;
@@ -247,7 +245,7 @@ class FileView extends HTMLElement {
       const text = this.code.text();
       let version = "";
       try {
-        version = await writeFile(this.editor, this.path, text, this.dataset.fileVersion);
+        version = await writeFile(this.dataset.fileWrite, this.path, text, this.dataset.fileVersion);
       } catch (err) {
         if (err.conflict === "changed") {
           if (await askReloadOverBuffer(this.path, ASSISTANT_WRITERS)) await this.refresh({ over: true });
@@ -255,7 +253,7 @@ class FileView extends HTMLElement {
         }
         if (err.conflict !== "deleted") throw err;
         if (!(await askRecreateFile(this.path, ASSISTANT_WRITERS))) return;
-        version = await writeFile(this.editor, this.path, text, "");
+        version = await writeFile(this.dataset.fileWrite, this.path, text, "");
       }
       if (!this.ac) return;
       this.dataset.fileVersion = version;
@@ -268,7 +266,7 @@ class FileView extends HTMLElement {
       await this.refresh();
       if (leave && !this.dirty) await this.stopEditing();
     } catch (err) {
-      notifyError(err?.message || "The file could not be saved.");
+      notifyError(writeRefused(err, "The file could not be saved."));
     } finally {
       this.saving = false;
       if (this.ac) this.paintHead();

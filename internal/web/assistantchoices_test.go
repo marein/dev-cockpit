@@ -34,6 +34,11 @@ func choicesThread(rest ...assistant.Message) []assistant.Message {
 	return append([]assistant.Message{asked}, rest...)
 }
 
+func ownersAnswering(drafts map[string][]assistant.Pick) choicesAnswering {
+	base := "/assistants/" + choicesInstance
+	return choicesAnswering{instanceID: choicesInstance, base: base, draftURL: base + "/draft", drafts: drafts}
+}
+
 func renderChoices(t *testing.T, s *Server, messages []assistant.Message, answering choicesAnswering) string {
 	t.Helper()
 	view := s.assistantMessageView(choicesInstance, messages[0], false, true, "claude")
@@ -42,7 +47,7 @@ func renderChoices(t *testing.T, s *Server, messages []assistant.Message, answer
 }
 
 func TestAnOpenBlockStandsBetweenItsTextAsAForm(t *testing.T) {
-	html := renderChoices(t, choicesServer(t), choicesThread(), choicesAnswering{instanceID: choicesInstance})
+	html := renderChoices(t, choicesServer(t), choicesThread(), ownersAnswering(nil))
 	before := strings.Index(html, "Before")
 	block := strings.Index(html, "<dc-assistant-choices")
 	after := strings.Index(html, "After them.")
@@ -71,7 +76,7 @@ func TestAnOpenBlockStandsBetweenItsTextAsAForm(t *testing.T) {
 func TestAnAnsweredBlockShowsThePicksReadOnly(t *testing.T) {
 	reply := assistant.Message{ID: "u1", Role: assistant.RoleUser, State: assistant.StateComplete, Content: "…",
 		Answers: &assistant.Answers{Message: "a1", Picks: []assistant.Pick{{Option: 1, Text: "line one\nline <two>"}, {Option: -1, Text: "after Friday"}}}}
-	html := renderChoices(t, choicesServer(t), choicesThread(reply), choicesAnswering{instanceID: choicesInstance})
+	html := renderChoices(t, choicesServer(t), choicesThread(reply), ownersAnswering(nil))
 	for _, want := range []string{
 		`data-choices-state="answered"`,
 		`name="pick-0" value="1" id="choices-a1-0-1" autocomplete="off" checked`,
@@ -119,7 +124,7 @@ func TestTheAnswerStandsAsASlimRowUnderItsBlock(t *testing.T) {
 
 func TestAThreadThatMovedOnLeavesTheBlockBehind(t *testing.T) {
 	other := assistant.Message{ID: "u1", Role: assistant.RoleUser, State: assistant.StateQueued, Content: "something else"}
-	html := renderChoices(t, choicesServer(t), choicesThread(other), choicesAnswering{instanceID: choicesInstance})
+	html := renderChoices(t, choicesServer(t), choicesThread(other), ownersAnswering(nil))
 	if !strings.Contains(html, `data-choices-state="passed"`) || !strings.Contains(html, "Not answered") || strings.Contains(html, " checked") || strings.Contains(html, "post-url") {
 		t.Fatalf("want the block over without a pick: %s", html)
 	}
@@ -143,7 +148,7 @@ func TestABlockThePageCannotAnswerIsReadOnly(t *testing.T) {
 func TestAMalformedBlockStaysTheCodeItWasWrittenAs(t *testing.T) {
 	s := choicesServer(t)
 	messages := []assistant.Message{{ID: "a1", Role: assistant.RoleAssistant, State: assistant.StateComplete, Content: "Pick:\n\n```ask\nWhich?\n- only one\n```\n"}}
-	html := renderChoices(t, s, messages, choicesAnswering{instanceID: choicesInstance})
+	html := renderChoices(t, s, messages, ownersAnswering(nil))
 	if strings.Contains(html, "dc-assistant-choices") || !strings.Contains(html, `class="language-ask"`) || !strings.Contains(html, "- only one") {
 		t.Fatalf("want the block as code: %s", html)
 	}
@@ -152,7 +157,7 @@ func TestAMalformedBlockStaysTheCodeItWasWrittenAs(t *testing.T) {
 func TestAChoicesBlockStaysCode(t *testing.T) {
 	s := choicesServer(t)
 	messages := []assistant.Message{{ID: "a1", Role: assistant.RoleAssistant, State: assistant.StateComplete, Content: "Pick:\n\n```choices\nWhich?\n- one\n- other\n```\n"}}
-	html := renderChoices(t, s, messages, choicesAnswering{instanceID: choicesInstance})
+	html := renderChoices(t, s, messages, ownersAnswering(nil))
 	if strings.Contains(html, "dc-assistant-choices") || !strings.Contains(html, `class="language-choices"`) || !strings.Contains(html, "- other") {
 		t.Fatalf("want the block as code: %s", html)
 	}
@@ -164,7 +169,7 @@ func TestAChoicesBlockStaysCode(t *testing.T) {
 // stays off.
 func TestAnOpenBlockStandsFilledFromTheDraft(t *testing.T) {
 	drafts := map[string][]assistant.Pick{"a1": {{Option: 1, Text: "\nline one\nline <two>"}, {Option: -1, Text: "after Friday"}}}
-	html := renderChoices(t, choicesServer(t), choicesThread(), choicesAnswering{instanceID: choicesInstance, drafts: drafts})
+	html := renderChoices(t, choicesServer(t), choicesThread(), ownersAnswering(drafts))
 	for _, want := range []string{
 		`data-choices-state="open"`,
 		`draft-url="/assistants/` + choicesInstance + `/draft"`,
@@ -182,7 +187,7 @@ func TestAnOpenBlockStandsFilledFromTheDraft(t *testing.T) {
 		t.Fatalf("want one pick and Send on: %s", html)
 	}
 	half := map[string][]assistant.Pick{"a1": {{Option: 0}}}
-	html = renderChoices(t, choicesServer(t), choicesThread(), choicesAnswering{instanceID: choicesInstance, drafts: half})
+	html = renderChoices(t, choicesServer(t), choicesThread(), ownersAnswering(half))
 	if !strings.Contains(html, "1 of 2 answered") || !strings.Contains(html, " disabled data-choices-send") {
 		t.Fatalf("want one of two answered and Send off: %s", html)
 	}
@@ -287,7 +292,7 @@ func mixedThread(rest ...assistant.Message) []assistant.Message {
 // radios of one that takes one, filled from every pick of the draft, and an
 // answered one shows every pick. A pick or words answer it.
 func TestAQuestionThatTakesSeveralPicksStandsAsCheckboxes(t *testing.T) {
-	html := renderChoices(t, choicesServer(t), mixedThread(), choicesAnswering{instanceID: choicesInstance})
+	html := renderChoices(t, choicesServer(t), mixedThread(), ownersAnswering(nil))
 	for _, want := range []string{
 		`role="group" aria-labelledby="choices-a1-0"`,
 		`role="radiogroup" aria-labelledby="choices-a1-1"`,
@@ -300,19 +305,19 @@ func TestAQuestionThatTakesSeveralPicksStandsAsCheckboxes(t *testing.T) {
 		}
 	}
 	drafts := map[string][]assistant.Pick{"a1": {{Option: -1, Options: []int{0, 2}}}}
-	html = renderChoices(t, choicesServer(t), mixedThread(), choicesAnswering{instanceID: choicesInstance, drafts: drafts})
+	html = renderChoices(t, choicesServer(t), mixedThread(), ownersAnswering(drafts))
 	if !strings.Contains(html, `name="picks-0" value="0" id="choices-a1-0-0" autocomplete="off" checked`) || !strings.Contains(html, `name="picks-0" value="2" id="choices-a1-0-2" autocomplete="off" checked`) ||
 		strings.Count(html, " checked") != 2 || !strings.Contains(html, "1 of 2 answered") {
 		t.Fatalf("want both picks of the draft checked and one question answered: %s", html)
 	}
 	words := map[string][]assistant.Pick{"a1": {{Option: -1, Text: "only the fast ones"}, {Option: 1}}}
-	html = renderChoices(t, choicesServer(t), mixedThread(), choicesAnswering{instanceID: choicesInstance, drafts: words})
+	html = renderChoices(t, choicesServer(t), mixedThread(), ownersAnswering(words))
 	if !strings.Contains(html, "2 of 2 answered") || strings.Contains(html, "disabled") {
 		t.Fatalf("want words alone to answer the question: %s", html)
 	}
 	reply := assistant.Message{ID: "u1", Role: assistant.RoleUser, State: assistant.StateComplete, Content: "…",
 		Answers: &assistant.Answers{Message: "a1", Picks: []assistant.Pick{{Option: -1, Options: []int{1, 2}, Text: "before Friday"}, {Option: 0}}}}
-	html = renderChoices(t, choicesServer(t), mixedThread(reply), choicesAnswering{instanceID: choicesInstance})
+	html = renderChoices(t, choicesServer(t), mixedThread(reply), ownersAnswering(nil))
 	for _, want := range []string{`data-choices-state="answered"`, `name="picks-0" value="1" id="choices-a1-0-1" autocomplete="off" checked`, `name="picks-0" value="2" id="choices-a1-0-2" autocomplete="off" checked`, `name="pick-1" value="0" id="choices-a1-1-0" autocomplete="off" checked`, "before Friday"} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("want %q in %s", want, html)

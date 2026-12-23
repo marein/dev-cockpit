@@ -107,22 +107,52 @@ cannot show stays at that function, within the comment rule below.
   its files with its own tools.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
-  browser group, mirror the owner's routes from one table that refuses
-  every path no link may ever reach (`neverForGuest`, of the assistants'
-  tree only the reads of `guestAssistantReads`), and bind each request to
-  one resource of the link: a project with its terminals and what the link
-  grants there, or an assistant with its conversation, the files of its
-  workspace, its jobs, its triggers, its pins and the running coders of
-  its jobs, read only. No address of a link opens the files the cockpit
-  writes into a workspace (`assistant.GeneratedFiles`), the owner's memory is
-  in them. Every file of a workspace a guest gets is sandboxed. A guest's
-  POST carries a CSRF token derived from the link's token. A write stands
-  under the permission that grants it (`guestRoutes.write`), read from the
-  link on every request, refuses the local socket and changes only what was
-  made under the same link. The token is stored as its hash, compared in
-  constant time and never logged, the access log cuts it out. A link that
-  opens nothing, and a project or an assistant that is not on it, answer the
-  plain 404.
+  browser group, mirror the owner's routes from one table that refuses every
+  path no link may ever reach (`neverForGuest`, of `/assistants` and
+  `/mention` only `guestAssistantReads` and, under `share.Write`,
+  `guestAssistantWrites` and `guestComposerReads` are open), and bind each
+  request to one resource of the link: a project with its terminals and what
+  the link grants there, or an assistant with its conversation, the files of
+  its workspace, its jobs, its triggers, its pins and the running coders of
+  its jobs. No address of a link opens the files the cockpit writes into a
+  workspace (`assistant.GeneratedFiles`), the owner's memory is in them. A
+  guest's POST carries a CSRF token derived from the link's token. A write
+  stands under the permission that grants it (`guestRoutes.write`), read
+  from the link on every request once its body is in, refuses the local
+  socket and changes only what was made under the same link, except the
+  files of an assistant's workspace, its model picks and its compaction. The
+  token is stored as its hash, compared in constant time and never logged,
+  the access log cuts it out. A link that opens nothing, and a project or an
+  assistant that is not on it, answer the plain 404.
+- An assistant on a link is read only unless the link grants `share.Write`.
+  A guest then sends messages with quotes and files, answers open questions,
+  takes back their own waiting messages and stops only an answer to their own
+  messages or a compaction started through their own link. In the menu of the
+  ring beside their message box they pick the assistant's models and compact
+  its conversation. A model name they type never enters the coder's list,
+  which all assistants share. The ring reaches a page, the picks a page and a
+  stream (`guestFrames`), both under `share.Write` alone, read from the link
+  each time.
+  Their @ lists only the link's projects, their / the assistant's skills. A
+  coder runs a skill only at the start of its prompt. The server puts a
+  guest's skill there (`From.Skill`) only when the coder lists it, any other
+  slash stays text.
+  In the Files tab they edit, rename and delete every file it lists, whoever
+  wrote it, through three routes of the workspace's editor and no other. A
+  guest's save never replaces a file they did not load and makes none, a new
+  file comes with a message. Their rename is refused when the new path is
+  hidden or a coder reads it as settings or instructions
+  (`coder.WorkdirReader`). The assistant acts on this host for them, that is
+  what the permission grants, approvals stay the owner's. The conversation's
+  POST and the upload have handlers of their own for a guest, the owner's
+  conversation POST also deletes and renames. The server marks each message
+  with `assistant.FromLink`, the link's name and the link's id. The id,
+  never the name, says which messages are a guest's own
+  (`internal/assistant/link.go`), and it reaches no page. An unsent file
+  waits in the instance's `link-upload/<link id>`, outside the workspace,
+  where no address, no Files tab and no turn reaches it. It moves into the
+  workspace with its message, which names only files of its own link
+  (`internal/assistant/linkuploads.go`).
 - `/api/` holds the routes a token opens, never a session. No session
   route lives under it, and a token opens nothing outside it.
 - A browser extension token (`internal/browserextension`) is the one way
@@ -209,6 +239,12 @@ cannot show stays at that function, within the comment rule below.
 - Paths from a request resolve under their root via `internal/filesystem`
   (`ResolveUnder`), including symlinks. Nothing reads outside an
   allowlisted root.
+- An assistant's workspace holds files guests sent or edited and files the
+  assistant wrote for them, served from the cockpit's origin. One place serves
+  them (`serveAssistantMedia`). It sandboxes every file for a guest and in the
+  Files tab, and for the owner elsewhere every type it does not know to run no
+  script. Beside it only the workspace's editor answers a file by address,
+  pictures, clips and sounds alone, any other type as a download.
 - Secrets (webhook URLs, keys, passphrases, forge tokens, Slack and
   Telegram tokens) are stored 0600 outside the shared settings store, or
   never stored and never logged. The Telegram token stands in the address
@@ -410,20 +446,27 @@ templates plus ES modules.
   Save, is a `.dc-work-foot` under the body, never sticky inside it, so it
   covers no row and no focused field.
 - **Guest Mode**: A page carries `.Access` (`render.Access`), the owner's
-  zero value or a guest's of a link, bound to the link's project the
-  request belongs to (`.Access.Project`) with what the link grants there.
-  A write control shows under `.Access.Can "<permission>"`, a surface of
-  the owner alone under `not .Access.Guest`, and every path a page links or
-  calls stands under `.Access.Base`, in scripts through `appPath`
-  (`@dc/http`). A guest never reaches the session, the owner's state or
-  news, and its `@dc/store` keys stand apart from the owner's. A guest's
-  assistant is the owner's bubbles (`chat_message.gohtml`), stream
-  (`@dc/chat-stream`) and bounded window of messages (`@dc/chat-earlier`,
-  its batches rendered by `guestChatViews`) under `dc-share-chat` between the owner's list column
-  (`assistant_ctx.gohtml`) and aside (`assistant_aside.gohtml`),
+  zero value or a guest's of a link, bound to the project
+  (`.Access.Project`) or the assistant the request belongs to, with what the
+  link grants there. A write control shows under `.Access.Can
+  "<permission>"`, a surface of the owner alone under `not .Access.Guest`,
+  and every path a page links or calls stands under `.Access.Base`, in
+  scripts through `appPath` (`@dc/http`). A guest never reaches the session,
+  the owner's state or news, and its `@dc/store` keys stand apart from the
+  owner's. A guest's assistant is the owner's bubbles
+  (`chat_message.gohtml`), stream (`@dc/chat-stream`) and bounded window of
+  messages (`@dc/chat-earlier`, its batches rendered by `guestChatViews`)
+  under `dc-share-chat` between the owner's list column
+  (`assistant_ctx.gohtml`) and aside (`assistant_aside.gohtml`). Under
+  `share.Write` it has a message box of its own (`share_composer.gohtml`,
+  `@dc/share-composer`) with the owner's popups for @ and / and the owner's
+  context ring with its menu (`dc-assistant-picks`, `@dc/assistant-ring`).
+  Unsent words, quotes and picked answers stay in the guest's browser, a file
+  is uploaded at once and the browser keeps its name and thumbnail.
   `dc-assistant` never runs for a guest. A guest's status line is the
-  owner's (`shell_status.gohtml`) without the spend, the songs and the update
-  check. What shows the owner that something works shows the guest the same.
+  owner's (`shell_status.gohtml`) without the spend, the songs and the
+  update check. What shows the owner that something works shows the guest
+  the same.
 - **Templates**: They live in `internal/web/render/templates/*.gohtml`,
   view models in `internal/web/render`. One template serves every
   place a thing is shown (page, dialog, fragment, sheet). Do not render
@@ -489,7 +532,7 @@ templates plus ES modules.
   reaches a quote or a copy,
   one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -605,17 +648,17 @@ templates plus ES modules.
   page (`From`, `from.md.tmpl`) and whether it is the transcript of a voice
   message, which its head on the page shows (`chat_from`). The prompt also
   says that the answer is posted there as it stands. The source is an
-  id (`slack`, `telegram`), one table names its label and mark
-  (`SourceOf`). A tool call
-  its coder would ask about is an approval the turn waits for
-  (`tool-approval-serve`, for a coder that asks through a hook
-  `tool-approval-ask`, `approval.Service.Await`), with no note in the
-  thread. What the cockpit writes into a thread unasked starts folded or
-  unfolded as its kind's switch under Settings › Assistants › Thread says,
-  rendered so by the server for every surface that shows the thread. Jobs,
-  triggers and approvals belong to one assistant. The
-  message templates (`assistant/templates/`) are shared like the memory
-  but the user's alone: nothing of them reaches an instruction file.
+  id (`slack`, `telegram`, `link` for a guest of a shared link), one table
+  names its label and mark (`SourceOf`). A tool call its coder would ask
+  about is an approval the turn waits for (`tool-approval-serve`, for a
+  coder that asks through a hook `tool-approval-ask`,
+  `approval.Service.Await`), with no note in the thread. What the cockpit
+  writes into a thread unasked starts folded or unfolded as its kind's
+  switch under Settings › Assistants › Thread says, rendered so by the
+  server for every surface that shows the thread. Jobs, triggers and
+  approvals belong to one assistant. The message templates
+  (`assistant/templates/`) are shared like the memory but the user's
+  alone: nothing of them reaches an instruction file.
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the

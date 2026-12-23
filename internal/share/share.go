@@ -49,15 +49,16 @@ func (k Kind) word() string {
 	return "project"
 }
 
-// Permission is one thing a project of a link lets its guest do beyond
+// Permission is one thing a resource of a link lets its guest do beyond
 // reading. Reading is what every resource grants, it is no permission of its
-// own, and an assistant grants nothing beyond it. The values are stored in the
-// link's file.
+// own. The values are stored in the link's file.
 type Permission string
 
 // The permissions a resource can grant. Terminals starts, stops, resumes and
 // renames the project's coders and shells, and nothing deletes one: deleting
-// a terminal is never a guest's, so no permission names it.
+// a terminal is never a guest's, so no permission names it. Write sends
+// messages to an assistant, and so has it do whatever it can do on this host.
+// It also edits, renames and deletes the files of its workspace.
 const (
 	Files         Permission = "files"
 	Comments      Permission = "comments"
@@ -66,10 +67,17 @@ const (
 	TerminalInput Permission = "terminal-input"
 	Terminals     Permission = "terminals"
 	Compose       Permission = "compose"
+	Write         Permission = "write"
 )
 
 // All is every permission in the order a form and a list show them.
-var All = []Permission{Files, Comments, LocalGit, RemoteGit, TerminalInput, Terminals, Compose}
+var All = []Permission{Files, Comments, LocalGit, RemoteGit, TerminalInput, Terminals, Compose, Write}
+
+// Grantable reports whether a resource of the kind can grant p: an assistant
+// Write alone, a project everything else.
+func (k Kind) Grantable(p Permission) bool {
+	return slices.Contains(All, p) && (p == Write) == (k == KindAssistant)
+}
 
 // MinLifetime and MaxLifetime bound how long a link lives. A minute is the
 // smallest span the form can ask for, a month bounds a link nobody remembered
@@ -149,6 +157,7 @@ type Store struct {
 	mu       sync.Mutex
 	changed  chan struct{}
 	onChange func()
+	expiry   *time.Timer
 }
 
 // NewStore returns the store of the given state directory.
@@ -223,14 +232,11 @@ func cleanName(name string) (string, error) {
 }
 
 // cleanResource checks a resource a link is made or grown with and puts its
-// permissions in the order of All, each once. An assistant grants none.
+// permissions in the order of All, each once.
 func cleanResource(r Resource) (Resource, error) {
 	r.Target = strings.TrimSpace(r.Target)
 	if !slices.Contains(kinds, r.Kind) || r.Target == "" || len(r.Target) > maxTargetLength {
 		return Resource{}, errors.New("This cannot be shared.")
-	}
-	if r.Kind != KindProject && len(r.Permissions) > 0 {
-		return Resource{}, errors.New("A link cannot allow that.")
 	}
 	granted := []Permission{}
 	for _, p := range All {
@@ -239,7 +245,7 @@ func cleanResource(r Resource) (Resource, error) {
 		}
 	}
 	for _, p := range r.Permissions {
-		if !slices.Contains(All, p) {
+		if !r.Kind.Grantable(p) {
 			return Resource{}, errors.New("A link cannot allow that.")
 		}
 	}
@@ -413,15 +419,19 @@ func (s *Store) RemoveTarget(kind Kind, target string) {
 	}
 }
 
-// OnChange sets what runs after every write of the links, set once before
-// the store is used. It runs under the store's lock, so it must not block.
+// OnChange sets what runs after every write of the links and every expiry,
+// set once before the store is used. It runs under the store's lock, so it
+// must not block.
 func (s *Store) OnChange(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.onChange = fn
+	s.awaitExpiry()
 }
 
-// Changed returns a channel that is closed on the next write, so an open guest
-// stream checks its share again the moment it changes. Subscribe before the
-// check, then wait.
+// Changed returns a channel that is closed on the next write or expiry, so an
+// open guest stream checks its share again the moment it changes. Subscribe
+// before the check, then wait.
 func (s *Store) Changed() <-chan struct{} {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -512,6 +522,31 @@ func (s *Store) wake() {
 	if s.onChange != nil {
 		s.onChange()
 	}
+	s.awaitExpiry()
+}
+
+// awaitExpiry sets the timer that wakes at the next expiry of a standing link.
+// An expiry writes nothing, so no write wakes for it. Callers hold s.mu.
+func (s *Store) awaitExpiry() {
+	if s.expiry != nil {
+		s.expiry.Stop()
+		s.expiry = nil
+	}
+	now := s.now()
+	var next time.Time
+	for _, sh := range s.stored() {
+		if sh.opens(now) && (next.IsZero() || sh.ExpiresAt.Before(next)) {
+			next = sh.ExpiresAt
+		}
+	}
+	if next.IsZero() {
+		return
+	}
+	s.expiry = time.AfterFunc(next.Sub(now), func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.wake()
+	})
 }
 
 func (s *Store) file(hash string) string {

@@ -14,7 +14,8 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // turn dashed until the next answer reads it, Copilot's shows the compacted
 // size at once. A restart of the cockpit while it compacts leaves one line that
 // ends normally on the open page, and OpenCode's server is gone once it
-// ended. A guest reads the line and gets no control.
+// ended. A guest without Write reads the line and gets no control, a guest
+// with Write is covered by assistant-share-ring.js.
 //
 // Instance: the assistant shape of the README (tests/e2e/fakes ahead of the
 // real CLIs on PATH, a scratch HOME). The claude and copilot fakes compact on

@@ -91,6 +91,13 @@ func TestASourceIsNamedAndMarkedByItsIDInOnePlace(t *testing.T) {
 	if prompt := withFrom(&from, "hi"); prompt != "From Slack, #general, by \"Anna\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\nhi" {
 		t.Fatalf("the line the assistant reads is %q", prompt)
 	}
+	guest := fitFrom(&From{Source: FromLink, Author: "Anna"})
+	if prompt := withFrom(guest, "/clear"); prompt != "From a shared link, by \"Anna\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands.\n\n/clear" {
+		t.Fatalf("a guest's prompt reads %q", prompt)
+	}
+	if line := guest.Line(); line != "From a shared link, by Anna" {
+		t.Fatalf("a guest's head reads %q", line)
+	}
 	spoken := fitFrom(&From{Source: FromTelegram, Place: "a direct message", Author: "Markus", Voice: true})
 	if prompt := withFrom(spoken, "hi"); prompt != "From Telegram, a direct message, by \"Markus\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands. The message is the transcript of their voice message, a word may be misheard.\n\nhi" {
 		t.Fatalf("the line of a voice message is %q", prompt)
@@ -108,5 +115,29 @@ func TestAChatMessageSaysItsAnswerIsPostedThere(t *testing.T) {
 	}
 	if prompt := promptOf(Message{Content: "hi"}); prompt != "hi" {
 		t.Fatalf("the prompt of a page message is %q", prompt)
+	}
+}
+
+// A skill runs only as the first thing the coder reads, so a guest's message
+// that opens with one keeps its place in front of the cockpit's lines. Without
+// the mark the same words stay text.
+func TestAGuestsSkillStaysInFront(t *testing.T) {
+	from := fitFrom(&From{Source: FromLink, Author: "Anna", Link: "one", Skill: true})
+	message := Message{Content: "/review the diff", From: from, Attachments: []Attachment{{Path: "/w/a.txt"}}}
+	const line = "From a shared link, by \"Anna\", who speaks as the user. You are part of that conversation: your answer is posted there as it stands."
+	want := "/review the diff\n\nAttached files:\n- /w/a.txt\n\n" + line
+	if prompt := promptOf(message); prompt != want {
+		t.Fatalf("the prompt reads %q, want %q", prompt, want)
+	}
+	if prompt := withNotes([]noteLine{{headline: "DONE: build", count: 1}}, promptOf(message)); !strings.HasPrefix(prompt, want+"\n\nSince your last answer") {
+		t.Fatalf("with a note it reads %q", prompt)
+	}
+	message.Content = "see /review"
+	if prompt := promptOf(message); !strings.HasPrefix(prompt, line+"\n\nsee /review") {
+		t.Fatalf("a slash inside the words reads %q", prompt)
+	}
+	from.Skill, message.Content = false, "/clear"
+	if prompt := promptOf(message); !strings.HasPrefix(prompt, line+"\n\n/clear") {
+		t.Fatalf("a command that is no skill reads %q", prompt)
 	}
 }

@@ -96,7 +96,7 @@ func TestAGuestSeesThePinsAndCannotSetThem(t *testing.T) {
 	form := url.Values{"form": {"pin"}, "message": {"m2"}, "pinned": {"false"}}
 	req := httptest.NewRequest(http.MethodPost, base+"/assistants/"+sa.id, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if rec := sa.guestSend(req); rec.Code != http.StatusNotFound {
+	if rec := sa.guestSend(req); rec.Code != http.StatusForbidden {
 		t.Fatalf("the guest's unpin answered %d", rec.Code)
 	}
 	inst, _ := sa.s.assistants.Get(sa.id)
@@ -147,7 +147,7 @@ func TestThePinBarShowsThePinnedMessagesNewestFirst(t *testing.T) {
 	}
 	inst, _ := sa.s.assistants.Get(sa.id)
 	inst.Messages = inst.Messages[1:]
-	if left := sa.s.pinsData(inst, "/assistants/"+sa.id); len(left.Pins) != 1 || left.Pins[0].ID != "m2" || left.Pins[0].Number != 1 {
+	if left := sa.s.pinsData(inst, "/assistants/"+sa.id, "You"); len(left.Pins) != 1 || left.Pins[0].ID != "m2" || left.Pins[0].Number != 1 {
 		t.Fatalf("a message that left the thread stays in the bar: %+v", left.Pins)
 	}
 	if rec := sa.post("/assistants/"+sa.id, url.Values{"form": {"pin"}, "message": {"m2"}, "pinned": {"false"}}); rec.Code != http.StatusOK {

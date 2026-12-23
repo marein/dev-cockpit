@@ -41,6 +41,8 @@ func splitName(name string) (string, string) {
 // AssistantFileView is one file opened in place of the list. Shows is image,
 // video, audio, markdown or text, or empty for the facts alone, Why then holds
 // the reason if there is one to name. An edit starts from Text and Version.
+// WriteURL is where the writes go, empty for a guest who only reads, EditorURL
+// opens the file in the editor, empty for every guest.
 type AssistantFileView struct {
 	Page
 	File      AssistantFile
@@ -52,5 +54,6 @@ type AssistantFileView struct {
 	Why       string
 	Width     int
 	Height    int
+	WriteURL  string
 	EditorURL string
 }

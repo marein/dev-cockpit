@@ -1,4 +1,5 @@
 import { copyText } from "@dc/dom";
+import { appPath } from "@dc/http";
 import { watchQuoteCards } from "@dc/chat-quote-spot";
 
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
@@ -76,7 +77,7 @@ function quoteBlocks(lines) {
 function quoteUrl(host, messageId) {
   const assistantId = host?.getAttribute("assistant-id") || "";
   if (!assistantId || !messageId) return "";
-  return `/assistants/${encodeURIComponent(assistantId)}?from=${encodeURIComponent(messageId)}#message-${encodeURIComponent(messageId)}`;
+  return appPath(`/assistants/${encodeURIComponent(assistantId)}?from=${encodeURIComponent(messageId)}#message-${encodeURIComponent(messageId)}`);
 }
 
 function readIcon(node, fallback) {

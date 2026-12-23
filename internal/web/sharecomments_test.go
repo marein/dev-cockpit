@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -382,5 +383,48 @@ func TestAGuestRepliesWhereItsLinkGrantsComment(t *testing.T) {
 	}
 	if len(f.news) != 2 {
 		t.Fatalf("a refused or owner's write rang: %+v", f.news)
+	}
+}
+
+// A comment whose words arrive after its grant or its link went is refused
+// like one sent then, however early its request began.
+func TestACommentHeldBackPastItsGrantIsNotStored(t *testing.T) {
+	f := newCommentGuests(t)
+	id := f.links["Anna"].ID
+	for _, tc := range []struct {
+		what      string
+		meanwhile func() error
+		code      int
+	}{
+		{"Comment taken away", func() error {
+			return f.s.shares.Apply(id, share.Change{Grants: linkTo("shop")})
+		}, http.StatusForbidden},
+		{"the link revoked", func() error { return f.s.shares.Revoke(id) }, http.StatusNotFound},
+	} {
+		if err := f.s.shares.Apply(id, share.Change{Grants: []share.Resource{{Kind: share.KindProject, Target: "shop", Permissions: []share.Permission{share.Comments}}}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{"", "/reply"} {
+			body := strings.NewReader(`{"id":"` + f.owner.ID + `","text":"late"}`)
+			if path == "" {
+				body = strings.NewReader(`{"path":"a.txt","line":2,"lineText":"two","text":"late"}`)
+			}
+			req := httptest.NewRequest(http.MethodPost, sharePathPrefix+f.anna+"/projects/shop/editor/comments"+path, io.NopCloser(&lateBody{Reader: body, meanwhile: func() {
+				if err := tc.meanwhile(); err != nil && path == "" {
+					t.Fatalf("%s: %v", tc.what, err)
+				}
+			}}))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-CSRF-Token", guestCSRF(f.anna))
+			rec := httptest.NewRecorder()
+			f.r.ServeHTTP(rec, req)
+			if rec.Code != tc.code {
+				t.Fatalf("%s: POST comments%s = %d %s, want %d", tc.what, path, rec.Code, rec.Body.String(), tc.code)
+			}
+		}
+	}
+	list := f.s.lineComments.List("shop")
+	if len(list) != 1 || len(list[0].Replies) != 0 || len(f.news) != 0 {
+		t.Fatalf("a held comment was stored: %+v, news %+v", list, f.news)
 	}
 }

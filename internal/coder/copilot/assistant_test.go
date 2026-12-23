@@ -583,8 +583,8 @@ func TestRecentModelsReadTheConfigBehindItsComments(t *testing.T) {
 	if got := modelNames((&Coder{config: path}).cliModels()); got != "auto,gemini-3.8-flash,claude-sonnet-5" {
 		t.Fatalf("want auto first and the recent models after it, got %v", got)
 	}
-	if !strings.Contains(copilotModelsNote, "what you add") {
-		t.Fatalf("want the note to say the added names are listed too, got %q", copilotModelsNote)
+	if strings.Contains(copilotModelsNote, "you") {
+		t.Fatalf("a guest of a shared link reads the note too, got %q", copilotModelsNote)
 	}
 	if got := modelNames((&Coder{config: filepath.Join(t.TempDir(), "none.json")}).cliModels()); got != "auto" {
 		t.Fatalf("want a missing file to leave auto alone, got %v", got)

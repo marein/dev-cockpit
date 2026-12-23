@@ -414,7 +414,7 @@ async function feature({ browser, run: check, bag }) {
       await page.waitForSelector("[data-file-notice]", { state: "visible" });
       assert((await code(page)).includes("MINE"), "the text is gone");
       await page.tap("[data-file-save]");
-      assert((await popup(page)).includes("the assistant or a coder"), "the question names the wrong writers");
+      assert((await popup(page)).includes("the assistant, a coder or a guest"), "the question names the wrong writers");
       await answer(page, false);
       assert((await code(page)).includes("MINE") && read(`${OWN}/edit.txt`) === "theirs\n", "Cancel changed something");
       await page.tap("[data-file-cancel]");
@@ -773,9 +773,10 @@ async function feature({ browser, run: check, bag }) {
           assert(await ask("GET", `${base}/${route}${encodeURIComponent(rel)}`) === 404, `${route}${rel} opens`);
         }
       }
-      for (const [method, url] of [["GET", `${base}/editor`], ["GET", `${base}/editor/list`], ["POST", `${base}/editor/file`], ["POST", `${base}/editor/rename`], ["POST", `${base}/editor/delete`], ["POST", `${base}/user-upload`], ["GET", `${BASE}${link}/assistants/${other}/files`]]) {
+      for (const [method, url] of [["GET", `${base}/editor`], ["GET", `${base}/editor/list`], ["POST", `${base}/editor/create`], ["POST", `${base}/editor/upload`], ["GET", `${BASE}${link}/assistants/${other}/files`]]) {
         assert(await ask(method, url) === 404, `${method} ${url.replace(BASE + link, "")} opens`);
       }
+      for (const route of ["user-upload", "editor/file", "editor/rename", "editor/delete"]) assert(await ask("POST", `${base}/${route}`) === 403, `${route} without Write goes in`);
       assert(!read(`${OWN}/main.go`).startsWith("x"), "a guest wrote");
       await guestCtx.close();
     });

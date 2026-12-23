@@ -313,6 +313,9 @@ func chatMessage(m assistant.Message) chatbot.Message {
 		out.Kind = chatbot.KindTyped
 		if m.From != nil {
 			out.Source = assistant.SourceOf(m.From.Source).Label
+			if m.From.Source == assistant.FromLink {
+				out.Guest = m.From.Author
+			}
 		}
 		if m.Answers != nil {
 			out.Answers = m.Answers.Message

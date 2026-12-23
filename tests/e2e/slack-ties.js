@@ -19,7 +19,8 @@ const { logSince, TAB, until, postTo, saveTokens, status, connectAndBind, assist
 // nothing from before replayed; the tied menu opening the thread and
 // offering Untie, in the list and in the editor's assistant picker; a
 // message typed on the page and its answer landing in that thread, the
-// owner's reply there reaching the assistant; a link of another workspace,
+// owner's reply there reaching the assistant; the Slack and the share mark
+// side by side while a shared link opens it; a link of another workspace,
 // of #random and no link at all refused at the field, the dialog keeping
 // the text; a pasted link of a reply in #general tying its thread, the
 // first mention reading the thread before the tie as material; a thread
@@ -244,6 +245,35 @@ L.runFeature("slack-ties", async ({ page, run, browser }) => {
       fake.post(OWNER, "MAGIC from the thread", dmRoot);
       await until("the reply in the assistant", async () => (await transcript(page, made.alpha)).some((m) => m.role === "user" && m.content === "MAGIC from the thread"), 20000);
       await until("its answer in the thread", () => posts(fake, DM, dmRoot).some((m) => m.text === "AIRPORT"), 30000);
+    });
+
+    await run("a tied assistant on a shared link shows both marks side by side, alike in size, on a desktop and a phone, the share mark alone goes with the link", async () => {
+      const marks = (p) => p.evaluate((sel) => {
+        const read = (el) => { const r = el?.getBoundingClientRect(); return r?.width ? { x: r.x, y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height), r: r.right } : null; };
+        const seen = (s) => [...document.querySelectorAll(s)].find((el) => el.getClientRects().length);
+        const line = seen(`${sel} [data-assistant-share-mark]`)?.parentElement;
+        return { row: [seen(`${sel} [data-assistant-slack-mark]`), line?.querySelector("[data-assistant-share-mark]")].map(read), text: line?.textContent.trim() || "", head: [seen(".dc-work-head [data-assistant-slack]"), seen(".dc-work-head [data-assistant-share]")].map(read), edge: seen(".dc-work-head")?.lastElementChild.getBoundingClientRect().right, wide: innerWidth, over: document.documentElement.scrollWidth > innerWidth };
+      }, rowSel(made.alpha));
+      await openAssistant(page, made.alpha);
+      const phone = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+      const mp = await phone.newPage();
+      L.wirePage(mp, { consoleErrors: [], pageErrors: [], cdnNoise: [] });
+      await L.login(mp);
+      await openAssistant(mp, made.alpha);
+      await mp.tap('.dc-tabbar [data-ctx-area="assistants"]');
+      await mp.waitForSelector(`dc-ctx-sheet ${rowSel(made.alpha)}`, { state: "visible", timeout: 10000 });
+      const res = await postTo(page, "/settings/sharing/new?modal=1", { name: `both ${TAG}`, amount: "10", unit: "minutes", assistant: made.alpha });
+      assert(res.status < 400, `the link answered ${res.status}`);
+      for (const [where, p] of [["desktop", page], ["phone", mp]]) {
+        const got = await until(`both marks on the ${where}`, async () => { const m = await marks(p); return [...m.row, ...m.head].every(Boolean) && m; }, 10000);
+        for (const [a, b] of [got.row, got.head]) assert(a.y === b.y && a.w === b.w && a.h === b.h && b.x >= a.r && b.x - a.r < 12, `the marks on the ${where} stand apart or differ: ${JSON.stringify(got)}`);
+        assert(got.text.startsWith("Claude ·") && got.edge <= got.wide && !got.over, `the ${where} runs over: ${JSON.stringify(got)}`);
+        await shot(p, `both-marks-${where}`);
+      }
+      const id = await page.evaluate(async (n) => [...new DOMParser().parseFromString(await (await fetch("/settings/sharing")).text(), "text/html").querySelectorAll("[data-share-row]")].find((el) => el.textContent.includes(n)).dataset.shareRow, `both ${TAG}`);
+      await postTo(page, `/settings/sharing/${id}`, { form: "revoke" });
+      await until("the share mark leaving", async () => { const m = await marks(mp); return !m.row[1] && !m.head[1] && m.head[0]; }, 10000);
+      await phone.close();
     });
 
     await run("a link of another workspace, of a channel without the bot and no link at all are refused at the field, the dialog keeps the text", async () => {

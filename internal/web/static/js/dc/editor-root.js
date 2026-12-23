@@ -1,8 +1,8 @@
-import { appPath } from "@dc/http";
+import { appPath, onLink } from "@dc/http";
 import * as store from "@dc/store";
 
 const ASSISTANT = "assistant/";
-export const ASSISTANT_WRITERS = "the assistant or a coder";
+export const ASSISTANT_WRITERS = onLink() ? "the assistant, a coder, the owner or another guest" : "the assistant, a coder or a guest";
 const KEYS = ["tabs", "tree", "tree-scroll", "tree-width", "tree-folded", "view"].map((name) => `dc-editor-${name}:${ASSISTANT}`);
 
 // editorRoot describes what the editor works in, a project or an assistant's

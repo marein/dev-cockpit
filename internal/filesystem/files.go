@@ -104,13 +104,34 @@ func SaveFile(dir, rawName string, src io.Reader) (File, error) {
 	if err := tmp.Close(); err != nil {
 		return File{}, err
 	}
+	return placeFile(tmpName, dir, name)
+}
+
+// LinkFile gives the file at source a second name in dir, chosen the way
+// SaveFile chooses one. Both names hold the same bytes on disk, so source and
+// dir have to lie on one filesystem. The file counts as written now.
+func LinkFile(source, dir string) (File, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return File{}, err
+	}
+	now := time.Now()
+	if err := os.Chtimes(source, now, now); err != nil {
+		return File{}, err
+	}
+	return placeFile(source, dir, filepath.Base(source))
+}
+
+// placeFile links the file at source into dir under name, or under the next
+// free one after it.
+func placeFile(source, dir, name string) (File, error) {
+	target := filepath.Join(dir, name)
 	stem, ext := splitExtChain(name)
 	for try := 1; ; try++ {
 		if try > 1 {
 			name = stem + "-" + strconv.Itoa(try) + ext
 			target = filepath.Join(dir, name)
 		}
-		err := os.Link(tmpName, target)
+		err := os.Link(source, target)
 		if err == nil {
 			break
 		}

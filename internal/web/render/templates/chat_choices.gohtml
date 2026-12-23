@@ -1,16 +1,16 @@
 {{/* The questions an answer asks, standing where its ask block stood.
      The server renders every state: open with the fields and Send, filled
-     from the assistant's draft, over with what was picked, and read only
-     where the page cannot send. A note's textarea opens with a newline the
-     parser drops, so a note that starts with one keeps it. The
-     options are radios drawn as buttons, checkboxes where the question takes
+     from the assistant's draft on the owner's page and in the browser on a
+     guest's, over with what was picked, and read only where the page
+     cannot send. A note's textarea opens with a newline the parser drops, so
+     a note that starts with one keeps it. The options are radios drawn as buttons, checkboxes where the question takes
      several, so a page whose script never ran still reads them, a pick
      included; dc-assistant-choices only answers an open block. An option
      breaks anywhere, a path has no space to wrap at. The card is the inputs'
      containing block: an input stands absolutely positioned, and outside the
      thread's scroller it would grow the page. */}}
 {{define "chat_choices.gohtml"}}
-<dc-assistant-choices class="d-block my-2" message-id="{{.MessageID}}" data-choices-state="{{.State}}"{{if .PostURL}} post-url="{{.PostURL}}" fragment-url="{{.FragmentURL}}" draft-url="{{.DraftURL}}" assistant-id="{{.AssistantID}}"{{end}}>
+<dc-assistant-choices class="d-block my-2" message-id="{{.MessageID}}" data-choices-state="{{.State}}"{{if .PostURL}} post-url="{{.PostURL}}" fragment-url="{{.FragmentURL}}"{{with .DraftURL}} draft-url="{{.}}"{{end}} assistant-id="{{.AssistantID}}"{{end}}>
   <form class="d-flex flex-column gap-2" data-choices-form novalidate>
     <fieldset class="d-flex flex-column gap-2 border-0 m-0 p-0 min-w-0"{{if not .PostURL}} disabled{{end}}>
       {{range $q, $question := .Questions}}

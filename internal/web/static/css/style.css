@@ -144,6 +144,7 @@ body.dc-body { overflow: hidden; margin: 0; }
 .dc-rail .dc-rail-mini .ti, .dc-rail .dc-notify-bell .ti { font-size: 20px; }
 .dc-rail-notify { display: flex; }
 dc-theme-cycle { display: contents; }
+dc-share-mark { display: contents; }
 .dc-rail-mini:hover, .dc-rail .dc-notify-bell:hover, .dc-rail .dc-notify-bell:focus-visible {
   background: rgba(var(--tblr-secondary-rgb), 0.12); color: var(--tblr-body-color);
 }
@@ -1113,6 +1114,7 @@ coder-file-upload {
   background: var(--tblr-body-bg);
   padding: 0.5rem 0.75rem;
 }
+[data-share-input]::placeholder { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* One message: a stripe on its left says who speaks, blue for the user,
    the assistant's purple for its answers, grey for a report a steered coder's
    check wrote into the conversation. */
@@ -1233,7 +1235,7 @@ pre.dc-picked-text { max-height: 20rem; overflow: auto; }
    their content through growTextarea, and a dragged corner works against
    that: the composer would tear apart under one, and the trigger's task
    would pull itself wider than the dialog it stands in. */
-textarea[data-assistant-input], textarea[data-trigger-task],
+textarea[data-assistant-input], textarea[data-share-input], textarea[data-trigger-task],
 textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-assistant-project-comment] textarea { resize: none; }
 .dc-assistant-aside, .dc-assistant-memory, .dc-assistant-templates { --tblr-offcanvas-width: 420px; }
 .dc-assistant-aside .dc-assistant-aside-body { display: flex; flex-direction: column; }

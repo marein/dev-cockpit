@@ -111,7 +111,7 @@ module.exports = async function surfaceChecks(ctx) {
     return "unique DOM IDs and per tab coder skills verified";
   });
 
-  await run("guest share link hides skill mention completely and returns 404 on /skills", async () => {
+  await run("a read only share link has no skill mention and answers 403 on /skills", async () => {
     await page.goto(`${BASE}/settings/sharing`, { waitUntil: "domcontentloaded" });
     await dismissUpdate(page);
     const created = await page.request.post(`${BASE}/settings/sharing/new`, {
@@ -143,8 +143,8 @@ module.exports = async function surfaceChecks(ctx) {
       }));
       assert(leaked.tag === 0 && leaked.panel === 0 && leaked.attr === 0, `guest page exposed skill mention: ${JSON.stringify(leaked)}`);
       const apiRes = await gp.request.get(`${shareURL}/assistants/${ids.claude}/skills`);
-      assert(apiRes.status() === 404, `guest skills route answered ${apiRes.status()}, want 404`);
-      return "guest DOM clean and /skills answered 404";
+      assert(apiRes.status() === 403, `guest skills route answered ${apiRes.status()}, want 403`);
+      return "guest DOM clean and /skills answered 403";
     } finally {
       await guestCtx.close().catch(() => {});
       if (linkID) {

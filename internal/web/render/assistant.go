@@ -248,6 +248,10 @@ type AssistantData struct {
 	// its Telegram topic, each empty for one that answers in none.
 	SlackURL    string
 	TelegramURL string
+	// Shared says a standing link opens this assistant, ShareMarkURL is the
+	// address the head's share mark refreshes from.
+	Shared       bool
+	ShareMarkURL string
 }
 
 // AssistantCompact is the compact action: Ready once a turn ran, before that
@@ -317,6 +321,9 @@ type AssistantCard struct {
 	TelegramURL string
 	TelegramTie bool
 	TelegramWhy string
+	// Shared says a standing link opens it, set for the owner's list column
+	// alone.
+	Shared bool
 }
 
 // AssistantCtxData is the list column of the assistant page, and what

@@ -151,7 +151,7 @@ async function feature({ browser, run: check, bag }) {
       assert(read("live.txt") === "theirs\n", `the disk holds ${read("live.txt")}`);
       await page.tap("[data-editor-save]");
       await page.waitForSelector(".swal2-popup", { state: "visible" });
-      assert((await page.textContent(".swal2-popup")).includes("the assistant or a coder"), "the question names the wrong writers");
+      assert((await page.textContent(".swal2-popup")).includes("the assistant, a coder or a guest"), "the question names the wrong writers");
       await L.confirmSwal(page);
       await until("the disk's text", async () => (await text(page)).startsWith("theirs"));
     });

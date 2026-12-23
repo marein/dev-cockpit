@@ -32,7 +32,7 @@ const { projectsCheck } = require("./assistant-share-projects");
 // the tool line in the answer, a check on its job's row and a reaction on its
 // trigger's row. Share in the owner's row menu of an assistant opens
 // Settings › Sharing with the New link dialog on it and the assistant picked,
-// listed read only.
+// its Write switch off.
 // The answer streams to the open guest while it is
 // written, and the finished one links inside the share: the coders it names
 // by their short id, one it steers and one of the project on the link, a
@@ -49,7 +49,7 @@ const { projectsCheck } = require("./assistant-share-projects");
 // no request of a guest page leaves the link,
 // and the local API socket can make and grow no link. Deleting the assistant
 // ends a link of it alone, takes it off the link it shares with the project
-// and ends the open guest's stream.
+// and ends the open guest's stream. assistant-share-write.js covers Write.
 //
 // Instance: like project-share.js's (tests/e2e/fakes first on PATH for the
 // fake claude, a scratch HOME, --projects-dir and --state-dir of its own),
@@ -276,7 +276,8 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       const edit = page.locator("[data-form-modal].show [data-share-edit-form]");
       await edit.waitFor({ state: "visible", timeout: 10000 });
       assert(await edit.locator(`[data-picker-value="assistant:${fx.b}"]`).count() === 1 && await edit.locator(`[data-picker-value="assistant:${fx.a}"]`).count() === 0, "the link's Add does not offer the other assistant alone");
-      assert((await edit.locator(`[data-share-assistant="${fx.a}"]`).textContent()).includes("Assistant with its files, read only"), "the Edit does not list the assistant read only");
+      const listed = edit.locator(`[data-share-assistant="${fx.a}"]`);
+      assert((await listed.textContent()).includes("Assistant with its files") && await listed.locator('[data-share-grant="write"]:not(:checked)').count() === 1, "the Edit does not list the assistant with its files and Write off");
       await page.click("[data-form-modal].show .btn-close");
     });
 
@@ -300,7 +301,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       const at = new URL(page.url());
       assert(picked.join(",") === `assistant=${fx.b}` && at.pathname === "/settings/sharing" && !at.search, `Sharing opened at ${page.url()} with ${picked}`);
       const entry = page.locator(`[data-form-modal].show [data-share-entries] [data-share-picked="assistant:${fx.b}"]`);
-      assert(await entry.isVisible() && (await entry.textContent()).includes("Assistant with its files, read only") && await entry.locator("[data-share-grant]").count() === 0, "the assistant does not stand in New link's list read only");
+      assert(await entry.isVisible() && (await entry.textContent()).includes("Assistant with its files") && await entry.locator('[data-share-grant="write"]:not(:checked)').count() === 1 && await entry.locator("[data-share-grant]").count() === 1, "the assistant does not stand in New link's list with its files and Write alone, off");
       await page.click("[data-form-modal].show .btn-close");
     });
 
@@ -590,7 +591,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
         };
       }, asked);
       assert(after.users === users + 1 && JSON.stringify(after.seen) === JSON.stringify([after.rowID]), `the guest saw no single message of the user for the answers: ${JSON.stringify(after)}`);
-      assert(after.time && after.row === `You · ${after.time} · answered` && after.words === 0, `the guest's answered row reads ${JSON.stringify(after)}`);
+      assert(after.time && after.row === `Owner · ${after.time} · answered` && after.words === 0, `the guest's answered row reads ${JSON.stringify(after)}`);
       assert(after.over === 0 && after.picked === "That,Red,Blue", `the guest's block is not answered: ${JSON.stringify(after)}`);
     });
 
@@ -632,7 +633,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
         [`/coders/${fx.steering}/input`, "{}"],
       ]) {
         const res = await fetchRaw(`${fx.link}${path}`, { method: "POST", body: form, headers });
-        assert(res.status === 404 || res.status === 405, `POST ${path} answered ${res.status}`);
+        assert([`/assistants/${fx.a}`, `/assistants/${fx.a}/user-upload`].includes(path) ? res.status === 403 : res.status === 404 || res.status === 405, `POST ${path} answered ${res.status}`);
       }
       for (const path of [`/assistants/${fx.a}/draft`, "/assistants/memory", "/assistants/templates", "/assistants/triggers", "/assistants/models", `/assistants/instances/${fx.a}`, "/ctx/assistant"]) {
         await notFound(`${fx.link}${path}`, `GET ${path}`);

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"html/template"
+	"io"
 	"mime"
 	"net/http"
 	"net/url"
@@ -84,11 +85,16 @@ func (m chatMedia) fileOpen(rel, target string) markdown.FileOpen {
 // report a plugin's slot reads, a guest's view is built without.
 func (s *Server) assistantMessageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string) render.AssistantMessageView {
 	view := s.messageView(instanceID, m, retryable, writable, coderID, "/assistants/"+instanceID, ownerMedia(instanceID))
-	view.CanQuote = writable && m.Pinnable() && m.State != assistant.StateQueued && m.Answers == nil
+	view.CanQuote = writable && quotable(m)
 	if m.JobReport() {
 		view.Report = &render.ChatReportView{Assistant: instanceID, Message: m.ID, Terminal: m.Note.Terminal, Project: m.Note.Project, Verdict: m.Note.Verdict}
 	}
 	return view
+}
+
+// quotable reports whether a message's head offers to quote it whole.
+func quotable(m assistant.Message) bool {
+	return m.Pinnable() && m.State != assistant.StateQueued && m.Answers == nil
 }
 
 func (s *Server) messageView(instanceID string, m assistant.Message, retryable, writable bool, coderID, base string, media chatMedia) render.AssistantMessageView {
@@ -113,6 +119,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		// was an event, and that event is spent.
 		CanRetry:   retryable && m.Role == assistant.RoleAssistant && m.State.Retryable() && !m.Auto,
 		Queued:     m.State == assistant.StateQueued,
+		Waiting:    writable && m.State == assistant.StateQueued,
 		CanDiscard: writable && m.State == assistant.StateQueued,
 		Time:       machineTime(m.CreatedAt),
 		Quotes:     quoteViews(m.Quotes, coderID, base),
@@ -474,9 +481,11 @@ func (s *Server) handleAssistantMedia(c *gin.Context) {
 }
 
 // serveAssistantMedia serves the file at rel inside an assistant's workspace,
-// never cached, as a download when the request asks for one. A sandboxed one
-// runs no script, whatever the file holds. It answers the error of a path that
-// resolves to no file there and writes nothing then.
+// never cached, as a download when the request asks for one. A guest attaches
+// files and has the assistant write some, and they come from the cockpit's own
+// origin, so one a browser may read as a page runs no script for the owner
+// either. A sandboxed one runs none whatever it is. It answers the error of a
+// path that resolves to no file there and writes nothing then.
 func (s *Server) serveAssistantMedia(c *gin.Context, id, rel string, sandboxed bool) error {
 	target, err := s.workspace.ResolveWorkspaceFile(id, rel)
 	if err != nil {
@@ -491,20 +500,50 @@ func (s *Server) serveAssistantMedia(c *gin.Context, id, rel string, sandboxed b
 	if err != nil {
 		return errNoFile
 	}
+	kind, err := contentType(target, file)
+	if err != nil {
+		return errNoFile
+	}
+	c.Header("Content-Type", kind)
 	c.Header("Cache-Control", "no-store")
 	c.Header("X-Content-Type-Options", "nosniff")
-	if sandboxed {
+	if sandboxed || !scriptless(kind) {
 		c.Header("Content-Security-Policy", "sandbox")
 	}
 	if c.Query("download") == "1" {
 		c.Header("Content-Disposition", cmp.Or(mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(target)}), "attachment"))
 	}
 	// http.ServeFile would redirect an index.html to its folder.
-	http.ServeContent(c.Writer, c.Request, filepath.Base(target), info.ModTime(), file)
+	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), file)
 	return nil
 }
 
 var errNoFile = errors.New("File not found.")
+
+// contentType is the type a file is served with, by its name and else by what
+// it starts with, the way http.ServeContent tells it.
+func contentType(name string, file io.ReadSeeker) (string, error) {
+	if kind := mime.TypeByExtension(filepath.Ext(name)); kind != "" {
+		return kind, nil
+	}
+	head, err := io.ReadAll(io.LimitReader(file, 512))
+	if err != nil {
+		return "", err
+	}
+	_, err = file.Seek(0, io.SeekStart)
+	return http.DetectContentType(head), err
+}
+
+// scriptless reports a type no browser runs a script of the page's origin
+// from. Only these are named, any other counts as one that may.
+func scriptless(contentType string) bool {
+	kind, _, err := mime.ParseMediaType(contentType)
+	if err != nil || strings.HasSuffix(kind, "xml") {
+		return false
+	}
+	top, _, _ := strings.Cut(kind, "/")
+	return top == "image" || top == "video" || top == "audio" || kind == "text/plain" || kind == "application/pdf"
+}
 
 // linkOwnerChat links the owner's bubbles of an assistant's chat: the files of
 // every project its absolute paths name, and the coders of its jobs.

@@ -90,13 +90,37 @@ func coderDefaultLabel(start string) string {
 // with `model`, `check_model` and `trigger_model`, and the effort beside
 // each, `effort`, `check_effort` and `trigger_effort`. A field the request
 // does not carry leaves what stands, the way a trigger's spec reads its
-// fields; the page posts all six. A name typed under Other… is remembered by the
-// coder's repository, so it stands in every later list. The answer is JSON
-// for the page, which toasts the sentence, and a flash for a form posted
-// without JS. Every other open page of the assistant learns of the change
-// over its stream, SetModels publishes the models frame, so a pick set here,
-// on another tab or by the CLI shows everywhere without a reload.
+// fields; the page posts only what changed. A name typed under Other… is
+// remembered by the coder's repository, so it stands in every later list. An
+// unchanged name is not remembered, a guest of a link may have typed it. The
+// answer is JSON for the page, which toasts the sentence, and a flash for a
+// form posted without JS. Every other open page of the assistant learns of the
+// change over its stream, SetModels publishes the models frame, so a pick set
+// here, on another tab or by the CLI shows everywhere without a reload.
 func (s *Server) assistantModels(c *gin.Context, id string) {
+	was, _ := s.assistants.Get(id)
+	entry, err := s.assistants.SetModels(id, postedModels(c))
+	if err != nil {
+		s.assistantActionError(c, id, err)
+		return
+	}
+	for _, pick := range [][2]string{{was.Model, entry.Model}, {was.CheckModel, entry.CheckModel}, {was.TriggerModel, entry.TriggerModel}} {
+		if pick[0] != pick[1] {
+			s.rememberModel(entry.CoderID, pick[1])
+		}
+	}
+	if wantsJSON(c.Request) {
+		answer := s.assistantModelsSaved(entry)
+		answer["model"], answer["checkModel"], answer["triggerModel"] = entry.Model, entry.CheckModel, entry.TriggerModel
+		answer["effort"], answer["checkEffort"], answer["triggerEffort"] = entry.Effort, entry.CheckEffort, entry.TriggerEffort
+		c.JSON(http.StatusOK, answer)
+		return
+	}
+	s.redirectWithFlash(c, "/assistants/"+id, assistantModelsMessage(entry.Summary, s.modelDefaults(entry.CoderID)), "")
+}
+
+// postedModels reads the picks a save of the ring's menu names.
+func postedModels(c *gin.Context) assistant.ModelChoice {
 	var choice assistant.ModelChoice
 	for _, field := range []struct {
 		name  string
@@ -112,27 +136,19 @@ func (s *Server) assistantModels(c *gin.Context, id string) {
 	} {
 		*field.value, *field.set = c.GetPostForm(field.name)
 	}
-	entry, err := s.assistants.SetModels(id, choice)
-	if err != nil {
-		s.assistantActionError(c, id, err)
-		return
+	return choice
+}
+
+// assistantModelsSaved is what the ring's menu reads of its save. models is the
+// same reading the stream's models frame carries, picks and stamp, so the page
+// applies its own save and a frame from elsewhere through one shape and can
+// tell which of the two is older.
+func (s *Server) assistantModelsSaved(entry assistant.Instance) gin.H {
+	return gin.H{
+		"saved":   true,
+		"models":  s.modelsFrame(entry.CoderID, entry.ModelPicks()),
+		"message": assistantModelsMessage(entry.Summary, s.modelDefaults(entry.CoderID)),
 	}
-	s.rememberModel(entry.CoderID, entry.Model)
-	s.rememberModel(entry.CoderID, entry.CheckModel)
-	s.rememberModel(entry.CoderID, entry.TriggerModel)
-	message := assistantModelsMessage(entry.Summary, s.modelDefaults(entry.CoderID))
-	if wantsJSON(c.Request) {
-		// models is the same reading the stream's models frame carries, picks
-		// and stamp, so the page applies its own save and a frame from
-		// elsewhere through one shape and can tell which of the two is older.
-		c.JSON(http.StatusOK, gin.H{
-			"saved": true, "model": entry.Model, "checkModel": entry.CheckModel, "triggerModel": entry.TriggerModel,
-			"effort": entry.Effort, "checkEffort": entry.CheckEffort, "triggerEffort": entry.TriggerEffort,
-			"models": s.modelsFrame(entry.CoderID, entry.ModelPicks()), "message": message,
-		})
-		return
-	}
-	s.redirectWithFlash(c, "/assistants/"+id, message, "")
 }
 
 // assistantModelsMessage is the one sentence a save is answered with, on the

@@ -96,7 +96,7 @@ Each area of the cockpit is described below.
     a long text as a file, speak by holding the microphone to send or insert the transcript, and have
     answers spoken. Speech runs locally in Docker. A picture or a clip in the thread opens in a
     viewer that zooms pictures, plays clips and swipes through both.
-  * **Files**: A tab beside the thread lists what an assistant wrote and what you sent it as a folder
+  * **Files**: A tab beside the thread lists what an assistant wrote and what was sent to it as a folder
     tree or newest first. A tap opens a file to read or edit it, also from a message. The whole workspace
     opens in the editor with tabs, search, upload and download.
   * **Models**: The model is set per assistant for chat, checks and triggers.
@@ -127,7 +127,9 @@ Each area of the cockpit is described below.
   * **Projects**: A guest sees the files, git history, line comments, coders and shells live, and the
     containers with their logs. A link can allow comments, written under its name.
   * **Assistants**: A guest sees the conversation live with its pins, the jobs and triggers, the files, and the
-    coders the assistant steers.
+    coders the assistant steers. A link can allow a guest to edit the files and to send messages and
+    files under its name, with `@` for the link's projects and `/` for skills. The guest then also picks the
+    models and compacts the conversation. A share icon marks each shared assistant.
 </details>
 
 <details>

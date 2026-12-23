@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/docker"
+	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/linecomment"
 	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -31,6 +32,7 @@ type sharedAssistant struct {
 	guestSend func(*http.Request) *httptest.ResponseRecorder
 	id, other string
 	missing   string
+	turns     string
 }
 
 func newSharedAssistant(t *testing.T) *sharedAssistant {
@@ -39,8 +41,10 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	s := ss.s
 	s.searchDrafts = newSearchDrafts(t.TempDir())
 	s.workspaceFiles = newWorkspaceFiles()
+	s.quickOpen = filesystem.NewQuickOpenCache()
 	stateDir := t.TempDir()
-	assistants, workspace, err := assistant.New(stateDir, sessionTurnCoder{dir: t.TempDir()}, assistant.Cockpit{StateDir: stateDir})
+	turns := t.TempDir()
+	assistants, workspace, err := assistant.New(stateDir, sessionTurnCoder{dir: turns}, assistant.Cockpit{StateDir: stateDir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +100,7 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	guest := func(target string) *httptest.ResponseRecorder {
 		return send(httptest.NewRequest(http.MethodGet, target, nil))
 	}
-	return &sharedAssistant{sharingSession: ss, guest: guest, guestSend: send, id: inst.ID, other: other.ID, missing: guest("/no/such/address").Body.String()}
+	return &sharedAssistant{sharingSession: ss, guest: guest, guestSend: send, id: inst.ID, other: other.ID, missing: guest("/no/such/address").Body.String(), turns: turns}
 }
 
 // link makes a link in Settings › Sharing and answers its address.
@@ -170,7 +174,7 @@ func TestAGuestReadsTheAssistantOfItsLinkBesideItsProjects(t *testing.T) {
 		"the message templates":       base + "/assistants/templates",
 		"the assistant's jobs":        base + "/assistants/jobs",
 		"the assistant's draft":       base + "/assistants/" + sa.id + "/draft",
-		"one message":                 base + "/assistants/" + sa.id + "/messages/m2",
+		"a message not in the thread": base + "/assistants/" + sa.id + "/messages/nope",
 		"one message read aloud":      base + "/assistants/" + sa.id + "/messages/m2/audio",
 		"the owner's assistants list": base + "/ctx/assistant",
 	} {
@@ -254,7 +258,7 @@ func TestAGuestReadsOnlyTheFilesTheMessagesLink(t *testing.T) {
 }
 
 // A link of an assistant alone opens on its conversation, its rail carries
-// no editor, and Settings › Sharing lists the assistant as read only.
+// no editor, and Settings › Sharing lists the assistant with Write off.
 func TestALinkOfAnAssistantAloneOpensOnItsConversation(t *testing.T) {
 	sa := newSharedAssistant(t)
 	base := sa.link(t, nil, sa.id)
@@ -271,7 +275,7 @@ func TestALinkOfAnAssistantAloneOpensOnItsConversation(t *testing.T) {
 		}
 	}
 	edit := sa.get(shareEditPath(sa.s.shares.List()[0].ID))
-	for _, want := range []string{`name="resource" value="assistant:` + sa.id + `"`, "Assistant with its files, read only", `name="assistant" value="` + sa.other + `" hidden`} {
+	for _, want := range []string{`name="resource" value="assistant:` + sa.id + `"`, `<span>Assistant with its files</span>`, `name="grant:write" value="` + sa.id + `" data-share-grant="write"`, `name="assistant" value="` + sa.other + `" hidden`} {
 		if !strings.Contains(edit, want) {
 			t.Fatalf("the link's Edit lacks %s", want)
 		}
@@ -398,7 +402,7 @@ func TestAGuestMirrorsOnlyTheReadsOfAnAssistant(t *testing.T) {
 	for _, path := range []string{
 		"/assistants/memory", "/assistants/templates", "/assistants/order", "/assistants/new",
 		"/assistants/instances", "/assistants/instances/:id", "/assistants/models", "/assistants/:id/draft",
-		"/assistants/:id/user-upload", "/assistants/:id/stt", "/assistants/:id/messages/:messageId",
+		"/assistants/:id/user-upload", "/assistants/:id/stt",
 		"/assistants/:id/messages/:messageId/audio", "/assistant/:id",
 	} {
 		if guestMayRead(http.MethodGet, path) {
@@ -634,5 +638,35 @@ func TestGuestWorkspacePaths(t *testing.T) {
 	store.Save(inst)
 	for _, name := range []string{"bare.txt", "bare.png", "assistant-files/plan.md", "assistant-files/relshot.png"} {
 		sa.notFound(t, "removed "+name, media+name)
+	}
+}
+
+// A stop reads You to the owner alone: a guest never stopped anything, so an
+// answer and a compaction that were stopped name nobody to them, whatever
+// sentence the message was stored with.
+func TestAStopNamesNobodyToAGuest(t *testing.T) {
+	sa := newSharedAssistant(t)
+	store := assistant.NewStore(sa.s.cfg.StateDir)
+	inst, _ := store.Load(sa.id)
+	inst.Messages = append(inst.Messages,
+		assistant.Message{ID: "m3", Role: assistant.RoleAssistant, Content: "half", State: assistant.StateCancelled, Error: "You stopped this answer.", CreatedAt: time.Now()},
+		assistant.Message{ID: "m4", Role: assistant.RoleCockpit, State: assistant.StateCancelled, Compact: &assistant.Compaction{}, CreatedAt: time.Now()},
+		assistant.Message{ID: "m5", Role: assistant.RoleAssistant, State: assistant.StateFailed, Error: "The coder went away.", CreatedAt: time.Now()},
+	)
+	store.Save(inst)
+	base := sa.link(t, nil, sa.id) + "/assistants/" + sa.id
+	for _, target := range []string{base, base + "/messages?before=m5"} {
+		rec := sa.guest(target)
+		page := rec.Body.String()
+		if rec.Code != http.StatusOK || strings.Contains(page, "You stopped") || strings.Count(page, "This answer was stopped.") != 1 || strings.Count(page, "The compaction was stopped.") != 1 {
+			t.Fatalf("%s = %d, stops worded %v", target, rec.Code, strings.Contains(page, "You stopped"))
+		}
+	}
+	if page := sa.guest(base).Body.String(); !strings.Contains(page, "The coder went away.") {
+		t.Fatal("a failed answer lost its reason")
+	}
+	owner := sa.get("/assistants/" + sa.id)
+	if !strings.Contains(owner, "You stopped this answer.") || !strings.Contains(owner, "You stopped the compaction.") {
+		t.Fatal("the owner no longer reads who stopped")
 	}
 }

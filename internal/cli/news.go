@@ -312,6 +312,14 @@ func commentNews(note web.GuestComment) (title, detail string) {
 	return title, newsDetail(ident, excerpt)
 }
 
+// guestMessageNews is what a guest's message to an assistant says: who wrote
+// to which one and the start of the message. It is no Markdown, the excerpt
+// reads it escaped, so it stays what it says.
+func guestMessageNews(who string, m web.GuestMessage) (title, detail string) {
+	excerpt, _ := markdown.Excerpt(markdown.Escape(m.Text), assistant.PreviewRunes)
+	return "Guest wrote a message.", newsDetail(fmt.Sprintf("%s to %s", m.Guest, who), excerpt)
+}
+
 // assistantNewsName is the name a notification is rung under: what this
 // assistant is called, and the surface's own word for one that has not been
 // named yet. That name is the conversation's title, which is written from the

@@ -18,6 +18,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/recent"
 	"github.com/marein/dev-cockpit/internal/settings"
+	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/tmux"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -48,7 +49,7 @@ func assistantEntryServer(t *testing.T, ids ...string) (*gin.Engine, *Server, *r
 		t.Fatalf("assistant: %v", err)
 	}
 	opened := recent.NewCapped(filepath.Join(stateDir, "recent-assistants.json"), recentEntries)
-	s := &Server{cfg: config.Config{StateDir: stateDir}, assistants: assistants, assistantRecent: opened}
+	s := &Server{cfg: config.Config{StateDir: stateDir}, assistants: assistants, assistantRecent: opened, shares: share.NewStore(stateDir)}
 	r := gin.New()
 	r.Use(ginsessions.Sessions("session", cookie.NewStore([]byte("test-key"))))
 	r.GET("/assistants", s.handleAssistantsEntry)

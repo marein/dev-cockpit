@@ -47,9 +47,11 @@ type ChatMessageView struct {
 	CanRetry    bool
 	CanQuote    bool
 	// Queued marks a message still waiting for the running turn to end, and
+	// Waiting says that turn will come, which a blocked assistant's does not.
 	// CanDiscard says the page may still take it back. A waiting entry in a
-	// blocked assistant renders without the button.
+	// blocked assistant and on a guest's page renders without the button.
 	Queued     bool
+	Waiting    bool
 	CanDiscard bool
 	Time       string
 	Model      string
@@ -155,6 +157,7 @@ type ChatPartView struct {
 // chat_choices.gohtml. PostURL is set while the page may still answer them,
 // FragmentURL is the message the block reloads itself from once it did,
 // DraftURL is where the picks and notes of the draft of AssistantID are read,
+// empty where the browser keeps them,
 // Done how many questions they answer. Answered and Passed say how a block
 // that is over ended: answered, or left behind by a message of the user that
 // answered nothing.

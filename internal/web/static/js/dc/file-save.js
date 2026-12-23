@@ -1,5 +1,5 @@
-import { confirm } from "@dc/dialog";
-import { ensureOk, postForm } from "@dc/http";
+import { confirm, notice } from "@dc/dialog";
+import { ensureOk, onLink, postForm } from "@dc/http";
 
 // writeFile sends the version the file was loaded with. The server writes only
 // while the disk still holds that version, so a save never overwrites what
@@ -32,10 +32,18 @@ export function askReloadOverBuffer(path, writers) {
   });
 }
 
-export function askRecreateFile(path, writers) {
+// A guest's save makes no file, the server refuses it. So a guest gets a notice
+// that says how to keep the text, and the caller gets false.
+export async function askRecreateFile(path, writers) {
+  const title = `"${path}" no longer exists on the server.`;
+  const text = `The file was deleted after you opened it, by ${writers}. Nothing was saved.`;
+  if (onLink()) {
+    await notice({ kind: "error", title, text: `${text} Your text stays here. To keep it as a file, send it with a message.` });
+    return false;
+  }
   return confirm({
-    title: `"${path}" no longer exists on the server.`,
-    text: `The file was deleted after you opened it, by ${writers}. Nothing was saved. Create again writes your text as a new file. Cancel keeps your text.`,
+    title,
+    text: `${text} Create again writes your text as a new file. Cancel keeps your text.`,
     confirmText: "Create again",
   });
 }

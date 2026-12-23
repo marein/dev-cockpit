@@ -280,9 +280,11 @@ type Note struct {
 
 // Compaction is how a compaction went: Outcome is one of the outcomes below
 // once it went through, empty while it runs and where the message's state
-// says it failed or was stopped.
+// says it failed or was stopped. StoppedBy names the guest of a shared link
+// who stopped it, empty for the user.
 type Compaction struct {
-	Outcome string `json:"outcome,omitempty"`
+	Outcome   string `json:"outcome,omitempty"`
+	StoppedBy string `json:"stoppedBy,omitempty"`
 }
 
 const (

@@ -537,7 +537,7 @@ func DocsTopics() []DocsTopic {
 			Title: "Notifications",
 			Icon:  "ti-bell-ringing",
 			Lead:  "When a coder or shell has news, and where it shows.",
-			Intro: `Every notification reads the same way round: one line saying what happened, and below it which coder, shell, job or command it happened to and a piece of what was written. The title is always the same short sentence, so a stack of them reads at a glance, and the name stands where a phone gives it room. Each target has at most one unread entry, and follow-up signals within 30 seconds are grouped on purpose, only a failure replaces unread news that did not fail. Opening a visible coder, shell or split pane marks its news read everywhere. Terminal icons double as status lights: green busy, blue unread, gray idle.`,
+			Intro: `Every notification reads the same way round: one line saying what happened, and below it which coder, shell, job or command it happened to and a piece of what was written. The title is always the same short sentence, so a stack of them reads at a glance, and the name stands where a phone gives it room. Each target has at most one unread entry, and follow-up signals within 30 seconds are grouped on purpose, only a failure, or a guest's message to an assistant, replaces unread news that did not fail. Opening a visible coder, shell or split pane marks its news read everywhere. Terminal icons double as status lights: green busy, blue unread, gray idle.`,
 			Items: []DocsItem{
 				{
 					Title: "Coders",
@@ -578,6 +578,10 @@ func DocsTopics() []DocsTopic {
 				{
 					Title: "A guest's comment",
 					Desc:  `One entry per project, when a guest of a shared link adds a line comment or a project comment or replies to one. The line below names the guest, the file with the line where the thread stands on one, and the project, then the note. It opens the editor on <em>Line comments</em> and reads it there; deleting the project reads it too. Nothing you or an assistant write rings, nor an edit or a resolve.`,
+				},
+				{
+					Title: "A guest's message",
+					Desc:  `Each message a guest of a shared link sends to an assistant rings, also within 30 seconds of the last one. The line below names the guest and the assistant, then the message. It opens the thread on the message. An assistant has one unread entry: an answer within 30 seconds rings nothing, a later one replaces the message.`,
 				},
 				{
 					Title: "An approval",

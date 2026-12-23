@@ -34,6 +34,7 @@
 //	<state-dir>/assistant/templates                                      one markdown file per message template, the user's alone
 //	<state-dir>/assistant/instances/<id>/transcript.json                 one transcript
 //	<state-dir>/assistant/instances/<id>/jobs.json                       the jobs it steers
+//	<state-dir>/assistant/instances/<id>/link-upload/<link>              what guests of a shared link attached and did not send yet
 //	<state-dir>/assistant/instances/<id>/workspace                       the working directory of its turns
 //	<state-dir>/assistant/instances/<id>/workspace/CLAUDE.md, AGENTS.md  its generated instructions
 //	<state-dir>/assistant/instances/<id>/workspace/assistant-files       what it wrote

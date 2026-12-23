@@ -368,9 +368,10 @@ class SkillMention extends HTMLElement {
     } catch (error) {
       if (!this.ac || this.ac.signal.aborted) return;
       this.pendingPick = false;
-      this.failed = error?.status && error.message && error.message !== "Request failed."
+      this.failed = error?.status && error.status !== 404 && error.message && error.message !== "Request failed."
         ? error.message
         : "The skills could not be loaded.";
+      if (error.status === 403 || error.status === 404) this.skills = null;
       if (this.shown && this.skills === null) this.render("");
       return;
     }

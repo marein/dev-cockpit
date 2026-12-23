@@ -24,6 +24,11 @@ func (s *Service) Compacts(coderID string) bool {
 // through withNotes or the queue: a CLI reads its compact command only as the
 // whole prompt, anything in front of it reaches the model as plain words.
 func (s *Service) Compact(id string) (Run, error) {
+	return s.CompactOf("", id)
+}
+
+// CompactOf is Compact for the guest of a link. link is empty for the user.
+func (s *Service) CompactOf(link, id string) (Run, error) {
 	s.mu.Lock()
 	c, co, err := s.prepareLocked(id)
 	if err != nil {
@@ -46,7 +51,7 @@ func (s *Service) Compact(id string) (Run, error) {
 		s.mu.Unlock()
 		return Run{}, errors.New("There is nothing to compact before the first answer.")
 	}
-	r, err := s.beginLocked(&c, co, RunCompact, "")
+	r, err := s.beginLocked(&c, co, RunCompact, link, "")
 	s.mu.Unlock()
 	if err != nil {
 		return Run{}, err
@@ -75,7 +80,10 @@ func commandFor(kind RunKind, runner Runner, req TurnRequest) (Command, error) {
 // stays as it was.
 func (s *Service) settleCompact(a *activeRun, text string, report *CompactReport, usage *ContextUsage, turnErr error) {
 	state, message, outcome := a.compactState(text, report, turnErr)
-	pending := false
+	pending, stoppedBy := false, ""
+	if state == StateCancelled {
+		stoppedBy = a.stoppedBy
+	}
 
 	s.mu.Lock()
 	c, ok := s.store.Load(a.rec.Instance)
@@ -86,7 +94,7 @@ func (s *Service) settleCompact(a *activeRun, text string, report *CompactReport
 			}
 			c.Messages[i].State = state
 			c.Messages[i].Error = message
-			c.Messages[i].Compact = &Compaction{Outcome: outcome}
+			c.Messages[i].Compact = &Compaction{Outcome: outcome, StoppedBy: stoppedBy}
 			switch {
 			case outcome != CompactApplied:
 			case usage != nil:

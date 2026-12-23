@@ -58,10 +58,16 @@ func TestWorktreeNameDropsTheRepositoryPrefix(t *testing.T) {
 // clones, and names the box it serves. The list's id starts with the
 // surface's, two assistant tabs side by side keep theirs apart.
 func TestMentionPopupShell(t *testing.T) {
-	out := renderNamed(t, "file_mention.gohtml", "assistant-a1")
+	popup := func(base, query string, none bool) string {
+		return renderNamed(t, "file_mention.gohtml", map[string]any{"DOMID": "assistant-a1", "Input": "[data-assistant-input]", "Base": base, "Query": query, "None": none})
+	}
+	if guest := popup("/share/tok", "?assistant=a1", true); !strings.Contains(guest, ` projects-url="/share/tok/mention/projects?assistant=a1" files-url="/share/tok/mention/files?assistant=a1" quiet none>`) {
+		t.Fatalf("a guest's popup asks elsewhere: %s", guest)
+	}
+	out := popup("", "", false)
 	for _, want := range []string{
 		`<dc-file-mention input="[data-assistant-input]"`,
-		`projects-url="/mention/projects" files-url="/mention/files"`,
+		`projects-url="/mention/projects" files-url="/mention/files">`,
 		`data-mention-panel hidden>`,
 		`role="listbox" id="assistant-a1-mention-list"`,
 		`<template data-mention-file-template>`,

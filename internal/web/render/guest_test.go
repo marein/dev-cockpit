@@ -24,7 +24,7 @@ func guestOf(kinds ...share.Kind) Access {
 	for _, kind := range kinds {
 		sh.Resources = append(sh.Resources, share.Resource{Kind: kind, Target: "t-" + string(kind)})
 	}
-	return GuestAccess("/share/tok", sh, "")
+	return GuestAccess("/share/tok", sh, share.KindProject, "")
 }
 
 // A guest's status line is the owner's server reading, the links of its

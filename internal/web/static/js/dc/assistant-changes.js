@@ -167,6 +167,12 @@ function fileList(node, { signal, opened, drawn, moved, scroller, kept }) {
     return fold;
   }
 
+  // The row names its fold only once it holds it, a folded row has none.
+  function putFold(row, fold) {
+    row.append(fold);
+    row.querySelector("[data-assistant-changed-toggle]").setAttribute("aria-controls", fold.id);
+  }
+
   function paintBar(row, entry) {
     const [green, red] = row.querySelector("[data-assistant-changed-bar]").children;
     green.style.width = `${largest ? Math.floor(((entry.added || 0) * 100) / largest) : 0}%`;
@@ -177,7 +183,6 @@ function fileList(node, { signal, opened, drawn, moved, scroller, kept }) {
     const info = GIT_MARKS[revdiffKind(entry)];
     const id = foldId(entry.path);
     const toggle = row.querySelector("[data-assistant-changed-toggle]");
-    toggle.setAttribute("aria-controls", id);
     const mark = row.querySelector("[data-assistant-changed-mark]");
     mark.classList.add(info.cls);
     mark.title = info.label;
@@ -195,7 +200,7 @@ function fileList(node, { signal, opened, drawn, moved, scroller, kept }) {
     if (!folds.has(entry.path) && opening.delete(id)) folds.set(entry.path, newFold(entry.path, true));
     const fold = folds.get(entry.path);
     if (fold) {
-      row.append(fold);
+      putFold(row, fold);
       toggle.setAttribute("aria-expanded", "true");
       foldsBuilt = true;
     }
@@ -229,7 +234,7 @@ function fileList(node, { signal, opened, drawn, moved, scroller, kept }) {
     let fold = row.querySelector(":scope > [data-assistant-fold]");
     if (!fold) {
       fold = newFold(path, false);
-      row.append(fold);
+      putFold(row, fold);
     }
     folds.set(path, fold);
     window.bootstrap?.Collapse.getOrCreateInstance(fold, { toggle: false }).toggle();

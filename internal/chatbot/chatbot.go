@@ -126,7 +126,8 @@ const (
 // sentence an unfinished answer ends with. A message not Settled yet holds
 // back every message after it. Answers is the answer whose questions a
 // message of the owner answered. Source names the place off the page a
-// message of the owner was written, empty for one typed in the cockpit.
+// message of the owner was written, empty for one typed in the cockpit, and
+// Guest who wrote it there where that is a guest of the owner's.
 type Message struct {
 	ID       string
 	At       time.Time
@@ -139,10 +140,15 @@ type Message struct {
 	Ask      *Ask
 	Answers  string
 	Source   string
+	Guest    string
 }
 
-// Written is the head of a message of the owner: where it was written.
+// Written is the head of a message of the owner: where it was written, and
+// by whom for a guest's.
 func Written(m Message) string {
+	if m.Guest != "" {
+		return "Written by " + m.Guest + " through " + m.Source
+	}
 	if m.Source != "" {
 		return "Written in " + m.Source
 	}

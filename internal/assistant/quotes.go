@@ -55,7 +55,7 @@ func resolveQuotes(c Instance, inputs []MessageQuote, strict bool) ([]MessageQuo
 		}
 		text := normalizeQuoteText(in.Text)
 		if in.Whole && text == "" {
-			text = wholeQuoteFallback(m)
+			text = m.Words()
 		}
 		if text == "" {
 			if strict {
@@ -128,7 +128,9 @@ func normalizeQuoteText(raw string) string {
 	return strings.Join(lines[start:end], "\n")
 }
 
-func wholeQuoteFallback(m Message) string {
+// Words is the message as text: what it says, else the replies to what it
+// quotes, else the names of its files, else a note's headline.
+func (m Message) Words() string {
 	if text := normalizeQuoteText(m.Content); text != "" {
 		return text
 	}

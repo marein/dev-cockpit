@@ -86,6 +86,10 @@ func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instruc
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 
+func (p *Coder) WorkdirFiles() []string {
+	return append([]string{"AGENTS.md", "CLAUDE.md"}, configFiles...)
+}
+
 // ActivityProfile: every session is rows of one database, so no file of a
 // session's own can be watched. The injected plugin reports the turns instead,
 // through the inbox. Interrupt keys stay off: an Escape here does not reliably

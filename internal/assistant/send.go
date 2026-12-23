@@ -27,11 +27,21 @@ func (s *Service) Send(id, prompt string, attachments []Attachment) (Run, error)
 }
 
 func (s *Service) SendWithQuotes(id, prompt string, attachments []Attachment, quotes []MessageQuote) (Run, error) {
+	return s.sendQuoting(id, true, prompt, attachments, quotes, nil)
+}
+
+// SendFrom is SendWithQuotes for a message written off the page, from says
+// where and by whom. The composer is not what sent it, its words stay.
+func (s *Service) SendFrom(id, prompt string, attachments []Attachment, quotes []MessageQuote, from *From) (Run, error) {
+	return s.sendQuoting(id, false, prompt, attachments, quotes, fitFrom(from))
+}
+
+func (s *Service) sendQuoting(id string, composer bool, prompt string, attachments []Attachment, quotes []MessageQuote, from *From) (Run, error) {
 	text := strings.TrimSpace(prompt)
 	if len(text) > MaxPromptBytes {
 		return Run{}, fmt.Errorf("That message is too long. Keep it under %d KB.", MaxPromptBytes/1024)
 	}
-	return s.send(id, true, func(c Instance) (Message, error) {
+	return s.send(id, composer, func(c Instance) (Message, error) {
 		resolved, err := resolveQuotes(c, quotes, true)
 		if err != nil {
 			return Message{}, err
@@ -42,7 +52,7 @@ func (s *Service) SendWithQuotes(id, prompt string, attachments []Attachment, qu
 		if len(resolved) > 0 && len(withQuotes(resolved, text)) > MaxPromptBytes {
 			return Message{}, fmt.Errorf("That message with its quotes is too long. Keep it under %d KB.", MaxPromptBytes/1024)
 		}
-		return Message{Content: text, Attachments: attachments, Quotes: resolved}, nil
+		return Message{Content: text, Attachments: attachments, Quotes: resolved, From: from}, nil
 	})
 }
 
@@ -197,12 +207,13 @@ func (s *Service) prepareLocked(id string) (Instance, CoderInfo, error) {
 // and before the start frame, so a page that never saw them pulls them first
 // and the answer's bubble lands under them.
 func (s *Service) startLocked(c *Instance, co CoderInfo, prompt string, announce ...string) (Run, error) {
-	return s.beginLocked(c, co, RunChat, prompt, announce...)
+	return s.beginLocked(c, co, RunChat, "", prompt, announce...)
 }
 
 // beginLocked is startLocked for a run of either kind that holds the chat's
 // place: a turn writes an answer, a compaction the line saying how it went.
-func (s *Service) beginLocked(c *Instance, co CoderInfo, kind RunKind, prompt string, announce ...string) (Run, error) {
+// link is the shared link whose guest started a compaction, see RunRecord.Link.
+func (s *Service) beginLocked(c *Instance, co CoderInfo, kind RunKind, link, prompt string, announce ...string) (Run, error) {
 	workdir, err := s.workdirs.Workdir(c.ID)
 	if err != nil {
 		return Run{}, err
@@ -250,6 +261,7 @@ func (s *Service) beginLocked(c *Instance, co CoderInfo, kind RunKind, prompt st
 		Model:      req.Model,
 		Effort:     req.Effort,
 		EffortFrom: effort.From,
+		Link:       link,
 		StartedAt:  s.now().UTC(),
 	}
 	for _, id := range announce {
@@ -273,11 +285,21 @@ func (s *Service) Cancel(id string) error {
 		s.mu.Unlock()
 		return errors.New("This instance is not working on anything.")
 	}
-	a.cancelled.Store(true)
-	id, proc, launched := a.rec.ID, a.proc, a.launched
+	return s.cancelAndUnlock(a, "")
+}
+
+// cancelAndUnlock stops a turn. by names the guest who does, empty for the
+// owner. It is called under the service lock and lets go of it. The first
+// stop is the one that is told.
+func (s *Service) cancelAndUnlock(a *activeRun, by string) error {
+	if !a.cancelled.Load() {
+		a.stoppedBy = by
+		a.cancelled.Store(true)
+	}
+	id, by, proc, launched := a.rec.ID, a.stoppedBy, a.proc, a.launched
 	s.mu.Unlock()
 
-	s.runs.Update(id, func(rec *RunRecord) { rec.Cancelled = true })
+	s.runs.Update(id, func(rec *RunRecord) { rec.Cancelled, rec.CancelledBy = true, by })
 	// A turn still launching has no process yet: the cancelled mark is what
 	// launchAndFollow reads, and it kills the process the moment it begins.
 	if launched {
@@ -290,6 +312,10 @@ func (s *Service) Cancel(id string) error {
 // falls under the service lock, the same one the flush holds: a message is
 // either still waiting and comes out, or it already went and the caller hears so.
 func (s *Service) Discard(instanceID, messageID string) error {
+	return s.discard(instanceID, messageID, func(Message) error { return nil })
+}
+
+func (s *Service) discard(instanceID, messageID string, may func(Message) error) error {
 	s.mu.Lock()
 	c, ok := s.store.Load(instanceID)
 	if !ok {
@@ -299,6 +325,10 @@ func (s *Service) Discard(instanceID, messageID string) error {
 	for i, m := range c.Messages {
 		if m.ID != messageID {
 			continue
+		}
+		if err := may(m); err != nil {
+			s.mu.Unlock()
+			return err
 		}
 		if m.State != StateQueued {
 			s.mu.Unlock()

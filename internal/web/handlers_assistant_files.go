@@ -10,18 +10,22 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/filesystem"
+	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-// The routes of the Files tab, for the owner and a guest. None of them writes, an
-// edit goes through the editor's routes, which no guest reaches.
+// The routes of the Files tab, for the owner and a guest. None of them writes. An
+// edit goes through the editor's routes, a guest reaches three of them under
+// share.Write.
 
 type fileScope struct {
 	id    string
@@ -128,7 +132,11 @@ func (s *Server) handleAssistantFileView(c *gin.Context) {
 		return
 	}
 	kind := assistant.MediaKind(rel)
-	view := render.AssistantFileView{Page: render.Page{Access: accessOf(c)}, File: file, Shows: kind}
+	access := accessOf(c)
+	view := render.AssistantFileView{Page: render.Page{Access: access}, File: file, Shows: kind}
+	if access.Can(share.Write) {
+		view.WriteURL = scope.base + "/editor"
+	}
 	if !scope.guest {
 		view.EditorURL = scope.base + "/editor?file=" + url.QueryEscape(rel)
 	}
@@ -153,6 +161,47 @@ func (s *Server) openableFile(id, name string) (rel, target string, info os.File
 	}
 	info, err = os.Stat(target)
 	return rel, target, info, err == nil
+}
+
+// guestListedFile lets a guest rename and delete a single file the tab can open,
+// never a folder. It answers 400, a 404 tells the page that the link ended.
+func (s *Server) guestListedFile(c *gin.Context) {
+	if _, _, _, ok := s.openableFile(c.Param("id"), c.PostForm("path")); !ok {
+		c.AbortWithStatusJSON(http.StatusBadRequest, gin.H{"error": errNoFile.Error()})
+	}
+}
+
+const newFileNote = "You can only save a file you opened. Send a new file with a message."
+
+// guestLoaded keeps a guest's save to a file the guest opened. A save without a
+// version makes a file or replaces one unseen, a new file of a guest comes with
+// a message.
+func guestLoaded(c *gin.Context, version string) bool {
+	if _, guest := guestOf(c); !guest || version != "" {
+		return true
+	}
+	c.JSON(http.StatusBadRequest, gin.H{"error": newFileNote})
+	return false
+}
+
+const coderFileNote = "You cannot use this name. The file would be hidden, or a coder would read it as settings or instructions."
+
+// guestMayName refuses a guest's rename that would give a coder settings or
+// instructions. The owner would see them in no message and in no approval.
+func (s *Server) guestMayName(c *gin.Context, root editorRoot, place editorPlace) bool {
+	if _, guest := guestOf(c); !guest {
+		return true
+	}
+	rel, err := place(root.Path)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": userFacingError(c, err)})
+		return false
+	}
+	if coder.HiddenPath(rel) || slices.ContainsFunc(s.coders, func(co *coder.Manager) bool { return coder.ReadsFromWorkdir(co.Coder(), rel) }) {
+		c.JSON(http.StatusForbidden, gin.H{"error": coderFileNote})
+		return false
+	}
+	return true
 }
 
 func mayShowText(name string, size int64) (why string, ok bool) {
@@ -206,7 +255,7 @@ func (s *Server) showText(view *render.AssistantFileView, target string, size in
 		return
 	}
 	view.Text, view.Version = text, version
-	view.CanEdit = view.EditorURL != "" && utf8.ValidString(text)
+	view.CanEdit = view.WriteURL != "" && utf8.ValidString(text)
 	if vector {
 		return
 	}

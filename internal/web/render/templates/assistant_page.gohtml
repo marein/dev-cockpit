@@ -77,6 +77,7 @@
     {{end}}
     {{with .SlackURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" target="_blank" rel="noopener" aria-label="Open the Slack thread" title="Answers in a Slack thread" data-assistant-slack><i class="ti ti-brand-slack" aria-hidden="true"></i></a>{{end}}
     {{with .TelegramURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" target="_blank" rel="noopener" aria-label="Open the Telegram topic" title="Answers in a Telegram topic" data-assistant-telegram><i class="ti ti-brand-telegram" aria-hidden="true"></i></a>{{end}}
+    <dc-share-mark src="{{.ShareMarkURL}}">{{template "assistant_share_mark.gohtml" .Shared}}</dc-share-mark>
     {{if .InTab}}{{template "assistant_templates_button.gohtml"}}{{end}}
     <a class="btn btn-icon btn-ghost-secondary flex-shrink-0" href="{{.Path}}/editor" aria-label="Files" title="Files" data-assistant-files><i class="ti ti-folder" aria-hidden="true"></i></a>
     {{template "assistant_watching_button.gohtml" .}}
@@ -91,15 +92,7 @@
           {{template "assistant_thread.gohtml" .}}
         </dc-lightbox>
         {{template "chat_end.gohtml"}}
-        {{/* Quote, over the thread while text inside one message is selected
-             (@dc/chat-quote). The owner's alone: a guest sends nothing. */}}
-        <div class="position-relative">
-          <div class="dc-quote-pop shadow position-absolute z-3" role="toolbar" aria-label="Selection actions" data-assistant-quote-pop hidden>
-            <span class="dc-quote-pop-preview" data-assistant-quote-preview hidden></span>
-            <button type="button" class="btn btn-sm dc-quote-pop-btn" title="Quote (Q)" data-assistant-quote><i class="ti ti-quote" aria-hidden="true"></i><span>Quote</span><kbd class="dc-quote-pop-kbd" aria-hidden="true">Q</kbd></button>
-            <button type="button" class="btn btn-sm btn-ghost-secondary dc-quote-pop-copy" title="Copy" aria-label="Copy" data-assistant-quote-copy><i class="ti ti-copy" aria-hidden="true"></i></button>
-          </div>
-        </div>
+        {{template "chat_quote_pop"}}
         {{template "assistant_composer.gohtml" .}}
       </div>
       {{if .InTab}}<div hidden data-assistant-aside-home>{{template "assistant_aside.gohtml" .}}</div>{{else}}{{template "assistant_aside.gohtml" .}}{{end}}
@@ -107,3 +100,7 @@
   </div>
 </dc-assistant>
 {{end}}
+
+{{/* The mark in the head of an assistant a standing link opens, empty for any
+     other. Its dc-share-mark pulls it again when a link changes or ends. */}}
+{{define "assistant_share_mark.gohtml"}}{{if .}}<a class="btn btn-icon btn-ghost-secondary" href="/settings/sharing" aria-label="Open Sharing" title="On a shared link" data-assistant-share><i class="ti ti-share" aria-hidden="true"></i></a>{{end}}{{end}}

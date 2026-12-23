@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/coder"
 )
 
@@ -20,17 +21,7 @@ func (s *Server) handleAssistantSkills(c *gin.Context) {
 		c.JSON(http.StatusNotFound, gin.H{"error": "Assistant not found."})
 		return
 	}
-	co := s.coderByID(current.CoderID)
-	if co == nil || co.Coder() == nil || co.Coder().AssistantSkills() == nil {
-		c.JSON(http.StatusOK, gin.H{"skills": []assistantSkillItem{}})
-		return
-	}
-	var listed []coder.AssistantSkill
-	if own, ok := co.Coder().AssistantSkills().(coder.WorkspaceSkills); ok {
-		listed = own.ListIn(s.workspace.Dir(current.ID))
-	} else {
-		listed = co.Coder().AssistantSkills().List()
-	}
+	listed := s.assistantSkills(current)
 	skills := make([]assistantSkillItem, 0, len(listed))
 	for _, skill := range listed {
 		skills = append(skills, assistantSkillItem{
@@ -39,4 +30,16 @@ func (s *Server) handleAssistantSkills(c *gin.Context) {
 		})
 	}
 	c.JSON(http.StatusOK, gin.H{"skills": skills})
+}
+
+// assistantSkills are the skills a message to the assistant can open with.
+func (s *Server) assistantSkills(current assistant.Instance) []coder.AssistantSkill {
+	co := s.coderByID(current.CoderID)
+	if co == nil || co.Coder() == nil || co.Coder().AssistantSkills() == nil {
+		return nil
+	}
+	if own, ok := co.Coder().AssistantSkills().(coder.WorkspaceSkills); ok {
+		return own.ListIn(s.workspace.Dir(current.ID))
+	}
+	return co.Coder().AssistantSkills().List()
 }

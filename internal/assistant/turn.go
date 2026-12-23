@@ -32,6 +32,9 @@ type activeRun struct {
 	// cancelled is set by a stop and read when the turn ends, so a killed
 	// process is reported as a stop and not as a coder that fell over.
 	cancelled atomic.Bool
+	// stoppedBy names the guest who stopped the turn, empty for the owner. It
+	// is written once, before cancelled, and read after it.
+	stoppedBy string
 	// orphaned marks a turn whose process was already gone when this server
 	// picked it up. Its answer is whatever the file holds, and an incomplete one
 	// is an interrupted turn, not a failing coder.
@@ -103,7 +106,7 @@ func (s *Service) launchAndFollow(a *activeRun, runner Runner, req TurnRequest) 
 	a.launched = true
 	s.mu.Unlock()
 	if a.cancelled.Load() {
-		s.runs.Update(a.rec.ID, func(rec *RunRecord) { rec.Cancelled = true })
+		s.runs.Update(a.rec.ID, func(rec *RunRecord) { rec.Cancelled, rec.CancelledBy = true, a.stoppedBy })
 		p.Kill()
 	}
 	s.follow(a, runner)
@@ -302,6 +305,9 @@ func (s *Service) progress(a *activeRun) func(int64) {
 func (a *activeRun) turnState(turnErr error) (State, string) {
 	switch {
 	case a.cancelled.Load():
+		if a.stoppedBy != "" {
+			return StateCancelled, a.stoppedBy + " stopped this answer."
+		}
 		return StateCancelled, "You stopped this answer."
 	case turnErr == nil:
 		return StateComplete, ""
@@ -525,6 +531,7 @@ func (s *Service) Recover() []AdoptedCheck {
 		}
 
 		a := &activeRun{rec: rec, proc: detach.Adopt(rec.PID, rec.Lock), launched: true, done: make(chan struct{}), orphaned: !alive}
+		a.stoppedBy = rec.CancelledBy
 		a.cancelled.Store(rec.Cancelled)
 
 		s.mu.Lock()

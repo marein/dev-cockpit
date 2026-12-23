@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-// ReapUploads removes uploads nothing points at, neither a message nor a draft.
+// ReapUploads removes uploads nothing points at, neither a message nor a draft,
+// a guest's that was never sent among them.
 // A file is stored the moment it is picked, before the message that carries it
 // exists, so a composer that is closed instead of sent leaves it behind and
 // nothing else ever collects it: deleting an assistant takes its whole
@@ -24,7 +25,7 @@ func (s *Service) ReapUploads(grace time.Duration) {
 		if err != nil {
 			continue
 		}
-		removed += s.reapInstanceUploads(dir, entry.ID, cutoff)
+		removed += s.reapInstanceUploads(dir, entry.ID, cutoff) + s.reapLinkUploads(entry.ID, cutoff)
 	}
 	if removed > 0 {
 		log.Printf("assistant: removed %d unsent upload(s)", removed)

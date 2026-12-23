@@ -123,6 +123,7 @@ type Server struct {
 	postScriptFailed func(project string, run project.PostScriptRun)
 	// guestComment rings the news of a note a guest wrote.
 	guestComment func(GuestComment)
+	guestMessage func(GuestMessage)
 	// editorRecent is where the editor was last opened, the projects by name,
 	// and terminalRecent the terminals last looked at, by id. They are what
 	// the two area entries of the rail resolve to, so a phone picked up in
@@ -310,7 +311,8 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 	})
 	dockerService.OnComposeDone(s.composeDone)
 	// Every write of the links, from a form, a deleted project or assistant,
-	// moves the list of links an open Settings › Sharing shows.
+	// and every expiry moves the list of links an open Settings › Sharing shows
+	// and the marks of the shared assistants.
 	s.shares.OnChange(func() {
 		s.bus.Publish(eventbus.Event{Type: "shares"})
 	})

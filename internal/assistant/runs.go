@@ -112,6 +112,12 @@ type RunRecord struct {
 	// is killed, so a stop that races a restart is still read as a stop and not
 	// as a coder that died.
 	Cancelled bool `json:"cancelled,omitempty"`
+	// CancelledBy names the guest of a shared link who stopped it, empty for
+	// the user.
+	CancelledBy string `json:"cancelledBy,omitempty"`
+	// Link is the id of the shared link whose guest started a compaction,
+	// empty for the user's. That guest may stop it.
+	Link string `json:"link,omitempty"`
 }
 
 // RunStore persists the register. One file, read through on every call like

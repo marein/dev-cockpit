@@ -78,7 +78,9 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				// internal/assistant/memory.go) and carry this host's absolute
 				// paths and version, so they are noise; the same names deeper
 				// in the workspace are the assistant's own files and travel.
-				{Name: "instances", Path: st("assistant/instances"), Skip: []string{"*/workspace/CLAUDE.md", "*/workspace/AGENTS.md", "*/workspace/cockpit"}},
+				// What a guest attached and did not send belongs to a shared
+				// link, and links stay behind.
+				{Name: "instances", Path: st("assistant/instances"), Skip: []string{"*/workspace/CLAUDE.md", "*/workspace/AGENTS.md", "*/workspace/cockpit", "*/link-upload"}},
 				// The assistant last looked at is what the area's address
 				// opens, and the ids it names travel in the index above.
 				{Name: "recent-assistants.json", Path: st("recent-assistants.json")},

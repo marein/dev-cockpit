@@ -164,6 +164,9 @@ func (s *Server) handleEditorSaveFile(c *gin.Context) {
 	if !root.mayWrite(c, placeAt(form.Path)) {
 		return
 	}
+	if !guestLoaded(c, form.Version) {
+		return
+	}
 	entry, version, err := filesystem.WriteFileTextIfUnchanged(root.Path, form.Path, []byte(form.Content), form.Version)
 	if err != nil {
 		if kind := saveConflictKind(err); kind != "" {
@@ -271,7 +274,7 @@ func (s *Server) handleEditorRename(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "A path and a new name are required."})
 		return
 	}
-	if !root.mayWrite(c, placeAt(form.Path), placeRenamed(form.Path, form.NewName)) {
+	if !root.mayWrite(c, placeAt(form.Path), placeRenamed(form.Path, form.NewName)) || !s.guestMayName(c, root, placeRenamed(form.Path, form.NewName)) {
 		return
 	}
 	entry, err := filesystem.RenameEntry(root.Path, form.Path, form.NewName)

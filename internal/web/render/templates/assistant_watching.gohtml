@@ -145,7 +145,7 @@
         </a>{{end}}
         {{template "assistant_triggers_list.gohtml" .Triggers}}
       </dc-assistant-list>
-      <dc-assistant-list class="tab-pane dc-assistant-files" id="{{.DOMID}}-files" pane="files" role="tabpanel" aria-labelledby="{{.DOMID}}-files-tab" list-url="{{.FilesURL}}" watch-url="{{.FilesURL}}/watch"{{if not .Access.Guest}} editor-url="/assistants/{{.ID}}/editor"{{end}} data-assistant-files-list deferred>
+      <dc-assistant-list class="tab-pane dc-assistant-files" id="{{.DOMID}}-files" pane="files" role="tabpanel" aria-labelledby="{{.DOMID}}-files-tab" list-url="{{.FilesURL}}" watch-url="{{.FilesURL}}/watch"{{if .Access.Can "write"}} write-url="{{.Access.Base}}/assistants/{{.ID}}/editor"{{end}}{{if not .Access.Guest}} editor-url="/assistants/{{.ID}}/editor"{{end}} data-assistant-files-list deferred>
         {{template "assistant_files.gohtml" (dict "Access" .Access "Editor" (print "/assistants/" .ID "/editor"))}}
       </dc-assistant-list>
     </div>

@@ -66,6 +66,10 @@ func (p *Coder) GlobalInstructions() coder.GlobalInstructions { return p.instruc
 func (p *Coder) SessionRuntime() coder.SessionRuntime         { return p.runtime }
 func (p *Coder) ControlMapper() terminal.ControlMapper        { return p.controls }
 
+func (p *Coder) WorkdirFiles() []string {
+	return []string{"AGENTS.md", "AGENTS.override.md"}
+}
+
 // ActivityProfile: the rollout is a readable record that marks a turn's start,
 // its end and its abort, so it is watched, and codex's bell brings the end
 // and a question as news, see BellSignal. The screen stands in until the

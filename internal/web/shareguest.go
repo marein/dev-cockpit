@@ -1,12 +1,16 @@
 package web
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
+	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 
@@ -65,7 +69,13 @@ func accessOf(c *gin.Context) render.Access {
 // bind ties the guest's request to one project of its link.
 func (g *guest) bind(p project.Project) {
 	g.project = p
-	g.access = render.GuestAccess(g.base, g.share, p.Name)
+	g.access = render.GuestAccess(g.base, g.share, share.KindProject, p.Name)
+}
+
+// bindAssistant ties the guest's request to one assistant of its link.
+func (g *guest) bindAssistant(inst assistant.Instance) {
+	g.assistant = inst
+	g.access = render.GuestAccess(g.base, g.share, share.KindAssistant, inst.ID)
 }
 
 // guestProjects answers the projects of the guest's link that stand right
@@ -121,16 +131,26 @@ func guestCSRF(token string) string {
 // project or assistant of the link standing. A token that opens nothing,
 // unknown, expired, revoked or of resources that are gone, answers the one 404
 // of any address that does not exist, and so does a request naming a project
-// that is not on the link.
+// that is not on the link. A guest decides when the body of a POST arrives, so
+// the link is looked up again once it is in: everything after reads the link
+// as it stands then, and a body held back past the end of a link or a grant
+// opens nothing.
 func (s *Server) openShare(c *gin.Context) {
 	token := c.Param("token")
 	sh, err := s.shares.Lookup(token)
+	if err == nil && isUnsafeMethod(c.Request.Method) {
+		if !s.takeBody(c) {
+			return
+		}
+		defer c.Request.Body.Close()
+		sh, err = s.shares.Lookup(token)
+	}
 	if err != nil {
 		s.handleNotFound(c)
 		return
 	}
 	g := &guest{share: sh, base: sharePathPrefix + token, csrf: guestCSRF(token)}
-	g.access = render.GuestAccess(g.base, sh, "")
+	g.access = render.GuestAccess(g.base, sh, share.KindProject, "")
 	switch {
 	case c.Param("name") != "":
 		p, ok := s.liveShareProject(sh, c.Param("name"))
@@ -159,6 +179,52 @@ func (s *Server) openShare(c *gin.Context) {
 	}
 	c.Set(guestKey, g)
 	c.Next()
+}
+
+// maxHeldBody is how much of a guest's request waits in memory, the rest of a
+// larger one, a file on its way, waits on disk.
+const maxHeldBody = 1 << 20
+
+// takeBody reads the whole body of a guest's request, up to the server's
+// limit, and leaves it for the handler. It refuses one that is too large or
+// breaks off.
+func (s *Server) takeBody(c *gin.Context) bool {
+	body, err := holdBody(c.Request.Body)
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		s.renderError(c, http.StatusRequestEntityTooLarge, "Request too large", "The request exceeds the maximum allowed size.")
+		return false
+	case err != nil:
+		s.renderError(c, http.StatusBadRequest, "Bad request", "The request arrived incomplete.")
+		return false
+	}
+	c.Request.Body = body
+	return true
+}
+
+func holdBody(src io.Reader) (io.ReadCloser, error) {
+	head, err := io.ReadAll(io.LimitReader(src, maxHeldBody))
+	if err != nil {
+		return nil, err
+	}
+	if len(head) < maxHeldBody {
+		return io.NopCloser(bytes.NewReader(head)), nil
+	}
+	file, err := os.CreateTemp("", "dev-cockpit-body-*")
+	if err != nil {
+		return nil, err
+	}
+	// The open file is all that is needed, so nothing stays behind.
+	_ = os.Remove(file.Name())
+	if _, err = io.Copy(file, io.MultiReader(bytes.NewReader(head), src)); err == nil {
+		_, err = file.Seek(0, io.SeekStart)
+	}
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 // guestTerminal binds a terminal route to a running coder or shell of a
@@ -250,33 +316,53 @@ func (g guestRoutes) read(method, path string, handlers ...gin.HandlerFunc) {
 	g.group.Handle(method, path, handlers...)
 }
 
-// write adds a route that changes the project its request is bound to, which
-// only a link granting p there reaches, see guestGranted. A path no link may
-// ever reach is refused here like a read's.
+// write adds a route that changes the project or the assistant its request is
+// bound to, which only a link granting p there reaches, see guestGranted. A
+// path no link may ever reach is refused here like a read's.
 func (g guestRoutes) write(p share.Permission, method, path string, handlers ...gin.HandlerFunc) {
-	if neverForGuest(g.prefix + path) {
+	if !guestMayWrite(p, method, g.prefix+path) {
 		panic("share: " + method + " " + g.prefix + path + " is never a guest's")
 	}
-	g.group.Handle(method, path, append([]gin.HandlerFunc{g.s.guestGranted(p)}, handlers...)...)
+	g.group.Handle(method, path, append([]gin.HandlerFunc{g.s.guestBrowser, g.s.guestGranted(p)}, handlers...)...)
 }
 
-// guestGranted lets a guest's write through when its link grants p in the
-// project the request is bound to. openShare read the link afresh for this
-// request, so a permission taken away, a project gone from the link and a
-// link that ended refuse the very next write. A link is a browser's, a local
-// process never writes through one.
+// readUnder adds a GET that changes nothing. Only a link granting p in the
+// project or the assistant the request is bound to reaches it, see
+// guestGranted. A path no link may ever reach is refused here like a read's.
+func (g guestRoutes) readUnder(p share.Permission, path string, handlers ...gin.HandlerFunc) {
+	if !guestMayReadUnder(p, g.prefix+path) {
+		panic("share: GET " + g.prefix + path + " is never a guest's")
+	}
+	g.group.GET(path, append([]gin.HandlerFunc{g.s.guestGranted(p)}, handlers...)...)
+}
+
+// guestBrowser refuses a guest's write over the local socket: a link is a
+// browser's, a local process never writes through one.
+func (s *Server) guestBrowser(c *gin.Context) {
+	if s.localCall(c) {
+		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "A link writes only from the browser, never over the local socket."})
+	}
+}
+
+// guestGranted lets a guest's request through when its link grants p in the
+// project or the assistant the request is bound to. openShare read the link
+// once the request was in, so a permission taken away, a resource gone from
+// the link and a link that ended refuse every request that was not complete
+// before.
 func (s *Server) guestGranted(p share.Permission) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		g, ok := guestOf(c)
-		switch {
-		case !ok || s.localCall(c):
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "A link writes only from the browser, never over the local socket."})
-		case !g.access.Can(p):
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "The link does not allow that."})
-		default:
-			c.Next()
+		if g, ok := guestOf(c); !ok || !g.access.Can(p) {
+			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": guestRefusal(p)})
 		}
 	}
+}
+
+// guestRefusal is what a guest reads whose link does not grant p.
+func guestRefusal(p share.Permission) string {
+	if p == share.Write {
+		return "The link does not let you write to this assistant."
+	}
+	return "The link does not allow that."
 }
 
 // neverTrees are the owner's addresses no link reaches, each with everything
@@ -294,19 +380,35 @@ var neverTrees = []string{
 
 // guestAssistantReads are the reads of the assistants' tree a link reaches,
 // each a GET: the area's entry, the conversation, its batches of earlier
-// messages, its stream, the files its messages link, the routes of its Files
-// tab, the lists of its projects, jobs, triggers and pins, a project opened in
-// that list and the diff of a file it lists. Everything else of it, the memory,
-// the trigger forms, the drafts, the uploads, the model picks and the speech,
-// stays the owner's like the rest of the trees above. guestAssistantPolls are
-// its POSTs that write nothing, the watches of the Projects and the Files tab.
+// messages, one message of it, its stream, the files its messages link, the
+// routes of its Files tab, the lists of its projects, jobs, triggers and pins,
+// a project opened in that list and the diff of a file it lists. Everything
+// else of it, the memory, the trigger forms, the drafts, the dictation, the
+// lists of models and the speech, stays the owner's like the rest of the trees
+// above. guestAssistantPolls are its POSTs that write nothing, the watches of
+// the Projects and the Files tab. guestAssistantWrites are its POSTs a link
+// granting share.Write reaches: the one of the conversation, the one that takes
+// the files of a message, and the three the Files tab saves, renames and
+// deletes a file with. The owner's handler of the first also deletes, renames
+// and more, and the owner's files wait where a message can link them, so a guest
+// has a handler of its own at the first two, see handleShareAssistantAction and
+// handleShareAssistantUpload. No other route of the workspace's editor is a
+// guest's.
+// guestComposerReads are the GETs the message box of such a link asks while a
+// guest types: the link's projects and their files for @, the assistant's
+// skills for /.
 var (
 	guestAssistantReads = []string{
-		"/assistants", "/assistants/:id", "/assistants/:id/messages", "/assistants/:id/pins", "/assistants/:id/stream", "/assistants/:id/media/*path",
+		"/assistants", "/assistants/:id", "/assistants/:id/messages", "/assistants/:id/messages/:messageId", "/assistants/:id/pins", "/assistants/:id/stream", "/assistants/:id/media/*path",
 		"/assistants/:id/files", "/assistants/:id/files/view", "/assistants/:id/files/raw/*path",
 		assistantProjectsPath, assistantProjectViewPath, assistantProjectDiffPath, assistantJobsPath, assistantTriggersPath,
 	}
-	guestAssistantPolls = []string{assistantProjectsWatchPath, "/assistants/:id/files/watch"}
+	guestAssistantPolls  = []string{assistantProjectsWatchPath, "/assistants/:id/files/watch"}
+	guestAssistantWrites = []string{
+		"/assistants/:id", "/assistants/:id/user-upload",
+		"/assistants/:id/editor/file", "/assistants/:id/editor/rename", "/assistants/:id/editor/delete",
+	}
+	guestComposerReads = []string{"/mention/projects", "/mention/files", "/assistants/:id/skills"}
 )
 
 // guestMayRead answers whether a guest route may mirror an owner's route.
@@ -314,6 +416,18 @@ func guestMayRead(method, path string) bool {
 	return !neverForGuest(path) ||
 		(method == http.MethodGet && slices.Contains(guestAssistantReads, path)) ||
 		(method == http.MethodPost && slices.Contains(guestAssistantPolls, path))
+}
+
+// guestMayWrite answers whether a guest route may write at an owner's route
+// under p.
+func guestMayWrite(p share.Permission, method, path string) bool {
+	return !neverForGuest(path) || (p == share.Write && method == http.MethodPost && slices.Contains(guestAssistantWrites, path))
+}
+
+// guestMayReadUnder answers whether a guest route may mirror an owner's GET
+// under p.
+func guestMayReadUnder(p share.Permission, path string) bool {
+	return !neverForGuest(path) || (p == share.Write && slices.Contains(guestComposerReads, path))
 }
 
 // neverForGuest answers whether an owner's route is one no link may ever
@@ -334,10 +448,12 @@ func neverForGuest(path string) bool {
 }
 
 // registerShareRoutes adds the guest's routes. Every link reads, and a write
-// stands under the permission a link grants it with: the line comments. The
-// project switcher's rows and the status line's links are a guest face of the
-// owner's, the link's projects alone, and an assistant's pages are a guest
-// face of the owner's, its conversation, its jobs and its triggers alone.
+// stands under the permission a link grants it with: the line comments, and
+// the messages to an assistant and the edits of its files. What the message
+// box lists for @ and / stands under share.Write too. The project switcher's
+// rows and the status line's links are a guest face of the owner's, the link's
+// projects alone, and an assistant's pages are a guest face of the owner's, its
+// conversation, its projects, its jobs, its triggers and its files alone.
 func (s *Server) registerShareRoutes(r *gin.Engine) {
 	g := guestRoutes{s: s, group: r.Group(sharePathPrefix+":token", s.openShare)}
 	g.read(http.MethodGet, "", s.handleShareEntry)
@@ -412,12 +528,28 @@ func (s *Server) registerShareRoutes(r *gin.Engine) {
 	g.read(http.MethodGet, assistantProjectDiffPath, s.guestAssistant, s.handleShareAssistantProjectDiff)
 	g.read(http.MethodGet, assistantJobsPath, s.guestAssistant, s.handleShareAssistantJobs)
 	g.read(http.MethodGet, assistantTriggersPath, s.guestAssistant, s.handleShareAssistantTriggers)
-	g.read(http.MethodGet, "/assistants/:id", s.guestAssistant, s.handleShareAssistant)
-	g.read(http.MethodGet, "/assistants/:id/messages", s.guestAssistant, s.handleShareAssistantEarlier)
-	g.read(http.MethodGet, "/assistants/:id/pins", s.guestAssistant, s.handleShareAssistantPins)
-	g.read(http.MethodGet, "/assistants/:id/stream", s.guestAssistant, s.handleShareAssistantStream)
-	g.read(http.MethodGet, "/assistants/:id/media/*path", s.guestAssistant, s.handleShareAssistantMedia)
+	const assistantPath = "/assistants/:id"
+	assistants := guestRoutes{s: s, group: g.group.Group(assistantPath, s.guestAssistant), prefix: assistantPath}
+	assistants.read(http.MethodGet, "", s.handleShareAssistant)
+	assistants.write(share.Write, http.MethodPost, "", s.handleShareAssistantAction)
+	assistants.write(share.Write, http.MethodPost, "/user-upload", s.handleShareAssistantUpload)
+	assistants.readUnder(share.Write, "/skills", s.handleAssistantSkills)
+	assistants.read(http.MethodGet, "/messages", s.handleShareAssistantEarlier)
+	assistants.read(http.MethodGet, "/messages/:messageId", s.handleShareAssistantMessage)
+	assistants.read(http.MethodGet, "/pins", s.handleShareAssistantPins)
+	assistants.read(http.MethodGet, "/stream", s.handleShareAssistantStream)
+	assistants.read(http.MethodGet, "/media/*path", s.handleShareAssistantMedia)
 	s.registerAssistantFiles(g.read, s.guestAssistant)
+	const workspacePath = "/assistants/:id/editor"
+	workspace := guestRoutes{s: s, group: g.group.Group(workspacePath, s.guestAssistant, s.invalidateQuickOpenAfterWrite), prefix: workspacePath}
+	workspace.write(share.Write, http.MethodPost, "/file", s.handleEditorSaveFile)
+	workspace.write(share.Write, http.MethodPost, "/rename", s.guestListedFile, s.handleEditorRename)
+	workspace.write(share.Write, http.MethodPost, "/delete", s.guestListedFile, s.handleEditorDeletePath)
+
+	const mentionPath = "/mention"
+	mention := guestRoutes{s: s, group: g.group.Group(mentionPath, s.guestAssistant), prefix: mentionPath}
+	mention.readUnder(share.Write, "/projects", s.handleMentionProjects)
+	mention.readUnder(share.Write, "/files", s.handleMentionFiles)
 
 	shell := s.guestTerminal("shell")
 	g.read(http.MethodGet, "/shells/:id", shell, s.handleShellAttach)

@@ -550,6 +550,14 @@ func runServe(opts serveOptions) error {
 		info.Title, info.Detail = commentNews(note)
 		notifier.AddResolved(notify.CommentsTarget(note.Project), info)
 	})
+	srv.SetGuestMessage(func(m web.GuestMessage) {
+		info := notify.TargetInfo{Name: assistant.Name, URL: assistantAnswerURL(m.Assistant, m.Message), Urgent: true}
+		if current, err := conversations.Get(m.Assistant); err == nil {
+			info.Name = assistantNewsName(current.Summary)
+		}
+		info.Title, info.Detail = guestMessageNews(info.Name, m)
+		notifier.AddResolved(m.Assistant, info)
+	})
 	conversations.SetRenderer(markdown.RenderGFM)
 	notifier.SetSignal(watcher.Handle)
 	wireWorkingMark(notifier, tracker, turnReaders(coders))

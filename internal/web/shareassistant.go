@@ -19,22 +19,24 @@ import (
 )
 
 // An assistant on a link is a guest face of the owner's assistant page: its
-// conversation, read only and live, from its last messages back a batch at a
-// time like the owner's, its jobs, its triggers and the files of its workspace
-// beside it, and the running coders of its jobs among the link's terminals.
-// A guest never gets assistant.GeneratedFiles, the owner's memory is in them.
-// Nothing of its composer, memory, approvals, drafts, model picks, uploads or
-// speech reaches a guest, no job, trigger or file is made, changed or ended
-// from there, and nothing a guest does starts a turn.
+// conversation, live, from its last messages back a batch at a time like the
+// owner's, its jobs, its triggers and the files of its workspace beside it,
+// and the running coders of its jobs among the link's terminals. A guest never
+// gets assistant.GeneratedFiles, the owner's memory is in them. Nothing of the
+// owner's composer, memory, approvals, drafts, unsent files or speech reaches a
+// guest, and no job or trigger is made, changed or ended from there. Under
+// share.Write a guest writes what shareassistantsend.go takes, the picks and the
+// compaction of the context ring among it, and changes files in the Files tab,
+// any other guest changes nothing and reads neither the ring nor the picks.
 
 func guestAssistantURL(g *guest, id string) string {
 	return g.base + "/assistants/" + id
 }
 
 // guestAssistant binds an assistant route to an assistant of the link that
-// stands, named in the path or, on the lists of jobs and triggers, in the
-// `assistant` query like the owner's. Any other answers like an address that
-// does not exist.
+// stands, named in the path or, on the lists of jobs and triggers and the
+// mentions of its message box, in the `assistant` query. Any other answers
+// like an address that does not exist.
 func (s *Server) guestAssistant(c *gin.Context) {
 	g, ok := guestOf(c)
 	if !ok {
@@ -50,7 +52,7 @@ func (s *Server) guestAssistant(c *gin.Context) {
 		s.handleNotFound(c)
 		return
 	}
-	g.assistant = inst
+	g.bindAssistant(inst)
 	c.Next()
 }
 
@@ -108,6 +110,10 @@ func (s *Server) handleShareAssistantsEntry(c *gin.Context) {
 // its window whenever its stream says the thread moved, the two lists pull
 // themselves on the assistant signal.
 func (s *Server) handleShareAssistant(c *gin.Context) {
+	s.renderShareAssistant(c, http.StatusOK, render.GuestComposer{})
+}
+
+func (s *Server) renderShareAssistant(c *gin.Context, status int, composer render.GuestComposer) {
 	g, _ := guestOf(c)
 	inst := g.assistant
 	name := strings.TrimSpace(inst.Title)
@@ -145,7 +151,17 @@ func (s *Server) handleShareAssistant(c *gin.Context) {
 		data.Projects = s.guestProjectsData(g, s.assistantProjectsPending(inst.ID))
 	}
 	data.WatchingOpen = data.JobsOpen + data.Triggers.Open
-	c.HTML(http.StatusOK, "guest_assistant.gohtml", data)
+	if g.access.Can(share.Write) {
+		composer.As, composer.MaxBytes = g.share.Name, assistant.MaxPromptBytes
+		composer.UploadURL, composer.MaxUploadBytes = base+"/user-upload", s.maxUploadBytes()
+		composer.SkillsURL, composer.MentionQuery = base+"/skills", "?assistant="+url.QueryEscape(inst.ID)
+		composer.PasteFileChars = assistantPaste.chars(s.settings)
+		composer.Blocked = s.assistantBlockedReason(inst) != ""
+		composer.Stop = s.assistants.StoppableBy(g.share.ID, inst.ID)
+		composer.Context = s.guestContext(inst)
+		data.Composer = &composer
+	}
+	c.HTML(status, "guest_assistant.gohtml", data)
 }
 
 // handleShareAssistantEarlier is the owner's batch of messages for a guest,
@@ -161,6 +177,18 @@ func (s *Server) handleShareAssistantEarlier(c *gin.Context) {
 		return
 	}
 	c.HTML(http.StatusOK, "assistant_earlier_batch.gohtml", batchData(inst.Messages, guestAssistantURL(g, inst.ID), start, end, s.guestChatViews(g, inst, start, end)))
+}
+
+// handleShareAssistantMessage is the owner's fragment of one message for a
+// guest, which a question block of their page swaps itself for.
+func (s *Server) handleShareAssistantMessage(c *gin.Context) {
+	g, _ := guestOf(c)
+	at := messageIndex(g.assistant.Messages, c.Param("messageId"))
+	if at < 0 {
+		s.handleNotFound(c)
+		return
+	}
+	c.HTML(http.StatusOK, "assistant_message.gohtml", render.AssistantMessageData{Message: s.guestChatViews(g, g.assistant, at, at+1)[0]})
 }
 
 // handleShareAssistantJobs is the list of an assistant's jobs a guest's page
@@ -243,7 +271,7 @@ func (s *Server) guestAssistantsCtx(g *guest, path string) *render.AssistantCtxD
 }
 
 // handleShareAssistantStream is the conversation stream of a guest, the
-// owner's stream loop with guestFrame for its frames. It ends when the
+// owner's stream loop with guestFrames for its frames. It ends when the
 // assistant leaves the link, by a removal, a revoke, the expiry or its
 // deletion.
 func (s *Server) handleShareAssistantStream(c *gin.Context) {
@@ -255,15 +283,32 @@ func (s *Server) handleShareAssistantStream(c *gin.Context) {
 	})
 	defer cancel()
 	c.Request = c.Request.WithContext(ctx)
-	s.streamConversation(c, id, guestFrame)
+	s.streamConversation(c, id, s.guestFrames(g))
+}
+
+// guestFrames is guestFrame, and the assistant's picks for a guest who may
+// write, whose page shows them in the ring's menu. The link is read for each
+// of these frames, Write may be taken away while the stream is open.
+func (s *Server) guestFrames(g *guest) conversationFrame {
+	return func(inst assistant.Instance, ev assistant.StreamEvent) (assistant.StreamEvent, bool) {
+		if ev.Kind != assistant.FrameModels || ev.Models == nil {
+			return guestFrame(inst, ev)
+		}
+		current, ok := s.shares.Current(g.share)
+		if !ok || !render.GuestAccess(g.base, current, share.KindAssistant, inst.ID).Can(share.Write) {
+			return assistant.StreamEvent{}, false
+		}
+		picks := s.modelsFrame(inst.CoderID, *ev.Models)
+		return assistant.StreamEvent{Kind: ev.Kind, Models: &picks}, true
+	}
 }
 
 // guestFrame is what a guest's stream carries of a conversation frame, chosen
 // by kind and by field: the answer being written, with every link into the
 // cockpit taken out until the finished message brings the ones the share
 // opens, since when the turn runs, the name of a tool at work, the signals
-// that the thread moved, the pins, and the ping. The picks and any kind the owner's
-// stream gains later stay with the owner.
+// that the thread moved, the pins, and the ping. Any kind the owner's stream
+// gains later stays with the owner, the picks go through guestFrames alone.
 func guestFrame(_ assistant.Instance, ev assistant.StreamEvent) (assistant.StreamEvent, bool) {
 	switch ev.Kind {
 	case assistant.FrameStart, assistant.FrameDelta, assistant.FrameHTML:
@@ -399,27 +444,39 @@ func messagePrint(m assistant.Message) uint64 {
 
 // guestChatViews renders the messages of the conversation from the one at
 // from up to the one at to for a guest, each at its place in the whole
-// thread: no retry, no discard, no speaker and pins without their control, the files the messages link
-// served under the link's address, loaded only once they are needed, and
-// every path of the cockpit a message links leading inside the share where
-// the link opens its target and plain text where it does not. A project's
-// path links its file there when the project is on the link, a coder's id its
-// page when the link shows the coder. The files each message links are noted
-// for guestLinksFile.
+// thread: no retry, no speaker, pins without their control, and Owner where
+// the owner reads You. Where the link grants writing, a message can be quoted,
+// an open question answered and a waiting message of their own link taken
+// back. The files the messages link are served under the link's address and
+// loaded only once they are needed. A path of the cockpit a message links
+// leads inside the share where the link opens its target and is plain text
+// where it does not. A project's path links its file there when the project
+// is on the link, a coder's id its page when the link shows the coder. The
+// files each message links are noted for guestLinksFile.
 func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int) []render.AssistantMessageView {
 	views := make([]render.AssistantMessageView, 0, to-from)
 	sets := make([]chatFileSet, 0, to-from)
 	pageBase := guestAssistantURL(g, inst.ID)
 	media := guestMedia(pageBase)
 	pins := s.assistants.Pins(inst)
+	blocked := s.assistantBlockedReason(inst) != ""
+	writes := !blocked && g.access.Can(share.Write)
+	var answering choicesAnswering
+	if writes {
+		answering = choicesAnswering{instanceID: inst.ID, base: pageBase}
+	}
 	for i := from; i < to; i++ {
 		m := inst.Messages[i]
 		set := chatFileSet{sum: messagePrint(m), files: map[string]bool{}}
 		view := s.messageView(inst.ID, m, false, false, inst.CoderID, pageBase, media.noting(set.files))
 		sets = append(sets, set)
 		view.AudioURL = ""
+		view.Waiting = view.Queued && !blocked
+		view.CanQuote = writes && quotable(m)
+		view.CanDiscard = writes && view.Queued && m.Through(g.share.ID)
+		guestWording(&view, m)
 		view.Pin = pinView(m, pins, false)
-		answerChoices(&view, inst.Messages, i, choicesAnswering{})
+		answerChoices(&view, inst.Messages, i, answering)
 		views = append(views, view)
 	}
 	reach := s.guestReach(g)
@@ -451,6 +508,37 @@ func guestMedia(base string) chatMedia {
 func (m chatMedia) noting(linked map[string]bool) chatMedia {
 	m.linked = linked
 	return m
+}
+
+// What a guest reads where the owner reads You: who wrote a message, and that
+// an answer or a compaction was stopped.
+const (
+	guestOwner             = "Owner"
+	guestStopped           = "This answer was stopped."
+	guestCompactionStopped = "The compaction was stopped."
+)
+
+// guestWording names the owner on their messages and on the quotes of them,
+// and words a stop for a guest. It goes by the message's state, the sentence
+// for the owner is stored with the message.
+func guestWording(view *render.AssistantMessageView, m assistant.Message) {
+	if view.User && view.From == nil {
+		view.Author = guestOwner
+	}
+	for i, q := range m.Quotes {
+		if q.Role == assistant.RoleUser && q.Author == "" {
+			view.Quotes[i].Author = guestOwner
+		}
+	}
+	if m.State != assistant.StateCancelled {
+		return
+	}
+	if view.Error != "" {
+		view.Error = guestStopped
+	}
+	if view.Compact != nil {
+		view.Compact.Line = guestCompactionStopped
+	}
 }
 
 func guestViewAnchors(view *render.AssistantMessageView, base string, reach func(string) (string, bool)) {

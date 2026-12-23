@@ -184,11 +184,15 @@ func (s *Server) assistantCtxData(c *gin.Context, path, prefix string) *render.A
 		activeID = ""
 	}
 	activeID, _, _ = strings.Cut(activeID, "/")
+	cards, shared := s.assistantCards(), s.sharedAssistants()
+	for i := range cards {
+		cards[i].Shared = shared[cards[i].ID]
+	}
 	return &render.AssistantCtxData{
 		Page:       render.Page{CSRFToken: s.csrfToken(c)},
 		Path:       clean,
 		ActiveID:   activeID,
-		Assistants: s.assistantCards(),
+		Assistants: cards,
 		Available:  len(s.assistants.Coders()) > 0,
 		Coders:     s.assistantCoderOptions(),
 		IDPrefix:   prefix,
@@ -290,6 +294,8 @@ func (s *Server) assistantData(current assistant.Instance, from string) render.A
 		Models:          s.assistantModelsData(current),
 		SlackURL:        s.slack.Links()[current.ID],
 		TelegramURL:     s.telegram.Links()[current.ID],
+		Shared:          s.sharedAssistants()[current.ID],
+		ShareMarkURL:    base + "/share-mark",
 	}
 }
 
