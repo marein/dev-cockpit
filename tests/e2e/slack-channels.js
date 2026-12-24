@@ -15,9 +15,10 @@ const { logSince, TAB, until, postTo, connectAndBind, assistants, transcript, ne
 // with the rest and the owner's words after it; a later mention handing only
 // what was said since, the owner's own words included, never the bot's own
 // answers; a name looked up once; a colleague's and a bot's mention in the
-// thread starting nothing; a mention handed twice starting once; the owner's
-// files reaching the assistant as attachments, shown on its page on a phone
-// too, one above the page's limit refused in the thread; a direct message's
+// thread starting nothing; a mention handed twice starting once; an emoji
+// arriving as its character, a custom one and one in code as the shortcode;
+// the owner's files reaching the assistant as attachments, shown on its page
+// on a phone too, one above the page's limit refused in the thread; a direct message's
 // file reaching its assistant without a thread around it; the files an
 // answer links in its workspace arriving in the thread as one message, the
 // picture as a picture, a symlink and a path out of the workspace sending
@@ -175,6 +176,28 @@ L.runFeature("slack-channels", async ({ page, run, mobilePage }) => {
       await sleep(3000);
       const made = (await assistants(page)).length - before.length;
       assert(made === 1 && botPosts(fake, once.ts).length === 1, `${made} assistants and ${botPosts(fake, once.ts).length} answers`);
+    });
+
+    await run("an emoji arrives as its character in a direct message, a mention and what others wrote before it, a custom one and one in code keep their shortcode", async () => {
+      let before = await assistants(page);
+      fake.post(OWNER, "MAGIC Geht gut :smile: `:smile:` :wave::skin-tone-2: :party-cockpit: 10:30:45");
+      const direct = await newAssistant(page, before);
+      const shown = "MAGIC Geht gut \u{1F604} `:smile:` \u{1F44B}\u{1F3FB} :party-cockpit: 10:30:45";
+      const said = (await transcript(page, direct.id))[0].content;
+      assert(said === shown, `the direct message reads ${JSON.stringify(said)}`);
+      const mp = await mobilePage();
+      await mp.goto(`${BASE}/assistants/${direct.id}`, { waitUntil: "domcontentloaded" });
+      await mp.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+      const bubble = await mp.locator('[data-assistant-log] [data-role="user"]').first().innerText();
+      assert(bubble.includes("Geht gut \u{1F604}") && bubble.includes("\u{1F44B}\u{1F3FB} :party-cockpit: 10:30:45"), `the phone shows ${JSON.stringify(bubble)}`);
+
+      before = await assistants(page);
+      const thread = say(fake, "U0ANNA", "> quoted :tada:\n```:tada:```\nfor @marein \u{1F1E9}\u{1F1EA}").ts;
+      say(fake, OWNER, "@eax-cockpit :party-cockpit: :+1: SHOW_PROMPT :woman-technologist:", thread);
+      await newAssistant(page, before);
+      const prompt = await promptAfter(fake, thread, 0);
+      assert(prompt.includes("    > quoted \u{1F389}\n    ```:tada:```\n    for @Markus \u{1F1E9}\u{1F1EA}\n"), `the thread before reads ${JSON.stringify(prompt)}`);
+      framed(prompt, ":party-cockpit: \u{1F44D} SHOW_PROMPT \u{1F469}\u{200D}\u{1F4BB}");
     });
 
     await run("the owner's files reach the assistant as attachments, shown on its page, one above the limit refused in the thread", async () => {

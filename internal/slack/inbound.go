@@ -24,17 +24,18 @@ type callback struct {
 
 // event is a message or a mention of the Events API.
 type event struct {
-	Type        string      `json:"type"`
-	Subtype     string      `json:"subtype"`
-	Channel     string      `json:"channel"`
-	ChannelType string      `json:"channel_type"`
-	User        string      `json:"user"`
-	BotID       string      `json:"bot_id"`
-	Username    string      `json:"username"`
-	Text        string      `json:"text"`
-	TS          string      `json:"ts"`
-	ThreadTS    string      `json:"thread_ts"`
-	Files       []slackFile `json:"files"`
+	Type        string          `json:"type"`
+	Subtype     string          `json:"subtype"`
+	Channel     string          `json:"channel"`
+	ChannelType string          `json:"channel_type"`
+	User        string          `json:"user"`
+	BotID       string          `json:"bot_id"`
+	Username    string          `json:"username"`
+	Text        string          `json:"text"`
+	Blocks      json.RawMessage `json:"blocks,omitempty"`
+	TS          string          `json:"ts"`
+	ThreadTS    string          `json:"thread_ts"`
+	Files       []slackFile     `json:"files"`
 }
 
 // incoming is one envelope's payload, an event or an interaction.
@@ -118,6 +119,7 @@ func (r *session) handle(cb callback) {
 		r.bot.TellOnce("unread:"+ev.Channel, "a mention in "+ev.Channel+" starts nothing, the bot token lacks mpim:history to read it")
 		return
 	}
+	ev.Text, ev.Blocks = withEmoji(ev.Text, ev.Blocks), nil
 	if !member {
 		r.request(ev, root, from)
 		return
@@ -212,8 +214,9 @@ func (r *session) canRead(ev event, root string, me identity) bool {
 }
 
 // waiting is a member's message as the core keeps it while it waits for its
-// coder: the event without its raw text, the thread's root, the readable
-// text, whether it mentions the bot, who wrote it and an approved request.
+// coder: the event without its raw text and blocks, the thread's root, the
+// readable text, whether it mentions the bot, who wrote it and an approved
+// request.
 type waiting struct {
 	Event   event         `json:"event"`
 	Root    string        `json:"root"`

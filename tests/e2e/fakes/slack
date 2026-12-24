@@ -24,11 +24,12 @@
 //
 // Like Slack it escapes &, < and > in what a person types and turns
 // @eax-cockpit, @anna-cockpit, @anna, @ben, @clara, @dora and @marein into
-// mentions, echoes every message the bot posts in a direct message or a
-// group DM back to the socket as an event, hands a mention of the bot in
-// #general as an app_mention and no other message there, hands every
-// message of a group DM the bot is a member of as a message event with
-// channel_type mpim while the token holds mpim:history, and a mention of the
+// mentions and an emoji into its shortcode, hands the message's rich_text
+// blocks beside its text (slack-compose.js), echoes every message the bot
+// posts in a direct message or a group DM back to the socket as an event,
+// hands a mention of the bot in #general as an app_mention and no other
+// message there, hands every message of a group DM the bot is a member of as a
+// message event with channel_type mpim while the token holds mpim:history, and a mention of the
 // bot there as an app_mention too, as groupEvents says, nothing of a group DM
 // without the bot, hands an envelope nobody acknowledged again on the next
 // connection, pings every connection every five seconds and drops one that
@@ -44,8 +45,9 @@
 // takes are FAKE_SLACK_BOT and FAKE_SLACK_APP, it never prints one.
 //
 // /control drives it: POST /control/message {user, text, thread_ts, channel,
-// files} is a message of that user, a direct message to the bot unless
-// channel names #general or a group DM, with files [{name, text or base64,
+// files, blocks} is a message of that user, a direct message to the bot unless
+// channel names #general or a group DM, with blocks both text and blocks
+// as given, null for no blocks, with files [{name, text or base64,
 // size}] where size overrides the size Slack reports, answered with its ts
 // and the id of its first event; POST /control/redeliver {event_id} hands an
 // event again under its id, with {ts} the same message under a new id, the
@@ -82,6 +84,7 @@ const crypto = require("crypto");
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+const { composer } = require("./slack-compose");
 
 const TEAM = "T0TEAM";
 const BOT_USER = "U0BOT";
@@ -113,7 +116,6 @@ const OUTSIDE = { C0RANDOM: "random" };
 const GROUPS = { G0TEAM: ["U0OWNER", "U0ANNA", BOT_USER], G0NOBOT: ["U0OWNER", "U0ANNA"] };
 const SCOPES = "app_mentions:read,channels:history,channels:read,chat:write,commands,files:read,files:write,groups:history,groups:read,im:history,im:write,mpim:history,mpim:read,reactions:write,users:read";
 const PING_EVERY = 5000;
-const MENTION = /(^|[^\w@-])@(eax-cockpit|anna-cockpit|anna|ben|clara|dora|marein)\b/g;
 const IDS = { "eax-cockpit": BOT_USER, "anna-cockpit": "U0BOT2", anna: "U0ANNA", ben: "U0BEN", clara: "U0CLARA", dora: "U0DORA", marein: "U0OWNER" };
 
 function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAKE_SLACK_BOT || "xoxb-fake-e2e-bot", app = process.env.FAKE_SLACK_APP || "xapp-fake-e2e-app" } = {}) {
@@ -249,6 +251,7 @@ function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAK
     if (m.thread_ts) ev.thread_ts = m.thread_ts;
     if (m.bot_id) { ev.bot_id = m.bot_id; if (m.user !== BOT_USER && !mention) ev.subtype = "bot_message"; }
     if (m.username) ev.username = m.username;
+    if (m.blocks) ev.blocks = m.blocks;
     if (m.files) { ev.files = m.files.map(fileInfo); if (!mention && !ev.subtype) ev.subtype = "file_share"; }
     return ev;
   }
@@ -286,6 +289,7 @@ function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAK
       const out = { type: "message", user: m.user, text: m.text, ts: m.ts, thread_ts: m.thread_ts || m.ts };
       if (m.bot_id) out.bot_id = m.bot_id;
       if (m.username) { out.username = m.username; out.subtype = "bot_message"; }
+      if (m.blocks) out.blocks = m.blocks;
       if (m.files) out.files = m.files.map(fileInfo);
       return out;
     });
@@ -438,15 +442,13 @@ function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAK
 
   const known = (channel) => !OUTSIDE[channel] && (!!CHANNELS[channel] || (GROUPS[channel] || []).includes(BOT_USER) || dms.has(channel) || messages.some((m) => m.channel === channel));
 
-  // typed is what Slack makes of typed text: its marks escaped, a name
-  // behind @ a mention.
-  const typed = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(MENTION, (_, before, who) => `${before}<@${IDS[who]}>`);
+  const compose = composer(IDS);
 
-  function post(user, text, threadTS, { channel, attach } = {}) {
+  function post(user, text, threadTS, { channel, attach, blocks } = {}) {
     const u = USERS[user] || {};
     const where = channel || `D${user}`;
     const shared = (attach || []).map((f) => store(f.name, f.base64 ? Buffer.from(f.base64, "base64") : Buffer.from(f.text || ""), f.mimetype, f.size, user));
-    const m = message({ channel: where, ts: nextTS(), thread_ts: threadTS || undefined, user: u.userless ? undefined : user, bot_id: u.bot, username: u.userless ? u.name : undefined, text: typed(text), blocks: null, mrkdwn: true, files: shared.length ? shared.map(({ data, ...meta }) => meta) : undefined });
+    const m = message({ channel: where, ts: nextTS(), thread_ts: threadTS || undefined, user: u.userless ? undefined : user, bot_id: u.bot, username: u.userless ? u.name : undefined, ...(blocks === undefined ? compose(text) : { text, blocks }), mrkdwn: true, files: shared.length ? shared.map(({ data, ...meta }) => meta) : undefined });
     const ids = emitAll(m);
     return { ts: m.ts, channel: m.channel, event_id: ids[0] || "", event_ids: ids };
   }
@@ -484,7 +486,7 @@ function startFakeSlack({ port = 3199, host = "127.0.0.1", bot = process.env.FAK
           if (req.method === "POST") Object.assign(state, input);
           return json(200, snapshot());
         case "message":
-          return json(200, post(input.user || "U0OWNER", input.text || "", input.thread_ts, { channel: input.channel, attach: input.files }));
+          return json(200, post(input.user || "U0OWNER", input.text || "", input.thread_ts, { channel: input.channel, attach: input.files, blocks: input.blocks }));
         case "click": {
           const out = click(input.user || "U0OWNER", input.ts, input.action_id, input.channel);
           return json(out.error ? 404 : 200, out);

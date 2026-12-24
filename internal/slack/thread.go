@@ -1,6 +1,7 @@
 package slack
 
 import (
+	"encoding/json"
 	"net/url"
 	"regexp"
 	"slices"
@@ -116,6 +117,10 @@ func (r *session) readable(text string) string {
 	return fromSlack(text)
 }
 
+// shortcodeStart matches a shortcode at the start of a text, but not a time
+// as in :10:30.
+var shortcodeStart = regexp.MustCompile(`^:(?:[^\s:<>]*[^\s:<>0-9][^\s:<>]*:|[0-9]+:(?:[^0-9]|$))`)
+
 // addressed is a member's words to the bot without the mention of the bot
 // they open with, the mention alone where nothing follows it.
 func addressed(text string, me identity) string {
@@ -127,7 +132,11 @@ func addressed(text string, me identity) string {
 	if tag := rest[2:end]; tag != me.User && !strings.HasPrefix(tag, me.User+"|") {
 		return text
 	}
-	if rest = strings.TrimLeft(rest[end+1:], " \t\n,:"); rest == "" {
+	rest = rest[end+1:]
+	for rest != "" && strings.Contains(" \t\n,:", rest[:1]) && !shortcodeStart.MatchString(rest) {
+		rest = rest[1:]
+	}
+	if rest == "" {
 		return "@" + markdown.MrkdwnEscape(me.Name)
 	}
 	return rest
@@ -135,14 +144,15 @@ func addressed(text string, me identity) string {
 
 // reply is a message of a thread as conversations.replies answers it.
 type reply struct {
-	Subtype  string      `json:"subtype"`
-	User     string      `json:"user"`
-	BotID    string      `json:"bot_id"`
-	Username string      `json:"username"`
-	Text     string      `json:"text"`
-	TS       string      `json:"ts"`
-	ThreadTS string      `json:"thread_ts"`
-	Files    []slackFile `json:"files"`
+	Subtype  string          `json:"subtype"`
+	User     string          `json:"user"`
+	BotID    string          `json:"bot_id"`
+	Username string          `json:"username"`
+	Text     string          `json:"text"`
+	Blocks   json.RawMessage `json:"blocks"`
+	TS       string          `json:"ts"`
+	ThreadTS string          `json:"thread_ts"`
+	Files    []slackFile     `json:"files"`
 }
 
 // unseen reads what a thread holds after the message after, from its start
@@ -207,7 +217,7 @@ func (r *session) unseen(channel, root, after, before string, goesOn bool, since
 // said is a message of a thread as the assistant reads it: who wrote it,
 // bots and members marked, when, its text and its files.
 func (r *session) said(m reply, mine bool, me identity, o chatbot.Owner) chatbot.Said {
-	s := chatbot.Said{At: tsTime(m.TS), Text: r.readable(m.Text)}
+	s := chatbot.Said{At: tsTime(m.TS), Text: r.readable(withEmoji(m.Text, m.Blocks))}
 	switch {
 	case mine:
 		s.Name, s.Bot = me.Name, true
