@@ -131,7 +131,7 @@ func TestEverythingTheAssistantPostsReachesTheThreadOnceAcrossARestart(t *testin
 	halt(s)
 
 	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindNote, Headline: "DONE: readme-task", Text: "The file is there.", Settled: true}, false)
-	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindTyped, Text: "typed on the page", Files: []string{"shot.png"}, Settled: true}, true)
+	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindTyped, Text: "typed on the page", Files: attached([]string{"shot.png"}), Settled: true}, true)
 	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Headline: "Pipeline failed", Text: "a trigger answer", Settled: true}, false)
 	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "half of it", Ending: "You stopped this answer.", Settled: true}, false)
 	_, _ = apps.write("a1", chatbot.Message{Kind: chatbot.KindAnswer, Text: "still writing"}, true)
@@ -140,10 +140,10 @@ func TestEverythingTheAssistantPostsReachesTheThreadOnceAcrossARestart(t *testin
 	apps.kick = again.Kick
 	again.Start()
 	t.Cleanup(func() { halt(again) })
-	eventually(t, "what came while it was down", func() bool { posts, _ := f.snapshot(); return len(posts) == 5 })
+	eventually(t, "what came while it was down", func() bool { posts, _ := f.snapshot(); return len(posts) == 6 })
 	time.Sleep(200 * time.Millisecond)
 	posts, _ := f.snapshot()
-	want := []string{"first answer", "*DONE: readme-task*\n\nThe file is there.", "Written in the cockpit\ntyped on the page\nFiles: shot.png", "Pipeline failed\na trigger answer", "half of it\nYou stopped this answer."}
+	want := []string{"first answer", "*DONE: readme-task*\n\nThe file is there.", "Written in the cockpit\ntyped on the page", "Files not sent: shot.png", "Pipeline failed\na trigger answer", "half of it\nYou stopped this answer."}
 	if got := texts(posts); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("the thread got %q, want %q", got, want)
 	}

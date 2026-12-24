@@ -98,14 +98,18 @@ func quotable(m assistant.Message) bool {
 }
 
 func (s *Server) messageView(instanceID string, m assistant.Message, retryable, writable bool, coderID, base string, media chatMedia) render.AssistantMessageView {
+	answer := m.Content
+	if m.Role != assistant.RoleUser {
+		answer = s.workspace.LinkSpaces(instanceID, answer)
+	}
 	view := render.AssistantMessageView{
 		ID:        m.ID,
 		RunID:     m.RunID,
 		User:      m.Role == assistant.RoleUser,
 		Answered:  m.Role == assistant.RoleUser && m.Answers != nil,
-		Note:      s.assistantNoteView(m.Note, m.Content),
+		Note:      s.assistantNoteView(m.Note, answer),
 		Auto:      m.Auto,
-		Origin:    s.assistantNoteView(m.Origin, m.Content),
+		Origin:    s.assistantNoteView(m.Origin, answer),
 		Compact:   compactView(m),
 		Author:    render.CoderLabel(coderID),
 		Model:     m.Model,
@@ -164,10 +168,10 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		view.Author = "You"
 		view.HTML = plainTextHTML(m.Content)
 	} else if choices, ok := m.Choices(); ok {
-		before, after := s.markdownWithMedia(instanceID, m.Content, media, choices.Fence)
+		before, after := s.markdownWithMedia(instanceID, answer, media, choices.Fence)
 		view.Parts = []render.ChatPartView{{HTML: before}, {Choices: choicesView(m.ID, choices)}, {HTML: after}}
 	} else if m.Content != "" {
-		view.HTML, _ = s.markdownWithMedia(instanceID, m.Content, media, -1)
+		view.HTML, _ = s.markdownWithMedia(instanceID, answer, media, -1)
 	}
 	// The speaker renders on every message that can be read aloud, a check's
 	// report included, and only while text to speech is on; the audio route

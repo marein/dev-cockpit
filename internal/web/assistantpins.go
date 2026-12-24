@@ -84,7 +84,11 @@ func (s *Server) pinsData(inst assistant.Instance, base, owner string) render.As
 	data := render.AssistantPinsData{Rev: pins.Rev}
 	for _, pin := range pins.Pins {
 		if i, ok := at[pin.Message]; ok {
-			entry := s.pinEntry(inst.CoderID, inst.Messages[i], base, owner)
+			m := inst.Messages[i]
+			if m.Role != assistant.RoleUser {
+				m.Content = s.workspace.LinkSpaces(inst.ID, m.Content)
+			}
+			entry := s.pinEntry(inst.CoderID, m, base, owner)
 			entry.Number = len(data.Pins) + 1
 			data.Pins = append(data.Pins, entry)
 		}

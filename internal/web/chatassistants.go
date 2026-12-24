@@ -15,6 +15,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/askpass"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/chatbot"
+	"github.com/marein/dev-cockpit/internal/plaintext"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -22,8 +23,8 @@ import (
 // message of its owner or a user they invited starts one the way the page's
 // New does and goes into one the way its composer sends, naming who wrote it
 // and where, with its files stored the way the composer stores them, and the
-// bot reads a thread and the files its answers link the way the page shows
-// them.
+// bot reads a thread and the files its messages carry or link the way the page
+// shows them.
 func (s *Server) ChatAssistants(source string) chatbot.Assistants {
 	return chatAssistants{s: s, source: source}
 }
@@ -182,6 +183,12 @@ func (a chatAssistants) Read(id string) (chatbot.Thread, bool) {
 	var drafts map[string][]assistant.Pick
 	for i, m := range current.Messages {
 		out := chatMessage(m)
+		if out.Kind != chatbot.KindTyped {
+			out.Text = a.s.workspace.LinkSpaces(id, out.Text)
+		}
+		for f := range out.Files {
+			out.Files[f].Path = a.s.attachmentPath(id, m.Attachments[f])
+		}
 		if choices, ok := m.Choices(); ok {
 			if drafts == nil {
 				draft, _ := a.s.assistants.Draft(id)
@@ -304,13 +311,36 @@ func (a chatAssistants) Decide(id, approvalID string, approve bool) error {
 	return nil
 }
 
+// chatQuotes are the quotes of a user's message, each passage cut like its
+// folded card. A chat has readers beside the owner, so it reads Owner, not You.
+func chatQuotes(quotes []assistant.MessageQuote) []chatbot.Quote {
+	var out []chatbot.Quote
+	for _, q := range quotes {
+		of := "Cockpit"
+		switch {
+		case q.File != "":
+			of = "From " + plaintext.Visible(q.File)
+		case q.Headline != "":
+			of = q.Headline
+		case q.Role == assistant.RoleAssistant:
+			of = "Assistant"
+		case q.Role == assistant.RoleUser && q.Author != "":
+			of = q.Author
+		case q.Role == assistant.RoleUser:
+			of = guestOwner
+		}
+		out = append(out, chatbot.Quote{Of: of, Text: quoteStart(q.Text), Reply: q.Comment})
+	}
+	return out
+}
+
 // chatMessage is a message of the thread the way the bot forwards it. A
 // message that waits in the queue is not settled: it goes once it went out.
 func chatMessage(m assistant.Message) chatbot.Message {
 	out := chatbot.Message{ID: m.ID, At: m.CreatedAt, Text: m.Content, Settled: m.State != assistant.StateStreaming && m.State != assistant.StateQueued}
 	switch {
 	case m.Role == assistant.RoleUser:
-		out.Kind, out.Text = chatbot.KindTyped, typedText(m)
+		out.Kind, out.Quotes = chatbot.KindTyped, chatQuotes(m.Quotes)
 		if m.From != nil {
 			out.Source = assistant.SourceOf(m.From.Source).Label
 			if m.From.Source == assistant.FromLink {
@@ -321,7 +351,7 @@ func chatMessage(m assistant.Message) chatbot.Message {
 			out.Answers = m.Answers.Message
 		}
 		for _, file := range m.Attachments {
-			out.Files = append(out.Files, file.Name)
+			out.Files = append(out.Files, chatbot.File{Name: file.Name})
 		}
 	case m.Compact != nil:
 		out.Kind, out.Headline, out.Text = chatbot.KindNote, compactHeadline(m), ""

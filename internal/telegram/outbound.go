@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -57,20 +58,22 @@ func (r *session) Halt() {
 }
 
 // Compose turns a message into posts in Telegram's HTML. What the owner
-// typed in the cockpit stays as typed. An answer leaves out its ask block.
-// A long text is split between blocks, each post within maxMessage.
+// typed in the cockpit stays as typed, under what it quotes. An answer leaves
+// out its ask block. A long text is split between blocks, each post within
+// maxMessage. Its photos are one post, its other files the next: Telegram
+// takes no album of both.
 func (r *session) Compose(m chatbot.Message) []chatbot.Piece {
 	var blocks []string
 	head, tail := "", ""
 	switch m.Kind {
 	case chatbot.KindTyped:
+		for _, q := range m.Quotes {
+			blocks = append(blocks, quoteBlock(q))
+		}
 		if text := strings.TrimSpace(m.Text); text != "" {
-			blocks = []string{esc(text)}
+			blocks = append(blocks, esc(text))
 		}
 		head = esc(chatbot.Written(m))
-		if len(m.Files) > 0 {
-			tail = "Files: " + esc(strings.Join(m.Files, ", "))
-		}
 	case chatbot.KindNote:
 		blocks = markdown.Telegram(m.Text, -1)
 		if line := chatbot.OneLine(m.Headline, chatbot.HeadlineRunes); line != "" {
@@ -95,9 +98,33 @@ func (r *session) Compose(m chatbot.Message) []chatbot.Piece {
 			fits = fits && size(piece(p)) <= maxMessage
 		}
 		if fits || limit < 200 {
-			return pieces
+			return append(pieces, albums(m.Files)...)
 		}
 	}
+}
+
+func albums(files []chatbot.File) []chatbot.Piece {
+	var photos, others chatbot.Piece
+	for _, f := range files {
+		if photo(f.Name) {
+			photos.Files = append(photos.Files, f)
+		} else {
+			others.Files = append(others.Files, f)
+		}
+	}
+	return slices.DeleteFunc([]chatbot.Piece{photos, others}, func(p chatbot.Piece) bool { return len(p.Files) == 0 })
+}
+
+func (r *session) Escape(text string) string { return esc(text) }
+
+// quoteBlock is a quoted passage under the name of its author or file, its
+// reply below it.
+func quoteBlock(q chatbot.Quote) string {
+	out := esc(q.Of) + ":\n<blockquote>" + esc(q.Text) + "</blockquote>"
+	if q.Reply != "" {
+		out += "\n" + esc(q.Reply)
+	}
+	return out
 }
 
 func pieces(texts []string, head, tail string) []chatbot.Piece {

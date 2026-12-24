@@ -13,7 +13,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/chatbot"
 )
 
-// maxShareBytes bounds a file an answer sends to Slack.
+// maxShareBytes bounds a file the bot sends to Slack.
 const maxShareBytes = 100 << 20
 
 // slackFile is a file of a message as Slack describes it.
@@ -83,25 +83,32 @@ func (r *session) fetchOne(assistant string, f slackFile) (string, error) {
 var errSkip = errors.New("skipped")
 
 // Share sends files into a tie's thread as one message of the bot. Slack
-// shows a picture in it. A file that does not go is passed over.
-func (r *session) Share(t chatbot.Tie, paths []string) error {
+// shows a picture in it. behind are the files that are gone, empty, too large or
+// refused by Slack.
+func (r *session) Share(t chatbot.Tie, paths []string) (behind []string, err error) {
 	var done []map[string]string
 	for _, path := range paths {
 		id, err := r.shareOne(path)
 		if errors.Is(err, errSkip) {
 			log.Printf("slack: a file of the assistant %s is gone, empty or too large and stays behind", t.Assistant)
+			behind = append(behind, path)
 			continue
 		}
 		if err != nil {
-			return err
+			if fault, _ := r.Judge(err); fault != chatbot.FaultRefused {
+				return nil, err
+			}
+			log.Printf("slack: a file of the assistant %s stays behind: %v", t.Assistant, err)
+			behind = append(behind, path)
+			continue
 		}
 		done = append(done, map[string]string{"id": id, "title": filepath.Base(path)})
 	}
 	if len(done) == 0 {
-		return nil
+		return behind, nil
 	}
 	encoded, _ := json.Marshal(done)
-	return r.api.call(r.ctx, "files.completeUploadExternal", r.tokens.Bot, url.Values{"files": {string(encoded)}, "channel_id": {t.Channel}, "thread_ts": {t.Thread}}, nil)
+	return behind, r.api.call(r.ctx, "files.completeUploadExternal", r.tokens.Bot, url.Values{"files": {string(encoded)}, "channel_id": {t.Channel}, "thread_ts": {t.Thread}}, nil)
 }
 
 func (r *session) shareOne(path string) (string, error) {

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,21 +160,29 @@ func TestTheTabOffersAQuoteOnlyToWhoMayWrite(t *testing.T) {
 	}
 }
 
-// A chat has no cards. A message that quotes a file carries its quotes and replies
-// as text in their order, any other message goes unchanged.
-func TestAChatReadsWhichFileAMessageQuotes(t *testing.T) {
+// A chat gets the quotes of a message in their order, each with its author or
+// file, the start of a long passage and its reply, apart from the text.
+func TestAChatReadsWhatAMessageQuotes(t *testing.T) {
+	long := strings.Repeat("a", quoteLongRunes+1)
 	m := assistant.Message{ID: "1", Role: assistant.RoleUser, Content: "Go on.", State: assistant.StateComplete, Quotes: []assistant.MessageQuote{
 		{File: "assistant-files/plan.md", Text: "one\ntwo", Comment: "Why?"},
 		{MessageID: "a", Role: assistant.RoleAssistant, Text: "1\n2\n3\n4\n5\n6"},
+		{MessageID: "b", Role: assistant.RoleUser, Text: "a < b & *c* `d`", Comment: "Yes."},
+		{MessageID: "c", Role: assistant.RoleUser, Author: "Anna", Text: long},
+		{MessageID: "d", Role: assistant.RoleCockpit, Headline: "DONE: docs", Text: "x"},
+		{MessageID: "e", Role: assistant.RoleCockpit, Text: "y"},
 	}}
 	got := chatMessage(m)
-	want := "From assistant-files/plan.md:\n> one\n> two\nWhy?\n\nAssistant:\n> 1\n> 2\n> 3\n> 4 …\n\nGo on."
-	if got.Kind != chatbot.KindTyped || got.Text != want {
-		t.Fatalf("the chat reads %q, want %q", got.Text, want)
+	want := []chatbot.Quote{
+		{Of: "From assistant-files/plan.md", Text: "one\ntwo", Reply: "Why?"},
+		{Of: "Assistant", Text: "1\n2\n3\n4 …"},
+		{Of: "Owner", Text: "a < b & *c* `d`", Reply: "Yes."},
+		{Of: "Anna", Text: long[:quoteLongRunes] + " …"},
+		{Of: "DONE: docs", Text: "x"},
+		{Of: "Cockpit", Text: "y"},
 	}
-	m.Quotes = m.Quotes[1:]
-	if got := chatMessage(m).Text; got != "Go on." {
-		t.Fatalf("a message without a file reads %q", got)
+	if got.Kind != chatbot.KindTyped || got.Text != "Go on." || !slices.Equal(got.Quotes, want) {
+		t.Fatalf("the chat reads %q under %+v, want %+v", got.Text, got.Quotes, want)
 	}
 	if messagePrint(assistant.Message{Quotes: []assistant.MessageQuote{{File: "a.md", Text: "x"}}}) == messagePrint(assistant.Message{Quotes: []assistant.MessageQuote{{File: "b.md", Text: "x"}}}) {
 		t.Fatal("the print of a message leaves out the file")

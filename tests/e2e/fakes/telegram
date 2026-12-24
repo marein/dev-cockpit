@@ -36,6 +36,8 @@
 // with retry_after 1), webhook (the address of a webhook), conflict (the
 // next polls answering 409), drop (the next polls losing their connection),
 // topicsOff, refusePhotos (every photo answered PHOTO_INVALID_DIMENSIONS),
+// refuseFile (an upload that carries a file of this name refused),
+// limitUpload (the next uploads answering 429 with retry_after 1),
 // and the known bugs of topics in
 // direct messages: dropThread (the next messages of a user in a topic come
 // without message_thread_id), firstNoThread (the first message in a topic
@@ -65,7 +67,7 @@ const TAGS = new Set(["b", "strong", "i", "em", "u", "ins", "s", "strike", "del"
 const ENTITIES = { lt: "<", gt: ">", amp: "&", quot: '"' };
 
 function startFakeTelegram({ port = 3198, host = "127.0.0.1", token = process.env.FAKE_TELEGRAM_TOKEN || "123456789:AAHfake-e2e-token_0123456789abcdef" } = {}) {
-  const fresh = () => ({ refuseFormat: false, limit: 0, webhook: "", conflict: 0, drop: 0, topicsOff: false, dropThread: 0, firstNoThread: false, lostThreads: [], refusePhotos: false });
+  const fresh = () => ({ refuseFormat: false, limit: 0, webhook: "", conflict: 0, drop: 0, topicsOff: false, dropThread: 0, firstNoThread: false, lostThreads: [], refusePhotos: false, refuseFile: "", limitUpload: 0 });
   const state = fresh();
   const messages = [];
   const topics = [];
@@ -276,6 +278,11 @@ function startFakeTelegram({ port = 3198, host = "127.0.0.1", token = process.en
       items = [{ kind, part: parts[kind], caption: fields.caption || "", mode: fields.parse_mode || "" }];
     }
     if (items.some((x) => !x.part)) return fail(400, "Bad Request: there is no file in the request");
+    if (state.limitUpload > 0) {
+      state.limitUpload -= 1;
+      return fail(429, "Too Many Requests: retry after 1", { parameters: { retry_after: 1 } });
+    }
+    if (items.some((x) => x.part.name === state.refuseFile)) return fail(400, "Bad Request: wrong file type");
     if (items.some((x) => x.part.data.length > 50 * 1024 * 1024)) return fail(413, "Request Entity Too Large");
     if (items.some((x) => x.kind === "photo" && (state.refusePhotos || x.part.data.length > 10 * 1024 * 1024))) return fail(400, "Bad Request: PHOTO_INVALID_DIMENSIONS");
     const u = uploads.length;

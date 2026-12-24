@@ -80,7 +80,7 @@ func (a *fakeApps) Send(id string, p chatbot.Prompt) (string, error) {
 	a.mu.Lock()
 	a.prompts[id] = append(a.prompts[id], p)
 	a.mu.Unlock()
-	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: p.Text, Files: p.Files, Settled: true}, true)
+	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: p.Text, Files: attached(p.Files), Settled: true}, true)
 }
 
 func (a *fakeApps) Hear(_ context.Context, clip []byte) (string, error) {
@@ -123,6 +123,15 @@ func (a *fakeApps) ask(id string, questions ...chatbot.Question) string {
 	return message
 }
 
+// attached are files of a message, by the names the page stored them under.
+func attached(names []string) []chatbot.File {
+	var out []chatbot.File
+	for _, name := range names {
+		out = append(out, chatbot.File{Name: name, Path: "user-upload/" + name})
+	}
+	return out
+}
+
 const fileAssistant = "11111111-1111-4111-8111-111111111111"
 
 func (a *fakeApps) fileDir(t *testing.T) string {
@@ -150,7 +159,13 @@ func (a *fakeApps) Read(id string) (chatbot.Thread, bool) {
 	if !ok {
 		return chatbot.Thread{}, false
 	}
-	return chatbot.Thread{Working: th.Working, Messages: append([]chatbot.Message(nil), th.Messages...)}, true
+	messages := slices.Clone(th.Messages)
+	for i, m := range messages {
+		if m.Kind == chatbot.KindAnswer && a.workspace != nil {
+			messages[i].Text = a.workspace.LinkSpaces(fileAssistant, m.Text)
+		}
+	}
+	return chatbot.Thread{Working: th.Working, Messages: messages}, true
 }
 
 func (a *fakeApps) Title(id string) string { return "Title " + id }

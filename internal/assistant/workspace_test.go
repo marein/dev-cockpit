@@ -315,6 +315,35 @@ func TestWorkspaceLinksStayWithTheirAssistant(t *testing.T) {
 	}
 }
 
+func TestARelativeLinkMayBePercentEncoded(t *testing.T) {
+	_, w, err := New(t.TempDir(), nil, Cockpit{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const id = "11111111-1111-4111-8111-111111111111"
+	ws := w.Dir(id)
+	mustWrite(t, filepath.Dir(ws)+"/transcript.json", "private")
+	for _, name := range []string{"assistant-files/my file.md", "assistant-files/Größe (1).png", "assistant-files/a%20b.md", "assistant-files/a b.md", "CLAUDE.md"} {
+		mustWrite(t, ws+"/"+name, "file")
+	}
+	for link, want := range map[string]string{
+		"assistant-files/my%20file.md":              "assistant-files/my file.md",
+		"assistant-files/Gr%C3%B6%C3%9Fe%20(1).png": "assistant-files/Größe (1).png",
+		"assistant-files/a%20b.md":                  "assistant-files/a%20b.md",
+		ws + "/assistant-files/my%20file.md":        "",
+		"%2e%2e/transcript.json":                    "",
+		"assistant-files/%2e%2e/CLAUDE.md":          "",
+		"%2Fetc%2Fpasswd":                           "",
+		"CLAUDE%2Emd":                               "",
+		"assistant-files/my%2520file.md":            "",
+		"assistant-files/my%file.md":                "",
+	} {
+		if rel, _, ok := w.ResolveWorkspaceLink(id, link); rel != want || ok != (want != "") {
+			t.Errorf("link %q = %q, %t", link, rel, ok)
+		}
+	}
+}
+
 func TestAGeneratedFileIsKnownUnderItsTemporaryName(t *testing.T) {
 	for _, name := range GeneratedFiles() {
 		for _, rel := range []string{name, tempOf(name, os.Getpid()), strings.ToUpper(tempOf(name, 7)), tempOf(name, 7) + "/below"} {

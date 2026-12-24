@@ -168,6 +168,19 @@ func quoteAppearance(q assistant.MessageQuote) (tone, icon string) {
 	}
 }
 
+// quoteStart cuts a passage at the length where its card folds.
+func quoteStart(text string) string {
+	if !quoteIsLong(text) {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	text = strings.Join(lines[:min(len(lines), quoteLongLines)], "\n")
+	if utf8.RuneCountInString(text) > quoteLongRunes {
+		text = string([]rune(text)[:quoteLongRunes])
+	}
+	return strings.TrimSpace(text) + " …"
+}
+
 func quoteIsLong(text string) bool {
 	return strings.Count(text, "\n") >= quoteLongLines || utf8.RuneCountInString(text) > quoteLongRunes
 }

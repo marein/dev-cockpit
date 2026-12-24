@@ -32,7 +32,7 @@ func docsSlackTopic() DocsTopic {
 			},
 			{
 				Title: "Direct messages",
-				Desc:  `A direct message to the bot starts a new assistant, on the coder the Coder step sets. The bot answers in a thread under it, and a reply there goes to the same assistant. An hourglass reaction marks the message while the turn runs. Everything the assistant posts lands in the thread: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Telegram as <em>Written in Telegram</em>, a guest's as <em>Written by</em> the link's name <em>through a shared link</em>. If a message quotes a file, all its quotes and replies arrive with it. Long quotes are cut. A quote of a file names the file's path. Markdown arrives in Slack's format, tables as code blocks. A long answer is split between paragraphs. A message Slack refuses formatted is sent again as plain text. Nothing is sent twice, and what came during a restart follows after it.`,
+				Desc:  `A direct message to the bot starts a new assistant, on the coder the Coder step sets. The bot answers in a thread under it, and a reply there goes to the same assistant. An hourglass reaction marks the message while the turn runs. Everything the assistant posts lands in the thread: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Telegram as <em>Written in Telegram</em>, a guest's as <em>Written by</em> the link's name <em>through a shared link</em>. The quotes of a message stand above its text, each with its reply. Long quotes are cut. A quote of a file names the file's path. Markdown arrives in Slack's format, tables as code blocks. A long answer is split between paragraphs. A message Slack refuses formatted is sent again as plain text. Nothing is sent twice, and what came during a restart follows after it.`,
 			},
 			{
 				Title: "Who wrote it",
@@ -48,7 +48,7 @@ func docsSlackTopic() DocsTopic {
 			},
 			{
 				Title: "Files",
-				Desc:  `Files sent with a message reach the assistant as attachments, within the page's size limit, ten per message. A file that is not sent is named in the thread. A file an answer links inside the assistant's workspace, like <code>assistant-files/plan.md</code>, follows the answer into the thread. A link out of the workspace, also through a symlink, sends nothing.`,
+				Desc:  `Files sent with a message reach the assistant as attachments, within the page's size limit, ten per message. A file that is not sent is named in the thread. Files attached to a message in the cockpit or in Telegram follow it into the thread, up to ten. The line <em>Files not sent</em> names the others, like an empty or deleted one. A file an answer links inside the assistant's workspace, like <code>assistant-files/plan.md</code>, follows the answer into the thread, also with spaces in its name. A link out of the workspace, also through a symlink, sends nothing.`,
 			},
 			{
 				Title: "Questions",

@@ -382,8 +382,33 @@ func TestTopicModeOffSaysSo(t *testing.T) {
 
 func TestComposeKeepsWhatTheCockpitTyped(t *testing.T) {
 	r := &session{}
-	pieces := r.Compose(chatbot.Message{Kind: chatbot.KindTyped, Text: "**not bold** <b>", Files: []string{"a&b.txt"}})
-	if len(pieces) != 1 || piece(pieces[0]) != "<i>Written in the cockpit</i>\n**not bold** &lt;b&gt;\n<i>Files: a&amp;b.txt</i>" {
+	pieces := r.Compose(chatbot.Message{Kind: chatbot.KindTyped, Text: "**not bold** <b>", Files: attached([]string{"a&b.txt", "c.png", "d.JPG"})})
+	if len(pieces) != 3 || piece(pieces[0]) != "<i>Written in the cockpit</i>\n**not bold** &lt;b&gt;" || len(pieces[1].Files) != 2 || pieces[2].Files[0].Name != "a&b.txt" {
 		t.Fatalf("the pieces are %+v", pieces)
+	}
+}
+
+// Quotes stand above the text in their order, each with its author or file and
+// its reply, everything as typed. A message of quotes alone is not empty.
+func TestComposeShowsQuotes(t *testing.T) {
+	r := &session{}
+	pieces := r.Compose(chatbot.Message{Kind: chatbot.KindTyped, Text: "Go on.", Quotes: []chatbot.Quote{{Of: "Assistant", Text: "a < b & *c* `d`\ntwo", Reply: "x & y"}, {Of: "From a.md", Text: "three"}}})
+	want := "<i>Written in the cockpit</i>\nAssistant:\n<blockquote>a &lt; b &amp; *c* `d`\ntwo</blockquote>\nx &amp; y\n\nFrom a.md:\n<blockquote>three</blockquote>\n\nGo on."
+	if len(pieces) != 1 || piece(pieces[0]) != want {
+		t.Fatalf("the pieces are %+v", pieces)
+	}
+	pieces = r.Compose(chatbot.Message{Kind: chatbot.KindTyped, Source: "a shared link", Guest: "Rita", Quotes: []chatbot.Quote{{Of: "Owner", Text: "alone"}}})
+	if len(pieces) != 1 || piece(pieces[0]) != "<i>Written by Rita through a shared link</i>\nOwner:\n<blockquote>alone</blockquote>" {
+		t.Fatalf("the pieces are %+v", pieces)
+	}
+	quote := chatbot.Quote{Of: "Assistant", Text: strings.Repeat("\"", 260), Reply: strings.Repeat("long reply ", 500)}
+	pieces = r.Compose(chatbot.Message{Kind: chatbot.KindTyped, Text: strings.Repeat("text ", 900), Quotes: []chatbot.Quote{quote, quote}})
+	if len(pieces) < 4 {
+		t.Fatalf("%d pieces", len(pieces))
+	}
+	for _, p := range pieces {
+		if size(piece(p)) > maxMessage || strings.Count(p.Text, "<blockquote>") != strings.Count(p.Text, "</blockquote>") {
+			t.Fatalf("a piece reads %q", p.Text)
+		}
 	}
 }

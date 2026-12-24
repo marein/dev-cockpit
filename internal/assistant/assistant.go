@@ -47,6 +47,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -54,6 +55,7 @@ import (
 	"strings"
 
 	"github.com/marein/dev-cockpit/internal/filesystem"
+	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
 // Name is what the surface is called in the UI.
@@ -428,10 +430,32 @@ func (s *Workspace) workspaceAbsToRel(instanceID, abs string) (string, bool) {
 	return "", false
 }
 
+// ResolveWorkspaceLink returns the file of an instance's workspace a link
+// names. A relative link may be percent encoded. An absolute path is never
+// decoded: it may name an attachment whose name holds a %.
 func (s *Workspace) ResolveWorkspaceLink(instanceID, destination string) (rel, real string, ok bool) {
 	if s == nil {
 		return "", "", false
 	}
+	if rel, real, ok = s.resolveLink(instanceID, destination); ok {
+		return rel, real, true
+	}
+	if decoded, err := url.PathUnescape(destination); err == nil && decoded != destination && !filepath.IsAbs(strings.TrimSpace(destination)) {
+		return s.resolveLink(instanceID, decoded)
+	}
+	return "", "", false
+}
+
+// LinkSpaces rewrites an answer so that Markdown also reads a link to a file
+// of the workspace whose path holds spaces.
+func (s *Workspace) LinkSpaces(instanceID, answer string) string {
+	return markdown.LinkSpaces(answer, func(destination string) bool {
+		_, _, ok := s.ResolveWorkspaceLink(instanceID, destination)
+		return ok
+	})
+}
+
+func (s *Workspace) resolveLink(instanceID, destination string) (rel, real string, ok bool) {
 	raw := strings.TrimSpace(destination)
 	if raw == "" || strings.Contains(raw, "://") || strings.HasPrefix(raw, "#") || strings.HasPrefix(raw, "//") {
 		return "", "", false

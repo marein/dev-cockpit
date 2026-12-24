@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,6 +84,10 @@ type fakeTelegram struct {
 	files        map[string]held
 	uploads      []shared
 	refusePhotos bool
+	// stall answers 429 to the next upload of a method, refuse is the name of a
+	// file whose uploads are refused.
+	stall  string
+	refuse string
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
@@ -267,6 +272,15 @@ func (f *fakeTelegram) upload(w http.ResponseWriter, r *http.Request, method str
 		}
 		data, _ := io.ReadAll(part)
 		up.Names, up.Bodies = append(up.Names, header.Filename), append(up.Bodies, string(data))
+	}
+	switch {
+	case f.stall == method:
+		f.stall = ""
+		f.answer(w, 429, map[string]any{"ok": false, "error_code": 429, "description": "Too Many Requests: retry after 1", "parameters": map[string]any{"retry_after": 1}})
+		return
+	case f.refuse != "" && slices.Contains(up.Names, f.refuse):
+		f.answer(w, 400, refused(400, "Bad Request: file must be non-empty"))
+		return
 	}
 	f.uploads = append(f.uploads, up)
 	f.answer(w, 200, map[string]any{"ok": true, "result": map[string]any{"message_id": f.next(up.Chat)}})

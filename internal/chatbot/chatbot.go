@@ -127,7 +127,9 @@ const (
 // back every message after it. Answers is the answer whose questions a
 // message of the owner answered. Source names the place off the page a
 // message of the owner was written, empty for one typed in the cockpit, and
-// Guest who wrote it there where that is a guest of the owner's.
+// Guest who wrote it there where that is a guest of the owner's. Quotes are
+// the passages a message of the owner quotes, shown above its text, Files its
+// attachments.
 type Message struct {
 	ID       string
 	At       time.Time
@@ -135,13 +137,22 @@ type Message struct {
 	Text     string
 	Headline string
 	Ending   string
-	Files    []string
+	Files    []File
 	Settled  bool
 	Ask      *Ask
 	Answers  string
 	Source   string
 	Guest    string
+	Quotes   []Quote
 }
+
+// File is a file of a message, Path its path, absolute or relative to the
+// assistant's workspace.
+type File struct{ Name, Path string }
+
+// Quote is a passage a message quotes. Of names its author or file, Reply is
+// empty for a quote without one. All three are plain text.
+type Quote struct{ Of, Text, Reply string }
 
 // Written is the head of a message of the owner: where it was written, and
 // by whom for a guest's.
@@ -187,10 +198,16 @@ type Platform interface {
 	// Name and Place are a user and a tie's thread as a head line names them.
 	Name(user string) string
 	Place(t Tie) string
-	// Compose turns an assistant's message into posts, none to show nothing.
+	// Compose turns an assistant's message into posts, none to show nothing,
+	// its files in pieces of their own. The same message gives the same pieces
+	// even when a file is gone: a retry goes on at the piece that failed.
 	Compose(m Message) []Piece
+	// Escape escapes text for the platform's markup, so it shows as written.
+	Escape(text string) string
 	Post(t Tie, p Piece) (string, error)
-	Share(t Tie, paths []string) error
+	// Share sends files as one message. behind are the paths of the files it
+	// neither sent nor named in that message.
+	Share(t Tie, paths []string) (behind []string, err error)
 	// Mark puts the mark that a turn runs on a post, or takes it away.
 	Mark(t Tie, ref string, on bool) error
 	// ShowAsk posts questions where ref is empty, else updates ref where its
@@ -228,7 +245,14 @@ type Platform interface {
 }
 
 // Piece is one post in the platform's markup, Head and Tail small lines.
-type Piece struct{ Head, Text, Tail string }
+// Files are sent as one message, the rest of their piece is empty.
+// Quotes stand above Text, for a platform that shows them outside its markup:
+// Of and Text of each are plain text, its Reply is markup.
+type Piece struct {
+	Head, Text, Tail string
+	Quotes           []Quote
+	Files            []File
+}
 
 // Fault is what a failed call means: a later try may mend it, the thread is
 // lost, the call is refused for good, the bot's credential is refused.

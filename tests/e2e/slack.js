@@ -3,7 +3,7 @@ const path = require("path");
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
 const { startFakeSlack } = require("./fakes/slack");
-const { logSince, TAB, until, postTo, openTab, status, manifest: readManifest, unfold, saveTokens, pickIn, fixCoder, assistants, transcript, newAssistant } = require("./slack-page");
+const { logSince, TAB, until, postTo, openTab, status, manifest: readManifest, unfold, saveTokens, pickIn, fixCoder, assistants, transcript, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced } = require("./slack-page");
 
 // The Slack bot of step 1 (Settings › Assistants › Slack, GET and POST
 // /settings/assistant/slack, GET .../status, dc-bot-steps, internal/slack),
@@ -27,8 +27,13 @@ const { logSince, TAB, until, postTo, openTab, status, manifest: readManifest, u
 // long answer split between paragraphs within 3000 characters and nothing
 // lost; a refused format sent again as plain
 // text; a message typed on the page arriving marked Written in the cockpit,
-// the hourglass on it; a job's DONE report arriving; the row's mark and the
-// head's link to the thread, on the phone too; one connection standing
+// the hourglass on it; quotes of an answer and of the owner's own message, sent
+// without a text, arriving as typed with the reply; attached files, a picture
+// among them, following their message once though the first share answers 429,
+// a line naming the one Slack refuses; a linked picture with spaces in its
+// name following the answer, its Markdown not in the text; a job's DONE report
+// arriving; the row's mark and the head's link to the thread, on the phone
+// too; one connection standing
 // through 75 seconds of the fake's pings, each answered with a pong, the tab
 // never leaving Connected, a message answered before and after; a refresh
 // request and a broken connection coming back, the break named once in the
@@ -253,6 +258,40 @@ L.runFeature("slack", async ({ page, run, mobilePage }) => {
       await until("the hourglass on it", () => message(fake, typed.ts).reacted >= 1, 15000);
       await until("its answer", () => inThread(fake, root).find((m) => m.text === "typed answer"), 30000);
       await until("the hourglass goes", () => message(fake, typed.ts).reactions.length === 0, 10000);
+    });
+
+    await run("quotes sent without a text arrive as typed, in their order, each with its reply", async () => {
+      await sendQuotes(page, first.id);
+      const sent = await until("the quotes in Slack", () => inThread(fake, root).find((m) => m.text.includes("Assistant:")), 20000);
+      const quote = (of, text) => ({ type: "rich_text", elements: [["rich_text_section", `${of}:`], ["rich_text_quote", text]].map(([type, words]) => ({ type, elements: [{ type: "text", text: words }] })) });
+      const want = [quote("Assistant", SHOWN), { type: "section", text: { type: "mrkdwn", text: "x &lt; y &amp; z" } }, quote("Owner", `ECHO_ANSWER\n${SIGNS}`)];
+      const sorted = (v) => JSON.stringify(v, (_, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort()) : x));
+      assert(sent.blocks[0].elements[0].text === "Written in the cockpit" && sorted(sent.blocks.slice(1)) === sorted(want), `the quotes arrived as ${JSON.stringify(sent.blocks)}`);
+    });
+
+    await run("attached files follow their message once, the one Slack refuses is named", async () => {
+      Object.assign(fake.state, { limitShare: 1, refuseFile: RAW });
+      const from = inThread(fake, root).length;
+      const got = await sendFiles(page, first.id, "MAGIC with files", FILES)
+        .then(() => until("the answer after the files", () => { const p = inThread(fake, root).slice(from); return p.some((m) => m.text === "AIRPORT") && p; }, 30000))
+        .finally(() => Object.assign(fake.state, { limitShare: 0, refuseFile: "" }));
+      const read = got.map((m) => (m.files ? m.files.map((f) => `${f.name}:${f.mimetype}`).join(",") : m.text));
+      const want = ["Written in the cockpit\nMAGIC with files", "shot.png:image/png,notes.txt:text/plain", "Files not sent: raw &amp; &lt;1&gt;.bin", "AIRPORT"];
+      assert(JSON.stringify(read) === JSON.stringify(want), `the thread got ${JSON.stringify(read)}`);
+      const data = Buffer.from(await (await fetch(`${fake.base}/control/file/${got[1].files[0].id}`)).arrayBuffer());
+      assert(data.equals(FILES[0].buffer), "the picture arrived changed");
+      await until("the hourglass on the message", () => message(fake, got[0].ts).reacted >= 1, 10000);
+      await until("the hourglass goes", () => message(fake, got[0].ts).reactions.length === 0, 10000);
+    });
+
+    await run("a linked picture with spaces in its name follows the answer, code and a missing file stay as written", async () => {
+      const from = inThread(fake, root).length;
+      await sendSpaced(page, first.id);
+      const got = await until("the linked picture", () => { const p = inThread(fake, root).slice(from); return p.filter((m) => m.files).length === 2 && p; }, 30000);
+      const read = got.slice(-2).map((m) => (m.files ? m.files.map((f) => `${f.name}:${f.mimetype}`).join(",") : m.text));
+      assert(JSON.stringify(read) === JSON.stringify([SPACED_TEXT, `${SPACED}:image/png`]), `the thread got ${JSON.stringify(read)}`);
+      const data = Buffer.from(await (await fetch(`${fake.base}/control/file/${got.at(-1).files[0].id}`)).arrayBuffer());
+      assert(data.equals(FILES[0].buffer), "the picture arrived changed");
     });
 
     await run("the row marks the tied assistant and the head links its thread, on a phone too", async () => {

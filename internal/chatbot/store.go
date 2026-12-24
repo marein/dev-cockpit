@@ -65,6 +65,7 @@ func (o Owner) Members(team string) []Member {
 // handed twice starts nothing twice. Sent is the last message of the
 // assistant that reached the thread whole, Part how many pieces of the one
 // after it did (PartOf), so a restart sends nothing twice and loses nothing.
+// Behind are the files of that message not sent, its last piece names them.
 // Skip are messages that came from this thread and never go back. Prompt is
 // the message the working mark belongs on, Working the one it stands on.
 // Asks and Approvals are its posts whose look still changes. With is the
@@ -84,6 +85,7 @@ type Tie struct {
 	SentAt    time.Time `json:"sentAt,omitzero"`
 	Part      int       `json:"part,omitempty"`
 	PartOf    string    `json:"partOf,omitempty"`
+	Behind    []string  `json:"behind,omitempty"`
 	Skip      []string  `json:"skip,omitempty"`
 	Prompt    string    `json:"prompt,omitempty"`
 	Working   string    `json:"working,omitempty"`

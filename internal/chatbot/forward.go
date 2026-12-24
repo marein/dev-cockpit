@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/markdown"
@@ -12,6 +13,8 @@ import (
 const (
 	retryAfter = 15 * time.Second
 	maxLinks   = 100
+	// maxNamed keeps the line that names files below the limit of a post.
+	maxNamed = 2500
 )
 
 // Bot is the core of one connection of a platform.
@@ -234,11 +237,13 @@ func pending(t Tie, messages []Message) []Message {
 }
 
 // deliver posts what a thread is owed, false when a post failed on the way
-// and the rest waits. An answer's files and questions follow its text as one
-// message each. An answer to questions shows in their message.
+// and the rest waits. The files of a message follow its text, then the names of
+// those not sent, then its questions. An answer to questions shows in their
+// message. A deleted file does not change the number of steps, so a retry goes
+// on where the last try stopped.
 func (b *Bot) deliver(d delivery) bool {
 	key := d.tie.key()
-	for _, m := range d.todo {
+	for i, m := range d.todo {
 		if slices.Contains(d.tie.Skip, m.ID) {
 			b.sent(key, m, "")
 			continue
@@ -247,29 +252,43 @@ func (b *Bot) deliver(d delivery) bool {
 			b.sent(key, m, askOf(d.tie, m.Answers))
 			continue
 		}
+		attached := m.Files
+		m.Files = attached[:min(len(attached), MaxFiles)]
 		pieces := b.p.Compose(m)
-		files := b.sharable(d.tie.Assistant, m)
+		text := len(pieces)
+		if m.Kind == KindAnswer {
+			pieces = append(pieces, Piece{Files: links(m)})
+		}
 		ask := m.Kind == KindAnswer && m.Ask != nil
 		steps := len(pieces)
-		if len(files) > 0 {
+		if len(attached) > 0 {
 			steps++
 		}
 		if ask {
 			steps++
 		}
 		from := 0
+		var behind []string
 		if d.tie.PartOf == m.ID {
-			from = min(d.tie.Part, steps)
+			from, behind = min(d.tie.Part, steps), slices.Clone(d.tie.Behind)
 		}
 		first := ""
 		for k := from; k < steps; k++ {
 			var ref string
 			var err error
 			switch {
+			case k < len(pieces) && (k >= text || len(pieces[k].Files) > 0):
+				if m.Kind == KindTyped && i == len(d.todo)-1 {
+					b.mark(key, d.working)
+				}
+				var names []string
+				if names, err = b.share(d.tie, pieces[k].Files); len(attached) > 0 {
+					behind = append(behind, names...)
+				}
 			case k < len(pieces):
 				ref, err = b.p.Post(d.tie, pieces[k])
-			case k == len(pieces) && len(files) > 0:
-				err = b.p.Share(d.tie, files)
+			case k == len(pieces) && len(attached) > 0:
+				err = b.nameBehind(d.tie, append(behind, names(attached[len(m.Files):])...))
 			default:
 				if ref, err = b.postAsk(d.tie, m); err == nil {
 					d.tie.Asks = append(d.tie.Asks, Shown{ID: m.ID, TS: ref})
@@ -286,7 +305,10 @@ func (b *Bot) deliver(d delivery) bool {
 				first = ref
 			}
 			if k < steps-1 {
-				b.c.change(key, func(t *Tie) { t.Part, t.PartOf = k+1, m.ID })
+				b.c.change(key, func(t *Tie) {
+					t.Part, t.PartOf, t.Behind = k+1, m.ID, behind
+					t.prompted(m, first)
+				})
 			}
 		}
 		b.sent(key, m, first)
@@ -296,34 +318,83 @@ func (b *Bot) deliver(d delivery) bool {
 	return true
 }
 
-// sharable are the files an answer links inside its assistant's workspace,
-// by their real path.
-func (b *Bot) sharable(assistant string, m Message) []string {
-	if m.Kind != KindAnswer {
-		return nil
-	}
-	var paths []string
+// links are the first maxLinks links of an answer, each may name a file. An
+// answer without links keeps their step too: a link with spaces in its path
+// counts as one only while its file exists.
+func links(m Message) []File {
+	var out []File
 	for i, link := range markdown.LinkTargets(m.Text) {
-		if i == maxLinks || len(paths) == MaxFiles {
+		if i == maxLinks {
 			break
 		}
-		if path, err := b.c.apps.File(assistant, link); err == nil && !slices.Contains(paths, path) {
-			paths = append(paths, path)
+		out = append(out, File{Name: link, Path: link})
+	}
+	return out
+}
+
+// share sends the first MaxFiles of files inside the assistant's workspace, by
+// their real path. behind are the names of those not sent, all of them when the
+// call failed.
+func (b *Bot) share(t Tie, files []File) (behind []string, err error) {
+	var paths []string
+	named := map[string]string{}
+	for _, f := range files {
+		if len(paths) == MaxFiles {
+			break
+		}
+		path, err := b.c.apps.File(t.Assistant, f.Path)
+		if err != nil {
+			behind = append(behind, f.Name)
+		} else if named[path] == "" {
+			paths, named[path] = append(paths, path), f.Name
 		}
 	}
-	return paths
+	if len(paths) == 0 {
+		return behind, nil
+	}
+	stayed, err := b.p.Share(t, paths)
+	if err != nil {
+		return names(files), err
+	}
+	for _, path := range stayed {
+		behind = append(behind, named[path])
+	}
+	return behind, nil
+}
+
+func names(files []File) []string {
+	var out []string
+	for _, f := range files {
+		out = append(out, f.Name)
+	}
+	return out
+}
+
+// nameBehind posts one line that names the files of a message not sent.
+func (b *Bot) nameBehind(t Tie, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	_, err := b.p.Post(t, Piece{Tail: b.p.Escape(Cut("Files not sent: "+Flat(strings.Join(files, ", ")), maxNamed))})
+	return err
 }
 
 // sent moves the thread's mark of what reached the platform past m. The
 // working mark goes on a message written in the cockpit.
 func (b *Bot) sent(key string, m Message, ref string) {
 	b.c.change(key, func(t *Tie) {
-		t.Sent, t.SentAt, t.Part, t.PartOf = m.ID, m.At, 0, ""
+		t.Sent, t.SentAt, t.Part, t.PartOf, t.Behind = m.ID, m.At, 0, "", nil
 		t.Skip = slices.DeleteFunc(t.Skip, func(id string) bool { return id == m.ID })
-		if m.Kind == KindTyped && ref != "" {
-			t.Prompt = ref
-		}
+		t.prompted(m, ref)
 	})
+}
+
+// prompted moves the place of the working mark to ref, the first post of a
+// message written in the cockpit. ref is empty where an earlier try posted it.
+func (t *Tie) prompted(m Message, ref string) {
+	if m.Kind == KindTyped && ref != "" {
+		t.Prompt = ref
+	}
 }
 
 // judge acts on a failed post: a refused credential stops the connection, a

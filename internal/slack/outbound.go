@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/markdown"
@@ -51,16 +52,19 @@ func formatRefused(code string) bool {
 func (r *session) Post(t chatbot.Tie, p chatbot.Piece) (string, error) {
 	var blocks []block
 	var lines []string
-	for i, text := range []string{p.Head, p.Text, p.Tail} {
-		if text == "" {
-			continue
+	add := func(text string, b func(string) block) {
+		if text != "" {
+			blocks, lines = append(blocks, b(text)), append(lines, text)
 		}
-		b := contextLine(text)
-		if i == 1 {
-			b = section(text)
-		}
-		blocks, lines = append(blocks, b), append(lines, text)
 	}
+	add(p.Head, contextLine)
+	for _, q := range p.Quotes {
+		blocks = append(blocks, quoteBlock(q))
+		lines = append(lines, markdown.MrkdwnEscape(q.Of)+":\n> "+strings.ReplaceAll(markdown.MrkdwnEscape(q.Text), "\n", "\n> "))
+		add(q.Reply, section)
+	}
+	add(p.Text, section)
+	add(p.Tail, contextLine)
 	return r.send(t.Channel, t.Thread, "", strings.Join(lines, "\n"), blocks)
 }
 
@@ -131,6 +135,15 @@ func plainText(text string, limit int) block {
 
 func section(text string) block { return block{"type": "section", "text": mrkdwnText(text)} }
 
+// quoteBlock is a quoted passage under the name of its author or file. mrkdwn
+// has no escape for * _ ~ and `, a rich text block shows them as typed.
+func quoteBlock(q chatbot.Quote) block {
+	words := func(kind, text string) block {
+		return block{"type": kind, "elements": []block{{"type": "text", "text": text}}}
+	}
+	return block{"type": "rich_text", "elements": []block{words("rich_text_section", q.Of+":"), words("rich_text_quote", q.Text)}}
+}
+
 func contextLine(text string) block {
 	return block{"type": "context", "elements": []block{mrkdwnText(text)}}
 }
@@ -177,8 +190,9 @@ const fence = "```"
 var mrkdwnFence = chatbot.Fence{Open: fence + "\n", Close: "\n" + fence}
 
 // Compose turns a message into mrkdwn posts. What the owner typed stays as
-// typed, the page shows it as plain text too. An answer leaves out its ask
-// block, and an @name it writes that a member goes by reaches them.
+// typed, the page shows it as plain text too, and what it quotes stands above
+// it. An answer leaves out its ask block, and an @name it writes that a member
+// goes by reaches them.
 func (r *session) Compose(m chatbot.Message) []chatbot.Piece {
 	var blocks []string
 	if m.Kind == chatbot.KindAnswer {
@@ -198,9 +212,6 @@ func (r *session) Compose(m chatbot.Message) []chatbot.Piece {
 			blocks = []string{markdown.MrkdwnEscape(text)}
 		}
 		head = markdown.MrkdwnEscape(chatbot.Written(m))
-		if len(m.Files) > 0 {
-			tail = "Files: " + markdown.MrkdwnEscape(strings.Join(m.Files, ", "))
-		}
 	case chatbot.KindNote:
 		if line := chatbot.OneLine(m.Headline, chatbot.HeadlineRunes); line != "" {
 			blocks = append([]string{"*" + markdown.MrkdwnEscape(line) + "*"}, blocks...)
@@ -210,17 +221,50 @@ func (r *session) Compose(m chatbot.Message) []chatbot.Piece {
 		tail = markdown.MrkdwnEscape(chatbot.OneLine(m.Ending, chatbot.HeadlineRunes))
 	}
 	texts := chatbot.Split(blocks, sectionLimit, mrkdwnFence)
-	if len(texts) == 0 {
-		if head == "" && tail == "" {
-			return nil
-		}
-		texts = []string{""}
+	if len(texts) == 0 && head == "" && tail == "" {
+		return nil
 	}
-	pieces := make([]chatbot.Piece, len(texts))
-	for i, text := range texts {
-		pieces[i].Text = text
-	}
+	pieces := pack(m.Quotes, texts)
 	pieces[0].Head = head
 	pieces[len(pieces)-1].Tail = tail
+	if len(m.Files) > 0 {
+		pieces = append(pieces, chatbot.Piece{Files: m.Files})
+	}
+	return pieces
+}
+
+func (r *session) Escape(text string) string { return markdown.MrkdwnEscape(text) }
+
+// pack puts quotes with their replies, then texts, into pieces, in their order.
+// A piece holds the quotes that fit into sectionLimit and at most one text
+// after them. The rest of a reply above sectionLimit goes on as such a text.
+func pack(quotes []chatbot.Quote, texts []string) []chatbot.Piece {
+	pieces := []chatbot.Piece{{}}
+	room := sectionLimit
+	next := func(words string) *chatbot.Piece {
+		size := utf8.RuneCountInString(words)
+		last := pieces[len(pieces)-1]
+		if last.Text != "" || len(last.Quotes) > 0 && size > room {
+			pieces = append(pieces, chatbot.Piece{})
+			room = sectionLimit
+		}
+		room -= size
+		return &pieces[len(pieces)-1]
+	}
+	for _, q := range quotes {
+		replies := chatbot.Split([]string{markdown.MrkdwnEscape(q.Reply)}, sectionLimit, mrkdwnFence)
+		q.Reply = ""
+		if len(replies) > 0 {
+			q.Reply, replies = replies[0], replies[1:]
+		}
+		p := next(q.Of + q.Text + q.Reply)
+		p.Quotes = append(p.Quotes, q)
+		for _, rest := range replies {
+			next(rest).Text = rest
+		}
+	}
+	for _, text := range texts {
+		next(text).Text = text
+	}
 	return pieces
 }

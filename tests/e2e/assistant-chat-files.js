@@ -149,6 +149,46 @@ async function feature({ browser, run: check, bag }) {
       return `${eyes.length} controls`;
     });
 
+    await check("names with spaces, umlauts and parentheses link while the page only shows what names a file", async () => {
+      const names = ["Bild von iOS.png", "Größe  für Öl (2).md", "plain.md"].map((name) => `${OWN}/${name}`);
+      write(names[0], PNG);
+      write(names[1], "# Spaces\n");
+      write(names[2], "# Plain\n");
+      const lines = [
+        `![Bild von iOS](${names[0]})`, "", `[bare](${names[1]}), [titled](${names[1]} "a title"), [brackets](<${names[1]}>), [encoded](${names[1].replaceAll(" ", "%20")}) and [plain](${names[2]} "t").`, "",
+        `\`[code](${names[1]})\` and [none](${OWN}/not there.md)`, "", "```", `[block](${names[1]})`, "```", "", "The end.",
+      ];
+      await page.evaluate(() => {
+        window.dcSeen = [];
+        const log = document.querySelector("[data-assistant-scroll]");
+        const note = () => { for (const img of log.querySelectorAll("img")) window.dcSeen.push(img.getAttribute("src")); };
+        window.dcWatch = new MutationObserver(note);
+        window.dcWatch.observe(log, { subtree: true, childList: true, attributes: true });
+      });
+      await say(page, `ECHO_ANSWER\n${lines.join("\n")}`);
+      const spaced = `[data-role="assistant"][data-state="complete"]:has([data-chat-file-open="${names[1]}"])`;
+      await page.locator(spaced).waitFor({ timeout: 30000 });
+      const seen = await page.evaluate(() => { window.dcWatch.disconnect(); return window.dcSeen; });
+      assert(seen.every((src) => src.includes("/media/")), `a broken picture while it streamed: ${seen}`);
+      for (const round of ["live", "reloaded"]) {
+        const got = await page.locator(spaced).evaluate(async (bubble) => {
+          const img = bubble.querySelector("img.dc-assistant-media");
+          img.scrollIntoView();
+          await img.decode();
+          return { width: img.naturalWidth, alt: img.alt, links: [...bubble.querySelectorAll("a[download]")].map((a) => a.textContent), text: bubble.querySelector("[data-assistant-text]").textContent };
+        });
+        assert(got.width === 1 && got.alt === "Bild von iOS" && !got.text.includes("![") && got.links.join() === "bare,titled,brackets,encoded,plain", `${round}: ${JSON.stringify(got)}`);
+        for (const kept of [`[code](${names[1]}) and [none](${OWN}/not there.md)`, `[block](${names[1]})`]) assert(got.text.includes(kept), `${round}, not as written: ${kept} in ${got.text}`);
+        if (round === "live") {
+          await page.reload({ waitUntil: "domcontentloaded" });
+          await page.waitForSelector("dc-assistant[ready]");
+        }
+      }
+      await eye(page, names[1], spaced).tap();
+      await opened(page, names[1]);
+      await sheetShut(page);
+    });
+
     await check("the link itself downloads as before", async () => {
       const got = page.waitForEvent("download");
       await page.locator(`${ANSWERED} a[download]:text-is("report.md")`).tap();

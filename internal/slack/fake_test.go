@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -80,6 +81,10 @@ type fakeSlack struct {
 	views      []string
 	members    []map[string]any
 	limited    int
+	// stall answers 429 to the next call of a method whose fields hold the
+	// text, refuseFile is the name of a file whose upload is refused.
+	stall      map[string]string
+	refuseFile string
 }
 
 func newFakeSlack(t *testing.T) *fakeSlack {
@@ -116,6 +121,12 @@ func (f *fakeSlack) api(w http.ResponseWriter, r *http.Request) {
 	if token != wantToken || (f.badBot && wantToken == testBot) {
 		answer = map[string]any{"ok": false, "error": "invalid_auth"}
 		_ = json.NewEncoder(w).Encode(answer)
+		return
+	}
+	if part, ok := f.stall[method]; ok && strings.Contains(r.PostForm.Encode(), url.QueryEscape(part)) {
+		delete(f.stall, method)
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
 		return
 	}
 	switch method {
@@ -177,6 +188,10 @@ func (f *fakeSlack) api(w http.ResponseWriter, r *http.Request) {
 			answer["channel"] = map[string]any{"id": testGroup, "is_mpim": true}
 		}
 	case "files.getUploadURLExternal":
+		if f.refuseFile != "" && r.PostForm.Get("filename") == f.refuseFile {
+			answer = map[string]any{"ok": false, "error": "blocked_file_type"}
+			break
+		}
 		f.clock++
 		id := fmt.Sprintf("F%d", f.clock)
 		answer["file_id"], answer["upload_url"] = id, f.srv.URL+"/upload/"+id
@@ -391,6 +406,12 @@ func mention(t *testing.T, ws *websocket.Conn, user, text, ts, thread string) {
 	}
 }
 
+func (f *fakeSlack) sharedNames() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return texts(f.shared)
+}
+
 func (f *fakeSlack) snapshot() ([]posted, map[string]bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -468,7 +489,16 @@ func (a *fakeApps) Send(id string, p chatbot.Prompt) (string, error) {
 		a.sends = append(a.sends, id+":"+p.Text)
 	}
 	a.mu.Unlock()
-	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: p.Text, Files: p.Files, Settled: true}, true)
+	return a.write(id, chatbot.Message{Kind: chatbot.KindTyped, Text: p.Text, Files: attached(p.Files), Settled: true}, true)
+}
+
+// attached are files of a message, by the names the page stored them under.
+func attached(names []string) []chatbot.File {
+	var out []chatbot.File
+	for _, name := range names {
+		out = append(out, chatbot.File{Name: name, Path: "user-upload/" + name})
+	}
+	return out
 }
 
 const fileAssistant = "11111111-1111-4111-8111-111111111111"
@@ -605,7 +635,13 @@ func (a *fakeApps) Read(id string) (chatbot.Thread, bool) {
 	if !ok {
 		return chatbot.Thread{}, false
 	}
-	return chatbot.Thread{Working: th.Working, Messages: append([]chatbot.Message(nil), th.Messages...)}, true
+	messages := slices.Clone(th.Messages)
+	for i, m := range messages {
+		if m.Kind == chatbot.KindAnswer && a.workspace != nil {
+			messages[i].Text = a.workspace.LinkSpaces(fileAssistant, m.Text)
+		}
+	}
+	return chatbot.Thread{Working: th.Working, Messages: messages}, true
 }
 
 func (a *fakeApps) Title(id string) string { return "Title " + id }

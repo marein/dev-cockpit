@@ -304,7 +304,7 @@ func (s *Server) handleAssistantMessageAudio(c *gin.Context) {
 // a speaker click landing together share the one round instead of paying for
 // two.
 func (s *Server) speakAnswer(ctx context.Context, conversationID string, m assistant.Message) ([]byte, error) {
-	text := markdown.Speech(m.Content)
+	text := markdown.Speech(s.workspace.LinkSpaces(conversationID, m.Content))
 	if strings.TrimSpace(text) == "" {
 		return nil, errors.New("There is nothing to speak in this answer.")
 	}

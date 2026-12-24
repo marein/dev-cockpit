@@ -2,10 +2,12 @@ package web
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/markdown"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -65,5 +67,66 @@ func TestAThreadKnowsTheFilesThatAreGone(t *testing.T) {
 	}
 	if files[2].Open.Path != "" || files[2].Gone != "" {
 		t.Errorf("the picture: %+v", files[2])
+	}
+}
+
+func TestALinkWithSpacesReadsAlikeOnThePageAndInAChat(t *testing.T) {
+	f := newAssistantFilesFixture(t)
+	s, id := f.s, f.assistant
+	f.write(t, "user-upload/Bild von iOS.jpg", "picture")
+	f.write(t, "assistant-files/Größe  (1) neu.md", "words")
+	const answer = "Here ![Bild von iOS](user-upload/Bild von iOS.jpg) and [it](assistant-files/Größe  (1) neu.md \"title\"), `[c](user-upload/Bild von iOS.jpg)`, [no](user-upload/not there.jpg)."
+	media := ownerMedia(id)
+	html := string(s.messageView(id, assistant.Message{ID: "m1", Role: assistant.RoleAssistant, State: assistant.StateComplete, Content: answer}, false, false, "", "", media).HTML)
+	for _, want := range []string{
+		`<img src="` + media.base + `user-upload/Bild%20von%20iOS.jpg" alt="Bild von iOS"`,
+		`<a href="` + media.base + `assistant-files/Gr%C3%B6%C3%9Fe%20%20%281%29%20neu.md" download>it</a>`,
+		`data-chat-file-open="assistant-files/Größe  (1) neu.md"`,
+		`<code>[c](user-upload/Bild von iOS.jpg)</code>`,
+		`[no](user-upload/not there.jpg)`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("want %s in %s", want, html)
+		}
+	}
+	typed := s.messageView(id, assistant.Message{ID: "m2", Role: assistant.RoleUser, State: assistant.StateComplete, Content: answer}, false, false, "", "", media)
+	if strings.Contains(string(typed.HTML), "<img") || strings.Contains(string(typed.HTML), "&lt;user-upload") {
+		t.Errorf("the user's words read %s", typed.HTML)
+	}
+
+	state := t.TempDir()
+	conversations, workspace, err := assistant.New(state, oneCoder{}, assistant.Cockpit{StateDir: state})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := conversations.Create("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFiles(t, workspace.Dir(created.ID), "user-upload/Bild von iOS.jpg", "assistant-files/Größe  (1) neu.md")
+	created.Messages = []assistant.Message{
+		{ID: "m1", Role: assistant.RoleUser, State: assistant.StateComplete, Content: answer},
+		{ID: "m2", Role: assistant.RoleAssistant, State: assistant.StateComplete, Content: answer},
+	}
+	assistant.NewStore(state).Save(created)
+	thread, _ := chatAssistants{s: &Server{assistants: conversations, workspace: workspace}, source: assistant.FromSlack}.Read(created.ID)
+	if len(thread.Messages) != 2 || thread.Messages[0].Text != answer {
+		t.Fatalf("the user's words went out as %+v", thread.Messages)
+	}
+	if got := markdown.LinkTargets(thread.Messages[1].Text); !slices.Equal(got, []string{"user-upload/Bild von iOS.jpg", "assistant-files/Größe  (1) neu.md"}) {
+		t.Errorf("a chat gets the links %q", got)
+	}
+
+	s = &Server{assistants: conversations, workspace: workspace}
+	if _, err := conversations.SetPin(created.ID, "m2", true); err != nil {
+		t.Fatal(err)
+	}
+	if pins := s.pinsData(created, "", "You").Pins; len(pins) != 1 || !strings.HasPrefix(pins[0].Text, "Here Bild von iOS and it, ") {
+		t.Errorf("the pin reads %+v", pins)
+	}
+	for rel, reached := range map[string]bool{"user-upload/Bild von iOS.jpg": true, "assistant-files/Größe  (1) neu.md": true, "user-upload/not there.jpg": false} {
+		if s.guestLinksFile(created, rel) != reached {
+			t.Errorf("a guest reaches %s: %t", rel, !reached)
+		}
 	}
 }

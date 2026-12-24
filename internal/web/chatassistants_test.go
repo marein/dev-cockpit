@@ -24,7 +24,7 @@ func TestTheBotReadsAThreadTheWayThePageShowsIt(t *testing.T) {
 		want chatbot.Message
 	}{
 		{assistant.Message{ID: "1", Role: assistant.RoleUser, Content: "hi", State: assistant.StateQueued}, chatbot.Message{ID: "1", Kind: chatbot.KindTyped, Text: "hi"}},
-		{assistant.Message{ID: "2", Role: assistant.RoleUser, Content: "see", State: assistant.StateComplete, Attachments: []assistant.Attachment{{Name: "shot.png"}}}, chatbot.Message{ID: "2", Kind: chatbot.KindTyped, Text: "see", Files: []string{"shot.png"}, Settled: true}},
+		{assistant.Message{ID: "2", Role: assistant.RoleUser, Content: "see", State: assistant.StateComplete, Attachments: []assistant.Attachment{{Name: "shot.png"}}}, chatbot.Message{ID: "2", Kind: chatbot.KindTyped, Text: "see", Files: []chatbot.File{{Name: "shot.png"}}, Settled: true}},
 		{assistant.Message{ID: "3", Role: assistant.RoleCockpit, State: assistant.StateComplete, Compact: &assistant.Compaction{Outcome: assistant.CompactApplied}}, chatbot.Message{ID: "3", Kind: chatbot.KindNote, Headline: "Conversation compacted.", Settled: true}},
 		{noteOfKind(noteKindDone, "the file is there"), chatbot.Message{ID: "m-done", Kind: chatbot.KindNote, Headline: "JOB: done", Text: "the file is there", Settled: true}},
 		{noteOfKind(noteKindEvent, "an answer"), chatbot.Message{ID: "m-event", Kind: chatbot.KindAnswer, Headline: "nightly", Text: "an answer", Settled: true}},

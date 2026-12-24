@@ -5,12 +5,9 @@ import (
 	"errors"
 	"path"
 	"slices"
-	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
-	"github.com/marein/dev-cockpit/internal/plaintext"
 )
 
 var errQuotedFile = errors.New("A quoted file cannot be opened in the Files tab. Remove its quote.")
@@ -117,49 +114,4 @@ func quotedFolder(rel string) string {
 		return path.Join(assistant.UploadDirName, folder)
 	}
 	return folder
-}
-
-// typedText is a user's message as a chat bot posts it. A chat has no quote cards,
-// so a message that quotes a file carries the start of each of its quotes and the
-// replies as text.
-func typedText(m assistant.Message) string {
-	if !slices.ContainsFunc(m.Quotes, func(q assistant.MessageQuote) bool { return q.File != "" }) {
-		return m.Content
-	}
-	var parts []string
-	for _, q := range m.Quotes {
-		head := "Cockpit"
-		switch {
-		case q.File != "":
-			head = "From " + plaintext.Visible(q.File)
-		case q.Headline != "":
-			head = q.Headline
-		case q.Role == assistant.RoleAssistant:
-			head = "Assistant"
-		case q.Role == assistant.RoleUser:
-			head = quoteAuthor(q, "")
-		}
-		part := head + ":\n> " + strings.ReplaceAll(quoteStart(q.Text), "\n", "\n> ")
-		if q.Comment != "" {
-			part += "\n" + q.Comment
-		}
-		parts = append(parts, part)
-	}
-	if m.Content != "" {
-		parts = append(parts, m.Content)
-	}
-	return strings.Join(parts, "\n\n")
-}
-
-// quoteStart cuts a passage at the length where its card folds.
-func quoteStart(text string) string {
-	if !quoteIsLong(text) {
-		return text
-	}
-	lines := strings.Split(text, "\n")
-	text = strings.Join(lines[:min(len(lines), quoteLongLines)], "\n")
-	if utf8.RuneCountInString(text) > quoteLongRunes {
-		text = string([]rune(text)[:quoteLongRunes])
-	}
-	return strings.TrimSpace(text) + " …"
 }

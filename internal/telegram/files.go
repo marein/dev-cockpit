@@ -190,11 +190,10 @@ func (r *session) hear(f *incoming) (words, why string, err error) {
 	return words, "", nil
 }
 
-// Share sends the files an answer links into a tie's topic as one message
-// of the bot: photos where all of them are, else documents. A file above
-// what Telegram takes from a bot is named in its caption, one that is gone
-// or empty is passed over.
-func (r *session) Share(t chatbot.Tie, paths []string) error {
+// Share sends files into a tie's topic as one message of the bot: photos
+// where all of them are, else documents. A file above what Telegram takes
+// from a bot is named in its caption, behind are those gone or empty.
+func (r *session) Share(t chatbot.Tie, paths []string) (behind []string, err error) {
 	var going, large []string
 	photos := true
 	for _, path := range paths {
@@ -202,6 +201,7 @@ func (r *session) Share(t chatbot.Tie, paths []string) error {
 		switch {
 		case err != nil || !info.Mode().IsRegular() || info.Size() == 0:
 			log.Printf("telegram: a file of the assistant %s is gone or empty and stays behind", t.Assistant)
+			behind = append(behind, path)
 			continue
 		case info.Size() > maxShare:
 			large = append(large, filepath.Base(path))
@@ -215,17 +215,16 @@ func (r *session) Share(t chatbot.Tie, paths []string) error {
 		caption = "<i>" + esc(chatbot.Cut("Larger than the 50 MB Telegram takes from a bot, so only in the cockpit: "+strings.Join(large, ", "), 1000)) + "</i>"
 	}
 	if len(going) == 0 {
-		if caption == "" {
-			return nil
+		if caption != "" {
+			_, err = r.send(t.Channel, t.Thread, caption, nil)
 		}
-		_, err := r.send(t.Channel, t.Thread, caption, nil)
-		return err
+		return behind, err
 	}
-	err := r.shareAs(t, going, photos, caption)
+	err = r.shareAs(t, going, photos, caption)
 	if e := refusal(err); photos && e != nil && e.code == 400 && !gone(err) {
 		err = r.shareAs(t, going, false, caption)
 	}
-	return err
+	return behind, err
 }
 
 // photo says a file shows as a photo in Telegram.

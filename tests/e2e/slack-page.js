@@ -142,6 +142,65 @@ async function newAssistant(page, before) {
   return until("a new assistant", async () => (await assistants(page)).find((a) => !known.has(a.id)), 20000);
 }
 
+// sendQuotes has the assistant answer SIGNS, characters a markup could read. It
+// quotes that answer with a reply and the user's message without one, by the
+// icons in their heads, and sends the quotes without a text. The quote of the
+// answer holds SHOWN, SIGNS as the page shows them.
+const SIGNS = "a < b & *c* `d` **e**";
+const SHOWN = "a < b & c d e";
+async function sendQuotes(page, id) {
+  await page.goto(`${BASE}/assistants/${id}`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+  const idle = () => page.waitForFunction(() => !document.querySelector("dc-assistant")?.hasAttribute("running"), null, { timeout: 30000 });
+  await idle();
+  await page.fill("[data-assistant-input]", `ECHO_ANSWER\n${SIGNS}`);
+  await page.click("[data-assistant-send]");
+  const answer = page.locator('[data-assistant-log] [data-role="assistant"]').last();
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-assistant-log] [data-role="assistant"]')].at(-1)?.textContent.includes("a < b & "), null, { timeout: 30000 });
+  await idle();
+  await answer.locator("[data-assistant-quote-msg]").click();
+  await page.click("[data-quote-tray-card] [data-quote-tray-comment]");
+  await page.fill("[data-quote-tray-reply-input]", "x < y & z");
+  await page.locator('[data-assistant-log] [data-role="user"]').last().locator("[data-assistant-quote-msg]").click();
+  await page.waitForFunction(() => document.querySelectorAll("[data-quote-tray-card]").length === 2, null, { timeout: 5000 });
+  const messages = await page.locator("[data-assistant-log] [data-role]").count();
+  await page.click("[data-assistant-send]");
+  await page.waitForFunction((n) => document.querySelectorAll("[data-assistant-log] [data-role]").length >= n + 2, messages, { timeout: 30000 });
+  await idle();
+}
+
+// sendFiles sends a text with files from an assistant's page. RAW is the file of
+// FILES the fakes refuse once told to.
+const RAW = "raw & <1>.bin";
+const FILES = [
+  { name: "shot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64") },
+  { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("my notes\n") },
+  { name: RAW, mimeType: "application/octet-stream", buffer: Buffer.from([0, 1]) },
+];
+async function sendFiles(page, id, text, files) {
+  await page.goto(`${BASE}/assistants/${id}`, { waitUntil: "domcontentloaded" });
+  await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+  await page.waitForFunction(() => !document.querySelector("dc-assistant")?.hasAttribute("running"), null, { timeout: 30000 });
+  await page.setInputFiles("input[data-assistant-file]", files);
+  await page.waitForFunction((n) => document.querySelectorAll("[data-assistant-attachment-remove]").length === n, files.length, { timeout: 15000 });
+  await page.fill("[data-assistant-input]", text);
+  await page.click("[data-assistant-send]");
+}
+
+// sendSpaced attaches a picture with spaces in its name and has the assistant
+// link it without the < and > Markdown asks for, beside the same link in code
+// and one to a missing file.
+const SPACED = "Bild von iOS (1).png";
+const SPACED_ANSWER = `![Bild von iOS](user-upload/${SPACED}) and \`[x](user-upload/${SPACED})\`, [no](user-upload/not there.png)`;
+const SPACED_TEXT = `Bild von iOS (user-upload/${SPACED}) and \`[x](user-upload/${SPACED})\`, [no](user-upload/not there.png)`;
+async function sendSpaced(page, id) {
+  await sendFiles(page, id, "MAGIC with spaces", [{ ...FILES[0], name: SPACED }]);
+  await until("the answer to the picture", async () => { const last = (await transcript(page, id)).pop(); return last.role === "assistant" && last.content === "AIRPORT"; }, 30000);
+  await page.waitForFunction(() => !document.querySelector("dc-assistant")?.hasAttribute("running"), null, { timeout: 30000 });
+  await page.fill("[data-assistant-input]", `ECHO_ANSWER\n${SPACED_ANSWER}`);
+  await page.click("[data-assistant-send]");
+}
+
 // logSince reads what the instance's log gained since the call, so a check
 // counts the lines of its own run on an instance other runs used before.
 function logSince(path) {
@@ -149,4 +208,4 @@ function logSince(path) {
   return () => fs.readFileSync(path).subarray(from).toString("utf8");
 }
 
-module.exports = { logSince, TAB, until, postTo, openTab, status, manifest, unfold, saveTokens, pickIn, fixCoder, connectAndBind, assistants, transcript, newAssistant };
+module.exports = { logSince, TAB, until, postTo, openTab, status, manifest, unfold, saveTokens, pickIn, fixCoder, connectAndBind, assistants, transcript, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced };

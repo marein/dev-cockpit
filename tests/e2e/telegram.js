@@ -3,7 +3,7 @@ const path = require("path");
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
 const { startFakeTelegram } = require("./fakes/telegram");
-const { logSince, until, postTo, assistants, transcript, newAssistant } = require("./slack-page");
+const { logSince, until, postTo, assistants, transcript, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced } = require("./slack-page");
 const { TOKEN, OWNER, ANNA, TAB, control, botIn, own, topicsOf, calls, openTab, status, unfold, saveToken, bind } = require("./telegram-page");
 
 // The Telegram bot of step 2 (Settings › Assistants › Telegram, GET and POST
@@ -25,7 +25,12 @@ const { TOKEN, OWNER, ANNA, TAB, control, botIn, own, topicsOf, calls, openTab, 
 // a message in the topic reaching the same assistant; a long answer in
 // pieces below 4096 that add up to it; a refused format sent again as plain
 // text; a 429 waiting retry_after; a message typed on the page marked
-// Written in the cockpit; the row's mark, the head's link to the topic and
+// Written in the cockpit; quotes of an answer and of the owner's own message,
+// sent without a text, arriving as typed with the reply; attached files
+// following their message once though the first upload answers 429, a picture as
+// a photo, another file as a document, a line naming the one Telegram refuses;
+// a linked picture with spaces in its name following the answer as a photo, its
+// Markdown not in the text; the row's mark, the head's link to the topic and
 // the message head's Telegram mark, on a phone too; a job's DONE report; a
 // lost poll keeping the tab connected; a restart in the middle of an answer
 // and a message sent during it handled once each; a delete freeing the topic
@@ -221,6 +226,42 @@ L.runFeature("telegram", async ({ page, run, mobilePage }) => {
       await until("the eyes on it", () => own(fake, typed.id).reacted >= 1, 15000);
       await until("its answer", () => botIn(fake, topic).find((m) => m.text === "typed answer"), 30000);
       await until("the eyes go", () => own(fake, typed.id).reactions.length === 0, 10000);
+    });
+
+    await run("quotes sent without a text arrive as typed, in their order, each with its reply", async () => {
+      await sendQuotes(page, first.id);
+      const sent = await until("the quotes in Telegram", () => botIn(fake, topic).find((m) => m.text.includes("Assistant:")), 20000);
+      const [signs, shown] = [SIGNS, SHOWN].map((s) => s.replace("&", "&amp;").replace("<", "&lt;"));
+      assert(sent.html === `<i>Written in the cockpit</i>\nAssistant:\n<blockquote>${shown}</blockquote>\nx &lt; y &amp; z\n\nOwner:\n<blockquote>ECHO_ANSWER\n${signs}</blockquote>`, `the quotes arrived as ${JSON.stringify(sent.html)}`);
+      assert(sent.text === `Written in the cockpit\nAssistant:\n${SHOWN}\nx < y & z\n\nOwner:\nECHO_ANSWER\n${SIGNS}`, `they read ${JSON.stringify(sent.text)}`);
+    });
+
+    await run("attached files follow their message once, a picture as a photo, the one Telegram refuses is named", async () => {
+      await control(fake, "state", { limitUpload: 1, refuseFile: RAW });
+      const ups = fake.snapshot().uploads.length;
+      try {
+        for (const [text, files] of [["MAGIC with a picture", FILES.slice(0, 2)], ["MAGIC with the refused one", FILES.slice(2)]]) {
+          const from = botIn(fake, topic).length;
+          await sendFiles(page, first.id, text, files);
+          const got = await until("the answer after the files", () => { const p = botIn(fake, topic).slice(from); return p.some((m) => m.text === "AIRPORT") && p; }, 30000);
+          const read = got.map((m) => (m.files ? m.files.map((f) => `${f.name}:${f.kind}`).join(",") : m.html));
+          const want = [`<i>Written in the cockpit</i>\n${text}`, ...(files.length > 1 ? ["shot.png:photo", "notes.txt:document"] : ["<i>Files not sent: raw &amp; &lt;1&gt;.bin</i>"]), "AIRPORT"];
+          assert(JSON.stringify(read) === JSON.stringify(want), `the topic got ${JSON.stringify(read)}`);
+          await until("the eyes on the message", () => own(fake, got[0].id).reacted >= 1, 10000);
+        }
+      } finally {
+        await control(fake, "state", { limitUpload: 0, refuseFile: "" });
+      }
+      const data = Buffer.from(await (await fetch(`${fake.base}/control/upload/${ups}/0`)).arrayBuffer());
+      assert(data.equals(FILES[0].buffer), "the picture arrived changed");
+    });
+
+    await run("a linked picture with spaces in its name follows the answer as a photo, code and a missing file stay as written", async () => {
+      const from = botIn(fake, topic).length;
+      await sendSpaced(page, first.id);
+      const got = await until("the linked picture", () => { const p = botIn(fake, topic).slice(from); return p.filter((m) => m.files).length === 2 && p; }, 30000);
+      const read = got.slice(-2).map((m) => (m.files ? m.files.map((f) => `${f.name}:${f.kind}`).join(",") : m.html));
+      assert(JSON.stringify(read) === JSON.stringify([SPACED_TEXT.replace(/`(.*)`/, "<code>$1</code>"), `${SPACED}:photo`]), `the topic got ${JSON.stringify(read)}`);
     });
 
     await run("the row marks the tied assistant, the head links its topic and the thread marks the Telegram messages, on a phone too", async () => {
