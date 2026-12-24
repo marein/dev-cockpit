@@ -4,11 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"path"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/marein/dev-cockpit/internal/approval"
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/plaintext"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -20,6 +22,8 @@ const (
 
 type quoteInput struct {
 	MessageID string `json:"messageId"`
+	File      string `json:"file"`
+	Before    string `json:"before"`
 	Text      string `json:"text"`
 	Comment   string `json:"comment"`
 	Whole     bool   `json:"whole"`
@@ -44,6 +48,8 @@ func parseQuoteInputs(raw string) ([]assistant.MessageQuote, error) {
 	for _, in := range inputs {
 		out = append(out, assistant.MessageQuote{
 			MessageID: in.MessageID,
+			File:      in.File,
+			Before:    in.Before,
 			Text:      in.Text,
 			Comment:   in.Comment,
 			Whole:     in.Whole,
@@ -52,25 +58,32 @@ func parseQuoteInputs(raw string) ([]assistant.MessageQuote, error) {
 	return out, nil
 }
 
-func quoteViews(quotes []assistant.MessageQuote, coderID, base string) []render.ChatQuoteView {
+func quoteViews(quotes []assistant.MessageQuote, coderID, base string, media chatMedia) []render.ChatQuoteView {
 	if len(quotes) == 0 {
 		return nil
 	}
 	out := make([]render.ChatQuoteView, 0, len(quotes))
 	for _, q := range quotes {
-		out = append(out, quoteView(q, coderID, base))
+		out = append(out, quoteView(q, coderID, base, media))
 	}
 	return out
 }
 
-func quoteView(q assistant.MessageQuote, coderID, base string) render.ChatQuoteView {
+// quoteView links the card to what it quotes. The card of a file has the same
+// address as the eye after a file's link in a message.
+func quoteView(q assistant.MessageQuote, coderID, base string, media chatMedia) render.ChatQuoteView {
 	tone, icon := quoteAppearance(q)
 	jump := ""
 	if base != "" && q.MessageID != "" {
 		jump = base + "?from=" + url.QueryEscape(q.MessageID) + "#message-" + url.PathEscape(q.MessageID)
 	}
+	if q.File != "" && media.open != nil {
+		jump = media.open(q.File)
+	}
 	view := render.ChatQuoteView{
 		MessageID: q.MessageID,
+		File:      q.File,
+		Before:    q.Before,
 		Role:      string(q.Role),
 		Author:    quoteAuthor(q, coderID),
 		Headline:  q.Headline,
@@ -82,6 +95,9 @@ func quoteView(q assistant.MessageQuote, coderID, base string) render.ChatQuoteV
 		Long:      quoteIsLong(q.Text),
 		URL:       jump,
 	}
+	if q.File != "" {
+		view.Headline = plaintext.Visible(quotedFolder(q.File))
+	}
 	if q.Comment != "" {
 		view.CommentHTML = plainTextHTML(q.Comment)
 	}
@@ -89,6 +105,9 @@ func quoteView(q assistant.MessageQuote, coderID, base string) render.ChatQuoteV
 }
 
 func quoteAuthor(q assistant.MessageQuote, coderID string) string {
+	if q.File != "" {
+		return plaintext.Visible(path.Base(q.File))
+	}
 	if q.Author != "" {
 		return q.Author
 	}
@@ -103,6 +122,9 @@ func quoteAuthor(q assistant.MessageQuote, coderID string) string {
 }
 
 func quoteAppearance(q assistant.MessageQuote) (tone, icon string) {
+	if q.File != "" {
+		return "file", "ti-file-text"
+	}
 	switch q.NoteSource {
 	case assistant.NoteCheck:
 		switch assistant.Verdict(q.NoteVerdict) {
@@ -161,10 +183,10 @@ func (s *Server) assistantDraftQuoteViews(current assistant.Instance, draft assi
 	}
 	base := "/assistants/" + current.ID
 	for _, q := range draft.Quotes {
-		if !present[q.MessageID] {
+		if q.File == "" && !present[q.MessageID] {
 			continue
 		}
-		out = append(out, quoteView(q, current.CoderID, base))
+		out = append(out, quoteView(q, current.CoderID, base, ownerMedia(current.ID)))
 	}
 	return out
 }

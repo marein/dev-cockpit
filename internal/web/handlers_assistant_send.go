@@ -64,6 +64,11 @@ func (s *Server) assistantSend(c *gin.Context, id string) {
 		s.assistantActionError(c, id, err)
 		return
 	}
+	quotes, refused := s.checkQuotedFiles(id, "", quotes)
+	if refused {
+		s.assistantActionError(c, id, errQuotedFile)
+		return
+	}
 	run, err := s.assistants.SendWithQuotes(id, c.PostForm("message"), attachments, quotes)
 	if err != nil {
 		s.assistantActionError(c, id, err)
@@ -112,6 +117,7 @@ func (s *Server) assistantDraft(c *gin.Context, id string) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	quotes, _ = s.checkQuotedFiles(id, "", quotes)
 	draft, changed, err := s.assistants.SaveDraftWithQuotes(id, c.PostForm("message"), attachments, quotes)
 	if err != nil {
 		s.assistantActionError(c, id, err)

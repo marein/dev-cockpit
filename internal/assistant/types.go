@@ -365,6 +365,9 @@ func (m Message) searched() []string {
 		}
 	}
 	for _, q := range m.Quotes {
+		if q.File != "" {
+			fields = append(fields, q.File)
+		}
 		if q.Headline != "" {
 			fields = append(fields, q.Headline)
 		}

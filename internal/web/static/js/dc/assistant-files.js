@@ -1,7 +1,7 @@
 import { asideFileList } from "@dc/aside-file-list";
 import { openMenu, wireRowMenus } from "@dc/contextmenu";
 import { confirm, promptText } from "@dc/dialog";
-import { el, flash } from "@dc/dom";
+import { el, flash, moveFocus } from "@dc/dom";
 import { fileIcon } from "@dc/editor-filetypes";
 import { onServerEvent } from "@dc/events";
 import { ensureOk, getJSON, getText, onLink, postForm } from "@dc/http";
@@ -203,7 +203,7 @@ export function assistantFiles(list, { signal, save, moved }) {
     box.replaceChildren(document.adoptNode(fresh));
     opening = null;
     paintWait();
-    if (!quiet) fresh.querySelector("[data-file-back]").focus({ preventScroll: true });
+    if (!quiet) moveFocus(fresh.querySelector("[data-file-back]"));
     save();
     await fresh.ready;
     if (opening || view() !== fresh) return false;
@@ -231,7 +231,8 @@ export function assistantFiles(list, { signal, save, moved }) {
     box.hidden = true;
     home.hidden = false;
     land();
-    rows.rowOf(path)?.querySelector("[data-file-open]").focus({ preventScroll: true });
+    const row = rows.rowOf(path)?.querySelector("[data-file-open]");
+    if (row) moveFocus(row);
     save();
   }
 

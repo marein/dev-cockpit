@@ -10763,7 +10763,7 @@ async function init(root) {
 
   // What an assistant tab watches, its aside, opens in the editor's own sheet
   // on every width; the tab's hidden home takes it back when the sheet
-  // closes. A hand off from it reaches the composer of its tab.
+  // closes. A hand off and the quote bar's Answer reach the composer of its tab.
   root.addEventListener("click", (e) => {
     const button = e.target.closest(".editor-assistant-box [data-assistant-watching-button]");
     const host = button?.closest("dc-assistant");
@@ -10774,16 +10774,15 @@ async function init(root) {
     adoptIntoSheet(aside);
     focusSheetTop();
   }, { signal });
-  sheetBodyEl.addEventListener("dc-assistant-handoff", (e) => {
+  const toAsstOfSheet = (e) => {
     const tab = sheetKind === "watching" ? asstTabOf(asideOwnerId) : null;
     const host = tab?.assistant.box.querySelector("dc-assistant");
-    if (!host) return;
-    const forwarded = new CustomEvent("dc-assistant-handoff", { cancelable: true, detail: e.detail });
-    if (host.dispatchEvent(forwarded)) return;
+    if (!host || host.dispatchEvent(new CustomEvent(e.type, { cancelable: true, detail: e.detail }))) return;
     e.preventDefault();
     closeSheet();
     activateTab(tab.path);
-  }, { signal });
+  };
+  for (const type of ["dc-assistant-handoff", "dc-quotes-answer"]) sheetBodyEl.addEventListener(type, toAsstOfSheet, { signal });
   function besideAssistant() {
     if (sheetKind === "watching") closeSheet();
     if (viewTab(activeTab())) focusGroup(screenGroups().find((g) => g !== group) || group);

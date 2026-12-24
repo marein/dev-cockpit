@@ -11,10 +11,18 @@ import (
 const (
 	MaxQuotes     = 10
 	MaxQuoteRunes = 4000
+
+	maxQuoteBefore = 200
 )
 
+// MessageQuote is a passage of a message or, with File set, of the file at that
+// path in the workspace. A quote of a file has no message id and no role, so a
+// release that does not know File shows its card without a link. Before holds the
+// words in front of the passage, a jump finds the right copy of the passage by them.
 type MessageQuote struct {
 	MessageID   string `json:"messageId"`
+	File        string `json:"file,omitempty"`
+	Before      string `json:"before,omitempty"`
 	Role        Role   `json:"role,omitempty"`
 	Author      string `json:"author,omitempty"`
 	Headline    string `json:"headline,omitempty"`
@@ -28,7 +36,8 @@ type MessageQuote struct {
 var quoteLineEndings = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
 // Metadata is stamped from c rather than the request so a client cannot spoof
-// who spoke.
+// who spoke. The caller checks the path of a quoted file, it knows which files the
+// sender may open.
 func resolveQuotes(c Instance, inputs []MessageQuote, strict bool) ([]MessageQuote, error) {
 	if len(inputs) == 0 {
 		return nil, nil
@@ -47,11 +56,16 @@ func resolveQuotes(c Instance, inputs []MessageQuote, strict bool) ([]MessageQuo
 	for _, in := range inputs {
 		id := strings.TrimSpace(in.MessageID)
 		m, ok := byID[id]
-		if id == "" || !ok {
+		if in.File != "" {
+			m, in.Whole = Message{}, false
+			in.Before = lastRunes(in.Before, maxQuoteBefore)
+		} else if id == "" || !ok {
 			if strict {
 				return nil, errors.New("A quoted message is no longer in this conversation.")
 			}
 			continue
+		} else {
+			in.Before = ""
 		}
 		text := normalizeQuoteText(in.Text)
 		if in.Whole && text == "" {
@@ -78,6 +92,8 @@ func resolveQuotes(c Instance, inputs []MessageQuote, strict bool) ([]MessageQuo
 		}
 		q := MessageQuote{
 			MessageID: m.ID,
+			File:      in.File,
+			Before:    in.Before,
 			Role:      m.Role,
 			Text:      text,
 			Comment:   comment,
@@ -182,6 +198,13 @@ func cutQuoteRunes(s string, limit int) string {
 	return s
 }
 
+func lastRunes(s string, limit int) string {
+	if extra := utf8.RuneCountInString(s) - limit; extra > 0 {
+		return string([]rune(s)[extra:])
+	}
+	return s
+}
+
 func cutQuoteBytes(s string, limit int) string {
 	if len(s) <= limit {
 		return s
@@ -217,7 +240,12 @@ type quoteData struct {
 	Comment string
 }
 
+// quoteHeader names a file by its path in the workspace, the folder the turn runs
+// in. frameHeader in @dc/chat-quote-tray repeats these words to count their bytes.
 func quoteHeader(q MessageQuote) string {
+	if q.File != "" {
+		return "Quoted from the file " + strconv.Quote(q.File) + " in your workspace:"
+	}
 	if headline := oneLine(lineBreaks.Replace(q.Headline)); headline != "" {
 		return "Quoted from Cockpit note " + strconv.Quote(headline) + ":"
 	}

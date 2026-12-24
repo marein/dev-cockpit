@@ -1,15 +1,18 @@
 import { FILE_GONE, rawUrl, writeRefused } from "@dc/assistant-files";
+import { jumpToPassage } from "@dc/chat-quote-spot";
 import { codeView } from "@dc/code-view";
 import { confirm } from "@dc/dialog";
-import { takeOver } from "@dc/dom";
+import { moveFocus, takeOver } from "@dc/dom";
 import { fileIcon } from "@dc/editor-filetypes";
-import { showPreview, wirePreview } from "@dc/editor-preview";
+import { diagramsDrawn, showPreview, wirePreview } from "@dc/editor-preview";
 import { ASSISTANT_WRITERS } from "@dc/editor-root";
+import { fileQuotes } from "@dc/file-quotes";
 import { askRecreateFile, askReloadOverBuffer, writeFile } from "@dc/file-save";
 import { getText } from "@dc/http";
-import { notifyError } from "@dc/toast";
+import { notifyError, notifyInfo } from "@dc/toast";
 import "dc-time";
 
+const DIAGRAMS_WAIT_MS = 5000;
 const CHANGED = "This file changed on disk. Your text is kept.";
 
 export function parseView(html) {
@@ -23,7 +26,10 @@ export function parseView(html) {
 // still off the page a microtask later.
 class FileView extends HTMLElement {
   connectedCallback() {
-    if (this.ac) return;
+    if (this.ac) {
+      this.quotes?.paint();
+      return;
+    }
     this.ac = new AbortController();
     const { signal } = this.ac;
     this.files = this.closest("dc-assistant-list").getAttribute("list-url");
@@ -38,6 +44,7 @@ class FileView extends HTMLElement {
     this.addEventListener("click", (event) => this.onClick(event), { signal });
     this.addEventListener("keydown", (event) => this.onKeydown(event), { signal });
     this.guard(signal);
+    this.quotes = fileQuotes(this, signal);
   }
 
   disconnectedCallback() {
@@ -76,6 +83,28 @@ class FileView extends HTMLElement {
     const scroller = this.scroller();
     if (scroller === this.code?.scroller) await this.code.toLine(at);
     else scroller.scrollTop = at;
+  }
+
+  // toPassage jumps to a quoted passage of the rendered file. It ends an edit first,
+  // an edit shows the source.
+  async toPassage(text, before) {
+    if (this.editing) {
+      if (!(await this.mayLeave())) return;
+      await this.stopEditing();
+    }
+    await this.ready;
+    const shown = () => this.ac && !this.editing && this.dataset.fileShows === "markdown";
+    if (!shown()) return;
+    // A quote can hold the text of a drawn diagram. The jump waits a limited time for
+    // the diagrams, but it says the passage is gone only once the drawing is over.
+    const drawn = diagramsDrawn(this.q("markdown"));
+    this.setLoading(true);
+    await Promise.race([drawn, new Promise((resolve) => { window.setTimeout(resolve, DIAGRAMS_WAIT_MS); })]);
+    this.setLoading(false);
+    const leads = () => jumpToPassage({ box: this.q("markdown"), scroller: this.q("body"), text, before, signal: this.ac.signal });
+    if (!shown() || leads()) return;
+    await drawn;
+    if (shown() && !leads()) notifyInfo("The quoted passage is no longer in this file.");
   }
 
   async draw() {
@@ -157,6 +186,7 @@ class FileView extends HTMLElement {
     const body = this.q("body");
     const share = body.scrollTop / Math.max(1, body.scrollHeight - body.clientHeight);
     this.toggleAttribute("data-file-editing", true);
+    this.quotes?.read();
     await this.ready;
     if (!this.ac || !this.editing) return;
     if (!this.code) {
@@ -232,7 +262,7 @@ class FileView extends HTMLElement {
     if (this.notice === CHANGED) this.say("");
     if (late) await this.show(late);
     if (share >= 0) body.scrollTop = share * (body.scrollHeight - body.clientHeight);
-    this.q("edit")?.focus({ preventScroll: true });
+    if (this.q("edit")) moveFocus(this.q("edit"));
   }
 
   // What is typed while the write runs stays unsaved.
@@ -329,6 +359,8 @@ class FileView extends HTMLElement {
   async take(fresh, over) {
     takeOver(this.q("title"), fresh.querySelector("[data-file-title]"));
     for (const name of ["fileName", "fileStamp"]) this.dataset[name] = fresh.dataset[name];
+    if (fresh.dataset.fileQuote) this.dataset.fileQuote = fresh.dataset.fileQuote;
+    else delete this.dataset.fileQuote;
     for (const name of ["editor", "download"]) {
       const link = fresh.querySelector(`[data-file-head] [data-file-${name}]`);
       if (link) this.q("head").querySelector(`[data-file-${name}]`)?.setAttribute("href", link.getAttribute("href"));

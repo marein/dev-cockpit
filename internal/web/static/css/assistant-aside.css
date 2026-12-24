@@ -129,7 +129,7 @@ dc-aside-fold { display: contents; }
   .dc-file-head > :is([data-file-back], [data-file-cancel]) { margin-inline-end: auto; }
   .dc-file-head > [data-file-title] { order: 1; flex-basis: 100%; }
 }
-.dc-file-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0.75rem; outline: none; }
+.dc-file-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0.75rem; outline: none; }
 .dc-file-body.dc-file-body-fill { padding: 0; overflow: hidden; }
 .dc-file-code { height: 100%; }
 .dc-file-edit { flex: 1 1 auto; min-height: 0; }
@@ -138,3 +138,34 @@ dc-aside-fold { display: contents; }
 .dc-file-markdown img { max-width: 100%; }
 .dc-file-picture { --dc-media-cap: 70vh; --dc-media-width: 100%; margin-inline: auto; }
 .dc-file-glyph { font-size: 3rem; line-height: 1; }
+/* The bar shows only in a sheet, elsewhere the tray is in view. The Quote button
+   stands at the end of the bar or, without a bar, in the corner of the file. */
+.dc-assistant-files { position: relative; }
+.dc-file-view[hidden] ~ .dc-file-quotes { display: none; }
+.dc-file-quotes {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: -0.5rem;
+  padding: 0.5rem 2.5rem 0.5rem 0;
+  border-top: 1px solid var(--tblr-border-color);
+}
+.dc-file-quote { position: absolute; right: 0; bottom: 0; z-index: 2; transition: opacity 0.15s; }
+@media (pointer: coarse) {
+  .dc-file-quote::after { content: ""; position: absolute; inset: -0.5rem; }
+}
+@media (max-width: 1199.98px) {
+  .offcanvas-xl .dc-file-quotes { margin: 0 max(0px, env(safe-area-inset-right, 0px) - 1rem) calc(max(0px, env(safe-area-inset-bottom, 0px) - 1rem) - 0.5rem) 0; }
+  .offcanvas-xl .dc-file-quote { right: max(0px, env(safe-area-inset-right, 0px) - 1rem); bottom: max(0px, env(safe-area-inset-bottom, 0px) - 1rem); }
+}
+@media (min-width: 1200px) {
+  .dc-assistant-body > .dc-assistant-aside .dc-file-quotes { display: none; }
+}
+/* A control the page itself gave the focus after a mouse or a finger (moveFocus of
+   @dc/dom) looks as it does at rest. */
+[data-focus-quiet]:focus { outline: 0; }
+.nav-link[data-focus-quiet]:focus { box-shadow: none; }
+.btn[data-focus-quiet]:focus { box-shadow: var(--tblr-btn-box-shadow); }
+.btn[data-focus-quiet]:focus:not(:hover, :active) { border-color: var(--tblr-btn-border-color); background-color: var(--tblr-btn-bg); color: var(--tblr-btn-color); }
+.list-group-item-action[data-focus-quiet]:focus:not(:hover, :active) { background-color: transparent; }

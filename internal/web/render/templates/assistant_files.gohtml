@@ -1,5 +1,6 @@
 {{/* The Files tab, for the owner and a guest. @dc/assistant-files builds the rows
-     from GET /assistants/:id/files. */}}
+     from GET /assistants/:id/files. @dc/file-quotes runs the bar that counts the
+     quotes in the tray and the Quote button for a selection made by touch. */}}
 {{define "assistant_files.gohtml"}}
 <div class="dc-file-wait" role="status" data-file-wait>
   <div class="dc-file-wait-note border rounded shadow-sm px-3 py-2 small" hidden><span class="spinner-border spinner-border-sm text-secondary flex-shrink-0" aria-hidden="true"></span><span class="text-truncate" data-file-wait-text></span></div>
@@ -31,6 +32,13 @@
   </template>
 </div>
 <div class="dc-file-view" hidden data-file-view-box></div>
+{{if .Access.Can "write"}}
+<div class="dc-file-quotes" hidden data-file-quotes>
+  <button type="button" class="btn btn-sm flex-shrink-0" data-file-quotes-answer><i class="ti ti-message-2 me-1" aria-hidden="true"></i><span data-file-quotes-count></span></button>
+  <span class="small text-secondary text-truncate min-w-0" role="status" data-file-quotes-said></span>
+</div>
+<button type="button" class="btn btn-sm btn-icon btn-primary shadow dc-file-quote" hidden data-file-quotes-take><i aria-hidden="true"></i></button>
+{{end}}
 {{end}}
 
 {{/* The filter over a list of files in the aside with its count and clear button
@@ -59,7 +67,7 @@
 {{end}}
 
 {{define "assistant_file_view.gohtml"}}
-<dc-file-view class="dc-file-view-body" data-file-path="{{.File.Path}}" data-file-name="{{.File.Name}}" data-file-stamp="{{.File.Stamp}}" data-file-shows="{{.Shows}}"{{if .Version}} data-file-version="{{.Version}}"{{end}}{{with .WriteURL}} data-file-write="{{.}}"{{end}}>
+<dc-file-view class="dc-file-view-body" data-file-path="{{.File.Path}}" data-file-name="{{.File.Name}}" data-file-stamp="{{.File.Stamp}}" data-file-shows="{{.Shows}}"{{if .Version}} data-file-version="{{.Version}}"{{end}}{{with .WriteURL}} data-file-write="{{.}}"{{end}}{{with .Quote}} data-file-quote="{{.}}"{{end}}>
   <div class="dc-file-head" data-file-head>
     <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Back to the files" title="Back to the files" data-file-back><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
     <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Cancel" title="Cancel" data-file-cancel hidden><i class="ti ti-x" aria-hidden="true"></i></button>

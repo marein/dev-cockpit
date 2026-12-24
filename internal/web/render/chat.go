@@ -90,8 +90,12 @@ type ChatFromView struct {
 	Voice  bool
 }
 
+// ChatQuoteView is a quote as its card shows it. For a quote of a file, File is the
+// path, Author the file name and Headline the folder.
 type ChatQuoteView struct {
 	MessageID   string        `json:"messageId"`
+	File        string        `json:"file,omitempty"`
+	Before      string        `json:"before,omitempty"`
 	Role        string        `json:"role"`
 	Author      string        `json:"author"`
 	Headline    string        `json:"headline,omitempty"`

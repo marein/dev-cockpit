@@ -54,6 +54,7 @@ function loadMermaid() {
 
 let mermaidSeq = 0;
 const drawGen = new WeakMap();
+const drawPass = new WeakMap();
 const paneDoc = new WeakMap();
 const drawnFrom = new WeakMap();
 
@@ -105,9 +106,25 @@ async function draw(mermaid, source, { path, rawUrl }) {
   return drawing;
 }
 
+function drawDiagrams(pane) {
+  const pass = drawPending(pane);
+  drawPass.set(pane, pass);
+  return pass;
+}
+
+// diagramsDrawn waits until the diagrams of a pane are drawn, also by a pass that
+// starts while it waits.
+export async function diagramsDrawn(pane) {
+  let pass;
+  do {
+    pass = drawPass.get(pane);
+    await pass;
+  } while (pass !== drawPass.get(pane));
+}
+
 // The generation drops a pass that a newer swap or theme switch already moved
 // on from, so two passes never both land.
-async function drawDiagrams(pane) {
+async function drawPending(pane) {
   const gen = (drawGen.get(pane) || 0) + 1;
   drawGen.set(pane, gen);
   const todo = blocksOf(pane).filter((pre) => !fits(drawingOf(pre), pre.textContent, isDark()));

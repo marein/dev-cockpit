@@ -122,6 +122,10 @@ func (s *Server) guestSend(c *gin.Context, g *guest) (gin.H, error) {
 	if slices.ContainsFunc(quotes, func(q assistant.MessageQuote) bool { return strings.TrimSpace(q.Text) == "" }) {
 		return nil, errGuestQuote
 	}
+	quotes, refused := s.checkQuotedFiles(g.assistant.ID, g.share.ID, quotes)
+	if refused {
+		return nil, errQuotedFile
+	}
 	text, from := c.PostForm("message"), guestFrom(g)
 	from.Skill = s.opensWithSkill(g.assistant, strings.TrimSpace(text))
 	run, err := s.assistants.SendFromLink(g.assistant.ID, text, c.PostFormArray("attachment"), quotes, from)

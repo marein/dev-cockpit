@@ -1,6 +1,7 @@
 const http = require("http");
 const https = require("https");
 const L = require("./lib");
+const { spotOf } = require("./quote-spot");
 const { assert, BASE, sleep, dismissUpdate } = L;
 const { surfaceChecks } = require("./assistant-quotes-ux-surfaces");
 const { placeChecks } = require("./assistant-quote-place");
@@ -260,25 +261,12 @@ async function readFollowState(page, scrollerSel = "dc-assistant [data-assistant
 }
 
 async function verifySpotlight(page, targetId, wantText, scrollerSel = "dc-assistant [data-assistant-scroll]") {
-  await page.waitForFunction(({ id }) => {
-    const el = document.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
-    return Boolean(el && el.getAttribute("data-quote-spot") === "range" && CSS.highlights?.has("dc-quote-spot"));
-  }, { id: targetId }, { timeout: 10000 });
-  const active = await page.evaluate(({ id, scrollerSel }) => {
-    const el = document.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
-    const scroller = document.querySelector(scrollerSel);
-    const eb = el.getBoundingClientRect();
-    const sb = scroller.getBoundingClientRect();
-    const hl = CSS.highlights.get("dc-quote-spot");
-    const ranges = hl ? [...hl].map((r) => r.toString().replace(/[\s\u00a0]+/g, " ").trim()) : [];
-    return { inView: eb.bottom > sb.top && eb.top < sb.bottom, ranges };
-  }, { id: targetId, scrollerSel });
-  assert(active.inView, `target message ${targetId} did not scroll into view`);
-  assert(active.ranges.length === 1 && active.ranges[0].includes(wantText), `spotlight ranges read ${JSON.stringify(active.ranges)}, want ${JSON.stringify(wantText)}`);
-  await page.waitForFunction(({ id }) => {
-    const el = document.querySelector(`[data-message-id="${CSS.escape(id)}"]`);
-    return !CSS.highlights?.has("dc-quote-spot") && (!el || !el.hasAttribute("data-quote-spot"));
-  }, { id: targetId }, { timeout: 6000 });
+  const bubble = `[data-message-id="${targetId}"]`;
+  await page.waitForSelector(`${bubble}[data-quote-spot="range"] .dc-quote-mark > div`, { state: "attached", timeout: 10000 });
+  const active = await spotOf(page, bubble, scrollerSel);
+  assert(active?.seen, `the passage of message ${targetId} is not in view`);
+  assert(active.words.includes(wantText), `the mark covers ${JSON.stringify(active.words)}, want ${JSON.stringify(wantText)}`);
+  await page.waitForFunction((sel) => !document.querySelector(".dc-quote-mark") && !document.querySelector(`${sel}[data-quote-spot]`), bubble, { timeout: 6000 });
 }
 
 L.runFeature("ASSISTANT-QUOTES-UX", async ({ engine, browser, ctx, page, run, mobilePage, bag }) => {

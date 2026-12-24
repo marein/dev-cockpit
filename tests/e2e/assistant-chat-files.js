@@ -292,6 +292,8 @@ async function feature({ browser, run: check, bag }) {
       assert(selection === words, `the selection reads ${selection}`);
       assert(!/[\ue000-\uf8ff]|Open/.test(quote), "a glyph in the quote");
       await page.evaluate(() => getSelection().removeAllRanges());
+      // A tap on the button within LATE_TAP_MS after a selection still quotes it.
+      await sleep(400);
     });
 
     await check("the user's message: a path in its words and an attached file", async () => {

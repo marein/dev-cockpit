@@ -1,15 +1,16 @@
 import { notifyInfo } from "@dc/toast";
 import { jumpToQuote } from "@dc/chat-quote-spot";
-import { cleanQuoteText } from "@dc/chat-quote";
+import { watchCardPress, watchPress } from "@dc/quote-press";
+import { cleanQuoteText } from "@dc/quote-selection";
 
-const MAX_QUOTES = 10;
+export const MAX_QUOTES = 10;
 const CARD_LONG_LINES = 4;
 const CARD_LONG_RUNES = 260;
 const REPLY_MAX_PX = 96;
 const PULSE_MS = 700;
 const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 const TRAY_CONTROL = "[data-quote-tray-clear], [data-quote-tray-remove], [data-quote-tray-expand], [data-quote-tray-comment], [data-quote-tray-jump]";
-const VALID_TONES = new Set(["user", "assistant", "done", "blocked", "failed", "event", "info"]);
+const VALID_TONES = new Set(["user", "assistant", "done", "blocked", "failed", "event", "info", "file"]);
 const ICON_RE = /^ti-[a-z0-9-]+$/;
 
 function safeTone(tone) {
@@ -32,12 +33,15 @@ function isCardLong(text) {
 
 function normalizeEntry(raw) {
   if (!raw || typeof raw !== "object") return null;
-  const messageId = String(raw.messageId || "").trim();
+  const file = String(raw.file || "");
+  const messageId = file ? "" : String(raw.messageId || "").trim();
   const text = cleanQuoteText(raw.text || "");
-  if (!messageId || !text) return null;
+  if (!messageId && !file || !text) return null;
   const comment = cleanQuoteText(raw.comment || "");
   return {
     messageId,
+    file,
+    before: file ? String(raw.before || "") : "",
     role: String(raw.role || ""),
     author: String(raw.author || ""),
     headline: String(raw.headline || ""),
@@ -52,12 +56,31 @@ function normalizeEntry(raw) {
   };
 }
 
+// quoteKey identifies a quote by its message or file, its text and whether it is
+// the whole message.
+export const quoteKey = ({ messageId = "", file = "", text, whole }) => JSON.stringify([messageId, file, text, Boolean(whole)]);
+
 function quoteSignature(items) {
   if (!items || !items.length) return "";
-  return JSON.stringify(items.map((q) => [q.messageId, cleanQuoteText(q.text), cleanQuoteText(q.comment), Boolean(q.whole)]));
+  return JSON.stringify(items.map((q) => [quoteKey({ ...q, text: cleanQuoteText(q.text) }), cleanQuoteText(q.comment)]));
+}
+
+// goQuote quotes a string like strconv.Quote on the server.
+const GO_ESCAPES = { "\x07": "\\a", "\b": "\\b", "\f": "\\f", "\n": "\\n", "\r": "\\r", "\t": "\\t", "\v": "\\v", '"': '\\"', "\\": "\\\\" };
+function goQuote(text) {
+  const written = Array.from(text, (char) => {
+    if (GO_ESCAPES[char]) return GO_ESCAPES[char];
+    if (/[\p{L}\p{M}\p{N}\p{P}\p{S} ]/u.test(char)) return char;
+    const code = char.codePointAt(0);
+    const hex = code.toString(16);
+    if (code < 0x80) return `\\x${hex.padStart(2, "0")}`;
+    return code > 0xffff ? `\\U${hex.padStart(8, "0")}` : `\\u${hex.padStart(4, "0")}`;
+  });
+  return `"${written.join("")}"`;
 }
 
 function frameHeader(q) {
+  if (q.file) return `Quoted from the file ${goQuote(q.file)} in your workspace:`;
   const headline = String(q.headline || "").replace(/\s+/g, " ").trim();
   if (headline) return `Quoted from Cockpit note ${JSON.stringify(headline)}:`;
   if (q.role === "cockpit") return "Quoted from a Cockpit note:";
@@ -103,8 +126,39 @@ function iconEl(name, extra = "") {
   return el;
 }
 
+function sourceWords(q) {
+  const span = (name, text) => {
+    const node = document.createElement("span");
+    node.className = name;
+    node.textContent = text;
+    return node;
+  };
+  const author = span("dc-quote-author", q.author || "You");
+  if (!q.headline) return [author];
+  const sep = span("dc-quote-sep", "·");
+  sep.setAttribute("aria-hidden", "true");
+  return [author, sep, span("dc-quote-headline", q.headline)];
+}
+
+function nameSource(card, q) {
+  if (!q.file) {
+    card.setAttribute("data-quote-id", q.messageId);
+    return;
+  }
+  card.setAttribute("data-quote-file", q.file);
+  if (q.before) card.setAttribute("data-quote-before", q.before);
+}
+
+// linkFile makes the head of a card the link to its file. @dc/chat-files opens it
+// and reads the passage from the card.
+function linkFile(head, q) {
+  if (q.url) head.href = q.url;
+  head.setAttribute("data-chat-file-gone", q.file);
+  head.title = `Open ${q.file} in Files`;
+}
+
 export function serializeQuotes(items) {
-  return (items || []).map(({ messageId, text, comment, whole }) => ({ messageId, text, comment: cleanQuoteText(comment), whole: Boolean(whole) }));
+  return (items || []).map(({ messageId, file, before, text, comment, whole }) => ({ ...(file ? { file, before } : { messageId }), text, comment: cleanQuoteText(comment), whole: Boolean(whole) }));
 }
 
 export function buildUserBubble({ text = "", attachments = [], quotes = [], renderAttachment, writeUserText }) {
@@ -139,7 +193,7 @@ export function buildUserBubble({ text = "", attachments = [], quotes = [], rend
       const card = document.createElement("div");
       card.className = "dc-quote-card";
       card.setAttribute("data-quote-card", "");
-      card.setAttribute("data-quote-id", q.messageId);
+      nameSource(card, q);
       card.setAttribute("data-quote-tone", safeTone(q.tone));
       if (q.whole) card.setAttribute("data-quote-whole", "");
       if (long) card.setAttribute("data-quote-long", "");
@@ -150,23 +204,11 @@ export function buildUserBubble({ text = "", attachments = [], quotes = [], rend
       if (href) {
         cardHead.href = href;
         cardHead.setAttribute("data-quote-jump", q.messageId);
-        cardHead.title = "Jump to message";
+        if (q.file) linkFile(cardHead, q);
+        else cardHead.title = "Jump to message";
       }
       cardHead.append(iconEl(safeIcon(q.icon), "dc-quote-icon"));
-      const cardAuthor = document.createElement("span");
-      cardAuthor.className = "dc-quote-author";
-      cardAuthor.textContent = q.author || "You";
-      cardHead.append(cardAuthor);
-      if (q.headline) {
-        const sep = document.createElement("span");
-        sep.className = "dc-quote-sep";
-        sep.setAttribute("aria-hidden", "true");
-        sep.textContent = "·";
-        const headline = document.createElement("span");
-        headline.className = "dc-quote-headline";
-        headline.textContent = q.headline;
-        cardHead.append(sep, headline);
-      }
+      cardHead.append(...sourceWords(q));
       if (href) cardHead.append(iconEl("ti-arrow-up-right", "dc-quote-jump"));
       card.append(cardHead);
 
@@ -238,6 +280,7 @@ export class QuoteTray {
       if (event.target.closest(TRAY_CONTROL)) event.preventDefault();
     }, { signal });
 
+    const pressed = watchCardPress(container, "[data-quote-tray-card]", "[data-quote-tray-jump]", signal);
     container.addEventListener("click", (event) => {
       if (event.target.closest("[data-quote-tray-clear]")) {
         event.preventDefault();
@@ -291,23 +334,21 @@ export class QuoteTray {
         return;
       }
 
-      const jump = event.target.closest("[data-quote-tray-jump]");
-      const onBody = !jump && Boolean(event.target.closest("[data-quote-tray-body]"));
-      if (onBody) {
-        const sel = document.getSelection();
-        if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+      if (!pressed(event)) return;
+      const jump = card.querySelector("[data-quote-tray-jump]");
+      if (item.file) {
+        if (!jump.contains(event.target)) jump.click();
+        return;
       }
-      if (jump || onBody) {
-        event.preventDefault();
-        void jumpToQuote({
-          earlier: this.getEarlier?.(),
-          scroller: this.scroller,
-          messageId: item.messageId,
-          text: item.text,
-          whole: item.whole,
-          signal: this.signal,
-        });
-      }
+      event.preventDefault();
+      void jumpToQuote({
+        earlier: this.getEarlier?.(),
+        scroller: this.scroller,
+        messageId: item.messageId,
+        text: item.text,
+        whole: item.whole,
+        signal: this.signal,
+      });
     }, { signal });
 
     container.addEventListener("input", (event) => {
@@ -343,6 +384,7 @@ export class QuoteTray {
       }
     }, { signal });
 
+    const afterPress = watchPress(signal);
     container.addEventListener("focusout", (event) => {
       if (this.rendering) return;
       const area = event.target.closest("[data-quote-tray-reply-input]");
@@ -351,7 +393,11 @@ export class QuoteTray {
       const item = card ? this.items[Number(card.dataset.quoteIndex)] : null;
       if (!item || !item.editing || cleanQuoteText(area.value)) return;
       if (event.relatedTarget && card.contains(event.relatedTarget) && event.relatedTarget.closest?.("[data-quote-tray-comment]")) return;
-      this.collapseCardReply(card, item);
+      afterPress(() => {
+        const index = this.items.indexOf(item);
+        const now = this.replyInput(index);
+        if (now && now !== document.activeElement) this.collapseCardReply(now.closest("[data-quote-tray-card]"), item);
+      });
     }, { signal });
 
     if (typeof ResizeObserver === "function") {
@@ -464,20 +510,22 @@ export class QuoteTray {
     if (this.items.length > 0 && !this.input?.value.trim()) this.pairable = true;
   }
 
-  add(raw, { focus = true } = {}) {
-    if (this.input?.disabled) return false;
+  // add answers "added", "twice", "full", or "" if it does nothing. With
+  // covered a sheet hides the tray, so the caller shows the outcome.
+  add(raw, { focus = true, covered = false } = {}) {
+    if (this.input?.disabled) return "";
     const entry = normalizeEntry(raw);
-    if (!entry) return false;
+    if (!entry) return "";
 
-    const dupIndex = this.items.findIndex((q) => q.messageId === entry.messageId && q.text === entry.text && q.whole === entry.whole);
+    const dupIndex = this.items.findIndex((q) => quoteKey(q) === quoteKey(entry));
     if (dupIndex >= 0) {
-      this.pulse(dupIndex);
+      if (!covered) this.pulse(dupIndex);
       if (focus) this.focusMain();
-      return false;
+      return "twice";
     }
     if (this.items.length >= MAX_QUOTES) {
-      notifyInfo(`At most ${MAX_QUOTES} quotes per message.`);
-      return false;
+      if (!covered) notifyInfo(`At most ${MAX_QUOTES} quotes per message.`);
+      return "full";
     }
 
     if (this.items.length === 0) {
@@ -496,7 +544,7 @@ export class QuoteTray {
     if (list) list.scrollTop = list.scrollHeight;
     if (focus) this.focusMain();
     this.onChange?.({ immediate: true });
-    return true;
+    return "added";
   }
 
   focusMain() {
@@ -517,10 +565,10 @@ export class QuoteTray {
   }
 
   set(rawList, { silent = false } = {}) {
-    const expanded = new Set(this.items.filter((q) => q.expanded).map((q) => `${q.messageId}\0${q.text}\0${q.whole}`));
+    const expanded = new Set(this.items.filter((q) => q.expanded).map(quoteKey));
     const parsed = (Array.isArray(rawList) ? rawList : []).map(normalizeEntry).filter(Boolean).slice(0, MAX_QUOTES);
     for (const q of parsed) {
-      if (expanded.has(`${q.messageId}\0${q.text}\0${q.whole}`)) q.expanded = true;
+      if (expanded.has(quoteKey(q))) q.expanded = true;
     }
     this.items = parsed;
     this.pairable = this.items.length > 0 && !this.input?.value.trim();
@@ -564,7 +612,7 @@ export class QuoteTray {
   }
 
   payload() {
-    return this.items.map((q) => ({ messageId: q.messageId, text: q.text, comment: cleanQuoteText(q.comment), whole: q.whole }));
+    return serializeQuotes(this.items);
   }
 
   signature() {
@@ -604,6 +652,11 @@ export class QuoteTray {
   }
 
   render() {
+    this.draw();
+    this.container?.dispatchEvent(new CustomEvent("dc-quotes", { bubbles: true }));
+  }
+
+  draw() {
     this.syncPlaceholder();
     if (!this.container) return;
     if (!this.items.length) {
@@ -644,7 +697,7 @@ export class QuoteTray {
       const card = document.createElement("div");
       card.className = "dc-quote-tray-card";
       card.setAttribute("data-quote-tray-card", "");
-      card.setAttribute("data-quote-id", item.messageId);
+      nameSource(card, item);
       card.setAttribute("data-quote-tone", item.tone);
       card.dataset.quoteIndex = String(index);
       if (item.expanded) card.setAttribute("data-quote-expanded", "");
@@ -652,26 +705,18 @@ export class QuoteTray {
       const top = document.createElement("div");
       top.className = "dc-quote-tray-top";
 
-      const jump = document.createElement("button");
-      jump.type = "button";
+      const jump = document.createElement(item.file ? "a" : "button");
       jump.className = "dc-quote-tray-jump";
       jump.setAttribute("data-quote-tray-jump", "");
-      jump.title = "Jump to message";
-      jump.append(iconEl(item.icon, "dc-quote-icon"));
-      const author = document.createElement("span");
-      author.className = "dc-quote-author";
-      author.textContent = item.author || "You";
-      jump.append(author);
-      if (item.headline) {
-        const sep = document.createElement("span");
-        sep.className = "dc-quote-sep";
-        sep.setAttribute("aria-hidden", "true");
-        sep.textContent = "·";
-        const headline = document.createElement("span");
-        headline.className = "dc-quote-headline";
-        headline.textContent = item.headline;
-        jump.append(sep, headline);
+      if (item.file) {
+        jump.setAttribute("data-no-pe", "");
+        linkFile(jump, item);
+      } else {
+        jump.type = "button";
+        jump.title = "Jump to message";
       }
+      jump.append(iconEl(item.icon, "dc-quote-icon"));
+      jump.append(...sourceWords(item));
 
       const actions = document.createElement("div");
       actions.className = "dc-quote-tray-actions";

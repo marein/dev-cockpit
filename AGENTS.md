@@ -137,7 +137,13 @@ cannot show stays at that function, within the comment rule below.
   coder runs a skill only at the start of its prompt. The server puts a
   guest's skill there (`From.Skill`) only when the coder lists it, any other
   slash stays text.
-  In the Files tab they edit, rename and delete every file it lists, whoever
+  A quote of a file (`MessageQuote.File`), the owner's or a guest's, names only
+  a path the Files tab opens for its sender, checked in one place
+  (`quotableFile`). The path of a missing file passes only if the tab showed
+  the file to that sender, a message quotes it or, for the owner alone, the
+  draft does. Every other path gets the same refusal, which tells nothing about
+  the disk.
+  In the Files tab guests edit, rename and delete every file it lists, whoever
   wrote it, through three routes of the workspace's editor and no other. A
   guest's save never replaces a file they did not load and makes none, a new
   file comes with a message. Their rename is refused when the new path is
@@ -525,10 +531,16 @@ templates plus ES modules.
   `chat_message.gohtml`), one pin bar
   over a thread with its list (`dc-pin-bar` over `assistant_pins.gohtml`),
   one quote selection toolbar, composer quote tray and jump with passage
-  highlight (`@dc/chat-quote`, `@dc/chat-quote-tray` and `@dc/chat-quote-spot`
-  over `chat_quote.gohtml`),
-  one painter of the button at the end of a message box, whatever it stands for
-  (`@dc/send-face`),
+  highlight (`@dc/quote-selection` turns a selection into a quote,
+  `@dc/chat-quote` uses it for a thread and `@dc/file-quotes` for a file, where
+  a bar at the foot counts the quotes while a sheet covers the message box,
+  `@dc/chat-quote-tray` draws the tray and `@dc/chat-quote-spot` jumps, both
+  over `chat_quote.gohtml`, `@dc/quote-press` makes the whole card the target of
+  a click, a file's card opens the file through `@dc/chat-files` and
+  `@dc/file-passage` finds the passage; a highlight is made of elements over the
+  text, never of `CSS.highlights`, which Safari does not reliably repaint),
+  one painter of the button at the end of a message box, whatever it stands for,
+  and of the Quote button in a file (`@dc/send-face`),
   one control after a file's link in a message that opens it in the Files tab
   (`markdown.FileOpen`, `@dc/chat-files`), without text, so nothing of it
   reaches a quote or a copy,
@@ -536,7 +548,7 @@ templates plus ES modules.
   `internal/markdown`, `@dc/chat-code`), without text too,
   one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one focus the page moves by itself, hidden after a mouse or a finger (`moveFocus`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question

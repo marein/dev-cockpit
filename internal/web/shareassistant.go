@@ -429,7 +429,7 @@ func messagePrint(m assistant.Message) uint64 {
 		h.Write([]byte{0})
 	}
 	for _, q := range m.Quotes {
-		for _, part := range []string{q.MessageID, string(q.Role), q.Author, q.Headline, q.NoteSource, q.NoteVerdict, q.Text, q.Comment} {
+		for _, part := range []string{q.MessageID, q.File, string(q.Role), q.Author, q.Headline, q.NoteSource, q.NoteVerdict, q.Text, q.Comment} {
 			h.Write([]byte(part))
 			h.Write([]byte{0})
 		}

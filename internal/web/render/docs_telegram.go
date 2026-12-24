@@ -28,7 +28,7 @@ func docsTelegramTopic() DocsTopic {
 			},
 			{
 				Title: "Topics",
-				Desc:  `A message in the main chat of the direct message starts a new assistant, on the coder the Coder step sets. The bot opens a topic named after the message and answers there. A message in a topic goes to its assistant. A message in a topic without an assistant, one you made or one a delete freed, starts a new assistant there. An eyes reaction marks your message while the turn runs, and the topic shows the bot typing. Everything the assistant posts lands in its topic: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Slack as <em>Written in Slack</em>, a guest's as <em>Written by</em> the link's name <em>through a shared link</em>.`,
+				Desc:  `A message in the main chat of the direct message starts a new assistant, on the coder the Coder step sets. The bot opens a topic named after the message and answers there. A message in a topic goes to its assistant. A message in a topic without an assistant, one you made or one a delete freed, starts a new assistant there. An eyes reaction marks your message while the turn runs, and the topic shows the bot typing. Everything the assistant posts lands in its topic: answers, job reports, trigger answers, notes and compactions. A message typed in the cockpit shows there as <em>Written in the cockpit</em>, one written in Slack as <em>Written in Slack</em>, a guest's as <em>Written by</em> the link's name <em>through a shared link</em>. If a message quotes a file, all its quotes and replies arrive with it. Long quotes are cut. A quote of a file names the file's path.`,
 			},
 			{
 				Title: "Formatting",

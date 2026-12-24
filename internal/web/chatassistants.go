@@ -310,7 +310,7 @@ func chatMessage(m assistant.Message) chatbot.Message {
 	out := chatbot.Message{ID: m.ID, At: m.CreatedAt, Text: m.Content, Settled: m.State != assistant.StateStreaming && m.State != assistant.StateQueued}
 	switch {
 	case m.Role == assistant.RoleUser:
-		out.Kind = chatbot.KindTyped
+		out.Kind, out.Text = chatbot.KindTyped, typedText(m)
 		if m.From != nil {
 			out.Source = assistant.SourceOf(m.From.Source).Label
 			if m.From.Source == assistant.FromLink {

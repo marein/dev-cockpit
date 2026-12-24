@@ -42,7 +42,8 @@ func splitName(name string) (string, string) {
 // video, audio, markdown or text, or empty for the facts alone, Why then holds
 // the reason if there is one to name. An edit starts from Text and Version.
 // WriteURL is where the writes go, empty for a guest who only reads, EditorURL
-// opens the file in the editor, empty for every guest.
+// opens the file in the editor, empty for every guest. Quote is the card of a
+// quote of the file as JSON, empty when the reader cannot quote the file.
 type AssistantFileView struct {
 	Page
 	File      AssistantFile
@@ -56,4 +57,5 @@ type AssistantFileView struct {
 	Height    int
 	WriteURL  string
 	EditorURL string
+	Quote     string
 }

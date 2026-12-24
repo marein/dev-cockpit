@@ -1,30 +1,38 @@
-import { FLASH_MS } from "@dc/dom";
+import { FLASH_MS, el } from "@dc/dom";
+import { BLOCK_TAGS, findPassage, rangeTexts } from "@dc/file-passage";
+import { watchCardPress } from "@dc/quote-press";
 
-const SPOT_NAME = "dc-quote-spot";
 const SPOT_HOLD_MS = 900;
 const SPOT_FADE_MS = 1500;
 const SPOT_TOTAL_MS = SPOT_HOLD_MS + SPOT_FADE_MS;
 
-const BLOCK_TAGS = new Set([
-  "ADDRESS", "ARTICLE", "ASIDE", "BLOCKQUOTE", "BR", "DD", "DETAILS",
-  "DIALOG", "DIV", "DL", "DT", "FIELDSET", "FIGCAPTION", "FIGURE",
-  "FOOTER", "FORM", "H1", "H2", "H3", "H4", "H5", "H6", "HEADER",
-  "HGROUP", "HR", "LI", "MAIN", "NAV", "OL", "P", "PRE", "SECTION",
-  "SUMMARY", "TABLE", "TBODY", "TD", "TFOOT", "TH", "THEAD", "TR", "UL",
-]);
-
 let activeSeq = 0;
-let activeCleanup = null;
+let active = null;
 
 function clearSpot() {
-  if (!activeCleanup) return;
-  const run = activeCleanup;
-  activeCleanup = null;
-  run();
+  const spot = active;
+  active = null;
+  spot?.abort();
 }
 
-function supportsHighlight() {
-  return typeof window.Highlight === "function" && typeof CSS !== "undefined" && Boolean(CSS.highlights);
+// endSpot ends the mark on the page and a jump to a message still on its way.
+export function endSpot() {
+  clearSpot();
+  activeSeq += 1;
+}
+
+// startSpot answers a signal that aborts when the mark on box ends.
+function startSpot(box, kind, ms, signal) {
+  const spot = new AbortController();
+  active = spot;
+  box.setAttribute("data-quote-spot", kind);
+  const timer = window.setTimeout(clearSpot, ms);
+  signal?.addEventListener("abort", clearSpot, { signal: spot.signal });
+  spot.signal.addEventListener("abort", () => {
+    window.clearTimeout(timer);
+    box.removeAttribute("data-quote-spot");
+  });
+  return spot.signal;
 }
 
 function reducedMotion() {
@@ -145,7 +153,7 @@ export function findPassageRange(bubble, text) {
   return null;
 }
 
-function revealPassage(scroller, earlier, range) {
+function revealPassage(scroller, range, move) {
   const view = scroller.getBoundingClientRect();
   if (view.height <= 0) return;
   let box = range.getBoundingClientRect();
@@ -160,67 +168,130 @@ function revealPassage(scroller, earlier, range) {
     delta = (box.top + box.bottom) / 2 - (view.top + view.height * 0.4);
   }
   if (Math.abs(delta) < 1) return;
-  earlier.follow?.release();
-  earlier.follow?.place(() => { scroller.scrollTop += delta; });
+  move(delta);
 }
 
-function spotRange(bubble, range, signal) {
-  const root = document.documentElement;
-  root.style.removeProperty("--dc-quote-spot-alpha");
-  const baseAlpha = Number.parseFloat(getComputedStyle(root).getPropertyValue("--dc-quote-spot-alpha")) || 0.34;
-  CSS.highlights.set(SPOT_NAME, new window.Highlight(range));
-  bubble.setAttribute("data-quote-spot", "range");
-  let raf = 0;
-  let timer = 0;
-  const done = () => {
-    window.cancelAnimationFrame(raf);
-    window.clearTimeout(timer);
-    CSS.highlights?.delete(SPOT_NAME);
-    root.style.removeProperty("--dc-quote-spot-alpha");
-    bubble.removeAttribute("data-quote-spot");
-    signal?.removeEventListener("abort", clearSpot);
-  };
-  activeCleanup = done;
-  signal?.addEventListener("abort", clearSpot, { once: true });
-  if (reducedMotion()) {
-    timer = window.setTimeout(clearSpot, SPOT_TOTAL_MS);
-    return;
+// sidewaysBox answers the nearest box around an element that scrolls sideways, or
+// scroller if there is none.
+function sidewaysBox(el, scroller) {
+  let box = el;
+  while (box !== scroller && !(box.scrollWidth > box.clientWidth && /auto|scroll/.test(getComputedStyle(box).overflowX))) box = box.parentElement;
+  return box;
+}
+
+// sidewaysTo answers the scrollLeft at which box shows all rects. It keeps the
+// current one if they show there and prefers 0 if they fit there. If the rects are
+// wider than the box, it shows the first one and as much to its left as fits.
+function sidewaysTo(box, rects) {
+  const view = box.clientWidth;
+  const edge = box.getBoundingClientRect().left + box.clientLeft - box.scrollLeft;
+  const [first] = rects;
+  const left = Math.min(...rects.map((rect) => rect.left)) - edge;
+  const right = Math.max(...rects.map((rect) => rect.right)) - edge;
+  if (left >= box.scrollLeft - 1 && right <= box.scrollLeft + view + 1) return box.scrollLeft;
+  if (right <= view + 1) return 0;
+  if (right - left <= view) return Math.max(left - view / 4, right - view);
+  return Math.min(first.left - edge, Math.max(left, first.right - edge - view));
+}
+
+// A code block and a diagram scroll sideways on their own, a wide table scrolls
+// the whole file. An outer box is scrolled to show the whole inner box.
+function revealSideways(range, scroller) {
+  const shown = new Map();
+  const show = (box, rects) => shown.set(box, [...(shown.get(box) || []), ...rects]);
+  for (const { node, from, to } of rangeTexts(range)) {
+    const part = document.createRange();
+    part.setStart(node, from);
+    part.setEnd(node, to);
+    const rects = [...part.getClientRects()].filter((rect) => rect.width);
+    if (!rects.length) continue;
+    let box = sidewaysBox(node.parentElement, scroller);
+    show(box, rects);
+    while (box !== scroller) {
+      const inner = box;
+      box = sidewaysBox(inner.parentElement, scroller);
+      show(box, [inner.getBoundingClientRect()]);
+    }
   }
-  const start = performance.now();
-  const tick = (now) => {
-    if (activeCleanup !== done) return;
-    const elapsed = now - start;
-    if (elapsed >= SPOT_TOTAL_MS) {
+  const moves = [...shown].map(([box, rects]) => [box, sidewaysTo(box, rects)]);
+  for (const [box, left] of moves) box.scrollLeft = left;
+}
+
+// clipsOf answers the boxes between an element and host that cut off what leaves
+// them. The parts of a drawing say so too, but have no box to cut at.
+function clipsOf(element, host) {
+  const clips = [];
+  for (let box = element; box && box !== host; box = box.parentElement) {
+    if (!(box instanceof HTMLElement)) continue;
+    const { overflowX, overflowY } = getComputedStyle(box);
+    if (overflowX !== "visible" || overflowY !== "visible") clips.push(box);
+  }
+  return clips;
+}
+
+function partRects({ range, clips }) {
+  const views = clips.map((box) => {
+    const { left, top } = box.getBoundingClientRect();
+    return { left: left + box.clientLeft, top: top + box.clientTop, right: left + box.clientLeft + box.clientWidth, bottom: top + box.clientTop + box.clientHeight };
+  });
+  return [...range.getClientRects()].map((rect) => views.reduce((cut, view) => ({
+    left: Math.max(cut.left, view.left),
+    top: Math.max(cut.top, view.top),
+    right: Math.min(cut.right, view.right),
+    bottom: Math.min(cut.bottom, view.bottom),
+  }), rect)).filter((rect) => rect.right > rect.left && rect.bottom > rect.top);
+}
+
+// spotRange marks a range of box with elements of its own in host, the positioned
+// element around it. Safari does not reliably repaint a CSS highlight that changed
+// or left, an element that leaves is always repainted. The mark follows the text
+// on every frame and ends with it.
+function spotRange(box, range, host, signal) {
+  const parts = [...rangeTexts(range, true)].map(({ node, from, to }) => {
+    const part = document.createRange();
+    part.setStart(node, from);
+    part.setEnd(node, to);
+    return { node, range: part, clips: clipsOf(node.parentElement, host), dark: Boolean(node.parentElement.closest("pre, kbd")) };
+  });
+  const ended = startSpot(box, "range", SPOT_TOTAL_MS, signal);
+  let frame = 0;
+  const layers = [false, true].filter((dark) => parts.some((part) => part.dark === dark)).map((dark) => {
+    const layer = el("div", { class: `dc-quote-mark${dark ? " dc-quote-mark-dark" : ""}`, "aria-hidden": "true" });
+    host.append(layer);
+    if (!reducedMotion()) {
+      const { opacity } = getComputedStyle(layer);
+      // The curve is (1 - t)².
+      layer.animate([{ opacity }, { opacity, offset: SPOT_HOLD_MS / SPOT_TOTAL_MS, easing: "cubic-bezier(0.3333, 0.6667, 0.6667, 1)" }, { opacity: 0 }], { duration: SPOT_TOTAL_MS, fill: "forwards" });
+    }
+    return { layer, own: parts.filter((part) => part.dark === dark), drawn: "" };
+  });
+  const draw = () => {
+    if (parts.some(({ node }) => !node.isConnected)) {
       clearSpot();
       return;
     }
-    if (elapsed > SPOT_HOLD_MS) {
-      const t = (elapsed - SPOT_HOLD_MS) / SPOT_FADE_MS;
-      const alpha = baseAlpha * (1 - t) * (1 - t);
-      root.style.setProperty("--dc-quote-spot-alpha", alpha.toFixed(4));
+    for (const each of layers) {
+      const { left, top } = each.layer.getBoundingClientRect();
+      const styles = each.own.flatMap(partRects).map((rect) => `left:${rect.left - left}px;top:${rect.top - top}px;width:${rect.right - rect.left}px;height:${rect.bottom - rect.top}px`);
+      const drawn = styles.join();
+      if (drawn === each.drawn) continue;
+      each.drawn = drawn;
+      each.layer.replaceChildren(...styles.map((style) => el("div", { style })));
     }
-    raf = window.requestAnimationFrame(tick);
+    frame = window.requestAnimationFrame(draw);
   };
-  raf = window.requestAnimationFrame(tick);
-}
-
-function spotBubble(bubble, signal) {
-  bubble.setAttribute("data-quote-spot", "bubble");
-  let timer = 0;
-  const done = () => {
-    window.clearTimeout(timer);
-    bubble.removeAttribute("data-quote-spot");
-    signal?.removeEventListener("abort", clearSpot);
-  };
-  activeCleanup = done;
-  signal?.addEventListener("abort", clearSpot, { once: true });
-  timer = window.setTimeout(clearSpot, FLASH_MS);
+  ended.addEventListener("abort", () => {
+    window.cancelAnimationFrame(frame);
+    for (const { layer } of layers) layer.remove();
+  });
+  draw();
+  return ended;
 }
 
 export async function jumpToQuote({ earlier, scroller, messageId, text = "", whole = false, signal } = {}) {
   if (!earlier || !scroller || !messageId) return false;
-  clearSpot();
-  const seq = ++activeSeq;
+  endSpot();
+  const seq = activeSeq;
   if (!earlier.land(messageId)) {
     const pending = earlier.loading;
     if (pending) await pending;
@@ -237,14 +308,39 @@ export async function jumpToQuote({ earlier, scroller, messageId, text = "", who
       bubble.querySelector("[data-assistant-note-fold]")?.setAttribute("aria-expanded", "true");
       earlier.follow?.release();
     }
-    revealPassage(scroller, earlier, range);
-    if (supportsHighlight()) {
-      spotRange(bubble, range, signal);
-      return true;
-    }
+    revealPassage(scroller, range, (delta) => {
+      earlier.follow?.release();
+      earlier.follow?.place(() => { scroller.scrollTop += delta; });
+    });
+    spotRange(bubble, range, bubble, signal);
+    return true;
   }
-  spotBubble(bubble, signal);
+  startSpot(bubble, "bubble", FLASH_MS, signal);
   return true;
+}
+
+// jumpToPassage scrolls the rendered file in box to a quoted passage and marks it
+// like a passage of a message. It answers false if the file does not hold it.
+export function jumpToPassage({ box, scroller, text, before = "", signal }) {
+  endSpot();
+  const range = findPassage(box, text, before);
+  if (!range) return false;
+  for (let fold = range.startContainer.parentElement; fold && box.contains(fold); fold = fold.parentElement) if (fold.tagName === "DETAILS") fold.open = true;
+  const reveal = () => revealPassage(scroller, range, (delta) => { scroller.scrollTop += delta; });
+  revealSideways(range, scroller);
+  reveal();
+  holdPassage(box, reveal, spotRange(box, range, scroller, signal));
+  return true;
+}
+
+// Pictures and diagrams above the passage load later and would push it away, so it
+// is kept in view until the reader acts or its mark ends.
+function holdPassage(box, reveal, ended) {
+  const grown = new ResizeObserver(reveal);
+  const end = () => grown.disconnect();
+  ended.addEventListener("abort", end);
+  for (const type of ["pointerdown", "wheel", "keydown"]) window.addEventListener(type, end, { capture: true, passive: true, signal: ended });
+  grown.observe(box);
 }
 
 function syncQuoteCard(card) {
@@ -315,6 +411,7 @@ export function watchQuoteCards(host, { log, scroller, earlier, signal }) {
       ro.disconnect();
     }, { once: true });
   }
+  const pressed = watchCardPress(log, "[data-quote-card]", "[data-quote-jump]", signal);
   log.addEventListener("click", (event) => {
     const toggle = event.target.closest("[data-quote-toggle]");
     if (toggle && log.contains(toggle)) {
@@ -327,15 +424,13 @@ export function watchQuoteCards(host, { log, scroller, earlier, signal }) {
       return;
     }
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    const card = event.target.closest("[data-quote-card]");
-    if (!card || !log.contains(card)) return;
-    const jump = card.querySelector("[data-quote-jump]");
+    const card = pressed(event);
+    const jump = card?.querySelector("[data-quote-jump]");
     if (!jump) return;
-    const onHead = Boolean(event.target.closest("[data-quote-jump]"));
-    if (!onHead) {
-      if (!event.target.closest("[data-quote-body]") || event.target.closest("button, a, input, textarea, select, summary")) return;
-      const sel = document.getSelection();
-      if (sel && !sel.isCollapsed && sel.toString().trim()) return;
+    // @dc/chat-files opens the link in the head of a file's card.
+    if (card.dataset.quoteFile) {
+      if (!jump.contains(event.target)) jump.click();
+      return;
     }
     const messageId = jump.getAttribute("data-quote-jump") || card.getAttribute("data-quote-id") || "";
     if (!messageId) return;

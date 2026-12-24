@@ -249,4 +249,5 @@ func (s *Server) handleAssistantEditorName(c *gin.Context) {
 func (s *Server) forgetAssistantEditor(id string) {
 	s.searchDrafts.Delete(assistantRootPrefix + id)
 	s.workspaceFiles.forget(id)
+	s.shownFiles.forget(id)
 }

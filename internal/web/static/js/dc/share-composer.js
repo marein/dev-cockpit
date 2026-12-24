@@ -1,7 +1,7 @@
 import { Attachments, pictureThumb } from "@dc/assistant-attach";
 import { countText, growTextarea, jumpTextEdge, keepGrown } from "@dc/dom";
 import { conversationRefused, csrfToken, ensureOk, postForm } from "@dc/http";
-import { QuoteTray } from "@dc/chat-quote-tray";
+import { QuoteTray, quoteKey } from "@dc/chat-quote-tray";
 import { paintSendFace } from "@dc/send-face";
 import { notifyError } from "@dc/toast";
 import * as store from "@dc/store";
@@ -10,8 +10,6 @@ const COARSE = window.matchMedia?.("(pointer: coarse)").matches ?? false;
 // A file belongs to the link it was uploaded through, and a browser may open
 // two links to one assistant. The page's token differs from link to link.
 const LINK = csrfToken().slice(0, 8);
-
-const quoteKey = ({ messageId, text, whole }) => JSON.stringify([messageId, text, Boolean(whole)]);
 
 // The box on the page. A message may be taken after its box left and the
 // guest came back to another one of the same conversation.

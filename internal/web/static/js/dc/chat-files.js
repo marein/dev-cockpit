@@ -1,5 +1,7 @@
 import { FILE_GONE } from "@dc/assistant-files";
+import { endSpot } from "@dc/chat-quote-spot";
 import { toggleAsideFold } from "@dc/ctx";
+import { moveFocus } from "@dc/dom";
 import { notifyError } from "@dc/toast";
 
 const WAIT_MS = 300;
@@ -11,8 +13,9 @@ status.setAttribute("role", "status");
 document.body.append(status);
 
 // The last tap wins. The link shows the wait (aria-busy) until the aside does. A
-// link rendered while its file was missing looks for the file first and leaves
-// the aside alone when it is still missing.
+// link rendered while its file was missing and the card of a quote check for the
+// file first and leave the aside alone if it is missing. A card then jumps to its
+// passage.
 export async function openChatFile(link) {
   const mine = {};
   last = mine;
@@ -23,6 +26,8 @@ export async function openChatFile(link) {
     return;
   }
   const { chatFileOpen, chatFileGone } = link.dataset;
+  const card = link.closest("[data-quote-card], [data-quote-tray-card]");
+  if (card) endSpot();
   await customElements.whenDefined("dc-assistant-list");
   const list = aside.querySelector('dc-assistant-list[pane="files"]');
   if (chatFileGone && !(await lookFor(list, chatFileGone))) return;
@@ -37,8 +42,9 @@ export async function openChatFile(link) {
   await shown;
   if (last !== mine) return;
   // The sheet takes the focus itself once it is open.
-  if (aside.contains(document.activeElement) && document.activeElement !== aside) return;
-  (opened ? aside.querySelector("[data-file-back]") : tab).focus({ preventScroll: true });
+  if (!aside.contains(document.activeElement) || document.activeElement === aside) moveFocus(opened ? aside.querySelector("[data-file-back]") : tab);
+  const text = card?.querySelector("[data-quote-body], [data-quote-tray-body]").textContent;
+  if (opened && text) await list.querySelector("dc-file-view")?.toPassage(text, card.dataset.quoteBefore);
 }
 
 async function lookFor(list, path) {
@@ -64,7 +70,7 @@ function reveal(aside, host, link) {
   }
   const shown = new Promise((resolve) => { aside.addEventListener("shown.bs.offcanvas", resolve, { once: true }); });
   if (opening) return shown;
-  aside.addEventListener("hidden.bs.offcanvas", () => link.focus({ preventScroll: true }), { once: true });
+  aside.addEventListener("hidden.bs.offcanvas", () => moveFocus(link), { once: true });
   window.bootstrap.Offcanvas.getOrCreateInstance(aside).show();
   return shown;
 }

@@ -230,7 +230,7 @@ L.runFeature("assistant-code", async ({ browser, page, run, mobilePage, bag }) =
       await page.mouse.down();
       await page.mouse.move(box.x + 60, box.y + box.height / 2, { steps: 4 });
       await page.mouse.up();
-      const pop = page.locator("[data-assistant-quote-pop]");
+      const pop = page.locator("[data-assistant-quote-pop]:not([data-assistant-aside] *)");
       await pop.waitFor({ state: "visible" });
       const chosen = await page.evaluate(() => String(getSelection()));
       await copies(page, buttons(page, SHOWN).nth(1), ONE, "beside a selection", { tap: false });

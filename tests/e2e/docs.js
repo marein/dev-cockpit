@@ -169,7 +169,7 @@ L.runFeature("DOCS", async ({ page, run }) => {
     }));
     assert(quote && quote.quoteIcon && quote.replyIcon && narrow, "the quote row, its icons or the narrow thread row is missing");
     assert(quote.keys.includes("Q") && quote.keys.includes("Esc"), `the quote row names keys ${quote.keys}`);
-    for (const want of ["Quote and Copy", "preview pill", "up to 10 per message", "pair that reply with the first quote", "add or edit its reply", "jump to its message and highlight the quoted passage", "Show more and Show less", "A shared link shows the quote cards"]) {
+    for (const want of ["Quote and Copy", "turns into Quote while the selection stands", "a Markdown file open in the Files tab the same way", "a bar at the foot of the open file counts the quotes", "up to 10 per message", "pair that reply with the first quote", "add or edit its reply", "jump to the message and highlight the quoted passage", "open the file in the Files tab and highlight the passage", "A click on the file name in the card with Ctrl or Cmd opens the file in the editor in a new tab", "Show more and Show less", "A shared link shows the quote cards"]) {
       assert(quote.text.includes(want), `the quote row misses ${JSON.stringify(want)}: ${quote.text}`);
     }
     assert(narrow.text.includes("two or more of Quote, Pin and Speak"), `the narrow thread row reads: ${narrow.text}`);

@@ -98,6 +98,7 @@
     <h2 class="dc-ctx-title">Watching</h2>
     <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#{{.DOMID}}-aside" aria-label="Close"></button>
   </div>{{end}}
+  {{if .Access.Can "write"}}{{template "chat_quote_pop"}}{{end}}
   {{/* One list per tab, and the strip stands outside the body a list
        swaps, so a refresh leaves the chosen tab and every unfolded row
        exactly as they were. The body waits invisible while its lists put

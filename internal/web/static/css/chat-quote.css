@@ -6,9 +6,27 @@
   --dc-quote-spot-alpha: 0.28;
 }
 
-::highlight(dc-quote-spot) {
-  background-color: rgba(var(--tblr-yellow-rgb), var(--dc-quote-spot-alpha, 0.34));
-  color: inherit;
+/* The mark of a jump lies over the text. Blending keeps the letters as they are:
+   dark ones on a light ground, light ones in dark mode and in a code block. */
+.dc-msg[data-quote-spot="range"] { position: relative; }
+
+.dc-quote-mark {
+  position: absolute;
+  top: 0;
+  left: 0;
+  opacity: var(--dc-quote-spot-alpha);
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.dc-quote-mark-dark,
+[data-bs-theme="dark"] .dc-quote-mark {
+  mix-blend-mode: screen;
+}
+
+.dc-quote-mark > div {
+  position: absolute;
+  background: rgb(var(--tblr-yellow-rgb));
 }
 
 :root:not([data-bs-theme="dark"]) :is(.dc-quote-card, .dc-quote-tray, .dc-quote-pop) {
@@ -19,6 +37,7 @@
   --tblr-orange: color-mix(in oklab, rgb(var(--tblr-orange-rgb)) 75%, var(--tblr-black));
   --tblr-red: color-mix(in oklab, rgb(var(--tblr-red-rgb)) 90%, var(--tblr-black));
   --tblr-purple: color-mix(in oklab, rgb(var(--tblr-purple-rgb)) 90%, var(--tblr-black));
+  --tblr-cyan: color-mix(in oklab, rgb(var(--tblr-cyan-rgb)) 75%, var(--tblr-black));
 }
 
 [data-bs-theme="dark"] :is(.dc-quote-card, .dc-quote-tray, .dc-quote-pop) {
@@ -62,12 +81,15 @@
 .dc-quote-card,
 .dc-quote-tray-card {
   --dc-quote-accent: var(--tblr-secondary);
+  --dc-quote-ground: var(--tblr-bg-surface);
+  --dc-quote-hover-tint: 9%;
+  --dc-quote-hover-edge: 35%;
   min-width: 0;
   max-width: 100%;
   border: 1px solid var(--tblr-border-color);
   border-left: 3px solid var(--dc-quote-accent);
   border-radius: var(--tblr-border-radius);
-  background: color-mix(in srgb, var(--dc-quote-accent) 5%, var(--tblr-bg-surface));
+  background: color-mix(in srgb, var(--dc-quote-accent) 5%, var(--dc-quote-ground));
 }
 
 .dc-quote-card {
@@ -76,7 +98,10 @@
 
 [data-bs-theme="dark"] .dc-quote-card,
 [data-bs-theme="dark"] .dc-quote-tray-card {
-  background: color-mix(in srgb, var(--dc-quote-accent) 8%, var(--tblr-bg-surface-secondary));
+  --dc-quote-ground: var(--tblr-bg-surface-secondary);
+  --dc-quote-hover-tint: 13%;
+  --dc-quote-hover-edge: 42%;
+  background: color-mix(in srgb, var(--dc-quote-accent) 8%, var(--dc-quote-ground));
 }
 
 :is(.dc-quote-card, .dc-quote-tray-card)[data-quote-tone="user"] { --dc-quote-accent: var(--tblr-primary); }
@@ -86,8 +111,10 @@
 :is(.dc-quote-card, .dc-quote-tray-card)[data-quote-tone="failed"] { --dc-quote-accent: var(--tblr-red); }
 :is(.dc-quote-card, .dc-quote-tray-card)[data-quote-tone="event"] { --dc-quote-accent: var(--tblr-purple); }
 :is(.dc-quote-card, .dc-quote-tray-card)[data-quote-tone="info"] { --dc-quote-accent: var(--tblr-secondary); }
+:is(.dc-quote-card, .dc-quote-tray-card)[data-quote-tone="file"] { --dc-quote-accent: var(--tblr-cyan); }
 
-.dc-quote-card:has(> [data-quote-jump]) {
+.dc-quote-card:has(> [data-quote-jump]),
+.dc-quote-tray-card {
   cursor: pointer;
 }
 
@@ -101,16 +128,16 @@
   }
 }
 
-.dc-quote-card:has(> [data-quote-jump]):hover {
-  background: color-mix(in srgb, var(--dc-quote-accent) 9%, var(--tblr-bg-surface));
-  border-color: color-mix(in srgb, var(--dc-quote-accent) 35%, var(--tblr-border-color));
-  border-left-color: var(--dc-quote-accent);
-}
-
-[data-bs-theme="dark"] .dc-quote-card:has(> [data-quote-jump]):hover {
-  background: color-mix(in srgb, var(--dc-quote-accent) 13%, var(--tblr-bg-surface-secondary));
-  border-color: color-mix(in srgb, var(--dc-quote-accent) 42%, var(--tblr-border-color));
-  border-left-color: var(--dc-quote-accent);
+/* The hover stands wherever a click leads to the source, so not over a control. */
+@media (hover: hover) {
+  :is(.dc-quote-card:has(> [data-quote-jump]), .dc-quote-tray-card:not(.dc-quote-pulse)):hover:not(:has(:is(button:not([data-quote-tray-jump]), textarea):hover)) {
+    background: color-mix(in srgb, var(--dc-quote-accent) var(--dc-quote-hover-tint), var(--dc-quote-ground));
+    border-color: color-mix(in srgb, var(--dc-quote-accent) var(--dc-quote-hover-edge), var(--tblr-border-color));
+    border-left-color: var(--dc-quote-accent);
+  }
+  :is(.dc-quote-card, .dc-quote-tray-card):hover:not(:has(:is(button:not([data-quote-tray-jump]), textarea):hover)) .dc-quote-jump {
+    color: var(--dc-quote-accent);
+  }
 }
 
 .dc-quote-head {
@@ -156,6 +183,10 @@ a.dc-quote-head:focus-visible {
   max-width: 45%;
 }
 
+:is(.dc-quote-card, .dc-quote-tray-card)[data-quote-tone="file"] .dc-quote-author {
+  max-width: 70%;
+}
+
 .dc-quote-sep {
   flex-shrink: 0;
   color: var(--tblr-secondary);
@@ -179,7 +210,7 @@ a.dc-quote-head:focus-visible {
 }
 
 .dc-quote-card:has(> [data-quote-jump]):hover .dc-quote-jump,
-a.dc-quote-head:focus-visible .dc-quote-jump {
+a.dc-quote-head:focus-visible:not([data-focus-quiet]) .dc-quote-jump {
   color: var(--dc-quote-accent);
 }
 
@@ -469,13 +500,18 @@ a.dc-quote-head:focus-visible .dc-quote-jump {
   line-height: 1.35;
   color: var(--tblr-secondary);
   text-align: left;
-  cursor: pointer;
+  cursor: inherit;
 }
 
 @media (hover: hover) {
   .dc-quote-tray-jump:hover {
     color: var(--tblr-body-color);
   }
+}
+
+a.dc-quote-tray-jump:hover {
+  color: var(--tblr-body-color);
+  text-decoration: none;
 }
 
 .dc-quote-tray-jump:active {
@@ -562,7 +598,6 @@ a.dc-quote-head:focus-visible .dc-quote-jump {
   color: var(--tblr-body-color);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  cursor: pointer;
 }
 
 .dc-quote-tray-card:not([data-quote-expanded]) .dc-quote-tray-body {

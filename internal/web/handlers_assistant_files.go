@@ -29,22 +29,32 @@ import (
 
 type fileScope struct {
 	id    string
+	coder string
 	base  string
 	guest bool
+	link  string
 }
 
 func (f fileScope) url(route string) string { return f.base + "/files" + route }
 
+func (f fileScope) media() chatMedia {
+	if f.guest {
+		return guestMedia(f.base)
+	}
+	return ownerMedia(f.id)
+}
+
 func (s *Server) fileScope(c *gin.Context) (fileScope, bool) {
 	if g, ok := guestOf(c); ok {
-		return fileScope{id: g.assistant.ID, base: guestAssistantURL(g, g.assistant.ID), guest: true}, true
+		return fileScope{id: g.assistant.ID, coder: g.assistant.CoderID, base: guestAssistantURL(g, g.assistant.ID), guest: true, link: g.share.ID}, true
 	}
 	id := c.Param("id")
-	if _, ok := s.assistantSummary(id); !ok {
+	entry, ok := s.assistantSummary(id)
+	if !ok {
 		c.String(http.StatusNotFound, noAssistant)
 		return fileScope{}, false
 	}
-	return fileScope{id: id, base: "/assistants/" + id}, true
+	return fileScope{id: id, coder: entry.CoderID, base: "/assistants/" + id}, true
 }
 
 func (s *Server) registerAssistantFiles(handle func(method, path string, handlers ...gin.HandlerFunc), before gin.HandlerFunc) {
@@ -126,13 +136,16 @@ func (s *Server) handleAssistantFileView(c *gin.Context) {
 		c.String(http.StatusNotFound, errNoFile.Error())
 		return
 	}
+	access := accessOf(c)
+	if access.Can(share.Write) {
+		s.shownFiles.add(scope.id, scope.link, rel)
+	}
 	file := fileFacts(scope, filesystem.RecentFile{Path: rel, Size: info.Size(), Modified: info.ModTime()})
 	if have == file.Stamp {
 		c.Status(http.StatusNoContent)
 		return
 	}
 	kind := assistant.MediaKind(rel)
-	access := accessOf(c)
 	view := render.AssistantFileView{Page: render.Page{Access: access}, File: file, Shows: kind}
 	if access.Can(share.Write) {
 		view.WriteURL = scope.base + "/editor"
@@ -146,6 +159,9 @@ func (s *Server) handleAssistantFileView(c *gin.Context) {
 	vector := strings.EqualFold(path.Ext(rel), ".svg")
 	if kind == "file" || vector {
 		s.showText(&view, target, info.Size(), vector)
+	}
+	if view.Shows == "markdown" && access.Can(share.Write) && s.assistantCoderInstalled(scope.coder) {
+		view.Quote = fileQuoteSource(rel, scope.media())
 	}
 	c.HTML(http.StatusOK, "assistant_file_view.gohtml", view)
 }

@@ -13,24 +13,30 @@
 }
 .dc-chat-file::after { content: ""; position: absolute; inset: -0.25rem -0.375rem -0.25rem -0.125rem; }
 .dc-chat-file:hover { background: var(--tblr-primary); color: var(--tblr-primary-fg); text-decoration: none; }
-/* A tapped link turns a spinner once its file takes longer than 300ms, the eye in
-   the place of its icon, a link in words behind them. */
-.dc-chat-file[aria-busy] > .ti { animation: dc-chat-file-hide 0s 0.3s forwards; }
+/* A tapped link turns a spinner once its file takes longer than 300ms, the eye and
+   the card of a quote in the place of its icon, a link in words behind them. */
+.dc-chat-file[aria-busy] > .ti,
+[data-chat-file-gone][aria-busy] > .dc-quote-icon::before { animation: dc-chat-file-hide 0s 0.3s forwards; }
 .dc-chat-file[aria-busy]::before,
-[data-chat-file-gone][aria-busy]::after {
+[data-chat-file-gone][aria-busy] > .dc-quote-icon::after,
+[data-chat-file-gone][aria-busy]:not(.dc-quote-head, .dc-quote-tray-jump)::after {
   --dc-wait-gap: 0.35em;
   content: "";
   display: inline-block;
+  flex: none;
   border: 0 solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
   vertical-align: -0.1em;
   animation: dc-chat-file-wait 0s 0.3s forwards;
 }
-.dc-chat-file[aria-busy]::before { --dc-wait-gap: auto; position: absolute; inset: 0; margin: auto; }
+[data-chat-file-gone][aria-busy] > .dc-quote-icon { position: relative; }
+.dc-chat-file[aria-busy]::before,
+[data-chat-file-gone][aria-busy] > .dc-quote-icon::after { --dc-wait-gap: auto; position: absolute; inset: 0; margin: auto; }
 @media (prefers-reduced-motion: no-preference) {
   .dc-chat-file[aria-busy]::before,
-  [data-chat-file-gone][aria-busy]::after { animation: dc-chat-file-wait 0s 0.3s forwards, dc-spin 0.9s linear infinite; }
+  [data-chat-file-gone][aria-busy] > .dc-quote-icon::after,
+  [data-chat-file-gone][aria-busy]:not(.dc-quote-head, .dc-quote-tray-jump)::after { animation: dc-chat-file-wait 0s 0.3s forwards, dc-spin 0.9s linear infinite; }
 }
 @keyframes dc-chat-file-hide {
   to { opacity: 0; }

@@ -122,7 +122,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		Waiting:    writable && m.State == assistant.StateQueued,
 		CanDiscard: writable && m.State == assistant.StateQueued,
 		Time:       machineTime(m.CreatedAt),
-		Quotes:     quoteViews(m.Quotes, coderID, base),
+		Quotes:     quoteViews(m.Quotes, coderID, base, media),
 	}
 	for _, a := range m.Attachments {
 		path := s.attachmentPath(instanceID, a)

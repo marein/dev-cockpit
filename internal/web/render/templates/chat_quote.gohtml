@@ -3,9 +3,9 @@
 <div class="dc-quote-stack" data-quote-stack>
   {{range .}}
   <div class="dc-quote-entry" data-quote-entry>
-    <div class="dc-quote-card" data-quote-card data-quote-id="{{.MessageID}}" data-quote-tone="{{.Tone}}"{{if .Whole}} data-quote-whole{{end}}{{if .Long}} data-quote-long{{end}}>
+    <div class="dc-quote-card" data-quote-card {{if .File}}data-quote-file="{{.File}}"{{with .Before}} data-quote-before="{{.}}"{{end}}{{else}}data-quote-id="{{.MessageID}}"{{end}} data-quote-tone="{{.Tone}}"{{if .Whole}} data-quote-whole{{end}}{{if .Long}} data-quote-long{{end}}>
       {{if .URL}}
-      <a class="dc-quote-head" href="{{.URL}}" data-quote-jump="{{.MessageID}}" title="Jump to message">
+      <a class="dc-quote-head" href="{{.URL}}" data-quote-jump="{{.MessageID}}"{{if .File}} data-chat-file-gone="{{.File}}" title="Open {{range visible .File}}{{.Text}}{{end}} in Files"{{else}} title="Jump to message"{{end}}>
         <i class="ti {{.Icon}} dc-quote-icon" aria-hidden="true"></i>
         <span class="dc-quote-author">{{.Author}}</span>
         {{if .Headline}}<span class="dc-quote-sep" aria-hidden="true">·</span><span class="dc-quote-headline">{{.Headline}}</span>{{end}}
@@ -28,8 +28,9 @@
 {{end}}
 {{end}}
 
-{{/* Quote and Copy beside text a mouse selected inside one message, where the
-     page can send. @dc/chat-quote places it on the screen. */}}
+{{/* Quote and Copy beside text selected with a mouse, inside one message or in a
+     file open in the Files tab. Only pages that can send have it.
+     @dc/quote-selection places it on the screen. */}}
 {{define "chat_quote_pop"}}
 <div class="dc-quote-pop shadow" role="toolbar" aria-label="Selection actions" data-assistant-quote-pop hidden>
   <button type="button" class="btn btn-sm dc-quote-pop-btn" title="Quote (Q)" data-assistant-quote><i class="ti ti-quote" aria-hidden="true"></i><span>Quote</span><kbd class="dc-quote-pop-kbd" aria-hidden="true">Q</kbd></button>

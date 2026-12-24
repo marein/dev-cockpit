@@ -141,6 +141,7 @@ type Server struct {
 	// conversation links, so a guest's request of one renders only the
 	// messages that moved.
 	guestFiles chatFiles
+	shownFiles shownFiles
 	// askpassBroker and askpassScript are the bridge a user-triggered git
 	// action may ask the browser through; nil keeps every prompt failing
 	// fast, which is also what the tests run with.

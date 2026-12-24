@@ -66,6 +66,29 @@ export function flash(node, signal, since = performance.now()) {
   signal?.addEventListener("abort", done, { once: true });
 }
 
+// A key with Ctrl, Alt or Cmd, or one of these alone, is no move by keyboard.
+const moves = (event) => !event.ctrlKey && !event.metaKey && !event.altKey && !["Control", "Meta", "Alt", "Shift"].includes(event.key);
+let pointed = false;
+window.addEventListener("pointerdown", () => { pointed = true; }, { capture: true, passive: true });
+window.addEventListener("keydown", (event) => { if (moves(event)) pointed = false; }, { capture: true, passive: true });
+
+// moveFocus gives a control the focus the page moves by itself. After a mouse or a
+// finger data-focus-quiet hides it until the next key, a browser shows it there if
+// words were typed into a field before.
+export function moveFocus(node) {
+  node.focus({ preventScroll: true });
+  if (!pointed || document.activeElement !== node) return;
+  const quiet = new AbortController();
+  const end = () => {
+    node.removeAttribute("data-focus-quiet");
+    quiet.abort();
+  };
+  node.setAttribute("data-focus-quiet", "");
+  // A window that loses the focus keeps the element active.
+  node.addEventListener("blur", () => { if (document.activeElement !== node) end(); }, { signal: quiet.signal });
+  window.addEventListener("keydown", (event) => { if (moves(event)) end(); }, { capture: true, passive: true, signal: quiet.signal });
+}
+
 export function markWorking(icon, since) {
   if (since > 0) icon.dataset.workingSince = since;
   else delete icon.dataset.workingSince;
