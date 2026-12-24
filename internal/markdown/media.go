@@ -105,6 +105,7 @@ func mediaMarkdown(resolve MediaResolver) goldmark.Markdown {
 		goldmark.WithRendererOptions(renderer.WithNodeRenderers(
 			util.Prioritized(&mediaRenderer{}, 100),
 		)),
+		codeCopies(),
 	)
 }
 

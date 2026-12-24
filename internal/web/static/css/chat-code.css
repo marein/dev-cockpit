@@ -1,0 +1,31 @@
+/* The copy button of a fenced code block (@dc/chat-code) stands in a column of
+   its own beside the code. The column is the right border of the code: only the
+   code scrolls, no line runs under the button, and a selection dragged into the
+   column ends in the line beside it. The line height is in em, so the smaller
+   code inherits the line height of the box. */
+pre.dc-code { position: relative; display: flex; overflow: visible; padding: 0; line-height: 1.4285714286em; }
+.dc-code > code { flex: 1 1 0; min-width: 0; overflow: auto; padding: 1rem 0 1rem 1rem; border-right: 2.5rem solid transparent; }
+.dc-code-copy {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.25rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--tblr-border-radius);
+  background: var(--tblr-bg-surface-dark);
+  color: color-mix(in srgb, var(--tblr-light) 70%, var(--tblr-bg-surface-dark));
+  font-size: 1.125rem;
+  line-height: 1;
+  user-select: none;
+}
+.dc-code-copy::after { content: ""; position: absolute; inset: -0.375rem -0.5rem -0.375rem -0.25rem; }
+@media (hover: hover) {
+  .dc-code-copy:hover { background: color-mix(in srgb, var(--tblr-light) 16%, var(--tblr-bg-surface-dark)); color: var(--tblr-light); }
+}
+.dc-code-copy:active { background: color-mix(in srgb, var(--tblr-light) 16%, var(--tblr-bg-surface-dark)); color: var(--tblr-light); }
+.dc-code-copy:focus-visible { outline: 2px solid var(--tblr-primary); outline-offset: -2px; }
+.dc-code-copy[data-copied] { color: var(--tblr-green); }

@@ -1835,10 +1835,10 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     await openConversation(mp, chatID);
     await sleep(400);
     const wide = await mp.evaluate(() => {
-      const pre = [...document.querySelectorAll('[data-role="assistant"] pre')].pop();
-      if (!pre) return "no code block in the transcript";
-      if (pre.scrollWidth <= pre.clientWidth) return "the code block fits, so it proves nothing";
-      if (getComputedStyle(pre).overflowX === "visible") return "the code block does not scroll inside its bubble";
+      const code = [...document.querySelectorAll('[data-role="assistant"] pre > code')].pop();
+      if (!code) return "no code block in the transcript";
+      if (code.scrollWidth <= code.clientWidth) return "the code block fits, so it proves nothing";
+      if (getComputedStyle(code).overflowX === "visible") return "the code block does not scroll inside its bubble";
       const scroller = document.querySelector("[data-assistant-scroll]");
       return scroller.scrollWidth > scroller.clientWidth + 1 ? "the transcript scrolls sideways" : "";
     });

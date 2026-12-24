@@ -1,6 +1,7 @@
 import { confirmForm, isVisible as dialogVisible } from "@dc/dialog";
 import { notifyError } from "@dc/toast";
 import "@dc/theme";
+import "@dc/chat-code";
 import { watchCtx, initCtxLayout } from "@dc/ctx";
 import { syncAnimations } from "@dc/dom";
 import { measureServerClock } from "@dc/clock";

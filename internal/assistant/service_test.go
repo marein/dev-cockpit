@@ -1368,7 +1368,7 @@ func TestTheRenderedPrefixMarksWhereTheNextTextGoes(t *testing.T) {
 		{"behind a finished block", "The sentence stands.\n\n", "<p>" + RenderMark + "</p>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			html, err := markdown.RenderGFM(tc.prefix + RenderMark)
+			html, err := markdown.RenderLive(tc.prefix + RenderMark)
 			if err != nil {
 				t.Fatalf("render: %v", err)
 			}

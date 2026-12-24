@@ -1,4 +1,4 @@
-import { ChatStream, appendLive, keepUnfolded, showTool, writeLive } from "@dc/chat-stream";
+import { ChatStream, appendLive, keepState, showTool, writeLive } from "@dc/chat-stream";
 import { compactConversation, syncCompact, takeContext } from "@dc/assistant-ring";
 import { ChatFollow } from "@dc/chat-follow";
 import { ChatEarlier, placeLine, pullPath } from "@dc/chat-earlier";
@@ -240,7 +240,7 @@ class ShareChat extends HTMLElement {
     const nodes = [...fresh.children].map((node) => {
       const old = standing.get(node.dataset.messageId);
       if (old && settled(old) === settled(node)) return old;
-      keepUnfolded(old, node);
+      keepState(old, node);
       const adopted = document.adoptNode(node);
       resolveHostlessLinks(adopted);
       window.app?.loadElements?.(adopted);

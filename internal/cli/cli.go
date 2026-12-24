@@ -558,7 +558,7 @@ func runServe(opts serveOptions) error {
 		info.Title, info.Detail = guestMessageNews(info.Name, m)
 		notifier.AddResolved(m.Assistant, info)
 	})
-	conversations.SetRenderer(markdown.RenderGFM)
+	conversations.SetRenderer(markdown.RenderLive)
 	notifier.SetSignal(watcher.Handle)
 	wireWorkingMark(notifier, tracker, turnReaders(coders))
 	notifier.SetInboxGate(inboxGate(coders))

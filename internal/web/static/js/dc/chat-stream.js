@@ -2,6 +2,9 @@
 // guest's alike: the stream they follow and the answer written into its
 // bubble while it grows.
 
+import { keepCopied } from "@dc/chat-code";
+import { takeAttributes } from "@dc/dom";
+
 // An assistant's stream sends a ping frame every 15s, the same life sign
 // /events carries, because the SSE keepalive is a comment and fires no event
 // here. Past this the stream counts as dead, with room for one missed ping.
@@ -74,10 +77,38 @@ export class ChatStream {
 
 // writeLive puts the answer so far into its bubble's body: the prefix the
 // server rendered, and the text that arrived since where the renderer left
-// RENDER_MARK, behind the prefix when a render swallowed the mark.
+// RENDER_MARK, behind the prefix when a render swallowed the mark. Nodes a
+// render did not change stay in place, so the copy button of a code block keeps
+// its hover, its focus and a press. With a selection in the answer the whole
+// body is replaced: the quote toolbar keeps the words it already took, and
+// would read a partly replaced selection as a new one.
 export function writeLive(body, html, text) {
-  body.innerHTML = html || "";
+  body.querySelector("[data-assistant-tail]")?.remove();
+  const fresh = document.createElement("template");
+  fresh.innerHTML = html || "";
+  const selection = document.getSelection();
+  if (!selection.isCollapsed && selection.containsNode(body, true)) {
+    keepCopied(body, fresh.content);
+    body.replaceChildren(fresh.content);
+  } else {
+    merge(body, fresh.content);
+  }
   liveTail(body).textContent = text || "";
+}
+
+function merge(node, fresh) {
+  const had = [...node.childNodes];
+  const next = [...fresh.childNodes];
+  next.forEach((child, i) => {
+    const old = had[i];
+    if (!old) node.append(child);
+    else if (old.nodeType !== Node.ELEMENT_NODE || old.nodeName !== child.nodeName) old.replaceWith(child);
+    else if (!old.isEqualNode(child) && !old.matches("[data-code-copy]")) {
+      takeAttributes(old, child);
+      merge(old, child);
+    }
+  });
+  had.slice(next.length).forEach((old) => old.remove());
 }
 
 export function appendLive(body, text) {
@@ -123,7 +154,8 @@ function takeRenderMark(root) {
   return rest;
 }
 
-export function keepUnfolded(old, fresh) {
+export function keepState(old, fresh) {
+  keepCopied(old, fresh);
   if (old?.querySelector('[data-picked-fold][aria-expanded="true"]')) {
     fresh.querySelector("[data-picked-body]")?.classList.add("show");
     fresh.querySelector("[data-picked-fold]")?.setAttribute("aria-expanded", "true");

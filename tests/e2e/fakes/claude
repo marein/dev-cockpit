@@ -412,6 +412,19 @@ case "$prompt" in
       answer=${answer#*$'\n'}
     done
     ;;
+  ECHO_SPLIT*)
+    # The answer is the prompt after its first line. What stands before its ¦ is
+    # rendered, what follows arrives in the same moment and stays unrendered
+    # until the turn ends 3 s later.
+    answer=${prompt#*$'\n'}
+    for piece in "${answer%%¦*}" "${answer#*¦}"; do
+      esc=$(printf '%s' "$piece" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read())[1:-1])')
+      frames+="{\"type\":\"stream_event\",\"event\":{\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"$esc\"}}}"$'\n'
+    done
+    emit "${frames%$'\n'}"
+    sleep 3
+    answer=""
+    ;;
   *SLOW*)
     # A wake check answers under a contract that covers its whole answer, so the
     # partial line only goes out for a chat turn: prefixed to a verdict it would

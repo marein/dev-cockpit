@@ -194,6 +194,8 @@ export async function copyText(text) {
     }
   }
   const focused = document.activeElement;
+  const selection = document.getSelection();
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
   const area = document.createElement("textarea");
   area.value = text;
   area.setAttribute("readonly", "");
@@ -208,6 +210,7 @@ export async function copyText(text) {
     ok = false;
   }
   area.remove();
+  if (anchorNode) selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
   focused?.focus?.({ preventScroll: true });
   return ok;
 }

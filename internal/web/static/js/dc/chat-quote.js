@@ -343,6 +343,7 @@ export function watchQuote(host, { log, scroller, earlier, input, button, pop, h
     pointer = event.pointerId;
     press = onButton ? pressOn() : null;
     if (press?.quote) event.preventDefault();
+    if (event.target.closest?.("[data-code-copy]")) return;
     const headQuote = event.target.closest?.("[data-assistant-quote-msg]");
     pressed = Boolean(press?.quote) || pop.contains(event.target) || Boolean(headQuote && log.contains(headQuote));
     if (pressed) return;
