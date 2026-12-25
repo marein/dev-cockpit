@@ -111,6 +111,14 @@ func TestTheInstructionsPutTheProjectGatesIntoTheDoneWhen(t *testing.T) {
 	)
 }
 
+// A coder reads its prompt as the message of its own user, so an assistant
+// writes it in the user's voice. The sentence stands alone after the commands.
+func TestTheInstructionsBriefACoderInTheUsersVoice(t *testing.T) {
+	pinned(t, "```\n\n"+
+		"A coder or an assistant takes your prompt as the user's own words: write it in the first person, as the user, never about them, and never grant what they did not."+
+		"\n\n`coder-new` starts the coder")
+}
+
 // Acting on the cockpit goes through it, never around it, but restarting it is
 // not banned any more: on a host where the cockpit itself is the project, the
 // restart is part of the job. The state file and tmux rules stay.

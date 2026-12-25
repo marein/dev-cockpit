@@ -62,7 +62,7 @@ func TestTheInstructionsOfATriggerNameWhatItCanDoAlone(t *testing.T) {
 	if strings.Contains(strings.ToLower(text), "memory") {
 		t.Error("a trigger is told of the memory")
 	}
-	for _, want := range []string{"each project a directory in `/srv/projects`", "A coder you start runs on its own, nobody watches it.", "One schedule takes `--tz`."} {
+	for _, want := range []string{"each project a directory in `/srv/projects`", "A coder you start runs on its own, nobody watches it.", "\n\nA coder or an assistant takes your prompt as the user's own words: write it in the first person, as the user, never about them, and never grant what they did not.\n\n## Commands", "One schedule takes `--tz`."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the instructions of a trigger do not say %q", want)
 		}
