@@ -2333,14 +2333,14 @@ func TestAWorkspaceLinkOutOfTheWorkspaceIsRefused(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	if _, err := workspace.ResolveWorkspaceFile(id, "link.txt"); err == nil {
+	if _, err := workspace.Files(id).Resolve("link.txt"); err == nil {
 		t.Fatal("a link pointing out of the workspace was served")
 	}
-	if _, err := workspace.ResolveWorkspaceFile(id, "own.txt"); err != nil {
+	if _, err := workspace.Files(id).Resolve("own.txt"); err != nil {
 		t.Fatalf("a file of its own must still resolve: %v", err)
 	}
 	// Another assistant's address reads its own workspace, where the file is not.
-	if _, err := workspace.ResolveWorkspaceFile("22222222-2222-4222-8222-222222222222", "own.txt"); err == nil {
+	if _, err := workspace.Files("22222222-2222-4222-8222-222222222222").Resolve("own.txt"); err == nil {
 		t.Fatal("a file was served out of another assistant's workspace")
 	}
 }

@@ -138,8 +138,9 @@ type Outcome struct {
 
 // Config wires the service to the rest of the cockpit. Asks reads a kind's
 // switch, StopAsking turns it off when the user approves with "don't ask
-// again", Asker names the assistant the way the dialog and the notification
-// call it, its name and its short id, and Ended hears every end of an
+// again", Asker names the owner the way the dialog and the notification
+// call it, its name, its short id and what it is where it is no assistant (see
+// askpass.Question.AskedBy), and Ended hears every end of an
 // approval that waited. Closed hears the first end of every approval's
 // question, with the answer it got (Approved, Declined, Expired or
 // Withdrawn), so a surface beside the dialog that showed it can show it
@@ -152,7 +153,7 @@ type Config struct {
 	Path       string
 	Asks       func(kind string) bool
 	StopAsking func(kind string)
-	Asker      func(owner string) (name, id string)
+	Asker      func(owner string) (name, id, by string)
 	Ended      func(Approval, Outcome)
 	Closed     func(Approval, string)
 	Started    func(Approval) (Outcome, bool)
@@ -349,10 +350,11 @@ func (s *Service) park(a Approval, req Request, wait time.Duration) (*askpass.Ac
 	if standing >= MaxPerOwner {
 		return nil, fmt.Errorf("%d actions already wait for the user's approval.", standing)
 	}
-	name, id := s.cfg.Asker(a.Owner)
+	name, id, by := s.cfg.Asker(a.Owner)
 	bridge := s.broker.BeginApproval(askpass.ApprovalKey(a.ID), askpass.Question{
 		Assistant:   name,
 		AssistantID: id,
+		AskedBy:     by,
 		Action:      a.What,
 		Title:       a.Title,
 		Icon:        a.Icon,

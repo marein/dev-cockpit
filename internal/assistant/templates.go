@@ -67,3 +67,9 @@ func jobName(job Job) string {
 	}
 	return job.Name
 }
+
+// TriggerExampleTask is the task of an example a new global trigger can start
+// from, by the example's id.
+func TriggerExampleTask(id string) string {
+	return strings.TrimSpace(render("trigger_example_"+id+".md.tmpl", nil))
+}

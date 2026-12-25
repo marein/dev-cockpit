@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"strings"
@@ -51,14 +52,14 @@ func notifyResolver(coders []*coder.Manager, shells *shell.Shells, conversations
 			key := askpass.ApprovalKey(notify.ApprovalTargetID(targetID))
 			info.Name = "Approval"
 			info.URL = "/projects"
-			who, what := "", ""
+			var standing askpass.Question
 			for _, q := range askBroker.Questions() {
 				if q.Key == key {
-					who, what = q.Asker(), q.Action
+					standing = q
 					break
 				}
 			}
-			info.Title, info.Detail = approvalNews(who, what)
+			info.Title, info.Detail = approvalNews(standing)
 			return info
 		}
 		if notify.IsSSHKeyTarget(targetID) {
@@ -101,6 +102,19 @@ func notifyResolver(coders []*coder.Manager, shells *shell.Shells, conversations
 				if run.ID != "" {
 					info.URL = "/projects/" + url.PathEscape(project) + "/docker/runs/" + run.ID
 				}
+			}
+			return info
+		}
+		if id, ok := notify.TriggerTargetID(targetID); ok {
+			// Written right after the entry was kept, so the newest of the
+			// history is the one it is about.
+			trigger, _ := conversations.Events().Get(id)
+			info.Name = trigger.Label()
+			info.URL = web.GlobalTriggerURL(id, "")
+			if kept := conversations.Events().History(id); len(kept) > 0 {
+				answer := kept[len(kept)-1]
+				info.URL = web.GlobalTriggerURL(id, answer.ID)
+				info.Title, info.Detail, info.Failed = globalTriggerNews(info.Name, answer)
 			}
 			return info
 		}
@@ -221,19 +235,17 @@ func gitPromptNews(action string) (title, detail string) {
 	return "Git asks a question.", newsDetail(action, "")
 }
 
-// approvalNews is what a standing approval says: an assistant asks, and below
-// it which one and what it waits to do, the question's own action line
-// ("Compose down in shop", "Delete project shop"), which the asker writes
-// because only it knows what kind of action waits. The assistant's name is
-// already a label where it is written (assistantNewsName).
-func approvalNews(who, what string) (title, detail string) {
-	if who == "" {
-		who = assistant.Name
+// approvalNews is what a standing approval says: an assistant or a global
+// trigger asks, and below it which one and what it waits to do, the question's
+// own action line ("Compose down in shop", "Delete project shop"), which the
+// asker writes because only it knows what kind of action waits. The asker's
+// name is already a label where it is written (assistantNewsName).
+func approvalNews(q askpass.Question) (title, detail string) {
+	title = "Assistant asks approval."
+	if q.AskedBy == askpass.AskedByTrigger {
+		title = "Global trigger asks approval."
 	}
-	if what == "" {
-		what = "an action"
-	}
-	return "Assistant asks approval.", newsDetail(who, what)
+	return title, newsDetail(cmp.Or(q.Asker(), assistant.Name), cmp.Or(q.Action, "an action"))
 }
 
 // sshKeyNews is what a standing question of the ssh agent says: a key is
@@ -363,6 +375,15 @@ func assistantNewsName(entry assistant.Summary) string {
 // ended blocked waits for the user and one that expired stopped being steered,
 // neither is a failure, the way the thread does not draw them red either.
 func assistantNews(who string, m assistant.Message) (title, detail string, failed bool) {
+	return threadNews(who, "Trigger", m)
+}
+
+// globalTriggerNews is the same for an entry of a global trigger's history.
+func globalTriggerNews(who string, m assistant.Message) (title, detail string, failed bool) {
+	return threadNews(who, "Global trigger", m)
+}
+
+func threadNews(who, trigger string, m assistant.Message) (title, detail string, failed bool) {
 	ident := ""
 	if m.Note != nil && m.Note.Source == assistant.NoteCheck {
 		// A job ends in one of three states and the title says which one, in
@@ -406,11 +427,11 @@ func assistantNews(who string, m assistant.Message) (title, detail string, faile
 	// off too: what is on the screen has to be recognizable as a reaction
 	// either way.
 	if title == "" && m.Origin != nil && m.Origin.Source == assistant.NoteEvent {
-		title, ident = "Trigger fired.", m.Origin.Headline
+		title, ident = trigger+" fired.", m.Origin.Headline
 		if unfinished {
 			// The word the thread and the code use for a turn that stopped
 			// before it was done.
-			title, failed = "Trigger broke off.", true
+			title, failed = trigger+" broke off.", true
 		}
 	}
 	if title == "" {

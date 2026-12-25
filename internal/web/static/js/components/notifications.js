@@ -24,10 +24,11 @@ const channel = {
   // terminals is targets narrowed to the coders and the shells, the server's
   // own answer (see notifyterminals.go): a compose action, a backup job and a
   // standing git question are no terminals, and neither are the assistants,
-  // which get a narrowing of their own. The bell counts targets, each area's
-  // news dot reads its own list.
+  // which get a narrowing of their own, and so do the global triggers. The bell
+  // counts targets, each area's news dot reads its own list.
   terminals: [],
   assistants: [],
+  triggers: [],
   // moved maps the key a coder was started under to the id its news carries
   // since, see notifyterminals.go: a page opened before holds the key.
   moved: new Map(),
@@ -50,6 +51,7 @@ const channel = {
     this.targets = payload.targets || [];
     this.terminals = payload.terminals || [];
     this.assistants = payload.assistants || [];
+    this.triggers = payload.triggers || [];
     this.moved = new Map(Object.entries(payload.moved || {}));
     // A toast already on screen and the own visible page act on the real
     // server state right away, independent of the grace window below.
@@ -106,6 +108,7 @@ const channel = {
     decorateNews(shown, {
       terminal: this.terminals.filter((id) => !this.held.has(id)),
       assistant: this.assistants.filter((id) => !this.held.has(id)),
+      trigger: this.triggers.filter((id) => !this.held.has(id)),
     });
     this.listeners.forEach((listener) => listener({ unread: count, pulse }));
   },
@@ -138,7 +141,7 @@ document.addEventListener("dc:terminal-activated", (event) => {
   reconcileOwnTarget(channel.targets);
 });
 
-document.addEventListener("dc:assistant-shown", () => reconcileOwnTarget(channel.targets));
+for (const type of ["dc:assistant-shown", "dc:trigger-shown"]) document.addEventListener(type, () => reconcileOwnTarget(channel.targets));
 
 // reviews is the open backup review count: the event's when one arrived
 // last, else what a freshly rendered page said (adoptRendered).
@@ -296,6 +299,7 @@ function shownTargets() {
     .filter((el) => el.offsetParent !== null)
     .map((el) => el.getAttribute("assistant-id"))
     .filter(Boolean));
+  shown.push(...[...document.querySelectorAll("dc-trigger-history[target-id]")].map((el) => el.getAttribute("target-id")));
   if (!shown.length) {
     const match = window.location.pathname.match(/^\/(?:coders|shells)\/([^/]+)$/);
     if (match) shown.push(decodeURIComponent(match[1]));

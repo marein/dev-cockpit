@@ -1,8 +1,8 @@
 package web
 
 import (
-	"net/url"
 	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/activity"
@@ -23,6 +23,7 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 		Spec:     trigger.Spec,
 		Timezone: trigger.Timezone,
 		Task:     trigger.Task,
+		Coder:    render.CoderLabel(trigger.CoderID),
 		Model:    trigger.Model,
 		Effort:   trigger.Effort,
 		Once:     trigger.Once,
@@ -39,8 +40,15 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 	if len(view.Short) > 8 {
 		view.Short = view.Short[:8]
 	}
+	if trigger.Global() && trigger.Model == assistant.ModelCLI {
+		view.Model = modelDefaultLabel("")
+	}
 	if view.Open {
-		view.EditURL = assistantTriggersPath + "?form=edit&id=" + url.QueryEscape(trigger.ID)
+		path := assistantTriggersPath
+		if trigger.Global() {
+			path = GlobalTriggersPath
+		}
+		view.EditURL = triggerFormURL(path, trigger.ID)
 	}
 	if owners {
 		view.Owner = s.assistantName(trigger.Owner)
@@ -56,12 +64,18 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 		// A compose event is about a run and never a terminal: it fires on
 		// every compose command this assistant starts.
 		view.Where = "any compose run of mine"
+		if trigger.Global() {
+			view.Where = "run by assistant or global trigger"
+		}
 	case trigger.Source == assistant.EventForge && trigger.Branch != "":
 		view.Where = trigger.Branch + " in " + trigger.Project
 	case trigger.Source == assistant.EventForge:
 		view.Where = trigger.Project
 	case len(trigger.Targets) == 0 && trigger.Source == assistant.EventJob:
 		view.Where = "any job of mine"
+		if trigger.Global() {
+			view.Where = "any job"
+		}
 	case len(trigger.Targets) == 0:
 		view.Where = "any coder"
 	default:
@@ -94,10 +108,21 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 // exists to end. Empty for every trigger but a schedule, which is the only
 // kind that has a next tick at all.
 func triggerNextText(trigger assistant.Trigger) string {
-	if trigger.NextAt.IsZero() {
+	next := triggerNext(trigger)
+	if next.IsZero() {
 		return ""
 	}
-	return trigger.NextAt.In(trigger.Zone()).Format("2006-01-02 15:04") + " " + trigger.Timezone
+	return next.In(trigger.Zone()).Format("2006-01-02 15:04") + " " + trigger.Timezone
+}
+
+// triggerNext is the next tick a trigger still fires on. The store works out a
+// tick after every one it takes, also for a trigger that ends with the one it
+// took, so a spent one and a one shot that holds its event have none.
+func triggerNext(trigger assistant.Trigger) time.Time {
+	if !trigger.Open() || (trigger.Once && trigger.Held() > 0) {
+		return time.Time{}
+	}
+	return trigger.NextAt
 }
 
 // triggerWhere names the terminals a trigger waits for, and says which of them

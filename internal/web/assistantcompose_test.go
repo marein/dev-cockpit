@@ -94,7 +94,7 @@ func newComposeFixture(t *testing.T) *composeFixture {
 	r.POST("/projects/:name/docker/runs/:id/stop", s.handleDockerRunStop)
 	r.GET("/git/prompt", s.handleGitPromptList)
 	r.POST("/git/prompt", s.handleGitPromptAnswer)
-	r.POST("/settings/assistant/approvals", s.handleSettingsAssistantApprovalsSave)
+	r.POST(settingsApprovalsPath, s.handleSettingsApprovalsSave)
 	r.POST("/settings/docker", s.handleSettingsDockerSave)
 	r.POST("/docker/actions/restore", s.handleDockerActionsRestore)
 	r.POST("/assistants/:id/delete", func(c *gin.Context) { s.assistantDelete(c, c.Param("id")) })

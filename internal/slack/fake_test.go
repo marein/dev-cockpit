@@ -514,7 +514,7 @@ func (a *fakeApps) fileDir(t *testing.T) string {
 }
 
 func (a *fakeApps) File(_, link string) (string, error) {
-	_, real, ok := a.workspace.ResolveWorkspaceLink(fileAssistant, link)
+	_, real, ok := a.workspace.Files(fileAssistant).Link(link)
 	if !ok {
 		return "", errors.New("no file")
 	}
@@ -638,7 +638,7 @@ func (a *fakeApps) Read(id string) (chatbot.Thread, bool) {
 	messages := slices.Clone(th.Messages)
 	for i, m := range messages {
 		if m.Kind == chatbot.KindAnswer && a.workspace != nil {
-			messages[i].Text = a.workspace.LinkSpaces(fileAssistant, m.Text)
+			messages[i].Text = a.workspace.Files(fileAssistant).LinkSpaces(m.Text)
 		}
 	}
 	return chatbot.Thread{Working: th.Working, Messages: messages}, true

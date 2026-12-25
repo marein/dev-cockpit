@@ -559,7 +559,7 @@ func TestAnAbsurdTotalIsNotBooked(t *testing.T) {
 	h.append(h.path("-p-shop", "s1"), assistant("msg_1", "req_1", "claude-opus-5-5", at, 1000, 1000, 0, 0, 0))
 	h.append(h.path("-p-shop", "s2"), stateLine(map[string]float64{"claude-opus-5-5": 1.7e308}, false))
 	h.append(h.path("-p-shop", "s3"), `{"type":"cost-state","totalCostUSD":1.7e308,"modelUsage":{"claude-opus-5-5":{"costUSD":1.7e308},"claude-opus-5-5[1m]":{"costUSD":1.7e308}}}`+"\n")
-	s := cost.New(t.TempDir(), func(string) (string, string) { return "", "" }, h.src)
+	s := cost.New(t.TempDir(), func(string) cost.Place { return cost.Place{} }, h.src)
 	if err := s.Collect(); err != nil {
 		t.Fatal(err)
 	}

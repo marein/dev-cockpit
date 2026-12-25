@@ -1033,7 +1033,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       check: document.querySelector('select[name="check-claude"]').options[0].textContent.trim(),
       trigger: document.querySelector('select[name="trigger-claude"]').options[0].textContent.trim(),
     }));
-    assert(empties.tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread,Slack,Telegram", `the assistant settings tabs are out of order: ${JSON.stringify(empties)}`);
+    assert(empties.tabs.join(",") === "Models,Voice,Jobs,Thread,Slack,Telegram", `the assistant settings tabs are out of order: ${JSON.stringify(empties)}`);
     assert(empties.chat === "Coder default (CLI)" && empties.check === "Same as chat" && empties.trigger === "Same as chat",
       `the Models tab's empty entries are off: ${JSON.stringify(empties)}`);
     await storeDefault("haiku");

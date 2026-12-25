@@ -54,6 +54,9 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
   let mainTrigger = "";
   let reviewTrigger = "";
   let reviewMainTrigger = "";
+  // Global triggers on the same events, their answers stand on a page of
+  // their own.
+  const globalTriggers = [];
 
   const git = async (args) => {
     const res = await page.evaluate(async ({ cwd, args }) => {
@@ -83,6 +86,16 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
     const r = await fetch(t, { headers: { Accept: "application/json" } });
     return { code: r.status, body: await r.json().catch(() => ({})) };
   }, target);
+  const globalAnswer = async (id) => {
+    for (let deadline = Date.now() + 30000; Date.now() < deadline; await sleep(400)) {
+      const text = await page.evaluate(async (target) => {
+        const got = new DOMParser().parseFromString(await (await fetch(target)).text(), "text/html");
+        return got.querySelector("[data-global-trigger] [data-assistant-text]")?.textContent || "";
+      }, `/triggers/${id}`);
+      if (text) return text;
+    }
+    return "";
+  };
   const status = (query = "") => readJSON(`/projects/${project}/forge/status${query}`);
 
   const openAssistant = async (p) => {
@@ -237,7 +250,7 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
         .filter((o) => o.dataset.source === "forge").map((o) => `${o.value}=${o.textContent.trim()}`));
       assert(JSON.stringify(labels) === JSON.stringify(["forge-pipeline-succeeded=Pipeline succeeded", "forge-pipeline-failed=Pipeline failed", "forge-pipeline-ended=Pipeline ended", "forge-review-comment=Review comment"]), `the forge events read ${JSON.stringify(labels)}`);
       let got = await boxes(page, ".modal.show");
-      assert(!got.forge && got.projectDisabled && got.branchDisabled, `a job event shows the project: ${JSON.stringify(got)}`);
+      assert(got.cron && !got.batch && !got.forge && got.projectDisabled && got.branchDisabled, `the schedule a new trigger starts on shows: ${JSON.stringify(got)}`);
       await page.selectOption(".modal.show [data-trigger-event]", "forge-pipeline-failed");
       got = await boxes(page, ".modal.show");
       assert(got.forge && !got.job && !got.coder && !got.cron && !got.mode && got.batch, `a pipeline event shows ${JSON.stringify(got)}`);
@@ -300,6 +313,9 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
       const main = await post("/assistants/triggers", { ...fields, event: "forge-pipeline-ended", project, branch: "main" });
       assert(main.status === 200 && main.body.summary === `Pipeline ended, main in ${project}`, `forge-pipeline-ended on main answered ${main.status} ${JSON.stringify(main.body)}`);
       mainTrigger = main.body.id;
+      const shared = await post("/triggers", { ...fields, coder: "claude", model: "cli", event: "forge-pipeline-succeeded", project });
+      assert(shared.status === 200, `a global trigger answered ${shared.status} ${JSON.stringify(shared.body)}`);
+      globalTriggers.push(shared.body.id);
       for (const [extra, said] of [
         [{ project: `${project}-nope` }, `No project is called "${project}-nope".`],
         [{}, "A pipeline or review event needs --project"],
@@ -331,6 +347,8 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
       const main = await row(mainTrigger);
       const failed = await row(failedTrigger);
       assert(/fired 0/.test(main.facts) && /fired 1/.test(failed.facts), `the others read ${JSON.stringify([main, failed])}`);
+      const kept = await globalAnswer(globalTriggers[0]);
+      assert(kept.includes(`Event: ${headline}`) && kept.includes("Pipeline #12: success"), `the global trigger kept ${kept}`);
     });
 
     await run("Change opens on the project and the branch, and an emptied branch is whichever is checked out", async () => {
@@ -372,6 +390,9 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
       const main = await post("/assistants/triggers", { form: "new", assistant, task: "FORGE_EVENT the review on main", batch: "0", event: "forge-review-comment", project, branch: "main" });
       assert(main.status === 200 && main.body.summary === `Review comment, main in ${project}`, `forge-review-comment on main answered ${main.status} ${JSON.stringify(main.body)}`);
       reviewMainTrigger = main.body.id;
+      const shared = await post("/triggers", { form: "new", coder: "claude", model: "cli", task: "FORGE_EVENT the review", batch: "0", event: "forge-review-comment", project });
+      assert(shared.status === 200, `a global trigger answered ${shared.status} ${JSON.stringify(shared.body)}`);
+      globalTriggers.push(shared.body.id);
     });
 
     await run("a note somebody else wrote fires it once, the reaction reads it and every thread, no pipeline trigger and no other branch takes it", async () => {
@@ -395,6 +416,8 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
       assert(fresh.length === 1, `the notes pushed ${JSON.stringify(fresh)}`);
       const others = await Promise.all([reviewMainTrigger, mainTrigger, failedTrigger, doneTrigger].map(row));
       assert(/fired 0/.test(others[0].facts) && /fired 0/.test(others[1].facts) && /fired 1/.test(others[2].facts) && /fired 1/.test(others[3].facts), `the other triggers read ${JSON.stringify(others)}`);
+      const kept = await globalAnswer(globalTriggers[1]);
+      assert(kept.includes(`Event: ${headline}`) && kept.includes("Split this function?"), `the global trigger kept ${kept}`);
       assert(!(await page.content()).includes(TOKEN), "the page shows the token");
     });
 
@@ -442,6 +465,7 @@ L.runFeature("FORGE_EVENTS", async ({ page, run, mobilePage }) => {
       assert(triggers.includes("the pipeline of a project on a forge passing, failing or ending, a review comment on its change request"), `the triggers entry reads ${triggers}`);
     });
   } finally {
+    for (const id of globalTriggers) await post("/triggers", { form: "remove", id }).catch(() => {});
     if (hostEdit) await post(hostEdit, { form: "delete" }).catch(() => {});
     await L.deleteProject(page, project).catch(() => {});
     if (assistant) await post(`/assistants/${assistant}`, { form: "delete" }).catch(() => {});

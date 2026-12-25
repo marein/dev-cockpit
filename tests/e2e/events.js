@@ -436,6 +436,14 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
       };
     });
 
+    // A new trigger starts on the schedule. Hidden and disabled together: a
+    // field that posts nothing is one the server leaves alone.
+    const schedule = await read();
+    assert(schedule.event === "cron", `the form does not start on the schedule: ${JSON.stringify(schedule)}`);
+    assert(!schedule.batchShown && !schedule.batchPosts, `a schedule still carries a batch window: ${JSON.stringify(schedule)}`);
+    await shot(page, "events-desktop-form-cron.png");
+
+    await page.selectOption('.modal.show [data-assistant-trigger-form] [name="event"]', "job-done");
     const fresh = await read();
     // The model the reaction runs on stands right after the task: the empty
     // entry is the assistant default, named as it resolves (this assistant
@@ -471,14 +479,6 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
     await page.selectOption('.modal.show [data-assistant-trigger-form] [name="untilUnit"]', "never");
 
     await page.selectOption('.modal.show [data-assistant-trigger-form] [name="event"]', "cron");
-    await sleep(200);
-    const schedule = await read();
-    assert(schedule.event === "cron", `the event did not move: ${JSON.stringify(schedule)}`);
-    // Hidden and disabled together: a field that posts nothing is one the
-    // server leaves alone.
-    assert(!schedule.batchShown && !schedule.batchPosts, `a schedule still carries a batch window: ${JSON.stringify(schedule)}`);
-    await shot(page, "events-desktop-form-cron.png");
-
     await page.setViewportSize({ width: 390, height: 844 });
     await sleep(300);
     const phone = await read();
@@ -1000,7 +1000,7 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
     assert(created.status === 200, `create answered ${created.status}: ${JSON.stringify(created.body)}`);
     thenCoder = created.body.id;
     thenSub = created.body.trigger || "";
-    assert(/^[0-9a-f]{16}$/.test(thenSub), `the create does not name the trigger: ${JSON.stringify(created.body)}`);
+    assert(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(thenSub), `the create does not name the trigger: ${JSON.stringify(created.body)}`);
     assert(!created.body.steerError && !created.body.thenError, `the create reported a failure: ${JSON.stringify(created.body)}`);
 
     // One shot, on that terminal, standing before the coder can be done.

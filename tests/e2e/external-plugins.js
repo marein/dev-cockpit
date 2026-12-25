@@ -649,6 +649,13 @@ L.runFeature("external-plugins", async ({ engine, browser, page, run, mobilePage
     await m.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     await m.tap('.dc-tabbar button[data-ctx-area="cockpit"]');
     await waitShown(m, 'dc-ctx-sheet a[href="/plugins/hello/"]');
+    const [triggers, hello] = await m.evaluate(() => ['button[data-ctx-area="triggers"]', 'a[href="/plugins/hello/"]'].map((sel) => {
+      const row = document.querySelector(`dc-ctx-sheet ${sel}`);
+      const [box, icon, label] = [row, row.querySelector(".ti"), row.querySelector(".dc-trunc")].map((el) => el.getBoundingClientRect());
+      const style = getComputedStyle(row);
+      return { top: box.top, bottom: box.bottom, look: [box.left, box.width, box.height, icon.left, icon.width, label.left, style.fontSize, style.color, style.backgroundColor].join() };
+    }));
+    assert(triggers.look === hello.look && hello.top >= triggers.bottom && hello.top - triggers.bottom <= 2, `Triggers and the plugin's page stand as ${JSON.stringify([triggers, hello])}`);
     await Promise.all([m.waitForURL(/\/plugins\/hello\/$/), m.tap('dc-ctx-sheet a[href="/plugins/hello/"]')]);
     await waitShown(m, "hello-board input");
     for (let i = 0; i < 14; i += 1) {

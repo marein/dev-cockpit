@@ -1,6 +1,7 @@
 import { deferred } from "@dc/deferred";
 import { flash, isModEnter, syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
+import { heldLine } from "@dc/held-line";
 import { getText, postForm, postJSON, ensureOk } from "@dc/http";
 import { confirmForm } from "@dc/dialog";
 import { openMenu, wireRowMenus } from "@dc/contextmenu";
@@ -8,7 +9,7 @@ import { typingIn } from "@dc/editor-comments";
 import { retryPipeline } from "@dc/project-actions";
 import * as assistantActions from "@dc/assistant-actions";
 import { assistantFiles } from "@dc/assistant-files";
-import { assistantPlace, keepPlaces, unfold } from "@dc/assistant-place";
+import { assistantPlace, carryUnfolded, keepPlaces, unfold } from "@dc/assistant-place";
 import { projectThreads } from "@dc/assistant-project-threads";
 import { changeLists } from "@dc/assistant-changes";
 import { keepEditors } from "@dc/editor-root";
@@ -30,6 +31,9 @@ const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not
 // the kebab button) for what a row does not need a page for; with the edits
 // attribute a row edits in place (@dc/row-edit), the attribute naming the kind
 // of its rows. A dc-list-fill event opens one of its forms filled in (fill).
+// With the line attribute, the data attribute that names a row, a reader who
+// scrolled keeps the row on the screen where it stands (@dc/held-line), at the
+// top what is new shows.
 class AssistantList extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -52,6 +56,8 @@ class AssistantList extends HTMLElement {
     if (this.getAttribute("pane") === "files") {
       this.files = assistantFiles(this, { signal: this.ac.signal, save: () => this.place?.save(), moved: () => this.place?.moved() });
     }
+    const line = this.getAttribute("line");
+    if (line) this.line = heldLine(this.scroller(), () => this.lineRows(line), { signal: this.ac.signal });
     this.deferring = deferred(this, () => this.refresh());
     this.addEventListener("submit", (event) => void this.onAction(event), { signal: this.ac.signal });
     this.addEventListener("click", (event) => {
@@ -242,6 +248,11 @@ class AssistantList extends HTMLElement {
     return view && !view.hidden ? view.dataset.project || "" : "";
   }
 
+  // A row that moved to another list of the page is another row to a reader.
+  lineRows(line) {
+    return Array.from(this.querySelectorAll(`[${line}]`), (row) => [`${row.parentElement.getAttribute("aria-label")} ${row.getAttribute(line)}`, row]);
+  }
+
   // The nearest box that scrolls the tab: the aside's body, beside the
   // thread and in the sheet alike, or the box of an open file.
   scroller() {
@@ -377,7 +388,7 @@ class AssistantList extends HTMLElement {
         return;
       }
       const current = view.querySelector("[data-assistant-project-view-body]");
-      if (current) this.keepUnfolded(current, fresh);
+      if (current) carryUnfolded(current, fresh);
       const field = current?.querySelector("[data-assistant-project-comment]");
       const typing = this.threads.recordOf(document.activeElement) || field?.contains(document.activeElement) || this.changes.holds(document.activeElement) ? document.activeElement : null;
       const caret = typing && typeof typing.setSelectionRange === "function" ? [typing.selectionStart, typing.selectionEnd] : null;
@@ -714,23 +725,6 @@ class AssistantList extends HTMLElement {
     fold.scrollIntoView({ block: "nearest" });
   }
 
-  // A row the reader unfolded stays unfolded over a swap: the ids that stand
-  // open are carried onto the rows that arrive, as the class and the state of
-  // the control, which is what Bootstrap reads before it ever instantiates a
-  // collapse. Without it every event of the assistant closes what somebody is
-  // reading. A fold still opening is open: its control says so from the click
-  // on, the class only once the animation ended.
-  keepUnfolded(current, fresh) {
-    for (const fold of current.querySelectorAll("[data-assistant-fold]")) {
-      const opening = current.querySelector(`[aria-controls="${CSS.escape(fold.id)}"]`)?.getAttribute("aria-expanded") === "true";
-      if (!fold.classList.contains("show") && !opening) continue;
-      const next = fresh.querySelector(`#${CSS.escape(fold.id)}[data-assistant-fold]`);
-      if (!next) continue;
-      next.classList.add("show");
-      fresh.querySelector(`[aria-controls="${CSS.escape(fold.id)}"]`)?.setAttribute("aria-expanded", "true");
-    }
-  }
-
   // A pull asked for while one is out runs once that one is done, and both
   // answer once the list stands as its address says.
   refresh() {
@@ -761,6 +755,10 @@ class AssistantList extends HTMLElement {
     try {
       const url = this.url;
       const html = await getText(url);
+      if (this.line) {
+        await this.line.rested();
+        if (!this.ac) return;
+      }
       if (url !== this.url) {
         this.dirty = true;
         return;
@@ -770,9 +768,11 @@ class AssistantList extends HTMLElement {
       const fresh = holder.querySelector("[data-assistant-body]");
       const current = this.querySelector("[data-assistant-body]");
       if (fresh && current) {
-        this.keepUnfolded(current, fresh);
+        carryUnfolded(current, fresh);
         fresh.hidden = current.hidden;
+        const back = this.line && this.scroller().scrollTop > 0 && this.line.hold();
         takeOver(current, fresh);
+        if (back) back();
         syncAnimations(current);
         this.revealActive();
         this.dropGonePlaces();

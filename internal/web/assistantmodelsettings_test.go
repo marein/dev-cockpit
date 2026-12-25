@@ -107,14 +107,14 @@ func getPage(t *testing.T, r *gin.Engine, path string) string {
 // typed name among them, and the next render shows them selected, with the
 // Chat pick's empty entry naming the coder's start default once one stands,
 // the Checks and Triggers picks' reading Same as chat, and the tab's one line
-// saying it applies to new assistants. A refused name stores nothing.
+// saying what it applies to. A refused name stores nothing.
 func TestTheModelsTabRoundTrips(t *testing.T) {
 	r, s := modelSettingsServer(t)
 	page := getPage(t, r, "/settings/assistant/models")
 	for _, want := range []string{
 		`<option value="" selected>Coder default (CLI)</option>`,
 		`<option value="" selected>Same as chat</option>`,
-		"Applies to new assistants.",
+		"Applies to new assistants.</div>",
 		"Aliases, always the newest of each family.",
 	} {
 		if !strings.Contains(page, want) {

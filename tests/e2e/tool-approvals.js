@@ -18,7 +18,7 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // either way. The assistant cannot answer it over the local socket. Stopping
 // the turn and deleting the assistant take the question along. The box stores
 // the tool for every assistant, its next call runs without a question,
-// and the Approvals tab (/settings/assistant/approvals) lists it under Always
+// and the Approvals settings (/settings/approvals) list it under Always
 // allowed tools by its own name, its MCP server and its full name, with
 // a Remove that makes it ask again. On the phone Remove takes the row out in
 // place, without a navigation, counts down, toasts "Tool removed." and ends in
@@ -36,7 +36,7 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 const APISOCK = process.env.APISOCK || "/apisock/s";
 const DIALOG = ".swal2-popup:not(.swal2-toast)";
 const TOOL = "mcp__claude_ai_Slack__slack_search_channels";
-const APPROVALS = "/settings/assistant/approvals";
+const APPROVALS = "/settings/approvals";
 const DENIED = "denied: The user denied this tool call in the cockpit.";
 const CUT = "Only the first 64 KiB are shown, the run takes the whole value.";
 
@@ -168,7 +168,7 @@ async function allowedList(page) {
   });
 }
 
-// watchApprovals counts the requests to the Approvals tab by method, and marks
+// watchApprovals counts the requests to the Approvals settings by method, and marks
 // the list, so a navigation of any kind, pe.js's swap included, shows.
 async function watchApprovals(page) {
   const seen = { GET: 0, POST: 0 };
@@ -191,7 +191,7 @@ async function toastSays(page, text) {
     .some((toast) => toast.textContent.includes(want)), text, { timeout: 8000 });
 }
 
-// openApprovals opens the tab and waits for the list's element.
+// openApprovals opens the page and waits for the list's element.
 async function openApprovals(page) {
   await page.goto(`${BASE}${APPROVALS}`, { waitUntil: "domcontentloaded" });
   assert((await L.waitUpgraded(page, ["dc-allowed-tools"])).length === 0, "dc-allowed-tools did not upgrade");
@@ -282,11 +282,37 @@ L.runFeature("TOOL APPROVALS", async ({ page, run, mobilePage }) => {
     assert(gone.status() === 200, `the other assistant's delete answered ${gone.status()}`);
   });
 
-  await run("the Approvals tab lists the tool under its heading by its name, its server and its full name", async () => {
+  await run("Approvals is a settings section on the desktop and in the phone's Cockpit sheet, no tab of Assistants, and the old address leads there", async () => {
+    const link = `[data-settings-nav] a[href="${APPROVALS}"]`;
+    const phone = await mobilePage();
+    await phone.goto(`${BASE}/settings/assistant/jobs`, { waitUntil: "domcontentloaded" });
+    await dismissUpdate(phone);
+    await phone.locator('.dc-tabbar button[data-ctx-area="cockpit"]').tap();
+    const row = phone.locator(`dc-ctx-sheet:not([hidden]) ${link}`);
+    await row.waitFor({ state: "visible", timeout: 8000 });
+    await Promise.all([phone.waitForURL(`**${APPROVALS}`), row.tap()]);
+    await page.goto(`${BASE}/settings/assistant/jobs`, { waitUntil: "domcontentloaded" });
+    const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim()));
+    assert(tabs.join(",") === "Models,Voice,Jobs,Thread,Slack,Telegram", `the tabs read ${tabs}`);
+    await Promise.all([page.waitForURL(`**${APPROVALS}`), page.click(link)]);
+    await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+    assert(new URL(page.url()).pathname === APPROVALS, `the old address leads to ${page.url()}`);
+    for (const one of [page, phone]) {
+      const at = await one.evaluate(() => ({
+        title: document.querySelector("h1.dc-work-title")?.textContent.trim(),
+        tabs: document.querySelectorAll("[data-assistant-sections]").length,
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      }));
+      assert(at.title === "Approvals" && at.tabs === 0 && at.wide <= 0, `the page reads ${JSON.stringify(at)}`);
+    }
+    assert(await page.locator(`${link}.active`).isVisible() && await page.locator("[data-settings-nav] .active").count() === 1, "the column does not mark Approvals alone");
+  });
+
+  await run("the Approvals settings list the tool under its heading by its name, its server and its full name", async () => {
     await openApprovals(page);
     const row = `[data-allowed-tool="${TOOL}"]`;
-    assert(await shown(page, row), "the tab does not show the tool");
-    assert(!(await shown(page, "[data-allowed-tools-empty]")), "the tab says no tool");
+    assert(await shown(page, row), "the page does not show the tool");
+    assert(!(await shown(page, "[data-allowed-tools-empty]")), "the page says no tool");
     const named = await page.evaluate((sel) => {
       const el = document.querySelector(sel);
       const text = (part) => (el.querySelector(`[data-allowed-tool-${part}]`)?.textContent || "").trim();
@@ -300,7 +326,7 @@ L.runFeature("TOOL APPROVALS", async ({ page, run, mobilePage }) => {
       };
     }, row);
     assert(named.heading === "Always allowed tools", `the heading reads "${named.heading}"`);
-    const hint = "When a Claude or Codex assistant wants a tool that needs approval, like a Slack connector, it asks you first. The tools below run without asking. OpenCode and Copilot assistants never ask.";
+    const hint = "When an assistant or global trigger on Claude or Codex wants a tool that needs approval, like a Slack connector, it asks you first. The tools below run without asking. OpenCode and Copilot never ask.";
     assert(named.hint === hint, `the description reads "${named.hint}"`);
     assert(named.name === "slack_search_channels" && named.server === "claude_ai_Slack" && named.full === TOOL, `the row reads ${JSON.stringify(named)}`);
     assert(named.count === "1" && named.remove === `Remove ${TOOL}`, `the count and the Remove read ${JSON.stringify(named)}`);

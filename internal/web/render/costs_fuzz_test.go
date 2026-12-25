@@ -26,14 +26,14 @@ func costFuzzBuckets(t *testing.T, books *cost.Service, loc *time.Location, span
 		n := i / 8
 		b.USD += v
 		b.Parts = append(b.Parts, cost.Share{
-			Kind:       cost.KindCoder,
-			Project:    []string{"", "shop", "blog"}[n%3],
-			Assistants: n%4 == 3,
-			Assistant:  []string{"", "a1"}[n%2],
-			Model:      []string{"claude-opus-5-5", ""}[n%2],
-			Coder:      "claude",
-			Session:    strings.Repeat("s", n%12),
-			USD:        v,
+			Kind:      cost.KindCoder,
+			Project:   []string{"", "shop", "blog"}[n%3],
+			Area:      []cost.Area{cost.AreaProjects, cost.AreaTriggers, cost.AreaProjects, cost.AreaAssistants}[n%4],
+			Assistant: []string{"", "a1"}[n%2],
+			Model:     []string{"claude-opus-5-5", ""}[n%2],
+			Coder:     "claude",
+			Session:   strings.Repeat("s", n%12),
+			USD:       v,
 		})
 	}
 	return buckets
@@ -95,7 +95,7 @@ func FuzzCostPage(f *testing.F) {
 			span.By = by
 			return costFuzzBuckets(t, books, loc, span, amounts)
 		}
-		board := NewCostBoard(r, CostSplits{Coders: split(cost.BySession), Assistants: split(cost.BySession), Models: split(cost.ByModel)}, state, "List prices.")
+		board := NewCostBoard(r, CostSplits{Projects: split(cost.ByProject), Coders: split(cost.BySession), Assistants: split(cost.BySession), Triggers: split(cost.BySession), Models: split(cost.ByModel)}, state, "List prices.")
 
 		for _, link := range []string{board.Toolbar.Prev, board.Toolbar.Next} {
 			if link == "" {

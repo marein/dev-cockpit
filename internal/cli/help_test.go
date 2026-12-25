@@ -76,7 +76,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"compose-start", []string{"stack"}, []string{"prints the run id at once and never waits", "do not wait, sleep or poll `compose-show`", "Every command starts this way, whatever its id", "the user is notified by it", "`--stack` names the stack by its label",
 			"waits for the user's approval", "carries no run id", "a note in your thread then names the run id",
 			"When they deny it, let half an hour pass or the cockpit restarts while it waits, nothing runs", "Do not start it again while it waits",
-			"off for every assistant", "Compose actions approval", "Settings › Assistants › Approvals; you cannot",
+			"off for every assistant and global trigger", "Compose actions approval", "Settings › Approvals; you cannot",
 			"With the question off the command starts like any other and prints its run id",
 			"compose-done", "compose-failed", "compose-declined", "compose-ended", "refuses a second one"}},
 		{"project-new", []string{"tag"}, []string{"assigns tags in the same call", "reused case insensitively", "before any directory is made"}},
@@ -84,8 +84,8 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"project-tag-list", nil, []string{"alphabetical order", "Reads only, changes nothing"}},
 		{"project-tag-new", []string{"color"}, []string{"next free color", "must not already exist in any case"}},
 		{"project-tag-edit", []string{"name", "color"}, []string{"Only the flags you pass change anything", "Changing only the casing of the same tag works", "`project-tag-merge`"}},
-		{"project-tag-merge", []string{"into"}, []string{"project-tag-merge <from> <into>", "project-tag-merge <from>... --into <into>", "waits for the user's approval", "Tag merge approval", "Settings › Assistants › Approvals; you cannot", "With the question off the merge runs at once"}},
-		{"project-tag-delete", nil, []string{"waits for the user's approval", "Tag delete approval", "Settings › Assistants › Approvals; you cannot", "With the question off the delete runs at once", "Several tags in one call are one question, one approval and one note"}},
+		{"project-tag-merge", []string{"into"}, []string{"project-tag-merge <from> <into>", "project-tag-merge <from>... --into <into>", "waits for the user's approval", "Tag merge approval", "Settings › Approvals; you cannot", "With the question off the merge runs at once"}},
+		{"project-tag-delete", nil, []string{"waits for the user's approval", "Tag delete approval", "Settings › Approvals; you cannot", "With the question off the delete runs at once", "Several tags in one call are one question, one approval and one note"}},
 		{"project-worktree-new", []string{"from", "name", "fast-forward"}, []string{"named <project>-<branch>", "origin/feature", "A failed script fails the command, the worktree stands"}},
 		{"project-worktree-list", nil, []string{"lists the worktrees of its main project", "Reads only, changes nothing"}},
 		{"project-worktree-script-show", nil, []string{"or say there is none", "time bound and environment", "Reads only, changes nothing"}},
@@ -118,7 +118,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			"Only a failed pipeline or job runs again", "its failed and canceled jobs", "each failed trigger job is retried on its own",
 			"every failed GitHub Actions workflow run of the pushed head", "A commit status and a check run of another app cannot run again",
 			"A branch pushed again since, another pipeline or a job that ran again is refused", "the scope api on GitLab", "Actions read and write",
-			"waits for the user's approval", "do not run it again while it waits", "Pipeline retry approval", "Settings › Assistants › Approvals; you cannot",
+			"waits for the user's approval", "do not run it again while it waits", "Pipeline retry approval", "Settings › Approvals; you cannot",
 			"Without the question the jobs run at once", "forge-pipeline-succeeded"}},
 		// The instructions name the open and that it asks first; what it is
 		// prefilled with, where it merges, what is refused, the token it
@@ -127,7 +127,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			"merges into the default branch unless `--target`", "opens as a draft unless `--ready`", "made of the commits the pushed head carries since the target",
 			"the oldest one's subject over a list of every subject", "A branch that carries no commit gets no title", "a branch not pushed is refused",
 			"gets no second one, the answer names the open one", "the scope api on GitLab", "Pull requests read and write",
-			"waits for the user's approval", "do not run it again while it waits", "Change request approval", "Settings › Assistants › Approvals; you cannot",
+			"waits for the user's approval", "do not run it again while it waits", "Change request approval", "Settings › Approvals; you cannot",
 			"Without the question it opens at once"}},
 		// The instructions name the publish and that it asks first; which
 		// comments publish, where their lines have to stand, what becomes of
@@ -137,7 +137,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			"and project comments as general comments of it", "A review thread of the forge, a guest's comment and one with replies do not publish", "has to stand in the pushed head", "a line not pushed is refused, push it first",
 			"an outdated comment no push carries", "one the change request's diff shows", "else the whole call is refused",
 			"becomes that review thread among the line comments", "a project comment that general thread among the project comments", "the scope api on GitLab", "Pull requests read and write",
-			"waits for the user's approval", "do not run it again while it waits", "Review comment approval", "Settings › Assistants › Approvals; you cannot",
+			"waits for the user's approval", "do not run it again while it waits", "Review comment approval", "Settings › Approvals; you cannot",
 			"Without the question they are published at once"}},
 		// The instructions name the writes on a thread and that they ask
 		// first; which thread they take, what is refused, the token they
@@ -145,15 +145,17 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"forge-thread-reply", []string{"branch", "resolve"}, []string{"the branch HEAD is on unless `--branch` names another", "the thread id `forge-show --threads` and `line-comment-list` print and a forge-review-comment event names",
 			"`fixed in abc123`", "at most 16 KiB", "`--resolve` resolves the thread after the reply", "on its diff or a general one", "A comment of GitHub's conversation is no thread and is refused",
 			"shows it once that review is submitted", "the scope api on GitLab", "Pull requests read and write", "waits for the user's approval",
-			"do not run it again while it waits", "Review thread approval", "Settings › Assistants › Approvals; you cannot", "Without the question it is posted at once"}},
+			"do not run it again while it waits", "Review thread approval", "Settings › Approvals; you cannot", "Without the question it is posted at once"}},
 		{"forge-thread-resolve", []string{"branch"}, []string{"the branch HEAD is on unless `--branch` names another", "the thread id `forge-show --threads` and `line-comment-list` print and a forge-review-comment event names",
 			"A thread resolved already and one the forge does not resolve are refused, a GitLab comment that started no thread and a comment of GitHub's conversation among them", "`forge-thread-reply --resolve`, one question for both",
 			"the Developer role", "the scope api on GitLab", "Pull requests read and write",
-			"waits for the user's approval", "do not run it again while it waits", "Review thread approval", "Settings › Assistants › Approvals; you cannot",
+			"waits for the user's approval", "do not run it again while it waits", "Review thread approval", "Settings › Approvals; you cannot",
 			"Without the question it is resolved at once"}},
 		{"compose-stop", nil, []string{"ends as cancelled", "does not wait for that end", "has no run yet and nothing to stop", "already over is refused"}},
 		{"trigger-new", []string{"name", "terminal", "all", "project", "branch", "cron", "tz", "task", "once", "until", "batch", "model"},
 			[]string{"session of its own", "Answer NOTHING on the first line", "job-done", "coder-news", "cron",
+				"a job event reaches the assistant whose job it is and the global triggers",
+				"on the jobs of every assistant and on the compose commands of assistants and global triggers, its own included",
 				// A compose run's end is an event like a job's, so the help
 				// names its kinds where it names the others.
 				"compose-done", "compose-ended",
@@ -212,7 +214,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"assistant-delete", nil, []string{"its jobs and its triggers are gone",
 			"handed back to the user, named in the outcome", "waits for the user's approval", "never waits for the decision",
 			"unless the assistant deleted is you", "do not run the delete again while it waits",
-			"Assistant delete approval", "Settings › Assistants › Approvals; you cannot", "With the question off the delete runs at once",
+			"Assistant delete approval", "Settings › Approvals; you cannot", "With the question off the delete runs at once",
 			"Several assistants in one call are one question, one approval and one note", "a failure of one does not stop the others",
 			"names what went and each failure with its reason", "With the question off each one prints its own outcome"}},
 		{"coder-delete", nil, []string{"an open job of it is closed with that reason", "fires once for the deletion",
@@ -220,7 +222,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 			// which the instructions used to say and now delegate here.
 			"one that had no other terminal left is removed", "the outcome says how many went",
 			"waits for the user's approval", "never waits for the decision", "do not run the delete again while it waits",
-			"Coder delete approval", "Settings › Assistants › Approvals; you cannot", "With the question off the delete runs at once and prints what it deleted",
+			"Coder delete approval", "Settings › Approvals; you cannot", "With the question off the delete runs at once and prints what it deleted",
 			"Several coders in one call are one question, one approval and one note", "a failure of one does not stop the others",
 			"names what went and each failure with its reason", "With the question off each one prints its own outcome"}},
 		// A project delete asks the user first, like a compose command that
@@ -229,7 +231,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"project-delete", nil, []string{"takes those with it, and the outcome names them", "only run this when the user asked for exactly this project",
 			"waits for the user's approval", "never waits for the decision", "When they deny it, let half an hour pass or the cockpit restarts while it waits, the project stays",
 			"a note lands in your thread with the outcome", "do not run the delete again while it waits",
-			"off for every assistant", "Project delete approval", "Settings › Assistants › Approvals; you cannot", "With the question off the delete runs at once and prints what it deleted", "once the project is gone, its containers brought down first",
+			"off for every assistant and global trigger", "Project delete approval", "Settings › Approvals; you cannot", "With the question off the delete runs at once and prints what it deleted", "once the project is gone, its containers brought down first",
 			"Several projects in one call are one question, one approval and one note", "a failure of one does not stop the others",
 			"names what went and each failure with its reason", "With the question off each one prints its own outcome"}},
 		{"coder-new", []string{"prompt", "model", "done-when", "then"},
@@ -256,16 +258,18 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 				"`--since` is what \"what happened yesterday\" asks for",
 				"changed by every fire, every end and every edit",
 				"`--full` prints the tasks whole", "`--all` lifts the cap"}},
+		{"trigger-show", []string{"entries", "full", "contains"},
+			[]string{"The id is from `trigger-list --global`", "capped by default", "searches past the cap", "an unread answer stays unread"}},
 		{"trigger-edit", []string{"name", "terminal", "all", "project", "branch", "cron", "tz", "task", "once", "until", "batch", "model"},
 			[]string{"only the flags you name change anything, everything else " +
 				"stands", "the name with `--name` (an empty one takes the name away", "What cannot is the event", "done or expired is spent and is refused",
 				"one that stays keeps what it reached", "a reaction that runs right now, which keeps the task " +
-					"it was given", "Only your own", "The answer names what changed",
+					"it was given", "your own and the global ones", "The answer names what changed",
 				"Moving the schedule or its zone works the next tick out again",
 				"neither moves the stored zone, `timezone-set` is what does",
 				"`--model default` clears it back to the assistant default, evaluated when it fires",
 				"(an empty one takes it back to whichever is checked out)"}},
-		{"trigger-delete", nil, []string{"Only your own", "`trigger-edit`"}},
+		{"trigger-delete", nil, []string{"your own and the global ones", "`trigger-edit`"}},
 		// The zone a schedule falls back to is moved by its own verb and by
 		// nothing else, which is the line the help has to draw: `--tz` is one
 		// schedule's zone, this is where the user sits.
@@ -276,6 +280,8 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"timezone-get", nil, []string{"whether anybody stored it", "which zone this server runs in", "Reads only, changes nothing"}},
 		// The instructions send a turn here for the names --model takes
 		// instead of listing any, so the help has to say what a row carries.
+		{"cost-show", []string{"range", "from", "to", "contains", "all"},
+			[]string{"That is this month", "its total and what projects, assistants and global triggers spent of it", "Spend without a project counts with the projects", "by project, by assistant, by global trigger and by model, each names the five that spent most", "A list without spend is left out", "`--all` lists every one", "narrows the four lists before that cap and changes no amount", "today, yesterday, week, lastweek, month, lastmonth, 7d, 30d, 90d", "until today without --to", "Reads only, changes nothing"}},
 		{"model-list", nil, []string{"marked cli or added", "the defaults set for it", "without a coder, every installed one", "Reads only, changes nothing"}},
 		// The instructions send a turn here for its own models instead of
 		// carrying them, so the help says what the three lines are.

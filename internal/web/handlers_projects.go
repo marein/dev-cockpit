@@ -480,7 +480,7 @@ func (s *Server) handleProjectDelete(c *gin.Context) {
 	// read as the user: the question the delete asks exists for exactly the
 	// calls that would slip through here otherwise.
 	if s.localCall(c) {
-		owner, err := s.assistantCaller(c)
+		owner, err := s.actingCaller(c)
 		if err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return

@@ -1,8 +1,11 @@
 package render
 
 import (
+	"errors"
+	"fmt"
 	"math"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/cost"
@@ -33,6 +36,14 @@ var costPresets = []costPreset{
 	{cost.Range7d, "Last 7 days"},
 	{cost.Range30d, "Last 30 days"},
 	{cost.Range90d, "Last 90 days"},
+}
+
+func CostRanges() []string {
+	names := make([]string, 0, len(costPresets))
+	for _, p := range costPresets {
+		names = append(names, p.Key)
+	}
+	return names
 }
 
 // normalizeCostRange keeps a range name the page knows, thirty days otherwise.
@@ -87,6 +98,58 @@ func costDay(value string, now time.Time) (time.Time, bool) {
 	return cost.DayStart(time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, now.Location())), true
 }
 
+// CostPeriod is the period cost-show asks for, To exclusive. Label is empty
+// for a span of days.
+type CostPeriod struct {
+	Label string
+	From  time.Time
+	To    time.Time
+}
+
+// ParseCostPeriod reads the names and days the page takes, but refuses what
+// the page falls back from, and keeps a span outside the books as asked: a
+// command prints no form that would show the change.
+func ParseCostPeriod(q url.Values, now time.Time) (CostPeriod, error) {
+	if q.Has("from") || q.Has("to") {
+		return parseCostSpan(q, now)
+	}
+	name := cost.Range30d
+	if q.Has("range") {
+		name = q.Get("range")
+	}
+	for _, p := range costPresets {
+		if p.Key == name {
+			from, to := cost.RangeSpan(name, now)
+			return CostPeriod{Label: p.Label, From: from, To: to}, nil
+		}
+	}
+	return CostPeriod{}, fmt.Errorf("No such range, --range takes one of %s.", strings.Join(CostRanges(), ", "))
+}
+
+func parseCostSpan(q url.Values, now time.Time) (CostPeriod, error) {
+	from, ok := costDay(q.Get("from"), now)
+	if !ok {
+		return CostPeriod{}, errors.New("--from is not a date, write it like 2026-12-24.")
+	}
+	to := cost.DayStart(now)
+	if q.Has("to") {
+		if to, ok = costDay(q.Get("to"), now); !ok {
+			return CostPeriod{}, errors.New("--to is not a date, write it like 2026-12-24.")
+		}
+		if from.After(to) {
+			return CostPeriod{}, fmt.Errorf("--from %s is after --to %s.", from.Format(costDate), to.Format(costDate))
+		}
+	}
+	if from.After(to) {
+		return CostPeriod{}, fmt.Errorf("--from %s is after today, %s.", from.Format(costDate), to.Format(costDate))
+	}
+	return CostPeriod{From: from, To: cost.AddDays(to, 1)}, nil
+}
+
+func (p CostPeriod) Days() (string, string) {
+	return p.From.Format(costDate), cost.AddDays(p.To, -1).Format(costDate)
+}
+
 // Values is the state as a query, defaults left out.
 func (s CostState) Values() url.Values {
 	q := url.Values{}
@@ -126,7 +189,7 @@ func (s CostState) Bounds(now time.Time) (time.Time, time.Time) {
 // Span is the query the state asks the books.
 func (s CostState) Span(now time.Time) cost.Span {
 	from, to := s.Bounds(now)
-	return cost.Span{From: from, To: to, Step: costStep(from, to, now), By: cost.ByProject}
+	return cost.Span{From: from, To: to, Step: costStep(from, to, now), By: cost.ByArea}
 }
 
 // costStep keeps a chart between a day of hours and a few dozen bars. A

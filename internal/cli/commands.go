@@ -61,8 +61,8 @@ func newAssistantCommand() *cobra.Command {
 	}
 	cmd.PersistentFlags().StringVar(&opts.stateDir, "state-dir", opts.stateDir, "directory for dev-cockpit state files")
 	cmd.PersistentFlags().StringVar(&opts.projectsDir, "projects-dir", opts.projectsDir, "projects root directory")
-	cmd.PersistentFlags().StringVar(&opts.assistantID, "as", "", "the assistant running this command, its id")
-	// --as names which assistant is calling, and it sits on the group next to
+	cmd.PersistentFlags().StringVar(&opts.assistantID, "as", "", "the id of the assistant or global trigger that runs this command")
+	// --as names which assistant or global trigger is calling, and it sits on the group next to
 	// the two directories because it is the same kind of thing: which cockpit,
 	// and who inside it. Every assistant has instructions of its own now, and
 	// they spell the flag into every command they list, the way they spell the
@@ -87,7 +87,7 @@ func newAssistantCommand() *cobra.Command {
 		newRenameAssistantCommand(opts), newSendPromptAssistantCommand(opts), newDeleteAssistantCommand(opts),
 		newJobsCommand(opts), newJobCommand(opts),
 		newNotificationsCommand(opts),
-		newTriggerNewCommand(opts), newTriggerListCommand(opts), newTriggerEditCommand(opts), newTriggerDeleteCommand(opts),
+		newTriggerNewCommand(opts), newTriggerListCommand(opts), newTriggerShowCommand(opts), newTriggerEditCommand(opts), newTriggerDeleteCommand(opts),
 		newTimezoneGetCommand(opts), newTimezoneSetCommand(opts),
 		newCostShowCommand(opts),
 		newModelListCommand(opts), newAssistantModelsGetCommand(opts), newAssistantModelsSetCommand(opts),

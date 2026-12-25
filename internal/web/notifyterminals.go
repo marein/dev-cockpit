@@ -2,6 +2,7 @@ package web
 
 import (
 	"maps"
+	"slices"
 
 	"github.com/marein/dev-cockpit/internal/notify"
 )
@@ -100,6 +101,8 @@ type notifyPayload struct {
 	// particular one is. Naming a single assistant on the mark is what made it
 	// stay dark for news in every other one.
 	Assistants []string `json:"assistants"`
+	// Triggers is the same for the global triggers, an area of their own.
+	Triggers []string `json:"triggers"`
 	// Moved maps every address a coder with news had before to the id it
 	// runs now, see addressed. A page opened before still holds such an
 	// address and looks at the coder all the same, so it reads the news under
@@ -112,6 +115,7 @@ func (s *Server) notifyPayload(ev notify.Event) notifyPayload {
 		Event:      ev,
 		Terminals:  s.terminalTargets(ev.Targets),
 		Assistants: s.assistantTargets(ev.Targets),
+		Triggers:   s.triggerTargets(ev.Targets),
 		Moved:      s.movedTargets(ev.Targets),
 	}
 }
@@ -125,6 +129,24 @@ func (s *Server) movedTargets(ids []string) map[string]string {
 		maps.Copy(moved, m.StartKeys(ids))
 	}
 	return moved
+}
+
+// triggerTargets keeps the targets a global trigger answers to, in the order
+// they came in.
+func (s *Server) triggerTargets(ids []string) []string {
+	out := []string{}
+	for _, id := range ids {
+		if trigger, ok := notify.TriggerTargetID(id); ok && s.isGlobalTrigger(trigger) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// anyTriggerNews reports whether a global trigger holds unread news, the
+// question its area asks on a server-side render.
+func (s *Server) anyTriggerNews() bool {
+	return len(s.triggerTargets(slices.Collect(maps.Keys(s.notifier.UnreadTargets())))) > 0
 }
 
 // assistantTargets keeps the targets an assistant answers to, in the order they

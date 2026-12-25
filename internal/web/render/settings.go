@@ -3,11 +3,11 @@ package render
 // SettingsNav feeds the settings sidebar, the one navigation every settings
 // page shares (`settings_nav.gohtml`). Active names the entry to mark
 // ("general", "editor", "ssh-agent", "docker", "notifications", "assistant",
-// "browser", "costs", "coder", "backup", "docs" on the Cockpit sheet). The
-// coder pages are settings of one coder, so the sidebar picks the coder
-// first and the page then shows that coder's sections: with several coders
-// active the entry becomes one row per coder (Selected marks it), a single
-// coder host keeps one plain Coder row pointing at Home.
+// "approvals", "browser", "costs", "coder", "backup", "docs" on the Cockpit
+// sheet). The coder pages are settings of one coder, so the sidebar picks the
+// coder first and the page then shows that coder's sections: with several
+// coders active the entry becomes one row per coder (Selected marks it), a
+// single coder host keeps one plain Coder row pointing at Home.
 type SettingsNav struct {
 	Active   string
 	Coders   []SettingsCoder
@@ -196,12 +196,12 @@ type SettingsVoiceData struct {
 	AutoSubmit bool
 }
 
-// SettingsAssistantApprovalsData is the Approvals tab: one switch per kind
-// of approval, each for every assistant, and the tools allowed for good.
-type SettingsAssistantApprovalsData struct {
+// SettingsApprovalsData is the Approvals section: one switch per kind of
+// approval, each for every assistant and global trigger, and the tools allowed
+// for good.
+type SettingsApprovalsData struct {
 	Page
 	SettingsNav  SettingsNav
-	Section      string
 	Approvals    []ApprovalRow
 	AllowedTools []AllowedToolRow
 }
@@ -214,7 +214,7 @@ type AllowedToolRow struct {
 	Server string
 }
 
-// ApprovalRow is one kind of approval on that tab; Ask is whether it waits for
+// ApprovalRow is one kind of approval on that page; Ask is whether it waits for
 // the user.
 type ApprovalRow struct {
 	ID    string
@@ -461,7 +461,7 @@ func (p SSHAgentPolicy) Label() string {
 	case "coder":
 		return "Coders"
 	case "assistant":
-		return "Assistants"
+		return "Assistants and global triggers"
 	}
 	return p.Kind
 }

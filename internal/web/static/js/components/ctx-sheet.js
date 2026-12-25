@@ -7,7 +7,7 @@ import * as projectSort from "@dc/project-sort";
 import { get, set } from "@dc/store";
 import { narrow, swapBar, tagFilter } from "@dc/tags";
 
-const TITLES = { projects: "Projects", terminals: "Terminals", settings: "Settings", docs: "Docs", assistants: "Assistants", cockpit: "Cockpit", news: "Notifications" };
+const TITLES = { projects: "Projects", terminals: "Terminals", settings: "Settings", docs: "Docs", assistants: "Assistants", triggers: "Global triggers", cockpit: "Cockpit", news: "Notifications" };
 const SORT_LABELS = { alpha: "Name", active: "Active first", recent: "Recently used" };
 // A list's filter text is remembered per area, like the column's width and
 // scroll: on a phone the filter is the only way to shorten a list, and the

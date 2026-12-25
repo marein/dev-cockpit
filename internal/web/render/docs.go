@@ -97,7 +97,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "Cockpit",
 					Tag:      "Phone and tablet",
 					TagClass: "bg-blue-lt",
-					Desc:     `The last tab bar entry. Its gauge icon keeps the tab's color while CPU, RAM and disk stay below 80 percent, turns yellow from 80 and red from 95. A blue dot means an unread notification or a backup file to resolve. A tap opens a sheet as tall as the other lists: CPU, RAM and disk in one row (with a pointer, hover shows the numbers), the three newest notifications with Mark all read and Show all, tiles for theme (shows the mode in force), update (Up to date, or Update to the newer version, a tap checks now) and logout, a row for each page a plugin adds, the settings sections with the count of backup files to resolve, and the docs.`,
+					Desc:     `The last tab bar entry. Its gauge icon keeps the tab's color while CPU, RAM and disk stay below 80 percent, turns yellow from 80 and red from 95. A blue dot means an unread notification or a backup file to resolve. A tap opens a sheet as tall as the other lists: CPU, RAM and disk in one row (with a pointer, hover shows the numbers), the three newest notifications with Mark all read and Show all, tiles for theme (shows the mode in force), update (Up to date, or Update to the newer version, a tap checks now) and logout, Global triggers, which opens their list, a row for each page a plugin adds, the settings sections with the count of backup files to resolve, and the docs.`,
 				},
 				{
 					Title: "The project row's menu",
@@ -157,6 +157,7 @@ func DocsTopics() []DocsTopic {
 			},
 		},
 		docsAssistantsTopic(),
+		docsTriggersTopic(),
 		docsSlackTopic(),
 		docsTelegramTopic(),
 		{
@@ -298,7 +299,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "Push and pull from a terminal",
 					Tag:      "Coder",
 					TagClass: "bg-secondary-lt",
-					Desc:     `Without the cockpit's SSH agent, an ssh key with a passphrase has nobody to ask in a terminal, so <code>dev-cockpit git</code> runs any git command through the cockpit: same directory, git's own output and exit code, and the question reaches you as a dialog in the browser, naming the cockpit's terminal or assistant it came from where it can tell. With the agent it signs under the policy of the terminal or the assistant it runs in. Every installed coder gets a skill for it, listed under Settings &rarr; Coder &rarr; Skills as <span class="badge bg-secondary-lt">Managed</span> and not editable there.`,
+					Desc:     `Without the cockpit's SSH agent, an ssh key with a passphrase has nobody to ask in a terminal, so <code>dev-cockpit git</code> runs any git command through the cockpit: same directory, git's own output and exit code, and the question reaches you as a dialog in the browser, naming the cockpit's terminal, assistant or global trigger it came from where it can tell. With the agent it signs under the policy of the terminal, assistant or global trigger it runs in. Every installed coder gets a skill for it, listed under Settings &rarr; Coder &rarr; Skills as <span class="badge bg-secondary-lt">Managed</span> and not editable there.`,
 				},
 			},
 		},
@@ -585,7 +586,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "An approval",
-					Desc:  `A compose command an assistant waits to run, a project, coder or assistant it waits to delete, or a tool it waits to use, is news, one entry per question; the dialog shows on every page. It marks itself read once you decided or the question ran out.`,
+					Desc:  `A compose command an assistant or a global trigger waits to run, a project, coder or assistant it waits to delete, or a tool it waits to use, is news, one entry per question; the dialog shows on every page, the page of a global trigger shows its own as a card. It marks itself read once you decided or the question ran out.`,
 				},
 			},
 		},
@@ -626,7 +627,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The page",
-					Desc:  `Tiles for today and this month. Below them the period, then four charts of spend by project, by assistant, by coder and by model. <em>No project</em> is spend outside every project and assistant. Days follow the assistant time zone. The address holds the period, not the hidden series. Before anything is booked, it shows the same at $0.00.`,
+					Desc:  `Tiles for today and this month. Below them the period, then the charts of spend: an overview of projects, assistants and global triggers, then by project, by assistant, by global trigger, by model and by coder. <em>No project</em> is spend outside every project, assistant and global trigger. Days follow the assistant time zone. The address holds the period, not the hidden series. Before anything is booked, it shows the same at $0.00.`,
 				},
 				{
 					Title: "Period",
@@ -634,11 +635,11 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "Charts",
-					Desc:  `Each chart stacks every series that spent in the period, the biggest of the period at the bottom of every bar, the header holds its total. Series too thin to show their color in a bar stack as one grey Other on top of it, the legend and the tooltip still list each. Hiding series rescales the axis to what is shown. By project shows all assistants as one series. The legend holds each series' total. A click shows only that series and again all, Ctrl, Cmd or Shift click or a long press hides or shows one. Hover or tap a bar for its numbers. A click on the bar opens its hours or days, on touch the link in the tooltip. A chart without spend shows its axes and one line.`,
+					Desc:  `Each chart stacks every series that spent in the period, the biggest of the period at the bottom of every bar, the header holds its total. Series too thin to show their color in a bar stack as one grey Other on top of it, the legend and the tooltip still list each. Hiding series rescales the axis to what is shown. The overview holds all spend, spend without a project counts with the projects. The legend holds each series' total. A click shows only that series and again all, Ctrl, Cmd or Shift click or a long press hides or shows one. Hover or tap a bar for its numbers. A click on the bar opens its hours or days, on touch the link in the tooltip. A chart without spend shows its axes and one line.`,
 				},
 				{
 					Title: "How it is booked",
-					Desc:  `Every 10 seconds the cockpit reads the calls claude logs in its transcripts, sub-agents included, and books each at the list price of that moment. What claude's own total holds above its logged calls is booked on top. Kind and project come from the listed coders and the assistant workspace, names are read on every poll. Deleting a coder, project or transcript keeps what was booked. A claude started outside the cockpit counts as a coder. Spend of no listed coder, outside every assistant workspace, counts as other.`,
+					Desc:  `Every 10 seconds the cockpit reads the calls claude logs in its transcripts, sub-agents included, and books each at the list price of that moment. What claude's own total holds above its logged calls is booked on top. Kind and project come from the listed coders and the workspaces of the assistants and global triggers, names are read on every poll. A trigger of an assistant counts with its assistant. An assistant or a coder a global trigger starts counts on its own, not with the trigger. Deleting a coder, project or transcript keeps what was booked. A claude started outside the cockpit counts as a coder. Spend of no listed coder, outside the workspaces of assistants and global triggers, counts as other.`,
 				},
 				{
 					Title: "How long it is kept",
@@ -749,7 +750,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "SSH agent",
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
-					Desc:     `Started without <code>SSH_AUTH_SOCK</code> and with OpenSSH's <code>ssh-agent</code> and <code>ssh-add</code> installed, the cockpit runs an <code>ssh-agent</code> for the keys with a passphrase among <code>~/.ssh/id_rsa</code>, <code>id_ecdsa</code> and <code>id_ed25519</code>, one each for its git actions, for shells and coders started since and for the turns of the assistants, checks and reactions included. The cockpit never holds a key itself. Each of the four kinds has a socket and a policy of its own, <code>dev-cockpit git</code> signs under the kind its terminal or turn belongs to. The policy guards against an accident, not against intent: every process of yours may reach every socket. The first signature asks for the passphrase in a dialog naming the kind of caller, the key and every process connected to the socket: the topmost git command above it with its directory, so a pull reads as the pull, or where no git runs above it, its own command line, an ssh line of a git push or fetch named as such. Then <code>ssh-add</code> puts the key into the agent of every kind, one hour by default. Allow adds it as it is, ask and off with confirmation, so the agent asks in the browser on every use under ask, and the cockpit confirms it under allow and refuses it under off. A kind switched from allow to ask or off has its keys locked. A question nobody answers ends after two minutes and the signature fails, so a check or a reaction nobody watches waits no longer. A restart of the cockpit locks every key, the sockets of running terminals keep working. The fetch that runs on its own when the git sheet or the branch picker opens gets no key, with a passphrase it fails without a word, <em>Fetch</em> in the sheet signs. Settings &rarr; SSH agent shows each key with its time left, <em>Forget</em> takes it out of every agent, and sets allow, ask or off per caller: git actions of the UI allow, shells, coders and assistants ask. With off the agent offers no key, ssh asks for the passphrase itself. A question ssh or git ask themselves, under off, for another key or for HTTPS, names the kind of caller too. Where the cockpit runs no agent of its own, such a question names none and the page says why. Both questions name beside each command the coder or shell it runs in with its project, or the assistant whose turn runs it, read from the processes above it, and leave the name out where that cannot be read. It only uses a real directory of yours that no other user can enter.`,
+					Desc:     `Started without <code>SSH_AUTH_SOCK</code> and with OpenSSH's <code>ssh-agent</code> and <code>ssh-add</code> installed, the cockpit runs an <code>ssh-agent</code> for the keys with a passphrase among <code>~/.ssh/id_rsa</code>, <code>id_ecdsa</code> and <code>id_ed25519</code>, one each for its git actions, for shells and coders started since and for the turns of the assistants and global triggers, checks and reactions included. The cockpit never holds a key itself. Each of the four kinds has a socket and a policy of its own, <code>dev-cockpit git</code> signs under the kind its terminal or turn belongs to. The policy guards against an accident, not against intent: every process of yours may reach every socket. The first signature asks for the passphrase in a dialog naming the kind of caller, the key and every process connected to the socket: the topmost git command above it with its directory, so a pull reads as the pull, or where no git runs above it, its own command line, an ssh line of a git push or fetch named as such. Then <code>ssh-add</code> puts the key into the agent of every kind, one hour by default. Allow adds it as it is, ask and off with confirmation, so the agent asks in the browser on every use under ask, and the cockpit confirms it under allow and refuses it under off. A kind switched from allow to ask or off has its keys locked. A question nobody answers ends after two minutes and the signature fails, so a check or a reaction nobody watches waits no longer. A restart of the cockpit locks every key, the sockets of running terminals keep working. The fetch that runs on its own when the git sheet or the branch picker opens gets no key, with a passphrase it fails without a word, <em>Fetch</em> in the sheet signs. Settings &rarr; SSH agent shows each key with its time left, <em>Forget</em> takes it out of every agent, and sets allow, ask or off per caller: git actions of the UI allow, shells, coders, assistants and global triggers ask. Assistants and global triggers share one policy. With off the agent offers no key, ssh asks for the passphrase itself. A question ssh or git ask themselves, under off, for another key or for HTTPS, names the kind of caller too. Where the cockpit runs no agent of its own, such a question names none and the page says why. Both questions name beside each command the coder or shell it runs in with its project, or the assistant or global trigger whose turn runs it, read from the processes above it, and leave the name out where that cannot be read. It only uses a real directory of yours that no other user can enter.`,
 				},
 				{
 					Title:    "Back up and move your setup",

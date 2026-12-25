@@ -21,7 +21,7 @@ const { assert, sleep, BASE } = L;
 // the sentence that no push carries it, a token without the right to write
 // in the forge's words, and nothing is posted. An assistant's publish over
 // the local socket waits for the user's approval (the Review comment approval
-// under Settings › Assistants › Approvals): the dialog names each comment
+// under Settings › Approvals): the dialog names each comment
 // with its line, the change request, branch, forge and project, Approve
 // publishes them and the note links each thread, a comment changed meanwhile
 // fails it. A project comment publishes as a general comment, a discussion
@@ -540,19 +540,19 @@ L.runFeature("FORGE_PUBLISH", async ({ browser, page, run, mobilePage, bag }) =>
       }
     });
 
-    await run("the Approvals tab lists the Review comment approval, off publishes an assistant's comments at once, the socket cannot move it", async () => {
-      await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
-      const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
-      const label = (await page.locator('[data-assistant-approval="forge-publish"]').innerText()).replace(/\s+/g, " ").trim();
+    await run("the Approvals settings list the Review comment approval, off publishes an assistant's comments at once, the socket cannot move it", async () => {
+      await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
+      const kinds = await page.locator("[data-approval-kind]").evaluateAll((rows) => rows.map((row) => row.dataset.approvalKind));
+      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the page lists ${JSON.stringify(kinds)}`);
+      const label = (await page.locator('[data-approval-kind="forge-publish"]').innerText()).replace(/\s+/g, " ").trim();
       assert(label === "Review comment approval Line comments an assistant wants to publish on a forge stay unpublished until you approve.", `the switch reads ${label}`);
-      const refused = await asAssistant(assistant, "/settings/assistant/approvals", { "approval-forge-publish": "0" });
+      const refused = await asAssistant(assistant, "/settings/approvals", { "approval-forge-publish": "0" });
       assert(refused.status === 403, `the socket moved the switch: ${refused.status}`);
-      const off = await post("/settings/assistant/approvals", { "approval-forge-publish": "0" });
+      const off = await post("/settings/approvals", { "approval-forge-publish": "0" });
       assert(off.status === 200, `switching it off answered ${off.status}`);
       const answer = await asAssistant(assistant, `/projects/${project}/forge/publish`, { all: "1" });
       assert(answer.status === 200 && !answer.json.pending && answer.json.published === `On GitLab ${FAKE_ADDR}:${FAKE_PORT}/gl/team/sub/app the line comment of feature in ${project} is published on the merge request !4 "Fix the login":\n- ${FILE}:6 ${mrPage}#note_54`, `with the switch off the socket answered ${answer.raw}`);
-      const on = await post("/settings/assistant/approvals", { "approval-forge-publish": "1" });
+      const on = await post("/settings/approvals", { "approval-forge-publish": "1" });
       assert(on.status === 200, `switching it on answered ${on.status}`);
     });
 
@@ -722,7 +722,7 @@ L.runFeature("FORGE_PUBLISH", async ({ browser, page, run, mobilePage, bag }) =>
     });
   } finally {
     if (linkId) await post(`/settings/sharing/${linkId}`, { form: "revoke" }).catch(() => {});
-    await post("/settings/assistant/approvals", { "approval-forge-publish": "1" }).catch(() => {});
+    await post("/settings/approvals", { "approval-forge-publish": "1" }).catch(() => {});
     if (hostEdit) await post(hostEdit, { form: "delete" }).catch(() => {});
     await L.deleteProject(page, project).catch(() => {});
     if (assistant) await post(`/assistants/${assistant}`, { form: "delete" }).catch(() => {});

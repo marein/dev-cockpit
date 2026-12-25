@@ -334,7 +334,7 @@ func (s *Server) handleShareAssistantMedia(c *gin.Context) {
 		s.handleNotFound(c)
 		return
 	}
-	if err := s.serveAssistantMedia(c, g.assistant.ID, rel, true); err != nil {
+	if err := serveWorkspaceFile(c, s.workspace.Files(g.assistant.ID), rel, true); err != nil {
 		s.handleNotFound(c)
 	}
 }
@@ -345,6 +345,7 @@ func (s *Server) handleShareAssistantMedia(c *gin.Context) {
 // Each message's files are read once for what it holds: by the render that
 // showed it, or here for one no guest render showed yet.
 func (s *Server) guestLinksFile(inst assistant.Instance, rel string) bool {
+	files := s.workspace.Files(inst.ID)
 	known := s.guestFiles.of(inst.ID)
 	now := make(map[string]chatFileSet, len(inst.Messages))
 	found := false
@@ -354,9 +355,9 @@ func (s *Server) guestLinksFile(inst assistant.Instance, rel string) bool {
 			set.files = old.files
 		} else {
 			set.files = map[string]bool{}
-			view := s.messageView(inst.ID, m, false, false, inst.CoderID, "", chatMedia{linked: set.files})
+			view := s.messageView(inst.ID, m, false, false, inst.CoderID, "", chatMedia{files: files, linked: set.files})
 			guestViewAnchors(&view, "", nil)
-			paths := &pathLinker{workspace: s.workspace, assistant: inst.ID, media: chatMedia{linked: set.files}}
+			paths := &pathLinker{media: chatMedia{files: files, linked: set.files}}
 			budget := copyLinkBudget
 			linkChatView(&view, &budget, paths.linkedText)
 		}
@@ -457,7 +458,7 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 	views := make([]render.AssistantMessageView, 0, to-from)
 	sets := make([]chatFileSet, 0, to-from)
 	pageBase := guestAssistantURL(g, inst.ID)
-	media := guestMedia(pageBase)
+	media := s.guestMedia(inst.ID, pageBase)
 	pins := s.assistants.Pins(inst)
 	blocked := s.assistantBlockedReason(inst) != ""
 	writes := !blocked && g.access.Can(share.Write)
@@ -484,7 +485,7 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 		guestViewAnchors(&views[i], g.base, reach)
 	}
 	on := guestProjectNames(s.guestProjects(g))
-	paths := s.assistantPathLinker(inst.ID, media)
+	paths := s.mediaPathLinker(media)
 	paths.base = g.base
 	paths.allowed = func(name string) bool { return slices.Contains(on, name) }
 	budget := copyLinkBudget
@@ -499,8 +500,8 @@ func (s *Server) guestChatViews(g *guest, inst assistant.Instance, from, to int)
 
 // guestMedia opens a file in a new tab as its sandboxed bytes, a guest has no
 // editor of the workspace.
-func guestMedia(base string) chatMedia {
-	return chatMedia{base: base + "/media/", lazy: true, open: func(rel string) string {
+func (s *Server) guestMedia(instanceID, base string) chatMedia {
+	return chatMedia{files: s.workspace.Files(instanceID), base: base + "/media/", lazy: true, open: func(rel string) string {
 		return base + "/files/raw/" + escapeMediaPath(rel)
 	}}
 }

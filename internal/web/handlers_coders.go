@@ -608,7 +608,7 @@ func coderRefused(c *gin.Context, err error) bool {
 func (s *Server) handleCoderDelete(c *gin.Context) {
 	id := c.Param("id")
 	if s.localCall(c) {
-		owner, err := s.assistantCaller(c)
+		owner, err := s.actingCaller(c)
 		if err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return

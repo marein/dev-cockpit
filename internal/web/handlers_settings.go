@@ -545,7 +545,7 @@ func (s *Server) handleSettingsProjectsWorktreesSave(c *gin.Context) {
 // checked before anybody is asked, the user approves the content they see,
 // and the run saves exactly that content.
 func (s *Server) setPostScriptLocal(c *gin.Context, script string) {
-	owner, err := s.assistantCaller(c)
+	owner, err := s.actingCaller(c)
 	if err != nil {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return

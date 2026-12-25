@@ -310,6 +310,15 @@ func (n Note) Occasion() string {
 	return n.Headline
 }
 
+// Occasion is what the message is about where the name of its trigger stands
+// already: what fired an answer, or the headline of a note.
+func (m Message) Occasion() string {
+	if note := quoteNote(m); note != nil {
+		return note.Occasion()
+	}
+	return ""
+}
+
 // IsNote reports whether the cockpit wrote this message.
 func (m Message) IsNote() bool { return m.Role == RoleCockpit && m.Note != nil }
 
@@ -348,8 +357,10 @@ func (m Message) Speakable() bool {
 // on purpose: a trigger's task is the same words on every fire and would make
 // one trigger a hit on every answer it ever pushed, which is not what tells
 // two of them apart; it is searched where it is written, on the trigger.
-func (m Message) carries(word string) bool {
-	for _, field := range m.searched() {
+func (m Message) carries(word string) bool { return carries(m.searched(), word) }
+
+func carries(fields []string, word string) bool {
+	for _, field := range fields {
 		if strings.Contains(strings.ToLower(field), word) {
 			return true
 		}

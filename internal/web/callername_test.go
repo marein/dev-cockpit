@@ -55,10 +55,10 @@ func TestALookupNeverHoldsAQuestionPastItsBound(t *testing.T) {
 // does not, and neither does a process that is gone.
 func TestTheCockpitsOwnProcessIsNamedByNobody(t *testing.T) {
 	s := &Server{}
-	if got := s.processName(os.Getpid()); got != "" {
-		t.Fatalf("the cockpit's own process reads %q", got)
+	if got := s.processName(os.Getpid()); got != (callerName{}) {
+		t.Fatalf("the cockpit's own process reads %+v", got)
 	}
-	if got := s.callerNames([][]int{{os.Getpid()}, nil}); len(got) != 2 || got[0] != "" || got[1] != "" {
-		t.Fatalf("the callers read %q", got)
+	if got := s.callerNames([][]int{{os.Getpid()}, nil}); len(got) != 2 || got[0] != (callerName{}) || got[1] != (callerName{}) {
+		t.Fatalf("the callers read %+v", got)
 	}
 }

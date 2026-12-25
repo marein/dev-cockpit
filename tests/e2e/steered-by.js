@@ -43,9 +43,7 @@ const LONG = `Steering lead ${TAG} with a name long enough to be cut on a phone`
 const RENAMED = `Renamed lead ${TAG}`;
 const OTHER = `Second lead ${TAG}`;
 const CRITERION = `The dialogs <b>all</b> look right ${TAG}`;
-// The fake claude names its session after the first prompt, which the cockpit
-// cuts to the longest name a head shows, so the prompt makes the name long.
-const CODER = `Review the steered work ${TAG} under a coder name that fills the head`;
+const CODER = `review-the-steered-work-${TAG}-now`;
 
 function fetchRaw(url) {
   return new Promise((resolve, reject) => {
@@ -119,7 +117,7 @@ const giveWay = (page, head, name) => page.evaluate(([h, n]) => {
 }, [head, name]);
 
 // headOf measures a phone's head: the coder's name stands right after the mark
-// and, at the longest name the cockpit gives a coder, uncut.
+// and, at a name as long as a title the cockpit cuts, uncut.
 const headOf = (page) => page.evaluate(() => {
   const head = document.querySelector(".dc-work-head");
   const mark = [...head.querySelectorAll("dc-steered-mark")].find((m) => getComputedStyle(m).display !== "none" && !m.hidden).getBoundingClientRect();
@@ -243,7 +241,7 @@ L.runFeature("steered-by", async ({ engine, browser, page, run, mobilePage, bag 
       await postJSON(page, `/assistants/${fx.a}`, { form: "rename", title: LONG });
       fx.b = (await postJSON(page, "/assistants/new", { form: "new", coder: "claude" })).id;
       await postJSON(page, `/assistants/${fx.b}`, { form: "rename", title: OTHER });
-      fx.coder = (await postJSON(page, "/coders/new", { name: `sb-${TAG}`, project: fx.dir, coder: "claude", automatic_approval: "on", prompt: CODER })).id;
+      fx.coder = (await postJSON(page, "/coders/new", { name: CODER, project: fx.dir, coder: "claude", automatic_approval: "on", prompt: CODER })).id;
       fx.shell = new URL(await L.createShell(page, fx.dir)).pathname.split("/").pop();
       assert(fx.a && fx.b && fx.coder && fx.shell, `the fixture reads ${JSON.stringify(fx)}`);
     });
@@ -381,7 +379,7 @@ L.runFeature("steered-by", async ({ engine, browser, page, run, mobilePage, bag 
       const icon = await titleOf(mp, headIcon);
       assert(icon.title === `Claude, steered by ${LONG}`, `the head's icon reads ${JSON.stringify(icon)}`);
       const head = await headOf(mp);
-      assert(!head.cut && head.name.endsWith("…") && head.before <= 12 && head.scroll <= head.inner, `the head reads ${JSON.stringify(head)}`);
+      assert(!head.cut && head.name === CODER && head.before <= 12 && head.scroll <= head.inner, `the head reads ${JSON.stringify(head)}`);
       if (SHOTS) await mp.screenshot({ path: path.join(SHOTS, `steered-by-phone-head-${engine}.png`) });
       const labels = await menuAt(mp, `${headIcon}`, "tap");
       assert(labels.length === 1 && labels[0] === LONG, `the head's menu reads ${labels}`);

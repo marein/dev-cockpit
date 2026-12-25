@@ -123,7 +123,7 @@ func TestMigrationKeepsTheLiveConversationAndDropsTheRest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second start: %v", err)
 	}
-	if _, err := workspace.ResolveWorkspaceFile(live, FilesDirName+"/note.txt"); err != nil {
+	if _, err := workspace.Files(live).Resolve(FilesDirName + "/note.txt"); err != nil {
 		t.Fatalf("an old link does not resolve any more: %v", err)
 	}
 	if entries := workspace.Memory(); len(entries) != 1 || entries[0].Title != "Go" {

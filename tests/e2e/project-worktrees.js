@@ -50,7 +50,7 @@ const SLOW = "#!/bin/sh\necho slow start\nsleep 20\necho slow end\n";
 const FAIL = "#!/bin/sh\necho \"setup in $(basename \"$PWD\")\"\necho \"setup broke\" >&2\nexit 3\n";
 const APPROVED = "#!/bin/sh\necho approved\n";
 const DIALOG = ".swal2-popup:not(.swal2-toast)";
-const SCRIPT_SWITCH = '[data-assistant-approval="worktree-post-script"] input[type="checkbox"]';
+const SCRIPT_SWITCH = '[data-approval-kind="worktree-post-script"] input[type="checkbox"]';
 const PYTHON = `#!/usr/bin/env python3
 import os
 print("python in", os.path.basename(os.getcwd()), "for", os.environ["DC_WORKTREE_PROJECT"])
@@ -144,10 +144,10 @@ async function removeWhatTheRunMade(page) {
       await page.request.post(`${BASE}/settings/projects/worktrees`, { form: { csrf_token: await csrfOf(page), post_script: "" } });
     },
     async () => {
-      await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
       if (await page.locator(SCRIPT_SWITCH).isChecked()) return;
       await page.locator(SCRIPT_SWITCH).setChecked(true);
-      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.click('#settings-assistant-approvals button[type="submit"]')]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.click('#settings-approvals button[type="submit"]')]);
     },
     async () => fs.rmSync(path.join(AUX, "approved.sh"), { force: true }),
   ];
@@ -170,7 +170,7 @@ L.runFeature("PROJECT WORKTREES", async ({ engine, page, run, mobilePage }) => {
         storedScript() !== null && "post script",
         fs.existsSync(path.join(AUX, "approved.sh")) && "approved.sh",
       ].filter(Boolean);
-      await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
       if (!(await page.locator(SCRIPT_SWITCH).isChecked())) left.push("the post script approval switched off");
       assert(left.length === 0, `left behind: ${left.join(", ")}`);
     });
@@ -369,12 +369,12 @@ async function worktreeChecks({ page, run, mobilePage }) {
 
   await run("assistant: with the approval off set writes at once and empty deletes", async () => {
     const toggle = async (on) => {
-      await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
       await page.locator(SCRIPT_SWITCH).setChecked(on);
-      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.click('#settings-assistant-approvals button[type="submit"]')]);
+      await Promise.all([page.waitForNavigation({ waitUntil: "domcontentloaded" }), page.click('#settings-approvals button[type="submit"]')]);
       assert((await page.locator(SCRIPT_SWITCH).isChecked()) === on, "the switch did not move");
     };
-    await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
     assert(await page.locator(SCRIPT_SWITCH).isChecked(), "the approval is not on by default");
     await toggle(false);
     const deleted = await cockpit(["--as", assistantID, "project-worktree-script-set"], "");

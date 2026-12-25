@@ -42,13 +42,17 @@ func (f *fakeSource) Collect(json.RawMessage, string, time.Time) ([]Entry, json.
 // its id too.
 type owners map[string]Attribution
 
-// testPlace reads /ws/<id> as an assistant's workspace and anything else as
-// the project named like its last element.
-func testPlace(cwd string) (string, string) {
+// testPlace reads /ws/<id> as an assistant's workspace, /trigger/<id> as a
+// global trigger's and anything else as the project named like its last
+// element.
+func testPlace(cwd string) Place {
 	if id, ok := strings.CutPrefix(cwd, "/ws/"); ok {
-		return id, ""
+		return Place{Assistant: id}
 	}
-	return "", filepath.Base(cwd)
+	if id, ok := strings.CutPrefix(cwd, "/trigger/"); ok {
+		return Place{Trigger: id}
+	}
+	return Place{Project: filepath.Base(cwd)}
 }
 
 func newTestService(t *testing.T, dir string, who owners, now *time.Time, sources ...Source) *Service {
@@ -103,8 +107,8 @@ func TestEntriesAreBookedOnTheirOwnTimeWithTheirTokens(t *testing.T) {
 		t.Fatalf("a call from the future is not booked now: %+v", rows[1])
 	}
 	r := buildReport(s.rows(), now, Range30d)
-	if !near(total(r), 7) || !near(r.Buckets[28].USD, 3) || !near(r.Buckets[29].USD, 4) {
-		t.Fatalf("report total %v days %v %v", total(r), r.Buckets[28].USD, r.Buckets[29].USD)
+	if !near(r.Total, 7) || !near(r.Buckets[28].USD, 3) || !near(r.Buckets[29].USD, 4) {
+		t.Fatalf("report total %v days %v %v", r.Total, r.Buckets[28].USD, r.Buckets[29].USD)
 	}
 }
 
@@ -122,8 +126,8 @@ func TestUnpricedAndTopUpAreCountedApart(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := buildReport(s.rows(), now, RangeToday)
-	if r.Unpriced != 1 || !near(r.TopUp, 0.5) || !near(total(r), 2.5) {
-		t.Fatalf("unpriced %d top-up %v total %v", r.Unpriced, r.TopUp, total(r))
+	if r.Unpriced != 1 || !near(r.TopUp, 0.5) || !near(r.Total, 2.5) {
+		t.Fatalf("unpriced %d top-up %v total %v", r.Unpriced, r.TopUp, r.Total)
 	}
 	for _, row := range s.rows() {
 		if row.Session == "s3" {
@@ -219,6 +223,50 @@ func TestAnAssistantIsOneOwnerUnderItsIdAndKeepsItsNameWhenGone(t *testing.T) {
 	}
 }
 
+func TestAGlobalTriggerIsApartFromTheAssistantsAndKeepsItsNameWhenGone(t *testing.T) {
+	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	src := &fakeSource{entries: []Entry{
+		{Session: "reaction", CWD: "/trigger/t1", At: now, Model: "opus", USD: 1},
+		{Session: "again", CWD: "/trigger/t1", At: now, Model: "opus", USD: 2},
+		{Session: "namesake", CWD: "/trigger/t2", At: now, Model: "opus", USD: 4},
+		{Session: "check", CWD: "/ws/a1", At: now, Model: "opus", USD: 8},
+		{Session: "started", CWD: "/ws/a2", At: now, Model: "opus", USD: 16},
+		{Session: "coder", CWD: "/p/shop", At: now, Model: "opus", USD: 32},
+	}}
+	s := newTestService(t, t.TempDir(), owners{}, &now, src)
+	note(t, s.NoteOwners(Owners{Assistants: map[string]string{"a1": "Ops", "a2": "Ops"}, Triggers: map[string]string{"t1": "Ops", "t2": "Ops"}}))
+	note(t, s.Collect())
+	r := buildReport(s.rows(), now, RangeToday)
+	if !near(r.Total, 63) || !near(r.Today, 63) || !near(r.Week, 63) || !near(r.Month, 63) {
+		t.Fatalf("the totals moved: %v %v %v %v", r.Total, r.Today, r.Week, r.Month)
+	}
+	if len(r.Projects) != 1 || r.Projects[0].Project != "shop" || !near(r.Areas[AreaProjects], 32) || !near(r.Areas[AreaAssistants], 24) || !near(r.Areas[AreaTriggers], 7) {
+		t.Fatalf("areas = %+v, projects = %+v", r.Areas, r.Projects)
+	}
+	if len(r.Assistants) != 2 || len(r.Triggers) != 2 || r.Triggers[0].Trigger != "t2" || r.Triggers[1].Trigger != "t1" || !near(r.Triggers[1].USD, 3) {
+		t.Fatalf("assistants %+v, triggers %+v", r.Assistants, r.Triggers)
+	}
+	note(t, s.NoteOwners(Owners{Triggers: map[string]string{"t1": "Weekly review"}}))
+	if r = buildReport(s.rows(), now, RangeToday); r.Triggers[1].Name != "Weekly review" || r.Triggers[0].Name != "Ops" {
+		t.Fatalf("a renamed and a deleted trigger: %+v", r.Triggers)
+	}
+	split := s.Query(time.UTC, Span{From: DayStart(now), To: AddDays(now, 1), Step: StepDay, By: BySession, Filter: Filter{Kind: KindTrigger}}).Buckets[0]
+	if len(split.Parts) != 2 || !near(split.USD, 7) || split.Parts[1].Trigger != "t1" || split.Parts[1].Session != "" || !near(split.Parts[1].USD, 3) {
+		t.Fatalf("split by trigger: %+v", split)
+	}
+}
+
+func TestAListedSessionInATriggersWorkspaceIsTheTriggers(t *testing.T) {
+	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
+	src := &fakeSource{entries: []Entry{{Session: "s1", At: now, Model: "opus", USD: 1}}}
+	s := newTestService(t, t.TempDir(), owners{}, &now, src)
+	note(t, s.NoteOwners(Owners{Coders: []CoderSession{{Coder: "claude", Session: "s1", Name: "x", CWD: "/trigger/t1"}}}))
+	note(t, s.Collect())
+	if r := buildReport(s.rows(), now, RangeToday); len(r.Projects) != 0 || len(r.Areas) != 1 || !near(r.Areas[AreaTriggers], 1) || r.Triggers[0].Trigger != "t1" {
+		t.Fatalf("areas = %+v, projects = %+v", r.Areas, r.Projects)
+	}
+}
+
 func TestCompactFoldsOldBucketsIntoHoursWithTheirTokens(t *testing.T) {
 	now := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)
 	old := now.Add(-72 * time.Hour)
@@ -244,8 +292,8 @@ func TestReportPeriods(t *testing.T) {
 		{At: time.Date(2026, 9, 20, 10, 0, 0, 0, loc).UTC(), Attribution: Attribution{Kind: KindOther}, USD: 8},
 	}}
 	r := buildReport(l.Rows, now, RangeToday)
-	if !near(r.Today, 3) || !near(r.Week, 7) || !near(r.Month, 3) || !near(total(r), 3) {
-		t.Fatalf("today %v week %v month %v total %v", r.Today, r.Week, r.Month, total(r))
+	if !near(r.Today, 3) || !near(r.Week, 7) || !near(r.Month, 3) || !near(r.Total, 3) {
+		t.Fatalf("today %v week %v month %v total %v", r.Today, r.Week, r.Month, r.Total)
 	}
 	r = buildReport(l.Rows, now, Range30d)
 	if !near(r.Buckets[29].USD, 3) || !near(r.Buckets[27].USD, 4) || !near(r.Buckets[17].USD, 8) {
@@ -253,7 +301,7 @@ func TestReportPeriods(t *testing.T) {
 	}
 }
 
-func TestReportGroupsTheAssistantsApartFromNoProject(t *testing.T) {
+func TestReportKeepsTheAssistantsApartFromNoProject(t *testing.T) {
 	now := time.Date(2026, 10, 2, 14, 30, 0, 0, time.UTC)
 	at := now.Add(-time.Hour)
 	l := ledger{Rows: []Row{
@@ -265,9 +313,8 @@ func TestReportGroupsTheAssistantsApartFromNoProject(t *testing.T) {
 		{At: at, Attribution: Attribution{Kind: KindOther}, USD: 32},
 	}}
 	r := buildReport(l.Rows, now, RangeToday)
-	if len(r.Projects) != 3 || r.Projects[0].Assistants || r.Projects[0].Project != "" || !near(r.Projects[0].USD, 32) ||
-		!r.Projects[1].Assistants || !near(r.Projects[1].USD, 30) || r.Projects[2].Project != "shop" {
-		t.Fatalf("projects = %+v", r.Projects)
+	if len(r.Projects) != 2 || r.Projects[0].Project != "" || !near(r.Projects[0].USD, 32) || r.Projects[1].Project != "shop" || !near(r.Areas[AreaAssistants], 30) {
+		t.Fatalf("areas = %+v, projects = %+v", r.Areas, r.Projects)
 	}
 	if len(r.Assistants) != 2 || r.Assistants[0].Name != "Ops" || !near(r.Assistants[0].USD, 22) || r.Assistants[1].Name != "Writer" {
 		t.Fatalf("assistants = %+v", r.Assistants)

@@ -47,7 +47,7 @@ func (s *Server) extensionTabCaller(c *gin.Context) (string, bool) {
 		c.JSON(http.StatusForbidden, gin.H{"error": extensionTabLocalRefusal})
 		return "", false
 	}
-	owner, err := s.assistantCaller(c)
+	owner, err := s.actingCaller(c)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return "", false

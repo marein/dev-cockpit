@@ -201,7 +201,7 @@ const caretAtEnd = (shown) => {
 };
 
 export function approvalView(question) {
-  const meta = `<span class="dc-ask-by" data-approval-asker>${icon("sparkles")}<span><span class="dc-ask-who">${escapeHtml(question.assistant || "")}</span>`
+  const meta = `<span class="dc-ask-by" data-approval-asker>${icon(question.askedBy === "trigger" ? "bolt" : "sparkles")}<span><span class="dc-ask-who">${escapeHtml(question.assistant || "")}</span>`
     + `${question.assistantId ? ` <span class="font-monospace">${escapeHtml(question.assistantId)}</span>` : ""}</span></span>`
     + `<span class="dc-ask-sep">·</span><span class="dc-ask-by">${icon("clock")}<span>waits up to ${Number(question.waitMinutes) || 30} min</span></span>`;
   return {

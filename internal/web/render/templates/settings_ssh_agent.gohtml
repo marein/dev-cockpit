@@ -6,7 +6,7 @@
 {{template "work_body.gohtml" .}}
 <div class="dc-narrow" id="settings-ssh-agent">
   {{if and (eq $.FlashProject "settings-ssh-agent") $.Flash.Message}}{{template "settings_section_flash" $}}{{end}}
-  <div class="text-secondary small mb-3">OpenSSH's ssh-agent holds your SSH keys that have a passphrase, one agent each for the cockpit's own git actions, the shells, the coders and the assistants. A key opens on its first use with the passphrase you type in this browser, goes into the agent of every caller and stays there for the time below. The cockpit never holds the key, and nothing keeps the passphrase. Keys without a passphrase are left to ssh.</div>
+  <div class="text-secondary small mb-3">OpenSSH's ssh-agent holds your SSH keys that have a passphrase, one agent each for the cockpit's own git actions, the shells, the coders, and one for the assistants and global triggers. A key opens on its first use with the passphrase you type in this browser, goes into the agent of every caller and stays there for the time below. The cockpit never holds the key, and nothing keeps the passphrase. Keys without a passphrase are left to ssh.</div>
   <dc-ssh-keys class="d-block">{{template "ssh_agent_keys" .Agent}}</dc-ssh-keys>
   <hr class="my-4">
   <form method="post" action="/settings/ssh-agent" id="settings-ssh-agent-policy">

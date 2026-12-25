@@ -80,8 +80,13 @@ func TestAnApprovalPublishesItsKindsEvent(t *testing.T) {
 
 // The outcomes a kind writes come out of their templates.
 func TestTheKindOutcomesRead(t *testing.T) {
-	if got := ComposeStarted("r1", "Down", "shop", "api"); !strings.HasPrefix(got, "Run r1 started: Down on ") || !strings.Contains(got, "compose-show") {
-		t.Fatalf("the compose outcome reads %q", got)
+	for history, want := range map[bool]string{
+		false: "Run r1 started: Down on api in shop. compose-show reads where it stands, a note lands in this thread when it ends.",
+		true:  "Run r1 started: Down on api in shop. compose-show reads where it stands, a note lands in this trigger's history when it ends.",
+	} {
+		if got := ComposeStarted("r1", "Down", "shop", "api", history); got != want {
+			t.Fatalf("the compose outcome reads %q, want %q", got, want)
+		}
 	}
 	if got := ProjectDeleted("shop", []string{"shop-a", "shop-b"}, false); got != "Project shop is deleted, its terminals stopped and its directory removed. Its worktree projects went with it: shop-a, shop-b." {
 		t.Fatalf("the delete outcome reads %q", got)

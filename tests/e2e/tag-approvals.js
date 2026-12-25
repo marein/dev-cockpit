@@ -4,7 +4,7 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 
 // Not a runner of its own: compose-approvals.js calls these checks to cover
 // assistant project-tag-delete and project-tag-merge approvals (approve, deny, Don't ask again,
-// Settings > Assistants > Approvals switches, local socket bypass guard, live
+// Settings > Approvals switches, local socket bypass guard, live
 // board updates, and desktop + 390px mobile touch dialogs).
 
 const APISOCK = process.env.APISOCK || "/apisock/s";
@@ -88,8 +88,8 @@ module.exports.tagApprovalChecks = async function tagApprovalChecks({
   const tDst = `tmd-${suffix}`;
   const tSrc3 = `tm3-${suffix}`;
   const allTags = [tDel1, tDel2, tDel3, tSrc1, tSrc2, tDst, tSrc3];
-  const deleteSwitch = '[data-assistant-approval="tag-delete"] input[type="checkbox"]';
-  const mergeSwitch = '[data-assistant-approval="tag-merge"] input[type="checkbox"]';
+  const deleteSwitch = '[data-approval-kind="tag-delete"] input[type="checkbox"]';
+  const mergeSwitch = '[data-approval-kind="tag-merge"] input[type="checkbox"]';
 
   try {
     await run("tag approvals: project-tag-delete asks once for several tags, deny keeps, approve deletes live, and Don't ask again turns the switch off", async () => {
@@ -158,7 +158,7 @@ module.exports.tagApprovalChecks = async function tagApprovalChecks({
       assert(okNote.headline === "Approved: Delete 2 tags" && okNote.text.includes(tDel1) && okNote.text.includes(tDel2), `approved project-tag-delete note: ${JSON.stringify(okNote)}`);
 
       // Switch is now off, so next project-tag-delete runs at once without a dialog.
-      await visit(page, `${BASE}/settings/assistant/approvals`);
+      await visit(page, `${BASE}/settings/approvals`);
       assert(!(await page.locator(deleteSwitch).isChecked()), "Tag delete approval stayed on after Don't ask again");
       assert(await page.locator(mergeSwitch).isChecked(), "Tag merge approval was turned off by Tag delete approval");
 
@@ -218,8 +218,8 @@ module.exports.tagApprovalChecks = async function tagApprovalChecks({
       const okNote = await waitApprovalsCount(page, assistantID, "done", prevDone);
       assert(okNote.headline === `Approved: Merge 2 tags into ${tDst}` && okNote.text.includes(tDst), `approved merge note: ${JSON.stringify(okNote)}`);
 
-      // Turn Tag merge approval off via Settings > Assistants > Approvals, verify immediate merge, then turn back on.
-      await visit(page, `${BASE}/settings/assistant/approvals`);
+      // Turn Tag merge approval off via Settings > Approvals, verify immediate merge, then turn back on.
+      await visit(page, `${BASE}/settings/approvals`);
       await page.locator(mergeSwitch).uncheck();
       await saveApprovals();
       assert(!(await page.locator(mergeSwitch).isChecked()), "Tag merge approval did not stay off");
@@ -251,9 +251,9 @@ module.exports.tagApprovalChecks = async function tagApprovalChecks({
         await L.login(phone);
         await dismissUpdate(phone);
 
-        // Check Settings > Assistants > Approvals on 390px touch.
-        await phone.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
-        await phone.waitForSelector('[data-assistant-approval="tag-merge"]', { state: "visible", timeout: 8000 });
+        // Check Settings > Approvals on 390px touch.
+        await phone.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
+        await phone.waitForSelector('[data-approval-kind="tag-merge"]', { state: "visible", timeout: 8000 });
         const settingsFit = await phone.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
         assert(settingsFit, "approvals settings overflows 390px mobile viewport");
 
@@ -281,7 +281,7 @@ module.exports.tagApprovalChecks = async function tagApprovalChecks({
       }
     });
   } finally {
-    await visit(page, `${BASE}/settings/assistant/approvals`).catch(() => {});
+    await visit(page, `${BASE}/settings/approvals`).catch(() => {});
     if (await page.locator(deleteSwitch).count().catch(() => 0)) {
       if (!(await page.locator(deleteSwitch).isChecked())) await page.locator(deleteSwitch).check();
       if (!(await page.locator(mergeSwitch).isChecked())) await page.locator(mergeSwitch).check();

@@ -19,10 +19,10 @@ const { assert, sleep, BASE } = L;
 // read left of Show all (the area `news`, labelled Notifications, every entry
 // and Mark all read),
 // the theme, costs, update and logout tiles (one height, the theme and the
-// costs tile squares, the costs tile a link to /costs),
-// then the settings sections, the Settings head counting the open backup
-// reviews, and the docs. Opening it leaves the page's tab marked. A phone
-// carries no bell, theme, update or logout in its work head any more.
+// costs tile squares, the costs tile a link to /costs), Global triggers, which opens
+// its list in the same sheet, the settings sections, the Settings head counting
+// the open backup reviews, and the docs. Opening it leaves the page's tab
+// marked. A phone carries no bell, theme, update or logout in its work head.
 //
 // Gotchas:
 // - the numbers are the real machine's, so the bars are driven by the `dc:host`
@@ -495,7 +495,7 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
       const top = (s) => Math.round(root.querySelector(`[data-cockpit-section=${s}]`).getBoundingClientRect().top);
       const server = root.querySelector("[data-cockpit-section=server]");
       return {
-        order: ["server", "news", "actions", "settings"].map(top),
+        order: ["server", "news", "actions", "triggers", "settings"].map(top),
         rows: [...server.querySelectorAll("[data-host-meter]")].filter((el) => getComputedStyle(el).display !== "none").map((el) => ({
           key: el.dataset.hostMeter,
           name: el.querySelector("div > span").textContent.trim(),

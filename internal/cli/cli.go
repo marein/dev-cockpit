@@ -439,7 +439,9 @@ func runServe(opts serveOptions) error {
 			}
 			return names
 		},
-		func(target string) bool { return targetStands(target, pluginHost.Installed, conversations.Gone) },
+		func(target string) bool {
+			return targetStands(target, pluginHost.Installed, conversations.TriggerGone, conversations.Gone)
+		},
 	)
 	restorer.SetLauncherReady(func(name string, timeout time.Duration) bool {
 		return name != ollama.Executable || launcher.WaitReachable(timeout)
@@ -540,6 +542,7 @@ func runServe(opts serveOptions) error {
 	// holds its lock, both are called after it is released.
 	bots := newChatBots(cfg.StateDir, version == "dev", disabledChatPlatforms, srv, conversations, notifier.Add)
 	conversations.OnReport(notifier.AddOnce)
+	conversations.OnTriggerAnswer(func(trigger, answer string) { notifier.AddOnce(notify.TriggerTarget(trigger), answer) })
 	srv.SetPostScriptFailed(func(name string, run project.PostScriptRun) {
 		info := notify.TargetInfo{Name: name, Project: name, URL: "/projects#project-" + name, Failed: true}
 		info.Title, info.Detail = postScriptNews(name, run)
@@ -570,6 +573,9 @@ func runServe(opts serveOptions) error {
 	// The same events land in the plugins' outbox before any trigger takes
 	// them, and the plugins read them from there.
 	events.OnPublish(func(ev assistant.CockpitEvent, stored bool) {
+		if _, ok := events.Global(ev.Owner); ok {
+			ev.Owner = ""
+		}
 		outbox.Add(pluginEvent(ev), ev.Names(), stored)
 	})
 	events.SetCoderNamer(func(terminal string) (string, string) {

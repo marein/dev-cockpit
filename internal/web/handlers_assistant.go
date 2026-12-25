@@ -502,7 +502,7 @@ func (s *Server) assistantDelete(c *gin.Context, id string) {
 	// and it waits for the user's approval where the Assistant delete approval
 	// asks, the way a project delete does.
 	if s.localCall(c) {
-		owner, err := s.assistantCaller(c)
+		owner, err := s.actingCaller(c)
 		if err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
@@ -630,6 +630,20 @@ func (s *Server) handleAssistantInstances(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"assistants": out})
 }
 
+// transcriptWindow is how many messages a reading asks for and how many runes
+// of each. ok is false where the request is refused already.
+func transcriptWindow(c *gin.Context) (entries, budget int, ok bool) {
+	entries, err := strconv.Atoi(c.DefaultQuery("entries", "0"))
+	if err != nil || entries < 0 {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "entries has to be a number."})
+		return 0, 0, false
+	}
+	if full, _ := strconv.ParseBool(c.DefaultQuery("full", "false")); full {
+		return entries, 0, true
+	}
+	return entries, assistant.TranscriptMessageRunes, true
+}
+
 // handleAssistantInstanceRead serves one transcript as JSON for the
 // `assistant-show` command, windowed and cut the way the activity route cuts a
 // coder's record: entries picks the window, full lifts the per message cut, and
@@ -637,14 +651,9 @@ func (s *Server) handleAssistantInstances(c *gin.Context) {
 // the way the instances route narrows the list. Any assistant may read any
 // other's, which is the point of it. Reads only, it marks nothing read.
 func (s *Server) handleAssistantInstanceRead(c *gin.Context) {
-	entries, err := strconv.Atoi(c.DefaultQuery("entries", "0"))
-	if err != nil || entries < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "entries has to be a number."})
+	entries, budget, ok := transcriptWindow(c)
+	if !ok {
 		return
-	}
-	budget := assistant.TranscriptMessageRunes
-	if full, _ := strconv.ParseBool(c.DefaultQuery("full", "false")); full {
-		budget = 0
 	}
 	instance, dropped, err := s.assistants.Transcript(c.Param("id"), c.Query("contains"), entries, budget)
 	if err != nil {

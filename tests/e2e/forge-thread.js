@@ -26,7 +26,7 @@ const { assert, sleep, BASE } = L;
 // it, on a GitHub Enterprise Server both go over GraphQL, a reply GitHub puts
 // into a pending review is said. An assistant's reply or resolve over the
 // local socket waits for the user's approval (the Review thread approval
-// under Settings › Assistants › Approvals): the dialog names the thread with
+// under Settings › Approvals): the dialog names the thread with
 // its opening note, the reply, the change request, branch, forge and project,
 // Approve writes it and the note links the reply, a thread gone meanwhile
 // fails it. A guest of a shared link sees no thread id, no Reply, no reply
@@ -525,23 +525,23 @@ L.runFeature("FORGE_THREAD", async ({ browser, page, run, mobilePage, bag }) => 
       assert(writes().length === sent, "the approval of a thread gone wrote something");
     });
 
-    await run("the Approvals tab lists the Review thread approval, off resolves at once, a resolved thread is refused before anybody is asked, the socket cannot move it", async () => {
-      await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
-      const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
-      const label = (await page.locator('[data-assistant-approval="forge-thread"]').innerText()).replace(/\s+/g, " ").trim();
+    await run("the Approvals settings list the Review thread approval, off resolves at once, a resolved thread is refused before anybody is asked, the socket cannot move it", async () => {
+      await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
+      const kinds = await page.locator("[data-approval-kind]").evaluateAll((rows) => rows.map((row) => row.dataset.approvalKind));
+      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the page lists ${JSON.stringify(kinds)}`);
+      const label = (await page.locator('[data-approval-kind="forge-thread"]').innerText()).replace(/\s+/g, " ").trim();
       assert(label === "Review thread approval A reply or resolve an assistant wants on a forge's review thread waits until you approve.", `the switch reads ${label}`);
-      const refused = await asAssistant(assistant, "/settings/assistant/approvals", { "approval-forge-thread": "0" });
+      const refused = await asAssistant(assistant, "/settings/approvals", { "approval-forge-thread": "0" });
       assert(refused.status === 403, `the socket moved the switch: ${refused.status}`);
       const settled = await asAssistant(assistant, `/projects/${project}/forge/thread`, { thread: "t2e2e", resolve: "1" });
       assert(settled.status === 409 && settled.json.error === 'The thread is resolved already.', `a resolve of a resolved thread answered ${settled.status} ${settled.raw}`);
-      const off = await post("/settings/assistant/approvals", { "approval-forge-thread": "0" });
+      const off = await post("/settings/approvals", { "approval-forge-thread": "0" });
       assert(off.status === 200, `switching it off answered ${off.status}`);
       const sent = writes().length;
       const answer = await asAssistant(assistant, `/projects/${project}/forge/thread`, { thread: "t4e2e", resolve: "1" });
       assert(answer.status === 200 && !answer.json.pending && answer.json.written === `On GitLab ${address} the review thread on ${FILE}:5 of the merge request !4 "Fix the login" of feature in ${project} is resolved.`, `with the switch off the socket answered ${answer.raw}`);
       assert(JSON.stringify(writesAfter(sent)) === JSON.stringify(["PUT /t4e2e?resolved=true {}"]), `the resolve asked ${JSON.stringify(writesAfter(sent))}`);
-      const on = await post("/settings/assistant/approvals", { "approval-forge-thread": "1" });
+      const on = await post("/settings/approvals", { "approval-forge-thread": "1" });
       assert(on.status === 200, `switching it on answered ${on.status}`);
     });
 
@@ -678,7 +678,7 @@ L.runFeature("FORGE_THREAD", async ({ browser, page, run, mobilePage, bag }) => 
     });
   } finally {
     if (linkId) await post(`/settings/sharing/${linkId}`, { form: "revoke" }).catch(() => {});
-    await post("/settings/assistant/approvals", { "approval-forge-thread": "1" }).catch(() => {});
+    await post("/settings/approvals", { "approval-forge-thread": "1" }).catch(() => {});
     if (hostEdit) await post(hostEdit, { form: "delete" }).catch(() => {});
     await L.deleteProject(page, project).catch(() => {});
     if (assistant) await post(`/assistants/${assistant}`, { form: "delete" }).catch(() => {});

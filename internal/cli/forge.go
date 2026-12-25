@@ -103,8 +103,8 @@ func newForgePipelineRetryCommand(opts *inspectOptions) *cobra.Command {
 			"on GitLab, on GitHub the scope repo or, fine grained, Actions read and write. It asks the user first and " +
 			"answers `waits for the user's approval`; on approval the forge is read again and the jobs run. " +
 			"Either way a note lands in your thread with the outcome; do not run it again while it waits. " +
-			"The user can turn the question off with the Pipeline retry approval under Settings › Assistants " +
-			"› Approvals; you cannot. Without the question the jobs run at once. A pipeline that then passes " +
+			"The user can turn the question off with the Pipeline retry approval under Settings › " +
+			"Approvals; you cannot. Without the question the jobs run at once. A pipeline that then passes " +
 			"fires forge-pipeline-succeeded.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -141,8 +141,8 @@ func newForgeChangeNewCommand(opts *inspectOptions) *cobra.Command {
 			"api on GitLab, on GitHub the scope repo or, fine grained, Pull requests read and write. It asks the user first " +
 			"and answers `waits for the user's approval`; on approval the forge is read again and it opens. " +
 			"Either way a note lands in your thread with the outcome; do not run it again while it waits. " +
-			"The user can turn the question off with the Change request approval under Settings › Assistants " +
-			"› Approvals; you cannot. Without the question it opens at once.",
+			"The user can turn the question off with the Change request approval under Settings › " +
+			"Approvals; you cannot. Without the question it opens at once.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			form := url.Values{}
@@ -191,7 +191,7 @@ func newForgeCommentPublishCommand(opts *inspectOptions) *cobra.Command {
 			"requests read and write. It asks the user first and answers `waits for the user's approval`; on approval the forge " +
 			"is read again and they are published. Either way a note lands in your thread with the outcome " +
 			"and each thread's link; do not run it again while it waits. The user can turn the question off " +
-			"with the Review comment approval under Settings › Assistants › Approvals; you cannot. Without " +
+			"with the Review comment approval under Settings › Approvals; you cannot. Without " +
 			"the question they are published at once.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -234,7 +234,7 @@ func newForgeThreadReplyCommand(opts *inspectOptions) *cobra.Command {
 			"the scope repo or, fine grained, Pull requests read and write. It asks the user first and answers `waits for " +
 			"the user's approval`; on approval the forge is read again and the reply is posted. Either way a " +
 			"note lands in your thread with the outcome; do not run it again while it waits. The user can " +
-			"turn the question off with the Review thread approval under Settings › Assistants › Approvals; " +
+			"turn the question off with the Review thread approval under Settings › Approvals; " +
 			"you cannot. Without the question it is posted at once.",
 		Args: cobra.MinimumNArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -272,7 +272,7 @@ func newForgeThreadResolveCommand(opts *inspectOptions) *cobra.Command {
 			"asks the user first and answers `waits for the user's approval`; on approval the forge is read " +
 			"again and the thread is resolved. Either way a note lands in your thread with the outcome; do " +
 			"not run it again while it waits. The user can turn the question off with the Review thread " +
-			"approval under Settings › Assistants › Approvals; you cannot. Without the question it is " +
+			"approval under Settings › Approvals; you cannot. Without the question it is " +
 			"resolved at once.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {

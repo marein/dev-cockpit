@@ -39,6 +39,9 @@
 //	<state-dir>/assistant/instances/<id>/workspace/CLAUDE.md, AGENTS.md  its generated instructions
 //	<state-dir>/assistant/instances/<id>/workspace/assistant-files       what it wrote
 //	<state-dir>/assistant/instances/<id>/workspace/user-upload           what a message carried
+//	<state-dir>/assistant/triggers/triggers.json                         the global triggers, which belong to no assistant
+//	<state-dir>/assistant/triggers/<id>/history.json                     the answers of one
+//	<state-dir>/assistant/triggers/<id>/workspace                        the working directory of its reactions
 package assistant
 
 import (
@@ -47,7 +50,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -55,7 +57,6 @@ import (
 	"strings"
 
 	"github.com/marein/dev-cockpit/internal/filesystem"
-	"github.com/marein/dev-cockpit/internal/markdown"
 )
 
 // Name is what the surface is called in the UI.
@@ -92,6 +93,7 @@ type Workspace struct {
 	root      string
 	indexPath string
 	instances string
+	triggers  string
 	memoryDir string
 	cockpit   Cockpit
 }
@@ -133,6 +135,7 @@ func New(stateDir string, coders Coders, cockpit Cockpit) (*Service, *Workspace,
 		root:      Root(stateDir),
 		indexPath: index,
 		instances: instances,
+		triggers:  filepath.Join(Root(stateDir), triggersDirName),
 		memoryDir: memory,
 		cockpit:   cockpit,
 	}
@@ -146,6 +149,7 @@ func New(stateDir string, coders Coders, cockpit Cockpit) (*Service, *Workspace,
 	}
 	store := NewStoreAt(index, instances)
 	store.SweepOrphans()
+	store.SweepTriggerOrphans()
 	return newService(store, NewRunStore(stateDir), preparingCoders{coders: coders, workspace: s}, s), s, nil
 }
 
@@ -164,6 +168,11 @@ func (s *Workspace) Dir(instanceID string) string {
 	return filepath.Join(s.instances, instanceID, workspaceDirName)
 }
 
+// TriggerDir is Dir for a global trigger, the directory its reactions run in.
+func (s *Workspace) TriggerDir(triggerID string) string {
+	return filepath.Join(s.triggers, triggerID, workspaceDirName)
+}
+
 // Workdir implements Projects: the workspace of one instance, created when it
 // is missing. An assistant comes to its directory the way every directory here
 // comes to be, on first use: the turn that needs it creates it, and so does a
@@ -174,9 +183,20 @@ func (s *Workspace) Workdir(instanceID string) (string, error) {
 	if !ValidID(instanceID) {
 		return "", errors.New("Invalid assistant.")
 	}
-	dir := s.Dir(instanceID)
+	return makeWorkdir(s.Dir(instanceID))
+}
+
+// TriggerWorkdir is Workdir for a global trigger.
+func (s *Workspace) TriggerWorkdir(triggerID string) (string, error) {
+	if !ValidID(triggerID) {
+		return "", errors.New("Invalid trigger.")
+	}
+	return makeWorkdir(s.TriggerDir(triggerID))
+}
+
+func makeWorkdir(dir string) (string, error) {
 	if err := os.MkdirAll(filepath.Join(dir, FilesDirName), 0o700); err != nil {
-		return "", errors.New("The assistant workspace is not available.")
+		return "", errors.New("The workspace is not available.")
 	}
 	return dir, nil
 }
@@ -197,24 +217,38 @@ func (s *Workspace) Root(instanceID string) (string, error) {
 	return filepath.EvalSymlinks(dir)
 }
 
-// IsWorkdir reports whether dir is the workspace of some instance, one that
-// exists or one that is gone. The check session sweep asks it: a check always
-// runs in the workspace of the assistant whose job it is, so a stray check
-// session is recognized by where it ran, whoever that assistant was.
+// IsWorkdir reports whether dir is such a workspace, whoever it belongs to.
 func (s *Workspace) IsWorkdir(dir string) bool {
+	assistant, trigger := s.WorkdirOwner(dir)
+	return assistant != "" || trigger != ""
+}
+
+// WorkdirOwner answers whose workspace dir is, the id of an assistant or of a
+// global trigger, one that exists or one that is gone. The check session sweep asks
+// it, a check and a reaction always run in the workspace of the one they
+// belong to, so a stray session is recognized by where it ran. So do the cost
+// books.
+func (s *Workspace) WorkdirOwner(dir string) (assistant, trigger string) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
-		return false
+		return "", ""
 	}
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	rel, err := filepath.Rel(s.instances, filepath.Clean(dir))
+	return workdirOf(s.instances, dir), workdirOf(s.triggers, dir)
+}
+
+func workdirOf(root, dir string) string {
+	rel, err := filepath.Rel(root, filepath.Clean(dir))
 	if err != nil {
-		return false
+		return ""
 	}
 	parts := strings.Split(filepath.ToSlash(rel), "/")
-	return len(parts) == 2 && ValidID(parts[0]) && parts[1] == workspaceDirName
+	if len(parts) != 2 || !ValidID(parts[0]) || parts[1] != workspaceDirName {
+		return ""
+	}
+	return parts[0]
 }
 
 // Prepare is what runs right before a turn starts in an instance's workspace:
@@ -227,6 +261,15 @@ func (s *Workspace) Prepare(instanceID string) error {
 		return err
 	}
 	return s.syncInstance(instanceID)
+}
+
+// PrepareTrigger is Prepare for a global trigger.
+func (s *Workspace) PrepareTrigger(triggerID string) error {
+	dir, err := s.TriggerWorkdir(triggerID)
+	if err != nil {
+		return err
+	}
+	return s.writeInto(dir, triggerID, triggerInstructions)
 }
 
 // preparingCoders readies an instance's workspace before a turn starts in it:
@@ -281,7 +324,11 @@ func (r preparingRunner) Command(req TurnRequest) (Command, error) {
 }
 
 func (r preparingRunner) prepare(req TurnRequest) error {
-	if err := r.workspace.Prepare(req.Instance); err != nil {
+	prepare := r.workspace.Prepare
+	if req.Global {
+		prepare = r.workspace.PrepareTrigger
+	}
+	if err := prepare(req.Instance); err != nil {
 		return errors.New("The assistant workspace could not be prepared.")
 	}
 	// A CLI that stops an unknown directory on its trust dialog would hold
@@ -333,175 +380,4 @@ func CleanWorkspaceRel(raw string) (string, bool) {
 		return "", false
 	}
 	return rel, true
-}
-
-// GeneratedFiles are the files the cockpit writes at the top of every
-// workspace.
-func GeneratedFiles() []string { return slices.Clone(generatedFiles) }
-
-// IsGenerated also covers the temporary file a generated one is written
-// through, it holds the same text.
-func IsGenerated(rel string) bool {
-	top, _, _ := strings.Cut(rel, "/")
-	return isGeneratedWorkspaceFile(top)
-}
-
-func isGeneratedWorkspaceFile(rel string) bool {
-	rel = tempPattern.ReplaceAllString(strings.ToLower(rel), "")
-	return slices.ContainsFunc(generatedFiles, func(name string) bool {
-		return strings.EqualFold(name, rel)
-	})
-}
-
-// ResolveWorkspaceFile turns a path an answer mentions into an absolute path
-// inside that instance's workspace. Anything pointing outside is refused, so a
-// rendered answer can never link to a file the assistant does not own: a link
-// is read in the workspace of the assistant whose answer carries it, which is
-// where its instructions tell it to write.
-func (s *Workspace) ResolveWorkspaceFile(instanceID, rel string) (string, error) {
-	if !ValidID(instanceID) {
-		return "", errors.New("Invalid assistant.")
-	}
-	if strings.TrimSpace(rel) == "" {
-		return "", errors.New("A file is required.")
-	}
-	clean, ok := CleanWorkspaceRel(rel)
-	if !ok {
-		return "", errors.New("Refusing to access a file outside the assistant workspace.")
-	}
-	if isGeneratedWorkspaceFile(clean) {
-		return "", errors.New("File not found.")
-	}
-	workspace := s.Dir(instanceID)
-	target := filepath.Join(workspace, filepath.FromSlash(clean))
-	if !filesystem.IsUnder(target, workspace) {
-		return "", errors.New("Refusing to access a file outside the assistant workspace.")
-	}
-	// The name alone is not the file. The assistant writes into this workspace,
-	// so it can put a link in there that points anywhere, and a check on the
-	// spelling would serve whatever it points at. What counts is where the path
-	// really lands.
-	real, err := filepath.EvalSymlinks(target)
-	if err != nil {
-		return "", errors.New("File not found.")
-	}
-	root, err := filepath.EvalSymlinks(workspace)
-	if err != nil {
-		root = workspace
-	}
-	if !filesystem.IsUnder(real, root) || real == root {
-		return "", errors.New("Refusing to access a file outside the assistant workspace.")
-	}
-	realRel, err := filepath.Rel(root, real)
-	if err != nil || isGeneratedWorkspaceFile(filepath.ToSlash(realRel)) {
-		return "", errors.New("File not found.")
-	}
-	info, err := os.Stat(real)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errors.New("File not found.")
-	}
-	return real, nil
-}
-
-func relInside(root, target string) (string, bool) {
-	rel, err := filepath.Rel(root, target)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return CleanWorkspaceRel(filepath.ToSlash(rel))
-}
-
-func (s *Workspace) workspaceAbsToRel(instanceID, abs string) (string, bool) {
-	if s == nil || !ValidID(instanceID) {
-		return "", false
-	}
-	raw := strings.TrimSpace(abs)
-	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.Contains(raw, "://") || strings.ContainsAny(raw, "\\\x00") || slices.Contains(strings.Split(raw, "/"), "..") {
-		return "", false
-	}
-	cleaned := filepath.Clean(raw)
-	cleanWS := filepath.Clean(s.Dir(instanceID))
-	if rel, ok := relInside(cleanWS, cleaned); ok {
-		return rel, true
-	}
-	if realRoot, err := filepath.EvalSymlinks(cleanWS); err == nil && realRoot != cleanWS {
-		return relInside(realRoot, cleaned)
-	}
-	return "", false
-}
-
-// ResolveWorkspaceLink returns the file of an instance's workspace a link
-// names. A relative link may be percent encoded. An absolute path is never
-// decoded: it may name an attachment whose name holds a %.
-func (s *Workspace) ResolveWorkspaceLink(instanceID, destination string) (rel, real string, ok bool) {
-	if s == nil {
-		return "", "", false
-	}
-	if rel, real, ok = s.resolveLink(instanceID, destination); ok {
-		return rel, real, true
-	}
-	if decoded, err := url.PathUnescape(destination); err == nil && decoded != destination && !filepath.IsAbs(strings.TrimSpace(destination)) {
-		return s.resolveLink(instanceID, decoded)
-	}
-	return "", "", false
-}
-
-// LinkSpaces rewrites an answer so that Markdown also reads a link to a file
-// of the workspace whose path holds spaces.
-func (s *Workspace) LinkSpaces(instanceID, answer string) string {
-	return markdown.LinkSpaces(answer, func(destination string) bool {
-		_, _, ok := s.ResolveWorkspaceLink(instanceID, destination)
-		return ok
-	})
-}
-
-func (s *Workspace) resolveLink(instanceID, destination string) (rel, real string, ok bool) {
-	raw := strings.TrimSpace(destination)
-	if raw == "" || strings.Contains(raw, "://") || strings.HasPrefix(raw, "#") || strings.HasPrefix(raw, "//") {
-		return "", "", false
-	}
-	if strings.HasPrefix(raw, "/") {
-		return s.ResolveWorkspaceAbsolute(instanceID, raw)
-	}
-	rel, ok = CleanWorkspaceRel(raw)
-	if !ok {
-		return "", "", false
-	}
-	real, err := s.ResolveWorkspaceFile(instanceID, rel)
-	if err != nil {
-		return "", "", false
-	}
-	return rel, real, true
-}
-
-// GoneWorkspaceLink returns the path of a link whose file is missing. It covers
-// assistant-files and user-upload alone, any other path may never have named a
-// file. It skips a destination with #, ?, % or :, its path is unclear.
-func (s *Workspace) GoneWorkspaceLink(instanceID, destination string) (string, bool) {
-	raw := strings.TrimSpace(destination)
-	if s == nil || !ValidID(instanceID) || strings.ContainsAny(raw, "#?%:") {
-		return "", false
-	}
-	rel, ok := CleanWorkspaceRel(raw)
-	if strings.HasPrefix(raw, "/") {
-		rel, ok = s.workspaceAbsToRel(instanceID, raw)
-	}
-	top, _, below := strings.Cut(rel, "/")
-	if !ok || !below || (top != FilesDirName && top != UploadDirName) {
-		return "", false
-	}
-	_, err := os.Lstat(filepath.Join(s.Dir(instanceID), filepath.FromSlash(rel)))
-	return rel, errors.Is(err, os.ErrNotExist)
-}
-
-func (s *Workspace) ResolveWorkspaceAbsolute(instanceID, target string) (rel, real string, ok bool) {
-	rel, ok = s.workspaceAbsToRel(instanceID, target)
-	if !ok {
-		return "", "", false
-	}
-	real, err := s.ResolveWorkspaceFile(instanceID, rel)
-	if err != nil {
-		return "", "", false
-	}
-	return rel, real, true
 }

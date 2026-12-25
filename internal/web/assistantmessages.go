@@ -40,13 +40,16 @@ func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool,
 	return out
 }
 
-// chatMedia is where the files a rendered message links are served: base is
-// the address they hang under, the owner's media route or a guest's shared
-// link. linked, when set, collects those files as paths inside the workspace.
+// chatMedia is where the files a rendered message links stand and are served:
+// files is the workspace a path in it is read in, base the address they hang
+// under, the owner's media route, a guest's shared link or a global trigger's
+// page. linked, when set, collects those files as paths inside the workspace.
 // lazy loads them only once they are needed, so a long thread pulls only what
 // is read. open returns what the control after a file opens in a new tab,
-// without it no such control renders.
+// without it, like a global trigger that has no Files tab, no such control
+// renders and a link to a missing file stays as written.
 type chatMedia struct {
+	files  assistant.Files
 	base   string
 	linked map[string]bool
 	lazy   bool
@@ -68,8 +71,8 @@ func escapeMediaPath(rel string) string {
 	return strings.Join(parts, "/")
 }
 
-func ownerMedia(instanceID string) chatMedia {
-	return chatMedia{base: "/assistants/" + instanceID + "/media/", lazy: true, open: func(rel string) string {
+func (s *Server) ownerMedia(instanceID string) chatMedia {
+	return chatMedia{files: s.workspace.Files(instanceID), base: "/assistants/" + instanceID + "/media/", lazy: true, open: func(rel string) string {
 		return "/assistants/" + instanceID + "/editor?file=" + url.QueryEscape(rel)
 	}}
 }
@@ -81,10 +84,17 @@ func (m chatMedia) fileOpen(rel, target string) markdown.FileOpen {
 	return markdown.FileOpen{Path: rel, URL: m.open(rel)}
 }
 
+func (m chatMedia) gone(destination string) (string, bool) {
+	if m.open == nil {
+		return "", false
+	}
+	return m.files.Gone(destination)
+}
+
 // assistantMessageView is a message of the owner's chat. Only it carries the
 // report a plugin's slot reads, a guest's view is built without.
 func (s *Server) assistantMessageView(instanceID string, m assistant.Message, retryable, writable bool, coderID string) render.AssistantMessageView {
-	view := s.messageView(instanceID, m, retryable, writable, coderID, "/assistants/"+instanceID, ownerMedia(instanceID))
+	view := s.messageView(instanceID, m, retryable, writable, coderID, "/assistants/"+instanceID, s.ownerMedia(instanceID))
 	view.CanQuote = writable && quotable(m)
 	if m.JobReport() {
 		view.Report = &render.ChatReportView{Assistant: instanceID, Message: m.ID, Terminal: m.Note.Terminal, Project: m.Note.Project, Verdict: m.Note.Verdict}
@@ -100,7 +110,7 @@ func quotable(m assistant.Message) bool {
 func (s *Server) messageView(instanceID string, m assistant.Message, retryable, writable bool, coderID, base string, media chatMedia) render.AssistantMessageView {
 	answer := m.Content
 	if m.Role != assistant.RoleUser {
-		answer = s.workspace.LinkSpaces(instanceID, answer)
+		answer = media.files.LinkSpaces(answer)
 	}
 	view := render.AssistantMessageView{
 		ID:        m.ID,
@@ -132,7 +142,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		path := s.attachmentPath(instanceID, a)
 		width, height := assistantMediaSize(a.Media, path)
 		url := ""
-		if rel, ok := s.workspaceRel(instanceID, path); ok {
+		if rel, ok := media.files.Rel(path); ok {
 			url = media.url(rel)
 		}
 		attached := render.AssistantAttachmentView{
@@ -145,10 +155,10 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 			Lazy:     media.lazy,
 		}
 		if a.Media == "file" {
-			if rel, target, ok := s.workspace.ResolveWorkspaceLink(instanceID, path); ok {
+			if rel, target, ok := media.files.Link(path); ok {
 				attached.Open = media.fileOpen(rel, target)
 			}
-			if rel, gone := s.workspace.GoneWorkspaceLink(instanceID, path); gone {
+			if rel, gone := media.gone(path); gone {
 				attached.Gone = rel
 			}
 		}
@@ -168,10 +178,10 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 		view.Author = "You"
 		view.HTML = plainTextHTML(m.Content)
 	} else if choices, ok := m.Choices(); ok {
-		before, after := s.markdownWithMedia(instanceID, answer, media, choices.Fence)
+		before, after := markdownWithMedia(answer, media, choices.Fence)
 		view.Parts = []render.ChatPartView{{HTML: before}, {Choices: choicesView(m.ID, choices)}, {HTML: after}}
 	} else if m.Content != "" {
-		view.HTML, _ = s.markdownWithMedia(instanceID, answer, media, -1)
+		view.HTML, _ = markdownWithMedia(answer, media, -1)
 	}
 	// The speaker renders on every message that can be read aloud, a check's
 	// report included, and only while text to speech is on; the audio route
@@ -233,37 +243,25 @@ func assistantMediaSize(media, file string) (int, int) {
 // The URL carries the assistant, and the path is read inside that assistant's
 // workspace: see handleAssistantMedia.
 func (s *Server) assistantMediaURL(instanceID, absolute string) string {
-	rel, ok := s.workspaceRel(instanceID, absolute)
+	media := s.ownerMedia(instanceID)
+	rel, ok := media.files.Rel(absolute)
 	if !ok {
 		return ""
 	}
-	return ownerMedia(instanceID).url(rel)
-}
-
-// workspaceRel is an absolute path inside one assistant's workspace as the
-// path its media addresses carry, and false for a path outside it.
-func (s *Server) workspaceRel(instanceID, absolute string) (string, bool) {
-	if s.workspace == nil {
-		return "", false
-	}
-	rel, err := filepath.Rel(s.workspace.Dir(instanceID), absolute)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", false
-	}
-	return filepath.ToSlash(rel), true
+	return media.url(rel)
 }
 
 // markdownWithMedia renders an answer, cut around its top level fenced block
 // at cut, which is where the questions it asks stand: what comes before them
 // and what after, all of it before for a cut no block holds. A path
-// in it is resolved against that assistant's workspace and embedded, so a
-// picture, a recording or a clip the assistant points at plays in the answer
+// in it is resolved against media.files and embedded, so a
+// picture, a recording or a clip it points at plays in the answer
 // instead of being a dead link. Raw HTML stays disabled in the renderer.
-func (s *Server) markdownWithMedia(instanceID, src string, media chatMedia, cut int) (template.HTML, template.HTML) {
+func markdownWithMedia(src string, media chatMedia, cut int) (template.HTML, template.HTML) {
 	before, after, err := markdown.RenderGFMWithMediaAround(src, func(destination string) (markdown.Media, bool) {
-		rel, absolute, ok := s.workspace.ResolveWorkspaceLink(instanceID, destination)
+		rel, absolute, ok := media.files.Link(destination)
 		if !ok {
-			gone, ok := s.workspace.GoneWorkspaceLink(instanceID, destination)
+			gone, ok := media.gone(destination)
 			return markdown.Media{URL: media.base + escapeMediaPath(gone), Kind: markdown.KindGone, Open: markdown.FileOpen{Path: gone}}, ok
 		}
 		kind := assistant.MediaKind(rel)
@@ -479,19 +477,19 @@ func (s *Server) handleAssistantMedia(c *gin.Context) {
 		c.String(http.StatusNotFound, err.Error())
 		return
 	}
-	if err := s.serveAssistantMedia(c, id, strings.TrimPrefix(c.Param("path"), "/"), false); err != nil {
+	if err := serveWorkspaceFile(c, s.workspace.Files(id), strings.TrimPrefix(c.Param("path"), "/"), false); err != nil {
 		c.String(http.StatusNotFound, err.Error())
 	}
 }
 
-// serveAssistantMedia serves the file at rel inside an assistant's workspace,
+// serveWorkspaceFile serves the file at rel inside a workspace,
 // never cached, as a download when the request asks for one. A guest attaches
 // files and has the assistant write some, and they come from the cockpit's own
 // origin, so one a browser may read as a page runs no script for the owner
 // either. A sandboxed one runs none whatever it is. It answers the error of a
 // path that resolves to no file there and writes nothing then.
-func (s *Server) serveAssistantMedia(c *gin.Context, id, rel string, sandboxed bool) error {
-	target, err := s.workspace.ResolveWorkspaceFile(id, rel)
+func serveWorkspaceFile(c *gin.Context, files assistant.Files, rel string, sandboxed bool) error {
+	target, err := files.Resolve(rel)
 	if err != nil {
 		return err
 	}
@@ -552,7 +550,7 @@ func scriptless(contentType string) bool {
 // linkOwnerChat links the owner's bubbles of an assistant's chat: the files of
 // every project its absolute paths name, and the coders of its jobs.
 func (s *Server) linkOwnerChat(views []render.AssistantMessageView, owner string) {
-	linkChatViews(views, s.assistantPathLinker(owner, ownerMedia(owner)).linkedText)
+	linkChatViews(views, s.mediaPathLinker(s.ownerMedia(owner)).linkedText)
 	linkChatViews(views, newCoderLinker(s.runningJobCoders(owner), "").linkedText)
 }
 

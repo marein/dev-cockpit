@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/askpass"
@@ -104,9 +105,13 @@ func (s *Server) handleGitPromptList(c *gin.Context) {
 // server's spelling (notify.GitPromptTarget); a client deciding it again would
 // be the same rule written a second time in another language, and a rename
 // here would quietly stop the dialog from ever reading its entry.
+//
+// Page is the path of the page that shows the question itself, with its
+// buttons, the one of the global trigger that asks. The dialog stays off there.
 type gitPromptView struct {
 	askpass.Question
 	Target string `json:"target,omitempty"`
+	Page   string `json:"page,omitempty"`
 }
 
 func (s *Server) gitPromptViews() []gitPromptView {
@@ -114,9 +119,17 @@ func (s *Server) gitPromptViews() []gitPromptView {
 		return []gitPromptView{}
 	}
 	questions := s.askpassBroker.Questions()
+	pages := map[string]string{}
+	if slices.ContainsFunc(questions, func(q askpass.Question) bool { return q.AskedBy == askpass.AskedByTrigger }) {
+		for _, a := range s.approvals.Waiting() {
+			if s.isGlobalTrigger(a.Owner) {
+				pages[askpass.ApprovalKey(a.ID)] = GlobalTriggerURL(a.Owner, "")
+			}
+		}
+	}
 	views := make([]gitPromptView, 0, len(questions))
 	for _, q := range questions {
-		views = append(views, gitPromptView{Question: q, Target: questionTarget(q)})
+		views = append(views, gitPromptView{Question: q, Target: questionTarget(q), Page: pages[q.Key]})
 	}
 	return views
 }

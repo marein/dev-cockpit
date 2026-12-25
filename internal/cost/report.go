@@ -5,36 +5,41 @@ import (
 	"time"
 )
 
-// Group is where spend counts in the per project views. The assistants run
-// in no project and count together, everything else under its project, the
-// empty one for spend without a project.
-type Group struct {
-	Assistants bool
-	Project    string
-}
+// Area is one of the three parts all spend splits into. The assistants and
+// the global triggers run in no project, everything else belongs to the
+// projects, spend without a project too.
+type Area string
 
-// groupOf is the group a booking counts in.
-func groupOf(a Attribution) Group {
-	if a.Kind == KindAssistant {
-		return Group{Assistants: true}
+const (
+	AreaProjects   Area = "projects"
+	AreaAssistants Area = "assistants"
+	AreaTriggers   Area = "triggers"
+)
+
+func areaOf(a Attribution) Area {
+	switch a.Kind {
+	case KindAssistant:
+		return AreaAssistants
+	case KindTrigger:
+		return AreaTriggers
 	}
-	return Group{Project: a.Project}
+	return AreaProjects
 }
 
 // Share is one entry of a breakdown. Session is set where the entry is one
-// coder session, Coder is the CLI it ran in. Assistants marks the share of
-// all assistants together in the project breakdown, Assistant is the id of
-// one assistant's share.
+// coder session, Coder is the CLI it ran in. Area is set in the breakdown by
+// area alone, Assistant and Trigger are the id of the one whose share it is.
 type Share struct {
-	Kind       Kind
-	Project    string
-	Assistants bool
-	Assistant  string
-	Name       string
-	Model      string
-	Coder      string
-	Session    string
-	USD        float64
+	Kind      Kind
+	Area      Area
+	Project   string
+	Assistant string
+	Trigger   string
+	Name      string
+	Model     string
+	Coder     string
+	Session   string
+	USD       float64
 }
 
 // Bucket is one step of a span's series, split by the span's dimension.
@@ -49,14 +54,19 @@ type Bucket struct {
 // Today, Week and Month run from the start of the calendar period to now.
 // The breakdowns cover the span, and Buckets cut it into steps.
 type Report struct {
-	Now      time.Time
-	Today    float64
-	Week     float64
-	Month    float64
-	Buckets  []Bucket
-	Projects []Share
-	// Assistants splits the assistants' share of Projects by assistant.
+	Now     time.Time
+	Today   float64
+	Week    float64
+	Month   float64
+	Buckets []Bucket
+	// Total is the span's spend. Areas splits it, Projects, Assistants and
+	// Triggers split one area each and Models splits all of it again.
+	Total      float64
+	Areas      map[Area]float64
+	Projects   []Share
 	Assistants []Share
+	Triggers   []Share
+	Models     []Share
 	// Unpriced counts the sessions in the range that ran a model without a
 	// list price: their tokens count, no money does.
 	Unpriced int
@@ -172,10 +182,11 @@ func (st Step) next(t time.Time) time.Time {
 type Dimension string
 
 const (
+	ByArea    Dimension = "area"
 	ByProject Dimension = "project"
 	ByModel   Dimension = "model"
 	// BySession splits like the sessions breakdown: one coder session, or
-	// one assistant with all its sessions.
+	// one assistant or global trigger with all its sessions.
 	BySession Dimension = "session"
 )
 
@@ -183,25 +194,25 @@ const (
 // set and nothing else.
 func (d Dimension) part(row Row) Share {
 	switch d {
+	case ByProject:
+		return Share{Project: row.Project}
 	case ByModel:
 		return Share{Model: row.Model}
 	case BySession:
 		return sessionOf(row)
 	}
-	g := groupOf(row.Attribution)
-	return Share{Project: g.Project, Assistants: g.Assistants}
+	return Share{Area: areaOf(row.Attribution)}
 }
 
-// Filter narrows a report to the bookings of every assistant, or of one
-// kind.
+// Filter narrows a report to the bookings of one area, or of one kind.
 type Filter struct {
-	Assistants bool
-	Kind       Kind
+	Area Area
+	Kind Kind
 }
 
 // Matches says whether a booking passes the filter.
 func (f Filter) Matches(row Row) bool {
-	return (!f.Assistants || row.Kind == KindAssistant) && (f.Kind == "" || row.Kind == f.Kind)
+	return (f.Area == "" || areaOf(row.Attribution) == f.Area) && (f.Kind == "" || row.Kind == f.Kind)
 }
 
 // Span is what a query covers: the breakdowns from From to To, To
@@ -225,13 +236,13 @@ func (s *Service) Query(loc *time.Location, span Span) Report {
 
 func build(rows []Row, now time.Time, span Span) Report {
 	today, week, month := DayStart(now), WeekStart(now), MonthStart(now)
-	r := Report{Now: now, Buckets: buckets(span)}
+	r := Report{Now: now, Buckets: buckets(span), Areas: map[Area]float64{}}
 	parts := make([]map[Share]*Share, len(r.Buckets))
 	for i := range parts {
 		parts[i] = map[Share]*Share{}
 	}
-	projects := map[Group]*Share{}
-	assistants := map[string]*Share{}
+	projects, models := map[string]*Share{}, map[string]*Share{}
+	assistants, triggers := map[string]*Share{}, map[string]*Share{}
 	unpriced := map[string]bool{}
 	for _, row := range rows {
 		at := row.At.In(now.Location())
@@ -261,15 +272,24 @@ func build(rows []Row, now time.Time, span Span) Report {
 		if row.Unpriced {
 			unpriced[row.Coder+"/"+row.Session] = true
 		}
-		group := groupOf(row.Attribution)
-		bump(projects, group, Share{Project: group.Project, Assistants: group.Assistants}, row)
-		if group.Assistants {
+		area := areaOf(row.Attribution)
+		r.Total += row.USD
+		r.Areas[area] += row.USD
+		bump(models, row.Model, Share{Model: row.Model}, row)
+		switch area {
+		case AreaAssistants:
 			bump(assistants, row.Assistant, Share{Assistant: row.Assistant, Name: row.Name}, row)
+		case AreaTriggers:
+			bump(triggers, row.Trigger, Share{Trigger: row.Trigger, Name: row.Name}, row)
+		default:
+			bump(projects, row.Project, Share{Project: row.Project}, row)
 		}
 	}
 	r.Unpriced = len(unpriced)
 	r.Projects = sorted(projects)
 	r.Assistants = sorted(assistants)
+	r.Triggers = sorted(triggers)
+	r.Models = sorted(models)
 	for i := range r.Buckets {
 		r.Buckets[i].Parts = sorted(parts[i])
 	}
@@ -277,7 +297,7 @@ func build(rows []Row, now time.Time, span Span) Report {
 }
 
 func sessionOf(row Row) Share {
-	key := Share{Kind: row.Kind, Project: row.Project, Assistant: row.Assistant, Name: row.Name}
+	key := Share{Kind: row.Kind, Project: row.Project, Assistant: row.Assistant, Trigger: row.Trigger, Name: row.Name}
 	if row.Kind == KindCoder || row.Kind == KindOther {
 		key.Coder, key.Session = row.Coder, row.Session
 	}

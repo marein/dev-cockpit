@@ -1,9 +1,11 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -15,7 +17,9 @@ import (
 	"github.com/marein/dev-cockpit/internal/cost/price"
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/localapi"
+	"github.com/marein/dev-cockpit/internal/plaintext"
 	"github.com/marein/dev-cockpit/internal/project"
+	"github.com/marein/dev-cockpit/internal/web/render"
 	"github.com/spf13/cobra"
 )
 
@@ -36,19 +40,22 @@ func costSources(prices *price.Book, places func() []string, keepMonths func() i
 }
 
 // costPlaces are the directories a session may have run in: every project,
-// every assistant's workspace, and the same two with a wildcard for the ones
-// that are gone, so a record without a directory of its own still finds the
-// project it was spent on.
+// every assistant's and every global trigger's workspace, and the same with a
+// wildcard for the ones that are gone, so a record without a directory of its
+// own still finds the project it was spent on.
 func costPlaces(conversations *assistant.Service, workspace *assistant.Workspace, projects *project.Repository) func() []string {
 	return func() []string {
 		places := projects.SelectablePaths()
 		for _, a := range conversations.List() {
 			places = append(places, workspace.Dir(a.ID))
 		}
+		for _, trigger := range conversations.Events().ListGlobal() {
+			places = append(places, workspace.TriggerDir(trigger.ID))
+		}
 		if root, err := projects.EnsureRoot(); err == nil {
 			places = append(places, filepath.Join(root, "*"))
 		}
-		return append(places, workspace.Dir("*"))
+		return append(places, workspace.Dir("*"), workspace.TriggerDir("*"))
 	}
 }
 
@@ -69,25 +76,25 @@ func watchSessionDeletes(coders []coder.Coder, costs *cost.Service) {
 	}
 }
 
-// costPlacer reads a session's directory for the cost books: an assistant's
-// workspace, gone or not, else the project it lies in. Both answers read the
-// path alone.
+// costPlacer reads a session's directory for the cost books: an assistant's or
+// a global trigger's workspace, gone or not, else the project it lies in. Every
+// answer reads the path alone.
 func costPlacer(workspace *assistant.Workspace, projects *project.Repository) cost.Placer {
-	head, tail, _ := strings.Cut(workspace.Dir("*"), "*")
-	return func(cwd string) (string, string) {
-		if workspace.IsWorkdir(cwd) {
-			dir, _ := filepath.Abs(strings.TrimSpace(cwd))
-			return strings.TrimSuffix(strings.TrimPrefix(dir, head), tail), ""
+	return func(cwd string) cost.Place {
+		assistantID, triggerID := workspace.WorkdirOwner(cwd)
+		if assistantID != "" || triggerID != "" {
+			return cost.Place{Assistant: assistantID, Trigger: triggerID}
 		}
-		return "", projects.ProjectNameFor(cwd)
+		return cost.Place{Project: projects.ProjectNameFor(cwd)}
 	}
 }
 
 // costOwners lists for the cost books what the cockpit runs right now:
-// every coder session, running or stored, and every assistant's name.
+// every coder session, running or stored, and the name of every assistant and
+// every global trigger.
 func costOwners(coders []*coder.Manager, conversations *assistant.Service) func() cost.Owners {
 	return func() cost.Owners {
-		owners := cost.Owners{Assistants: map[string]string{}}
+		owners := cost.Owners{Assistants: map[string]string{}, Triggers: map[string]string{}}
 		for _, m := range coders {
 			snap := m.Snapshot()
 			for _, r := range snap.Running {
@@ -100,6 +107,9 @@ func costOwners(coders []*coder.Manager, conversations *assistant.Service) func(
 		for _, a := range conversations.List() {
 			owners.Assistants[a.ID] = a.Title
 		}
+		for _, trigger := range conversations.Events().ListGlobal() {
+			owners.Triggers[trigger.ID] = trigger.Label()
+		}
 		return owners
 	}
 }
@@ -107,77 +117,167 @@ func costOwners(coders []*coder.Manager, conversations *assistant.Service) func(
 // costsPath answers the cost summary to a local caller as JSON.
 const costsPath = "/costs"
 
+const maxCostEntries = 5
+
+type costFilter struct {
+	contains string
+	all      bool
+}
+
 func newCostShowCommand(opts *inspectOptions) *cobra.Command {
-	return &cobra.Command{
+	var period, from, to string
+	var filter costFilter
+	cmd := &cobra.Command{
 		Use:   "cost-show",
 		Short: "Show what the coders spent today, this week and this month",
 		Long: "Show the coders' spend at API list price, as their CLIs report it: today, " +
-			"this week, this month and the projects that spent most this month, " +
-			"the assistants as one group split by assistant, each with its turns, checks and triggers. " +
+			"this week and this month, then one period with its total and what projects, assistants and " +
+			"global triggers spent of it. That is this month, or what " +
+			"`--range` or `--from` and `--to` name, in days of the assistant time zone. " +
+			"Spend without a project counts with the projects, " +
+			"an assistant's checks and triggers count with the assistant. " +
+			"An assistant or a coder a global trigger starts counts on its own, not with the trigger. " +
+			"Then come lists by project, by assistant, by global trigger and by model, " +
+			"each names the five that spent most, `--all` lists every one. A list without spend is left out. " +
+			"`--contains` compares case insensitively, narrows the four lists before that cap and changes no amount. " +
 			"Only claude reports spend so far. " +
 			"Reads only, changes nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runCostShow(cmd.OutOrStdout(), *opts)
+			named := cmd.Flags().Changed
+			query := url.Values{}
+			switch {
+			case named("range") && (named("from") || named("to")):
+				return errors.New("Give --range, or --from and --to, not both.")
+			case named("to") && !named("from"):
+				return errors.New("--to needs --from.")
+			case named("from"):
+				query.Set("from", from)
+				if named("to") {
+					query.Set("to", to)
+				}
+			default:
+				query.Set("range", period)
+			}
+			return runCostShow(cmd.OutOrStdout(), *opts, query, filter)
 		},
 	}
+	cmd.Flags().StringVar(&period, "range", cost.RangeMonth, "the period: "+strings.Join(render.CostRanges(), ", "))
+	cmd.Flags().StringVar(&from, "from", "", "first day of a span, YYYY-MM-DD, it runs until today without --to")
+	cmd.Flags().StringVar(&to, "to", "", "last day of the span, YYYY-MM-DD, included")
+	cmd.Flags().StringVar(&filter.contains, "contains", "", "list only projects, assistants, global triggers and models carrying this word in the name")
+	cmd.Flags().BoolVar(&filter.all, "all", false, "list every project, assistant, global trigger and model instead of the first five")
+	return cmd
 }
 
-func runCostShow(out io.Writer, opts inspectOptions) error {
+func runCostShow(out io.Writer, opts inspectOptions, query url.Values, filter costFilter) error {
 	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
 	if err != nil {
 		return err
 	}
-	answer, err := client.GetJSON(costsPath+"?range="+cost.RangeMonth, inputTimeout)
+	answer, err := client.GetJSON(costsPath+"?"+query.Encode(), inputTimeout)
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(out, costLines(answer))
+	_, err = io.WriteString(out, costLines(answer, filter))
 	return err
 }
 
-// maxCostProjects is how many projects the summary names.
-const maxCostProjects = 5
-
-func costLines(answer map[string]any) string {
+func costLines(answer map[string]any, filter costFilter) string {
 	var b strings.Builder
 	b.WriteString("Spend at API list price.\n")
 	fmt.Fprintf(&b, "Today %s, this week %s, this month %s.\n",
 		usd(answer["today"]), usd(answer["week"]), usd(answer["month"]))
-	projects, _ := answer["projects"].([]any)
-	if len(projects) == 0 {
-		b.WriteString("Nothing booked this month.\n")
+	if models, _ := answer["models"].([]any); len(models) == 0 {
+		fmt.Fprintf(&b, "%s: nothing booked.\n", costPeriod(answer))
 		return b.String()
 	}
-	b.WriteString("Top projects this month:\n")
-	for i, p := range projects {
-		if i == maxCostProjects {
-			fmt.Fprintf(&b, "  and %d more\n", len(projects)-maxCostProjects)
-			break
+	areas, _ := answer["areas"].(map[string]any)
+	fmt.Fprintf(&b, "%s: %s in total, projects %s, assistants %s, global triggers %s.\n", costPeriod(answer), usd(answer["total"]),
+		usd(areas[string(cost.AreaProjects)]), usd(areas[string(cost.AreaAssistants)]), usd(areas[string(cost.AreaTriggers)]))
+
+	filter.contains = strings.TrimSpace(filter.contains)
+	projects := newCostList(answer["projects"], "project", "(no project)", filter)
+	assistants := newCostList(answer["assistants"], "assistant", "(unnamed)", filter)
+	triggers := newCostList(answer["triggers"], "global trigger", "(unnamed)", filter)
+	models := newCostList(answer["models"], "model", "(unnamed)", filter)
+	if filter.contains != "" {
+		sought := quoted(plaintext.Visible(filter.contains))
+		if projects.found+assistants.found+triggers.found+models.found == 0 {
+			fmt.Fprintf(&b, "No project, assistant, global trigger or model that spent in this period has %s in its name.\n", sought)
+			return b.String()
 		}
-		entry, _ := p.(map[string]any)
-		if assistants, ok := entry["assistants"].([]any); ok {
-			fmt.Fprintf(&b, "  Assistants %s\n", usd(entry["usd"]))
-			for _, a := range assistants {
-				named, _ := a.(map[string]any)
-				name := word(named["name"])
-				if name == "" {
-					name = "(unnamed)"
-				}
-				fmt.Fprintf(&b, "    %s %s\n", name, usd(named["usd"]))
-			}
-			continue
-		}
-		name := word(entry["project"])
-		if name == "" {
-			name = "(no project)"
-		}
-		fmt.Fprintf(&b, "  %s %s\n", name, usd(entry["usd"]))
+		fmt.Fprintf(&b, "%s, %s, %s and %s with %s in the name:\n",
+			projects.count(), assistants.count(), triggers.count(), models.count(), sought)
+	}
+	for _, list := range []costList{projects, assistants, triggers, models} {
+		b.WriteString(list.text())
 	}
 	if n := count(answer["unpriced"]); n > 0 {
 		fmt.Fprintf(&b, "%d sessions ran a model without a list price, their tokens are counted, no spend.\n", n)
 	}
 	return b.String()
+}
+
+type costList struct {
+	noun  string
+	found int
+	lines []string
+}
+
+// newCostList lists the shares whose name carries the word, none where all of
+// them together spent nothing.
+func newCostList(shares any, noun, unnamed string, filter costFilter) costList {
+	list := costList{noun: noun}
+	entries, _ := shares.([]any)
+	spent := false
+	for _, e := range entries {
+		share, _ := e.(map[string]any)
+		if n, _ := share["usd"].(float64); n > 0 {
+			spent = true
+		}
+		name := word(share["name"])
+		if !strings.Contains(strings.ToLower(name), strings.ToLower(filter.contains)) {
+			continue
+		}
+		list.found++
+		if name == "" {
+			name = unnamed
+		}
+		if filter.all || list.found <= maxCostEntries {
+			list.lines = append(list.lines, fmt.Sprintf("  %s %s\n", plaintext.Visible(name), usd(share["usd"])))
+		}
+	}
+	if !spent {
+		return costList{noun: noun}
+	}
+	return list
+}
+
+func (l costList) count() string {
+	return fmt.Sprintf("%d %s%s", l.found, l.noun, plural(l.found))
+}
+
+func (l costList) text() string {
+	if l.found == 0 {
+		return ""
+	}
+	text := "By " + l.noun + ":\n" + strings.Join(l.lines, "")
+	if rest := l.found - len(l.lines); rest > 0 {
+		text += fmt.Sprintf("  and %d more, --all lists every one\n", rest)
+	}
+	return text
+}
+
+func costPeriod(answer map[string]any) string {
+	days := word(answer["from"])
+	if to := word(answer["to"]); to != days {
+		days += " to " + to
+	}
+	if label := word(answer["period"]); label != "" {
+		return label + ", " + days
+	}
+	return days
 }
 
 func usd(value any) string {

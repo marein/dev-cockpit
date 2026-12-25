@@ -3,8 +3,6 @@ package assistant
 import (
 	"errors"
 	"fmt"
-	"log"
-	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -13,184 +11,23 @@ import (
 	"github.com/marein/dev-cockpit/internal/statefile"
 )
 
-// An event is one thing that happened in the cockpit that an assistant may
-// react to. The type is small on purpose and open on purpose: a source that
-// wants to be reacted to publishes one line, and the reactor does the rest,
-// the matching, the bounds, the reaction and its answer. The sources so far
-// are a job's end, a coder's signal out of the notify inbox, a cron tick, the
-// end of a compose run, and on a forge the end of a pipeline and a note on a
-// change request.
-type CockpitEvent struct {
-	// ID names the event at its source, apart from every other event there
-	// ever is: the entry of the notify inbox a coder's signal came in, a
-	// compose run and how it ended, a pipeline and its final status, a review
-	// note, a schedule and the tick that fell due. A source that cannot know
-	// whether the reactor got an event hands it again under the same name, and
-	// a trigger takes it once, see Trigger.hold. The time an event arrived is
-	// no name. A job's end is named by its terminal and when it closed, and a
-	// signal without a record behind it, a bell, by nothing: it is never handed
-	// twice.
-	ID     string `json:"id,omitempty"`
-	Source string `json:"source"`
-	Kind   string `json:"kind"`
-	// Target is what the event is about: the terminal of a job or a coder, the
-	// trigger of a cron tick.
-	Target string    `json:"target,omitempty"`
-	Time   time.Time `json:"time"`
-	// Headline is the one line a reaction is read by, Body the rest of it.
-	Headline string `json:"headline"`
-	Body     string `json:"body,omitempty"`
-	// Owner is the assistant the event belongs to, a job's owner, so only that
-	// assistant's triggers see it. Empty is everybody's, a coder's signal is.
-	Owner string `json:"owner,omitempty"`
-	// Project is the project a job or a forge event is about, Branch the
-	// branch of a forge event.
-	Project string `json:"project,omitempty"`
-	Branch  string `json:"branch,omitempty"`
-	// Message is the report a job's end wrote into its owner's thread, under
-	// the id the chat names it by. It is read off the job with the event and
-	// never stored.
-	Message string `json:"-"`
-	// Folded makes this entry a fold: the events a full window, or the one
-	// turn of a one shot, had no room for, counted by their headline, see
-	// fold. Headline and Body then say the same in words.
-	Folded []FoldedEvents `json:"folded,omitempty"`
-	// was is the key a job's terminal was steered under where it took another
-	// id since, see Job.MovedFrom. It is read off the job with the event and
-	// never stored.
-	was string
-}
-
-// FoldedEvents counts the events of one headline that a fold took without
-// their text.
-type FoldedEvents struct {
-	Headline string `json:"headline"`
-	Count    int    `json:"count"`
-}
-
-// folds reports whether this entry is the fold of a window.
-func (ev CockpitEvent) folds() bool { return len(ev.Folded) > 0 }
-
-// count is how many events this entry stands for: itself, or what it folds.
-func (ev CockpitEvent) count() int {
-	if !ev.folds() {
-		return 1
-	}
-	n := 0
-	for _, f := range ev.Folded {
-		n += f.Count
-	}
-	return n
-}
-
-// countEvents is how many events a window or a turn holds, the folded ones
-// counted.
-func countEvents(events []CockpitEvent) int {
-	n := 0
-	for _, ev := range events {
-		n += ev.count()
-	}
-	return n
-}
-
-// fold counts one more event on a fold, under its headline: a coder that
-// reports forty times is one line that says so. The lines are
-// bounded like everything a trigger keeps, so past maxTriggerPendingNotes
-// headlines an event is counted under what its kind is called, of which a
-// trigger takes a handful at most. The fold is written out in words on every
-// change, as an event like any other with a headline and a text: that is what
-// a turn reads of it, and what a binary of the release before reads, which
-// knows no folds and spends the entry as the event it looks like.
-func (ev *CockpitEvent) fold(taken CockpitEvent) {
-	line := func(name string) int {
-		return slices.IndexFunc(ev.Folded, func(f FoldedEvents) bool { return f.Headline == name })
-	}
-	name := truncateRunes(oneLine(taken.Headline), maxFoldedHeadlineRunes)
-	at := line(name)
-	if at < 0 && len(ev.Folded) >= maxTriggerPendingNotes {
-		name = EventLabel(taken.Source, taken.Kind)
-		at = line(name)
-	}
-	if at < 0 {
-		ev.Folded = append(ev.Folded, FoldedEvents{Headline: name})
-		at = len(ev.Folded) - 1
-	}
-	ev.Folded[at].Count++
-
-	total := ev.count()
-	ev.Headline = fmt.Sprintf("%d more event%s arrived than there was room for, counted here without their text", total, plural(total))
-	var b strings.Builder
-	for i, f := range ev.Folded {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		if f.Count == 1 {
-			b.WriteString("- " + f.Headline)
-		} else {
-			fmt.Fprintf(&b, "- %d times: %s", f.Count, f.Headline)
-		}
-	}
-	ev.Body = b.String()
-}
-
-// foldInto counts one more event on the fold of a window or a turn. The fold
-// is the last entry, and is made here where there is none yet.
-func foldInto(events []CockpitEvent, ev CockpitEvent) []CockpitEvent {
-	if n := len(events); n == 0 || !events[n-1].folds() {
-		events = append(events, CockpitEvent{Source: ev.Source, Time: ev.Time})
-	}
-	events[len(events)-1].fold(ev)
-	return events
-}
-
-// maxEventBodyRunes bounds what one event carries into a prompt. A job's
-// report is a few sentences; the bound is for the day a source hands over a
-// screen.
-const maxEventBodyRunes = 4000
-
-func eventBody(body string) string {
-	return truncateRunes(strings.TrimSpace(body), maxEventBodyRunes)
-}
-
-// Names are what tell this event apart from every other, the way the
-// account of a trigger does, see Trigger.took: a job's end by its terminal
-// and when it closed, also under the key the terminal was steered under
-// where it took another id since, a job's start by its terminal and when it
-// was steered, every other event by the ID its source gave it. An event its
-// source named nothing has no name, it is never handed twice.
-func (ev CockpitEvent) Names() []string {
-	if ev.Source != EventJob {
-		if ev.ID == "" {
-			return nil
-		}
-		return []string{ev.ID}
-	}
-	at := " " + ev.Time.UTC().Format(time.RFC3339Nano)
-	if ev.Kind == JobKindSteered {
-		return []string{"job " + JobKindSteered + " " + ev.Target + at}
-	}
-	names := []string{"job " + ev.Target + at}
-	if ev.was != "" {
-		names = append(names, "job "+ev.was+at)
-	}
-	return names
-}
-
 // Reactor turns events into reactions. There is one for the whole cockpit,
-// built with the service: it holds every assistant's triggers, matches an
-// event against them, collects what arrives inside a batch window, enforces
-// the bounds, and spends the reaction. A reaction runs the way a check runs,
-// in a provider session of its own with the owner's instruction file, the
-// memory and the workspace files, on the wake slot and through the run
-// register, so a restart recovers it; nothing is written into the owner's chat
-// session for it. Its answer is pushed into the owner's thread as an answer
-// started without the user, and an answer of NOTHING pushes nothing.
-// Everything the reactor decides is on disk in the trigger itself, so a
-// restart picks up an open batch window, a due cron tick and the cap where
-// they stood, see Recover.
+// built with the service: it holds every assistant's triggers and the global
+// ones, which it treats alike but for where they run and where their answer
+// lands (see globaltrigger.go), matches an event against them, collects what
+// arrives inside a batch window, enforces the bounds, and spends the reaction.
+// A reaction runs the way a check runs, in a provider session of its own with
+// the owner's instruction file, the memory and the workspace files, on the wake
+// slot and through the run register, so a restart recovers it; nothing is
+// written into the owner's chat session for it. Its answer is pushed into the
+// owner's thread as an answer started without the user, and an answer of
+// NOTHING pushes nothing. Everything the reactor decides is on disk in the
+// trigger itself, so a restart picks up an open batch window, a due cron tick
+// and the cap where they stood, see Recover.
 type Reactor struct {
 	service  *Service
 	triggers *Triggers
+	history  *triggerHistory
 	jobs     *Jobs
 	now      func() time.Time
 	// coderName answers what a terminal is called and which project it works
@@ -208,7 +45,7 @@ type Reactor struct {
 }
 
 func newReactor(service *Service, triggers *Triggers, jobs *Jobs) *Reactor {
-	r := &Reactor{service: service, triggers: triggers, jobs: jobs, now: time.Now}
+	r := &Reactor{service: service, triggers: triggers, history: &triggerHistory{store: triggers.store}, jobs: jobs, now: time.Now}
 	service.events = r
 	return r
 }
@@ -245,6 +82,7 @@ func (r *Reactor) SetCoderNamer(fn func(terminal string) (name, project string))
 // only where somebody set one on it, the form's select or `--model`: nothing
 // is copied onto one made without, so it follows the owner's Triggers pick at
 // the ring, else the owner's chat, as they stand when it fires, see ModelFor.
+// A global one always carries a coder and a model, see pickGlobal.
 //
 // It runs under the reactor's lock from the moment the trigger is dated: a job
 // that closes after that date finds the trigger stored when its report gets
@@ -252,6 +90,12 @@ func (r *Reactor) SetCoderNamer(fn func(terminal string) (name, project string))
 func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if spec.Owner == GlobalOwner {
+		coder, model := r.callerPick(spec.By)
+		if err := r.service.pickGlobal(&spec, coder, model); err != nil {
+			return Trigger{}, err
+		}
+	}
 	trigger, err := newTrigger(spec, r.now().UTC())
 	if err != nil {
 		return Trigger{}, err
@@ -269,6 +113,9 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 			open++
 		}
 	}
+	if open >= maxTriggersPerOwner && trigger.Global() {
+		return Trigger{}, fmt.Errorf("There are already %d standing global triggers. Remove one first.", open)
+	}
 	if open >= maxTriggersPerOwner {
 		return Trigger{}, fmt.Errorf("This assistant already holds %d standing triggers. Remove one first.", open)
 	}
@@ -279,12 +126,13 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 }
 
 // nameJobTargets checks the terminals of a job trigger and fills the name its
-// row shows. A target has to carry a job of this assistant: any other job's
-// end never reaches it, and a trigger that can never fire would stand there as
-// a promise. Open is what one target needs, because its end is still to come;
-// a barrier takes a job that already closed, see seedArrived. A terminal in
-// stood was named before and is left alone: it was checked when it was named,
-// and its job may well have closed since.
+// row shows. A target has to carry a job this trigger hears, one of its
+// assistant or any for a global one: any other job's end never reaches it, and
+// a trigger that can never fire would stand there as a promise. Open is what
+// one target needs, because its end is still to come; a barrier takes a job
+// that already closed, see seedArrived. A terminal in stood was named before
+// and is left alone: it was checked when it was named, and its job may well
+// have closed since.
 func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error {
 	if trigger.Source != EventJob {
 		return nil
@@ -294,7 +142,10 @@ func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error 
 			continue
 		}
 		job, ok := r.jobs.Find(trigger.Targets[i].Terminal)
-		if !ok || job.Owner != trigger.Owner || (!job.State.Open() && !trigger.All) {
+		if ok = ok && trigger.hears(job.Owner) && (job.State.Open() || trigger.All); !ok && trigger.Global() {
+			return fmt.Errorf("Terminal %s carries no open job. Steer it first, or leave the terminal out to react to any job.", trigger.Targets[i].Terminal)
+		}
+		if !ok {
 			return fmt.Errorf("Terminal %s carries no open job of yours. Steer it first, or leave the terminal out to react to any job of yours.", trigger.Targets[i].Terminal)
 		}
 		if trigger.Targets[i].Name == "" {
@@ -304,16 +155,17 @@ func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error 
 	return nil
 }
 
-// Edit changes a trigger that still fires: its task, the terminals it waits
-// for with their mode, a schedule and the bounds. by is the assistant asking,
-// empty for the user, the rule Remove follows. What the spec does not name
-// stands, the event never moves, and neither does what the trigger already
-// did: the count, when it was made, the events waiting in its window and a
-// reaction that runs right now, which keeps the task it was given because it
-// has it. It runs under the reactor's lock, the one a fire and the tick take,
-// so a change and an arrival cannot write over each other. It answers the
-// stored trigger and the line naming what moved, which is what both surfaces
-// say afterwards: neither works that line out for itself.
+// Edit changes a trigger that still fires: its task, the terminals it waits for
+// with their mode, a schedule and the bounds. by is the assistant asking, empty
+// for the user, the rule Remove follows, and a global one takes a change from
+// any of them. What the spec does not name stands, the event never moves, and
+// neither does what the trigger already did: the count, when it was made, the
+// events waiting in its window and a reaction that runs right now, which keeps
+// the task it was given because it has it. It runs under the reactor's lock,
+// the one a fire and the tick take, so a change and an arrival cannot write
+// over each other. It answers the stored trigger and the line naming what
+// moved, which is what both surfaces say afterwards: neither works that line
+// out for itself.
 func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -321,11 +173,16 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 	if !ok {
 		return Trigger{}, "", errors.New("No trigger has that id.")
 	}
-	if by != "" && trigger.Owner != by {
-		return Trigger{}, "", errors.New("That trigger belongs to another assistant. Only the user or that assistant changes it.")
+	if err := r.foreign(trigger, by, "changes"); err != nil {
+		return Trigger{}, "", err
+	}
+	if trigger.Global() && trigger.Open() {
+		if err := r.service.pickGlobal(&spec, trigger.CoderID, trigger.Model); err != nil {
+			return Trigger{}, "", err
+		}
 	}
 	next, err := editTrigger(trigger, spec, r.now().UTC())
-	if err == nil && (next.Effort != trigger.Effort || next.Model != trigger.Model) {
+	if err == nil && (next.Effort != trigger.Effort || next.Model != trigger.Model || next.CoderID != trigger.CoderID) {
 		err = r.service.checkOwnEffort(next)
 	}
 	if err != nil {
@@ -362,7 +219,10 @@ func (r *Reactor) seedArrivedLocked(trigger Trigger) {
 		if target.Met || target.Gone {
 			continue
 		}
-		job, ok := r.jobs.Of(trigger.Owner).Get(target.Terminal)
+		job, ok := r.jobs.Find(target.Terminal)
+		if !trigger.Global() {
+			job, ok = r.jobs.Of(trigger.Owner).Get(target.Terminal)
+		}
 		if !ok || job.State.Open() {
 			continue
 		}
@@ -374,29 +234,43 @@ func (r *Reactor) seedArrivedLocked(trigger Trigger) {
 }
 
 // Remove takes one trigger away. by is the assistant asking, empty for the
-// user: the user removes any, an assistant only its own. A reaction of it that
-// runs right now runs to its end, its answer still lands. Under the reactor's
+// user: the user removes any, an assistant its own and the global ones. A
+// reaction of it that runs right now runs to its end, its answer still lands.
+// A global one takes its history along, so nothing is left for an answer to
+// land in, and its reaction ends with it, see dropGlobal. Under the reactor's
 // lock like every other change of a trigger: an edit reads the entry and
 // stores it whole, and one removed in between would stand again.
 func (r *Reactor) Remove(id, by string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	trigger, ok := r.triggers.Find(strings.TrimSpace(id))
-	if !ok {
-		return errors.New("No trigger has that id.")
+	trigger, err := r.remove(strings.TrimSpace(id), by)
+	if err != nil {
+		return err
 	}
-	if by != "" && trigger.Owner != by {
-		return errors.New("That trigger belongs to another assistant. Only the user or that assistant removes it.")
+	if trigger.Global() {
+		r.service.dropGlobal(trigger.ID)
 	}
-	r.triggers.Of(trigger.Owner).Delete(trigger.ID)
 	r.service.changed()
 	return nil
 }
 
-// List returns every assistant's triggers, the standing ones first; ListOf
-// narrows that to one assistant. Get is one by id, whoever owns it.
+func (r *Reactor) remove(id, by string) (Trigger, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	trigger, ok := r.triggers.Find(id)
+	if !ok {
+		return Trigger{}, errors.New("No trigger has that id.")
+	}
+	if err := r.foreign(trigger, by, "removes"); err != nil {
+		return Trigger{}, err
+	}
+	r.triggers.Of(trigger.Owner).Delete(trigger.ID)
+	return trigger, nil
+}
+
+// List returns every assistant's triggers, the standing ones first and the
+// global ones left out; ListOf narrows that to one assistant. Get is one by
+// id, whoever owns it.
 func (r *Reactor) List() []Trigger {
-	out := r.triggers.All()
+	out := slices.DeleteFunc(r.triggers.All(), Trigger.Global)
 	SortTriggers(out)
 	return out
 }
@@ -443,7 +317,8 @@ func (r *Reactor) Dropped(owner string) {
 // the sentence the user reads. That is only ever a trigger that still stood:
 // a spent one, a fired sequel or an expired wait, keeps its entry with its
 // outcome in the spent list, its target merely marked gone, because it is
-// history and nothing was lost with the terminal.
+// history and nothing was lost with the terminal. A global one keeps its entry
+// the same way, its history hangs on it, and is over, see retire.
 //
 // The job of that terminal is closed before this runs, see
 // Watcher.TerminalDeleted, so a job trigger already has that report in its
@@ -491,7 +366,9 @@ func (r *Reactor) TerminalGone(terminal, name, project string) []Trigger {
 		r.fire(fresh.Owner, fresh.ID)
 		r.retire(fresh.Owner, fresh.ID)
 		moved = true
-		dropped = append(dropped, fresh)
+		if !fresh.Global() {
+			dropped = append(dropped, fresh)
+		}
 	}
 	if moved {
 		r.service.changed()
@@ -502,11 +379,21 @@ func (r *Reactor) TerminalGone(terminal, name, project string) []Trigger {
 // retire takes away a trigger every target of which is gone, once nothing of
 // it is on its way any more: a reaction that runs holds the events it reads
 // on the entry, and a window that waits behind it is still to be spent, so
-// the end of that reaction comes back here. Under the reactor's lock.
+// the end of that reaction comes back here. A global one is only spent, its
+// answers stand in its history until somebody deletes it. Under the reactor's
+// lock.
 func (r *Reactor) retire(owner, id string) {
 	store := r.triggers.Of(owner)
-	if trigger, ok := store.Get(id); ok && trigger.Vanished() && !trigger.Reacting() && len(trigger.Pending) == 0 {
+	trigger, ok := store.Get(id)
+	switch {
+	case !ok || !trigger.Vanished() || trigger.Reacting() || len(trigger.Pending) > 0:
+	case !trigger.Global():
 		store.Delete(id)
+	case trigger.Open():
+		store.Update(id, func(s *Trigger) bool {
+			s.State = TriggerDone
+			return true
+		})
 	}
 }
 
@@ -573,8 +460,8 @@ func (r *Reactor) stored(ev CockpitEvent) {
 
 // Publish matches one event against the triggers it may fire and takes it into
 // each of them: at once when the trigger has no batch window, into the open
-// window otherwise, where the tick fires it when the window closes. A job
-// event is looked up in its owner's store alone.
+// window otherwise, where the tick fires it when the window closes. An event
+// with an owner is looked up in that one's store and among the global ones.
 func (r *Reactor) Publish(ev CockpitEvent) {
 	if ev.Time.IsZero() {
 		ev.Time = r.now().UTC()
@@ -585,7 +472,7 @@ func (r *Reactor) Publish(ev CockpitEvent) {
 	}
 	owners := r.triggers.Owners()
 	if ev.Owner != "" {
-		owners = []string{ev.Owner}
+		owners = []string{ev.Owner, GlobalOwner}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -598,6 +485,7 @@ func (r *Reactor) Publish(ev CockpitEvent) {
 	}
 	if ev.Source == EventJob && ev.Owner != "" {
 		r.settle(ev.Owner, ev.Time)
+		r.settle(GlobalOwner, ev.Time)
 	}
 }
 
@@ -730,242 +618,6 @@ func turnOf(window []CockpitEvent, last bool) (turn, rest []CockpitEvent) {
 	return turn, nil
 }
 
-// turnOrigin is the note a reaction of this trigger carries into the thread:
-// what fired it, read off the turn the fire wrote.
-func turnOrigin(trigger Trigger) Note {
-	var events []CockpitEvent
-	if trigger.Turn != nil {
-		events = trigger.Turn.Events
-	}
-	origin := Note{
-		Source:   NoteEvent,
-		Headline: eventsHeadline(events),
-		Trigger:  trigger.ID,
-		Task:     trigger.Task,
-		Count:    countEvents(events),
-	}
-	// The name the user gave the trigger is the line it is read by, and this
-	// is the one place that decides it: the notification, the header over the
-	// pushed answer and the line in front of the next chat prompt all read the
-	// note's headline, so they take the name without knowing that names exist.
-	// What fired it moves into Event, where the readers with room for both
-	// still find it, and without a name nothing moves at all.
-	if trigger.Name != "" {
-		origin.Event, origin.Headline = origin.Headline, trigger.Name
-	}
-	if len(events) == 1 {
-		origin.Verdict = events[0].Kind
-		// The target is a terminal for a job's and a coder's event and the
-		// run for a compose event, and only a terminal belongs in Terminal:
-		// every reader of it opens a coder.
-		if events[0].Source == EventJob || events[0].Source == EventCoder {
-			origin.Terminal = events[0].Target
-		}
-		if events[0].Source == EventCompose {
-			origin.Run = events[0].Target
-		}
-	}
-	return origin
-}
-
-// react spends the reaction a fire wrote on the trigger: a wake slot, a turn
-// in a session of its own, and what came back concluded. The model and the
-// effort are the trigger's own as they stood at the fire, each empty for the
-// owner's, read when the turn starts. Once the turn is in the register the trigger says so: from
-// then on the register answers for it, and a restart never starts it again.
-func (r *Reactor) react(trigger Trigger) {
-	r.service.slots.take()
-	defer r.service.slots.release()
-	owner, turn, origin := trigger.Owner, trigger.Turn, turnOrigin(trigger)
-	run, err := r.service.startReaction(owner, origin, reactionPrompt(origin, eventsBody(turn.Events)), ModelPick{Model: trigger.Model, Effort: trigger.Effort}, turn.MessageID)
-	if err != nil {
-		// A turn that never started is a turn that failed, and it is concluded
-		// like any other: the run it would have been carries the record.
-		r.conclude(&activeRun{rec: RunRecord{Instance: owner, MessageID: turn.MessageID, Origin: &origin}}, wakeOutcome{}, err)
-		return
-	}
-	r.mu.Lock()
-	r.triggers.Of(owner).Update(trigger.ID, func(s *Trigger) bool {
-		if s.Turn == nil || s.Turn.MessageID != turn.MessageID {
-			return false
-		}
-		s.Turn.Started = true
-		return true
-	})
-	r.mu.Unlock()
-	outcome, err := r.service.awaitWake(run)
-	r.conclude(run, outcome, err)
-}
-
-// adopt takes over the reactions that outlived the server: each is on the
-// machine already, so the slot is taken when it is free and skipped when it is
-// not, and the answer is concluded exactly as it would have been without the
-// restart.
-//
-// A trigger that says a reaction runs while no run is left holds the events of
-// that reaction on its turn, and none of them is dropped. A turn that never
-// got into the register never ran, the process died while it waited for a
-// slot: it starts now, the one turn those events get. One that was in the
-// register and is gone from it ran and was lost before its answer landed: its
-// events go into the thread as an answer the restart interrupted, under the
-// id that answer was to be pushed under, so one that did land is not written
-// twice.
-func (r *Reactor) adopt(runs []*activeRun) {
-	live := map[string]bool{}
-	for _, a := range runs {
-		if a.rec.Origin != nil {
-			live[a.rec.Origin.Trigger] = true
-		}
-		go func(a *activeRun) {
-			held := r.service.slots.tryTake()
-			outcome, err := r.service.awaitWake(a)
-			r.conclude(a, outcome, err)
-			if held {
-				r.service.slots.release()
-			}
-		}(a)
-	}
-	r.mu.Lock()
-	var lost []Trigger
-	for _, trigger := range r.triggers.All() {
-		switch {
-		case !trigger.Reacting() || live[trigger.ID]:
-		case trigger.Turn != nil && !trigger.Turn.Started:
-			go r.react(trigger)
-		default:
-			lost = append(lost, trigger)
-		}
-	}
-	r.mu.Unlock()
-	for _, trigger := range lost {
-		origin := turnOrigin(trigger)
-		rec := RunRecord{Instance: trigger.Owner, Origin: &origin}
-		if trigger.Turn != nil {
-			rec.MessageID = trigger.Turn.MessageID
-		} else {
-			// The release before kept no turn on the trigger, so what that
-			// reaction read is not known any more. TODO(v2.0.0)
-			origin.Headline, origin.Count = noteName(trigger.Name, "A reaction"), 0
-		}
-		r.conclude(&activeRun{rec: rec, orphaned: true}, wakeOutcome{}, errors.New("The reaction was lost in a restart."))
-	}
-}
-
-// conclude turns what a reaction came back with into what the thread and the
-// trigger show. An answer is pushed into the owner's thread as one started
-// without the user, and a turn that broke off goes exactly that way too, only
-// marked as what it is: the same message, the same notification, the same
-// push, carrying what the turn had written when it stopped and the sentence
-// that says why, so a failure never disappears without a trace. The state is
-// the reading a chat turn gets, see turnState. NOTHING on the first line of a
-// finished answer pushes nothing and notifies nobody. The reaction counted as
-// fired when it fired, whatever it answered.
-func (r *Reactor) conclude(a *activeRun, outcome wakeOutcome, err error) {
-	rec := a.rec
-	origin := rec.Origin
-	if origin == nil {
-		return
-	}
-	now := r.now().UTC()
-	state, sentence := a.turnState(err)
-	// A failed turn is never read as the quiet contract: what stands in it is
-	// half an answer, not the one word that means there is nothing to say.
-	quiet := err == nil && quietAnswer(outcome.Text)
-	// The trigger's own note says what happened and not what the trigger is
-	// called: it stands under the row's heading, which is the name already,
-	// and it is the line that has to agree with the one fire wrote a moment
-	// earlier.
-	line := "Answered for " + origin.Occasion() + "."
-	switch {
-	case err != nil:
-		log.Printf("assistant: reaction of %s: %v", rec.Instance, err)
-		line = "The reaction for " + origin.Occasion() + " broke off: " + sentence
-	case quiet:
-		line = "Fired for " + origin.Occasion() + ", nothing to do."
-	}
-	if !quiet {
-		if _, pushErr := r.service.pushReaction(rec, outcome.Text, state, sentence); pushErr != nil {
-			log.Printf("assistant: the answer of a reaction of %s could not be pushed: %v", rec.Instance, pushErr)
-		}
-	}
-	// Under the reactor's lock like every change of a trigger: an edit reads
-	// the entry and stores it whole, and would put a reaction that ended in
-	// between back on it.
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.triggers.Of(rec.Instance).Update(origin.Trigger, func(s *Trigger) bool {
-		if s.Turn != nil && rec.MessageID != "" && s.Turn.MessageID != rec.MessageID {
-			return false
-		}
-		s.ReactingSince = time.Time{}
-		s.Turn = nil
-		s.Note = truncateRunes(line, maxDoneWhenRunes)
-		s.NoteAt = now
-		s.Broke = err != nil
-		s.UpdatedAt = now
-		return true
-	})
-	r.service.changed()
-	// What arrived while this reaction ran waited for it. Now that nothing of
-	// this trigger runs, it is one window and one turn.
-	r.fire(rec.Instance, origin.Trigger)
-	r.retire(rec.Instance, origin.Trigger)
-}
-
-// pushReaction writes a reaction's answer into the owner's thread: an
-// assistant message marked as started without the user, carrying the event
-// and the task it came from as its origin. It is announced on a frame of its
-// own, so a page holds it while a chat answer streams and lands it after,
-// and it is news like any answer. The id is the register's, so a reaction
-// concluded twice, once before and once after a restart, pushes one message.
-//
-// A turn that broke off is written the same way, under the state it came back
-// as and with the sentence the reader sees under it, the way a chat turn that
-// failed is written: the text is then what the turn had said before it
-// stopped, which is the best account of what it was doing.
-func (s *Service) pushReaction(rec RunRecord, text string, state State, errText string) (Message, error) {
-	owner, messageID, origin := rec.Instance, rec.MessageID, *rec.Origin
-	s.mu.Lock()
-	c, ok := s.store.Load(owner)
-	if !ok {
-		s.mu.Unlock()
-		return Message{}, ErrNotFound
-	}
-	if messageID == "" {
-		messageID = statefile.NewID()
-	}
-	for _, existing := range c.Messages {
-		if existing.ID == messageID {
-			s.mu.Unlock()
-			return existing, nil
-		}
-	}
-	now := s.now().UTC()
-	msg := Message{
-		ID:        messageID,
-		Role:      RoleAssistant,
-		Content:   text,
-		CreatedAt: now,
-		Model:     rec.Model,
-		Effort:    rec.Effort,
-		State:     state,
-		Error:     errText,
-		Auto:      true,
-		Origin:    &origin,
-	}
-	c.Messages = append(c.Messages, msg)
-	c.UpdatedAt = now
-	s.store.Save(c)
-	s.mu.Unlock()
-
-	s.hub.publish(c.ID, StreamEvent{Kind: FrameMessage, MessageID: msg.ID})
-	s.changed()
-	if s.onDone != nil {
-		s.onDone(c.ID)
-	}
-	return msg, nil
-}
-
 // reactorInterval is how often the reactor looks at its triggers: a batch
 // window that closed, a cron tick that is due, an expiry that passed. Ten
 // seconds keeps a half minute window honest and costs a few file stats.
@@ -1054,129 +706,5 @@ func (r *Reactor) expire(trigger Trigger, now time.Time) {
 		return true
 	}); ok {
 		r.service.changed()
-	}
-}
-
-// Recover picks up what a restart left behind. The triggers are on disk, so
-// nothing has to be rebuilt; what has to be caught up is what happened while
-// nobody was listening. A job that closed in that window is in jobs.json:
-// every job trigger is walked against the closed jobs of its owner, and takes
-// the ends it missed. Only that trigger takes them. Nothing is published: an
-// end is published once, by the report that closed the job, to every trigger
-// and to the plugins, and publishing it again here would hand it a second time
-// to everybody who took it then. Where the last process died before that
-// report landed, the watcher's recovery wrote it a moment ago, and published
-// the end with it for the first time, see Watcher.Recover. A cron tick that
-// fell due and a batch window that closed are the tick's business, so one
-// runs right away. A coder's signal from that window is in the notify inbox,
-// which the inbox poller drains once it runs, and reaches here through it
-// like any other; so does one the last process was handing over when it died,
-// a second time under the same name. The end of a compose run and of an
-// approval come the same way out of their registers, see
-// docker.Service.Recover and approval.Service.Recover. The reactions that
-// were running are adopted by Service.Recover, which finds them in the
-// register.
-//
-// It must run after Service.Recover, and after the local API is bound: a
-// reaction it starts acts through it.
-func (r *Reactor) Recover() {
-	r.mu.Lock()
-	for _, owner := range r.triggers.Owners() {
-		ends, written, _ := r.jobEnds(owner)
-		for _, ev := range ends {
-			r.stored(ev)
-		}
-		for _, trigger := range r.triggers.Of(owner).List() {
-			for _, ev := range ends {
-				if trigger.missed(ev) {
-					r.take(trigger, ev)
-				}
-			}
-		}
-		r.settle(owner, written)
-	}
-	r.mu.Unlock()
-	r.Tick()
-}
-
-// PruneTerminals drops the closed jobs of terminals that are not in keep, the
-// startup's sweep of entries whose terminal is gone, see JobStore.PruneTerminals.
-// It runs before Recover, and a job that closed while the process died is only
-// in the store: the job of an end a trigger still misses stays for one more
-// start, whatever its terminal does, so Recover finds it. Returns how many
-// entries were removed.
-func (r *Reactor) PruneTerminals(keep map[string]bool) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	keep = maps.Clone(keep)
-	if keep == nil {
-		keep = map[string]bool{}
-	}
-	for _, owner := range r.triggers.Owners() {
-		ends, _, _ := r.jobEnds(owner)
-		for _, trigger := range r.triggers.Of(owner).List() {
-			for _, ev := range ends {
-				if trigger.missed(ev) {
-					keep[ev.Target] = true
-				}
-			}
-		}
-	}
-	return r.jobs.PruneTerminals(keep)
-}
-
-// jobEnds are the ends of an owner's closed jobs as the store holds them, the
-// oldest first, and when the newest of those entries was written. read says
-// whether the store answered with any job at all: an empty read is a file
-// that is gone or could not be read as well as a store without jobs, and
-// nothing is dropped on it.
-func (r *Reactor) jobEnds(owner string) (ends []CockpitEvent, written time.Time, read bool) {
-	jobs := r.jobs.Of(owner).List()
-	for _, job := range jobs {
-		ev, ok := jobEvent(job)
-		if !ok {
-			continue
-		}
-		ends = append(ends, ev)
-		if job.UpdatedAt.After(written) {
-			written = job.UpdatedAt
-		}
-	}
-	slices.SortStableFunc(ends, func(a, b CockpitEvent) int { return a.Time.Compare(b.Time) })
-	return ends, written, len(jobs) > 0
-}
-
-// settle closes the books of an owner's job triggers after its job ends were
-// handed out, one live or the missed ones of a restart. The ends a trigger
-// took are kept only as long as the store holds their job, so the list is
-// bounded by the store and never by what a trigger lived through; a store
-// that reads empty lets none go, it grows by no end either. And the
-// watermark of the release before is raised to seen on every trigger that
-// still fires, also on one the ends were not for: that release publishes
-// every job written to after any trigger's watermark to all of them, which is
-// how a trigger on job-blocked brought every finished job back on every
-// restart. Under the reactor's lock. TODO(v2.0.0): drop the watermark.
-func (r *Reactor) settle(owner string, seen time.Time) {
-	held, _, read := r.jobEnds(owner)
-	store := r.triggers.Of(owner)
-	for _, trigger := range store.List() {
-		if trigger.Source != EventJob {
-			continue
-		}
-		store.Update(trigger.ID, func(s *Trigger) bool {
-			kept := slices.DeleteFunc(slices.Clone(s.Ends), func(e JobEnd) bool {
-				return read && !slices.ContainsFunc(held, e.is)
-			})
-			raise := s.Open() && seen.After(s.SeenAt)
-			if len(kept) == len(s.Ends) && !raise {
-				return false
-			}
-			s.Ends = kept
-			if raise {
-				s.Since = s.since()
-				s.SeenAt = seen
-			}
-			return true
-		})
 	}
 }

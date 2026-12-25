@@ -410,14 +410,14 @@ L.runFeature("ASSISTANT CODEX", async ({ page, run, mobilePage }) => {
     const own = await answer(phone, "PERMIT:shell");
     assert(own.text === "Tool shell: ran unasked", `codex's own tool answered "${own.text}"`);
 
-    await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
     const listed = await page.evaluate(() => ({
       heading: document.querySelector("dc-allowed-tools h3").textContent.trim(),
       hint: document.querySelector("[data-allowed-tools-hint]").textContent.trim(),
       tools: [...document.querySelectorAll("[data-allowed-tool]")].map((row) => row.dataset.allowedTool),
     }));
-    assert(listed.heading === "Always allowed tools" && listed.hint.startsWith("When a Claude or Codex assistant wants a tool that needs approval"), `the tab reads ${JSON.stringify(listed)}`);
-    assert(listed.tools.includes(TOOL), `the tab lists ${JSON.stringify(listed.tools)}`);
+    assert(listed.heading === "Always allowed tools" && listed.hint.startsWith("When an assistant or global trigger on Claude or Codex wants a tool that needs approval"), `the page reads ${JSON.stringify(listed)}`);
+    assert(listed.tools.includes(TOOL), `the page lists ${JSON.stringify(listed.tools)}`);
     await page.locator(`[data-allowed-tool="${TOOL}"] button`).click();
     await waitFor(async () => !(await page.locator(`[data-allowed-tool="${TOOL}"]`).count()), "the tool to leave the list");
   });

@@ -75,7 +75,7 @@ type toolApprovalRequest struct {
 // answer is a 200 with allow and, for a denial, the message the turn reads; a
 // request it cannot read is refused.
 func (s *Server) handleToolApproval(c *gin.Context) {
-	owner, err := s.assistantCaller(c)
+	owner, err := s.actingCaller(c)
 	if err != nil {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
@@ -147,7 +147,7 @@ func toolParts(tool string) (server, name string) {
 	return "", tool
 }
 
-// allowedToolRows are the tools allowed for good as the Approvals tab lists them.
+// allowedToolRows are the tools allowed for good as the Approvals settings list them.
 func allowedToolRows(store *settings.Store) []render.AllowedToolRow {
 	tools := AllowedTools(store)
 	rows := make([]render.AllowedToolRow, 0, len(tools))

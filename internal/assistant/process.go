@@ -294,6 +294,7 @@ type Refusal struct {
 	pickedEffort string
 	ownEffort    bool
 	effortFrom   ModelSource
+	global       bool
 }
 
 // Error is the sentence the user reads, in this package's words.
@@ -326,9 +327,10 @@ func (r *Refusal) Error() string {
 }
 
 // where is the place the user fixes a pick: the trigger for a reaction whose
-// pick was the trigger's own, else the ring button of the assistant.
+// pick was the trigger's own and for every one of a global trigger, else the
+// ring button of the assistant.
 func (r *Refusal) where(own bool) string {
-	if r.run == RunReaction && own {
+	if r.run == RunReaction && (own || r.global) {
 		return "on the trigger"
 	}
 	return "at the ring button of this assistant"
@@ -405,6 +407,7 @@ var ErrEffortNeedsModel = &Refusal{Kind: RefusalEffortNeedsModel}
 func (r *Refusal) placed(rec RunRecord) *Refusal {
 	placed := *r
 	placed.run, placed.picked, placed.ownModel = rec.Kind, rec.Model, rec.TriggerModel
+	placed.global = rec.Global
 	placed.pickedEffort, placed.ownEffort, placed.effortFrom = rec.Effort, rec.TriggerEffort, rec.EffortFrom
 	return &placed
 }

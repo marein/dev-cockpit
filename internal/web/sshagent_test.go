@@ -456,7 +456,7 @@ func TestAnSSHLineReadsAsItsTransfer(t *testing.T) {
 		{Command: []string{"git", "commit", "-m", "two\nlines"}, Dir: "/srv/my repo"},
 		{Command: []string{"ssh", "git@example.com", "git-receive-pack 'x.git'"}, Dir: "/", Transfer: sshagent.TransferPush},
 		{Command: []string{"ssh", "git@example.com", "git-upload-pack 'x.git'"}, Transfer: sshagent.TransferFetch},
-	}})
+	}}, make([]callerName, 9))
 	want := []askpass.Caller{
 		{Command: `git commit -m "two\nlines"`, Dir: `"/srv/my repo"`},
 		{Command: `ssh git@example.com "git-receive-pack 'x.git'"`, Dir: "/", Head: "ssh for a git push"},
@@ -464,5 +464,31 @@ func TestAnSSHLineReadsAsItsTransfer(t *testing.T) {
 	}
 	if !slices.Equal(q.Callers, want) {
 		t.Fatalf("the callers read %+v", q.Callers)
+	}
+}
+
+// The assistants' socket serves the global triggers too, and a question names
+// one that asks. Every other socket keeps its kind.
+func TestAQuestionThroughTheAssistantsSocketNamesAGlobalTrigger(t *testing.T) {
+	nightly, evening, ops, unread := callerName{"Nightly", true}, callerName{"Evening", true}, callerName{"Ops", false}, callerName{}
+	for _, c := range []struct {
+		kind sshagent.Kind
+		who  []callerName
+		name string
+		icon string
+	}{
+		{sshagent.KindAssistant, []callerName{nightly}, "Global trigger · Nightly", "bolt"},
+		{sshagent.KindAssistant, []callerName{nightly, nightly}, "Global trigger · Nightly", "bolt"},
+		{sshagent.KindAssistant, []callerName{nightly, evening}, "Global triggers", "bolt"},
+		{sshagent.KindAssistant, []callerName{nightly, ops}, "Assistant or global trigger", "sparkles"},
+		{sshagent.KindAssistant, []callerName{unread, nightly}, "Assistant or global trigger", "sparkles"},
+		{sshagent.KindAssistant, []callerName{ops}, "Assistant", "sparkles"},
+		{sshagent.KindAssistant, []callerName{unread}, "Assistant", "sparkles"},
+		{sshagent.KindAssistant, nil, "Assistant", "sparkles"},
+		{sshagent.KindShell, []callerName{nightly}, "Shell", "terminal-2"},
+	} {
+		if name, icon := callerOf(c.kind, c.who); name != c.name || icon != c.icon {
+			t.Errorf("%s with %+v reads %q %q, want %q %q", c.kind, c.who, name, icon, c.name, c.icon)
+		}
 	}
 }

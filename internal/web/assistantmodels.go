@@ -378,6 +378,19 @@ func modelPick(field, current, emptyLabel string, repo coder.ModelRepository) re
 	return pick
 }
 
+// requiredModelPick is modelPick where a model always stands: the CLI's own
+// default is an entry that is stored by its name, ModelCLI.
+func requiredModelPick(field, current string, repo coder.ModelRepository) render.AssistantModelPick {
+	picked := current
+	if picked == assistant.ModelCLI {
+		picked = ""
+	}
+	pick := modelPick(field, picked, modelDefaultLabel(""), repo)
+	pick.Options[0].Value = assistant.ModelCLI
+	pick.Current, pick.Required = current, true
+	return pick
+}
+
 // handleAssistantModels serves the lists as JSON for the assistant's
 // `model-list` command: per installed coder, or the one named by `coder`, the
 // names with their source and the levels a model names of its own, the

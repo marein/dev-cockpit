@@ -255,7 +255,7 @@ func (s *Server) handleTagMerge(c *gin.Context) {
 	var owner string
 	if local {
 		var err error
-		if owner, err = s.assistantCaller(c); err != nil {
+		if owner, err = s.actingCaller(c); err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
 		}

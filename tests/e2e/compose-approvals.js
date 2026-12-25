@@ -25,7 +25,7 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // grey approval note saying so (data-assistant-approval="declined"); Approve
 // starts the run, the approval note names it, the run's own note says done,
 // and the next confirm action still asks, and nothing about an assistant's run
-// rings the bell (no docker:<project> entry for it). The Compose actions approval under /settings/assistant/approvals
+// rings the bell (no docker:<project> entry for it). The Compose actions approval under /settings/approvals
 // is one switch for every assistant (on by default, off lets every confirm
 // action run, the socket refused, on the Docker settings too), the dialog's
 // box turns it off for every assistant, approvals arriving while another
@@ -341,20 +341,20 @@ L.runFeature("COMPOSE APPROVALS", async ({ engine, browser, page, run }) => {
     return `approved run ${id}, asked again, fixture back up; up note: Answers on: ${answers}`;
   });
 
-  const composeSwitch = '[data-assistant-approval="compose-actions"] input[type="checkbox"]';
+  const composeSwitch = '[data-approval-kind="compose-actions"] input[type="checkbox"]';
   const saveApprovals = () => Promise.all([
     page.waitForNavigation({ waitUntil: "domcontentloaded" }),
-    page.click('#settings-assistant-approvals button[type="submit"]'),
+    page.click('#settings-approvals button[type="submit"]'),
   ]);
 
   await run("the Compose actions approval is one switch for every assistant, and the socket cannot move it or the compose commands", async () => {
-    await visit(page, `${BASE}/settings/assistant/approvals`);
+    await visit(page, `${BASE}/settings/approvals`);
     await dismissUpdate(page);
-    const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-    assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
-    const label = (await page.textContent('[data-assistant-approval="compose-actions"]')).trim();
+    const kinds = await page.locator("[data-approval-kind]").evaluateAll((rows) => rows.map((row) => row.dataset.approvalKind));
+    assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the page lists ${JSON.stringify(kinds)}`);
+    const label = (await page.textContent('[data-approval-kind="compose-actions"]')).trim();
     assert(label.startsWith("Compose actions approval"), `the row reads "${label}"`);
-    assert(await page.locator(`[data-assistant-approval="${assistantID}"]`).count() === 0, "the tab still carries a row per assistant");
+    assert(await page.locator(`[data-approval-kind="${assistantID}"]`).count() === 0, "the page still carries a row per assistant");
     assert(await page.locator(composeSwitch).isChecked(), "the approval is not on by default");
     await page.locator(composeSwitch).uncheck();
     await saveApprovals();
@@ -362,7 +362,7 @@ L.runFeature("COMPOSE APPROVALS", async ({ engine, browser, page, run }) => {
     const free = await asAssistant(assistantID, `/projects/${NAME}/docker/compose`, { stack: "", action: "down-volumes" });
     assert(free.status === 200 && free.json.pending !== true && free.json.run && free.json.action === "Compose down with volumes" && (free.json.url || "").endsWith(`/docker/runs/${free.json.run}`), `a confirm action with the approval off did not answer like any start: ${free.raw}`);
     await waitRun(page, free.json.run, (r) => !r.running, "finished");
-    const refused = await asAssistant(assistantID, "/settings/assistant/approvals", { "approval-compose-actions": "1" });
+    const refused = await asAssistant(assistantID, "/settings/approvals", { "approval-compose-actions": "1" });
     assert(refused.status === 403, `the socket moved the approval: ${refused.status}`);
     for (const path of ["/settings/docker", "/docker/actions/restore"]) {
       const docker = await asAssistant(assistantID, path, { docker_host: "" });
@@ -394,7 +394,7 @@ L.runFeature("COMPOSE APPROVALS", async ({ engine, browser, page, run }) => {
     const other = await asAssistant(otherID, `/projects/${NAME}/docker/compose`, { stack: "", action: "down-volumes" });
     assert(other.status === 200 && other.json.pending !== true && other.json.run, `another assistant was still asked: ${other.raw}`);
     await waitRun(page, other.json.run, (r) => !r.running, "finished");
-    await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
     assert(!(await page.locator(composeSwitch).isChecked()), "the box left the approval on");
     await page.locator(composeSwitch).check();
     await saveApprovals();

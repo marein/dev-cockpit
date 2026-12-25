@@ -102,7 +102,7 @@ L.runFeature("telegram", async ({ page, run, mobilePage }) => {
       assert(calls(fake) === 0 && fake.snapshot().polls === 0, `${calls(fake)} calls and ${fake.snapshot().polls} polls without a token`);
       await openTab(page);
       const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-      assert(tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread,Slack,Telegram*", `the tabs read ${tabs}`);
+      assert(tabs.join(",") === "Models,Voice,Jobs,Thread,Slack,Telegram*", `the tabs read ${tabs}`);
       const st = await status(page);
       assert(JSON.stringify(st.steps) === '{"bot":"todo","token":"todo","owner":"later"}' && st.open === "bot token" && st.state === "off", `the tab reads ${JSON.stringify(st)}`);
       assert(st.column && st.badges.owner === "Waiting" && st.summary.owner === "Connect first.", `the badges read ${JSON.stringify(st.badges)}, in one column: ${st.column}`);

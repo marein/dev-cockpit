@@ -4,14 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/assistant"
-	"github.com/marein/dev-cockpit/internal/coder"
-	"github.com/marein/dev-cockpit/internal/forge"
+	"github.com/marein/dev-cockpit/internal/notify"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -24,7 +22,8 @@ const assistantTriggersPath = "/assistants/triggers"
 // handleAssistantTriggers serves the triggers of one assistant, as the
 // fragment the page's aside pulls (`?assistant=<id>`) and as the JSON the
 // `trigger-list` command reads. A call over the socket that names no assistant
-// lists the caller's own, `all` everybody's.
+// lists the caller's own, `all` everybody's. The global ones have an area of
+// their own, see handleGlobalTriggers.
 func (s *Server) handleAssistantTriggers(c *gin.Context) {
 	// The form that makes a trigger and the one that changes it are this same
 	// path asked for with `form`, the word the POST dispatches on: the create
@@ -70,36 +69,7 @@ func (s *Server) assistantTriggersJSON(c *gin.Context, owner string, all bool) {
 	list, dropped, older := narrowTriggers(s.triggersOf(owner), c.Query("contains"), since, all)
 	rows := make([]gin.H, 0, len(list))
 	for _, trigger := range list {
-		view := s.assistantTriggerView(trigger, owner == "")
-		rows = append(rows, gin.H{
-			"id":           trigger.ID,
-			"owner":        trigger.Owner,
-			"ownerName":    s.assistantName(trigger.Owner),
-			"name":         trigger.Name,
-			"event":        assistant.EventOption{Source: trigger.Source, Kind: trigger.Kind}.Name(),
-			"label":        view.Label,
-			"where":        view.Where,
-			"targets":      triggerTargets(trigger),
-			"all":          trigger.All,
-			"project":      trigger.Project,
-			"branch":       trigger.Branch,
-			"spec":         trigger.Spec,
-			"timezone":     trigger.Timezone,
-			"task":         trigger.Task,
-			"model":        trigger.Model,
-			"effort":       trigger.Effort,
-			"once":         trigger.Once,
-			"state":        view.State,
-			"open":         view.Open,
-			"fired":        trigger.Fired,
-			"lastFiredAt":  machineTime(trigger.LastFiredAt),
-			"nextAt":       machineTime(trigger.NextAt),
-			"expiresAt":    machineTime(trigger.ExpiresAt),
-			"batchSeconds": trigger.BatchSeconds,
-			"pending":      trigger.Held(),
-			"reacting":     trigger.Reacting(),
-			"note":         trigger.Note,
-		})
+		rows = append(rows, s.triggerRow(trigger, owner == ""))
 	}
 	zone, stored := AssistantTimezone(s.settings)
 	c.JSON(http.StatusOK, gin.H{
@@ -111,18 +81,58 @@ func (s *Server) assistantTriggersJSON(c *gin.Context, owner string, all bool) {
 	})
 }
 
+// triggerRow is one trigger as `trigger-list` and `trigger-show` print it.
+func (s *Server) triggerRow(trigger assistant.Trigger, owners bool) gin.H {
+	view := s.assistantTriggerView(trigger, owners)
+	return gin.H{
+		"id":           trigger.ID,
+		"owner":        trigger.Owner,
+		"ownerName":    s.assistantName(trigger.Owner),
+		"name":         trigger.Name,
+		"event":        assistant.EventOption{Source: trigger.Source, Kind: trigger.Kind}.Name(),
+		"label":        view.Label,
+		"where":        view.Where,
+		"targets":      triggerTargets(trigger),
+		"all":          trigger.All,
+		"project":      trigger.Project,
+		"branch":       trigger.Branch,
+		"spec":         trigger.Spec,
+		"timezone":     trigger.Timezone,
+		"task":         trigger.Task,
+		"model":        trigger.Model,
+		"effort":       trigger.Effort,
+		"coder":        trigger.CoderID,
+		"once":         trigger.Once,
+		"state":        view.State,
+		"open":         view.Open,
+		"fired":        trigger.Fired,
+		"lastFiredAt":  machineTime(trigger.LastFiredAt),
+		"nextAt":       machineTime(triggerNext(trigger)),
+		"expiresAt":    machineTime(trigger.ExpiresAt),
+		"batchSeconds": trigger.BatchSeconds,
+		"pending":      trigger.Held(),
+		"reacting":     trigger.Reacting(),
+		"note":         trigger.Note,
+		"answered":     trigger.Answered(),
+	}
+}
+
 // spentTriggersShown bounds the spent tail of a trigger list, the number the
 // closed jobs are capped at and for the same reason: a trigger that fired its
 // one shot or ran past its expiry is history, it fires nothing again, and a
 // host collects them for weeks while its task stays stored whole.
 const spentTriggersShown = closedJobsShown
 
-// triggersOf are the triggers a reading is about: one assistant's, or every
-// assistant's where no owner is named. Both are sorted standing first and then
-// newest, so everything past the cap is the oldest spent history.
+// triggersOf are the triggers a reading is about: one assistant's, every
+// assistant's where no owner is named, or the global ones. All are sorted
+// standing first and then newest, so everything past the cap is the oldest
+// spent history.
 func (s *Server) triggersOf(owner string) []assistant.Trigger {
 	if owner == "" {
 		return s.assistants.Events().List()
+	}
+	if owner == assistant.GlobalOwner {
+		return s.assistants.Events().ListGlobal()
 	}
 	return s.assistants.Events().ListOf(owner)
 }
@@ -218,22 +228,23 @@ func (s *Server) handleAssistantTriggersAction(c *gin.Context) {
 	}
 }
 
-// assistantTriggerNew makes one trigger. Who it belongs to is decided the way
-// a job's owner is (steerOwner): a turn is itself, the page names one. Each
-// coder target has to be a running coder, so the row can name it; a job target
-// is checked by the reactor against the owner's jobs.
+// assistantTriggerNew makes one trigger. Who it belongs to is decided the way a
+// job's owner is (steerOwner): a turn is itself, the page names one. A global
+// one belongs to nobody, see newTriggerOwner. Each coder target has to be a
+// running coder, so the row can name it; a job target is checked by the reactor
+// against the owner's jobs.
 func (s *Server) assistantTriggerNew(c *gin.Context) {
-	owner, err := s.steerOwner(c)
+	owner, by, err := s.newTriggerOwner(c)
 	if err != nil {
 		s.assistantJobError(c, err)
 		return
 	}
 	spec, err := s.assistantTriggerSpec(c, assistant.Trigger{})
 	if err != nil {
-		s.assistantJobError(c, err)
+		s.triggerRefused(c, owner, err)
 		return
 	}
-	spec.Owner = owner
+	spec.Owner, spec.By = owner, by
 	// A schedule that named no zone takes the one that is stored, else the one
 	// this server runs in. Only a schedule carries one, and a zone on any other
 	// event is refused, so nothing is filled in for those.
@@ -242,17 +253,26 @@ func (s *Server) assistantTriggerNew(c *gin.Context) {
 	}
 	trigger, err := s.assistants.Events().Add(spec)
 	if err != nil {
-		s.assistantJobError(c, err)
+		s.triggerRefused(c, owner, err)
 		return
 	}
 	s.rememberAssistantZone(c, c.PostForm("timezone"))
-	s.rememberTriggerModel(owner, trigger.Model)
+	s.rememberTriggerModel(trigger)
 	summary := s.assistantTriggerSummary(trigger)
-	if s.formStayed(c, "Trigger added: "+summary+".") {
+	added := "Trigger added: " + summary + "."
+	if trigger.Global() {
+		added = "Global trigger added: " + summary + "."
+	}
+	if trigger.Global() && inFormModal(c) {
+		s.createLanded(c, triggerPage(trigger), added, "")
+		return
+	}
+	if s.formStayed(c, added) {
 		return
 	}
 	if wantsJSON(c.Request) {
-		// The model is the trigger's own where it has one, and modelDefault
+		// A global one answers what was stored. For an assistant's the model
+		// is the trigger's own where it has one, and modelDefault
 		// what a reaction would run on without the flag, the assistant default
 		// the form's empty entry names: the owner's Triggers pick at the ring
 		// where one stands, else the chat as it resolves now, so `trigger-new`
@@ -268,32 +288,39 @@ func (s *Server) assistantTriggerNew(c *gin.Context) {
 			"id": trigger.ID, "summary": summary, "state": string(trigger.State),
 			"timezone": trigger.Timezone, "nextAt": machineTime(trigger.NextAt),
 			"ignored": assistantTriggerIgnored(c, trigger), "model": trigger.Model, "modelDefault": without.Model,
-			"effort": trigger.Effort, "effortDefault": without.Effort,
+			"effort": trigger.Effort, "effortDefault": without.Effort, "coder": trigger.CoderID,
 		})
 		return
 	}
-	s.redirectWithFlash(c, "/assistants/"+owner, "Trigger added: "+summary+".", "")
+	s.redirectWithFlash(c, triggerPage(trigger), added, "")
 }
 
-// rememberTriggerModel puts a trigger's model into its owner's coder's
-// repository, the way the ring's save does, so a name typed under Other… on
+// rememberTriggerModel puts a trigger's model into the repository of the coder
+// it runs on, the way the ring's save does, so a name typed under Other… on
 // the trigger form stands in every later list of that coder.
-func (s *Server) rememberTriggerModel(owner, model string) {
-	if inst, err := s.assistants.Get(owner); err == nil {
-		s.rememberModel(inst.CoderID, model)
+func (s *Server) rememberTriggerModel(trigger assistant.Trigger) {
+	if trigger.Global() {
+		if trigger.Model != assistant.ModelCLI {
+			s.rememberModel(trigger.CoderID, trigger.Model)
+		}
+		return
+	}
+	if inst, err := s.assistants.Get(trigger.Owner); err == nil {
+		s.rememberModel(inst.CoderID, trigger.Model)
 	}
 }
 
 // assistantTriggerEdit changes one, from the row's menu on the page or from
-// `trigger-edit`. The user changes any, an assistant only its own, the rule
-// the removal follows. The event is not read off the request here: the form's
-// select is locked and posts nothing, and a caller that does name one is
-// refused by the reactor unless it is the event the trigger already has.
+// `trigger-edit`. The user changes any, an assistant its own and the global
+// ones, the rule the removal follows. The event is not read off the request
+// here: the form's select is locked and posts nothing, and a caller that does
+// name one is refused by the reactor unless it is the event the trigger already
+// has.
 func (s *Server) assistantTriggerEdit(c *gin.Context) {
 	id := strings.TrimSpace(c.PostForm("id"))
 	by := ""
 	if s.localCall(c) {
-		from, err := s.assistantCaller(c)
+		from, err := s.actingCaller(c)
 		if err != nil {
 			s.assistantJobError(c, err)
 			return
@@ -302,21 +329,21 @@ func (s *Server) assistantTriggerEdit(c *gin.Context) {
 	}
 	trigger, ok := s.assistants.Events().Get(id)
 	if !ok {
-		s.assistantJobError(c, errors.New("No trigger has that id."))
+		s.assistantJobError(c, noTrigger(c))
 		return
 	}
 	spec, err := s.assistantTriggerSpec(c, trigger)
 	if err != nil {
-		s.assistantJobError(c, err)
+		s.triggerRefused(c, trigger.Owner, err)
 		return
 	}
 	next, changed, err := s.assistants.Events().Edit(id, by, spec)
 	if err != nil {
-		s.assistantJobError(c, err)
+		s.triggerRefused(c, trigger.Owner, err)
 		return
 	}
 	s.rememberAssistantZone(c, c.PostForm("timezone"))
-	s.rememberTriggerModel(next.Owner, next.Model)
+	s.rememberTriggerModel(next)
 	if s.formStayed(c, assistantTriggerChanged(changed)) {
 		return
 	}
@@ -328,7 +355,7 @@ func (s *Server) assistantTriggerEdit(c *gin.Context) {
 		})
 		return
 	}
-	s.redirectWithFlash(c, "/assistants/"+next.Owner, assistantTriggerChanged(changed), "")
+	s.redirectWithFlash(c, triggerPage(next), assistantTriggerChanged(changed), "")
 }
 
 // assistantTriggerChanged is the sentence a change is answered with, one
@@ -359,29 +386,50 @@ func (s *Server) assistantTriggerSummary(trigger assistant.Trigger) string {
 	return s.assistantTriggerView(trigger, false).Heading
 }
 
+// noTrigger is what an id nobody has is answered with.
+func noTrigger(c *gin.Context) error {
+	if asksGlobal(c) {
+		return errors.New(noGlobalTrigger)
+	}
+	return errors.New("No trigger has that id.")
+}
+
 // assistantTriggerDelete removes one trigger, from the page or from
-// `trigger-delete`. The user removes any, an assistant only its own.
+// `trigger-delete`. The user removes any, an assistant its own and the global
+// ones.
 func (s *Server) assistantTriggerDelete(c *gin.Context) {
 	id := strings.TrimSpace(c.PostForm("id"))
 	by := ""
 	if s.localCall(c) {
-		from, err := s.assistantCaller(c)
+		from, err := s.actingCaller(c)
 		if err != nil {
 			s.assistantJobError(c, err)
 			return
 		}
 		by = from
 	}
-	trigger, _ := s.assistants.Events().Get(id)
+	trigger, ok := s.assistants.Events().Get(id)
+	if !ok {
+		s.assistantJobError(c, noTrigger(c))
+		return
+	}
 	if err := s.assistants.Events().Remove(id, by); err != nil {
 		s.assistantJobError(c, err)
 		return
+	}
+	back, message := triggerPage(trigger), "The trigger is removed."
+	if trigger.Global() {
+		// Nobody is left to hear how these end, see deleteAssistant.
+		s.approvals.DeclineOwner(trigger.ID)
+		s.docker.Disown(trigger.ID)
+		s.notifier.MarkTargetRead(notify.TriggerTarget(trigger.ID))
+		back, message = GlobalTriggersPath, "The global trigger is deleted."
 	}
 	if wantsJSON(c.Request) {
 		c.JSON(http.StatusOK, gin.H{"id": id, "removed": true})
 		return
 	}
-	s.redirectWithFlash(c, "/assistants/"+trigger.Owner, "The trigger is removed.", "")
+	s.redirectWithFlash(c, back, message, "")
 }
 
 // assistantTimezoneStore stores the zone new schedules start on. It is an
@@ -426,172 +474,4 @@ func (s *Server) assistantTriggersData(page render.Page, owner string, all bool)
 		data.Triggers = append(data.Triggers, view)
 	}
 	return data
-}
-
-// assistantTriggerForm is the one form of both ways in, rendered on the stand
-// it opens: empty for a new trigger, this job's terminal on job done for one
-// begun on a steered coder's row, and everything a trigger holds for one that
-// is changed. Nothing fills a form in the browser, so there is one reading of
-// a stand and it is the server's.
-func (s *Server) assistantTriggerForm(c *gin.Context, edit bool) {
-	data := render.AssistantTriggerFormData{
-		Modal:     inFormModal(c),
-		Owner:     strings.TrimSpace(c.Query("assistant")),
-		URL:       assistantTriggersPath,
-		Event:     assistant.EventOptions[0].Name(),
-		MaxName:   assistant.MaxTriggerNameRunes,
-		MaxBranch: forge.MaxBranch,
-		Mode:      triggerMode(false),
-		Batch:     int(assistant.DefaultTriggerBatch / time.Second),
-		// A new trigger expires never, which is what the select says over an
-		// empty number; a unit is picked the moment somebody wants one.
-		UntilUnit: triggerNoExpiry,
-		// The zone a schedule made here would be read in: the stored default,
-		// else this server's own. A change of it saves the new one as the
-		// default, which is what makes this field the one way to move it in
-		// the browser.
-		Timezone: s.assistantZone(),
-	}
-	// A picked terminal the lists no longer offer is still one this trigger
-	// waits for, so it rides along instead of being dropped by a save.
-	picked := map[string]string{}
-	if edit {
-		trigger, ok := s.assistants.Events().Get(strings.TrimSpace(c.Query("id")))
-		if !ok || !trigger.Open() {
-			s.renderError(c, http.StatusNotFound, "Trigger not found", "That trigger is gone or has already been spent.")
-			return
-		}
-		data.Edit, data.Owner = trigger.ID, trigger.Owner
-		data.Event = assistant.EventOption{Source: trigger.Source, Kind: trigger.Kind}.Name()
-		data.Name = trigger.Name
-		data.Task, data.Spec, data.Once = trigger.Task, trigger.Spec, trigger.Once
-		data.Project, data.Branch = trigger.Project, trigger.Branch
-		data.Model.Current, data.Effort.Current = trigger.Model, trigger.Effort
-		data.Timezone = trigger.Timezone
-		data.Mode = triggerMode(trigger.All)
-		data.Batch = trigger.BatchSeconds
-		data.Until = machineTime(trigger.ExpiresAt)
-		data.UntilCount, data.UntilUnit = triggerSpan(trigger.ExpiresAt, time.Now())
-		for _, t := range trigger.Targets {
-			picked[t.Terminal] = t.Name
-		}
-	}
-	// A trigger begun on a steered coder's row: the thought is "when this one
-	// is done, then", so the form opens on that job and the task is all that
-	// is left to type.
-	if job := strings.TrimSpace(c.Query("job")); job != "" && !edit {
-		data.Event = assistant.EventOption{Source: assistant.EventJob, Kind: string(assistant.JobDone)}.Name()
-		data.Once, picked[job] = true, ""
-	}
-	// The model select offers what the owner's coder offers, with the empty
-	// entry naming the assistant default as it resolves now, the owner's
-	// Triggers pick at the ring, else its chat, stored as nothing: a trigger
-	// left on it runs on that default as it stands at fire time. The effort
-	// select beside it reads the same way over the coder's levels.
-	repo := coder.ModelRepositoryFor(nil)
-	var resolved assistant.ModelPick
-	var levels []string
-	var takes bool
-	if owner, err := s.assistants.Get(data.Owner); err == nil {
-		repo = s.coderModelRepository(owner.CoderID)
-		levels, takes = s.coderEfforts(owner.CoderID)
-		defaults := s.modelDefaults(owner.CoderID)
-		resolved.Model = assistant.DefaultModelFor(assistant.RunReaction, owner.Summary, defaults)
-		resolved.Effort = assistant.DefaultEffortFor(assistant.RunReaction, owner.Summary, defaults)
-	}
-	data.Model = modelPick("model", data.Model.Current, assistantDefaultLabel(resolved.Model), repo)
-	data.Effort = effortPick("effort", data.Effort.Current, assistantDefaultLabel(resolved.Effort), data.Model.Current, levels, takes)
-	data.ModelNote = repo.Note()
-	for _, k := range assistant.EventOptions {
-		data.Events = append(data.Events, render.AssistantEventOption{Name: k.Name(), Source: k.Source, Label: k.Label, Help: k.Help})
-	}
-	for _, job := range s.watcher.OpenJobs(data.Owner) {
-		data.Jobs = append(data.Jobs, render.AssistantTriggerTarget{Terminal: job.Terminal, Name: job.Name, Project: job.Project, Picked: inTargets(picked, job.Terminal)})
-	}
-	for _, m := range s.coders {
-		for _, running := range m.Snapshot().Running {
-			data.Coders = append(data.Coders, render.AssistantTriggerTarget{
-				Terminal: running.Identifier,
-				Name:     running.Name,
-				Project:  s.projects.ProjectNameFor(running.CWD),
-				Picked:   inTargets(picked, running.Identifier),
-			})
-		}
-	}
-	for name := range s.forgeByProject(s.projects.List()) {
-		data.Projects = append(data.Projects, name)
-	}
-	if data.Project != "" && !slices.Contains(data.Projects, data.Project) {
-		data.Projects = append(data.Projects, data.Project)
-	}
-	slices.Sort(data.Projects)
-	data.Jobs = withStale(data.Jobs, picked, assistant.EventJob, data.Event)
-	data.Coders = withStale(data.Coders, picked, assistant.EventCoder, data.Event)
-	data.Return = "/assistants/" + data.Owner
-	if data.Modal {
-		c.HTML(http.StatusOK, "assistant_trigger_form.gohtml", data)
-		return
-	}
-	title := "New trigger"
-	if edit {
-		title = "Change trigger"
-	}
-	data.Page = s.page(c, title, "assistants")
-	c.HTML(http.StatusOK, "assistant_trigger_new.gohtml", data)
-}
-
-// triggerNoExpiry is the entry the form's unit select carries for a trigger
-// that expires never. It stands among the units because it answers the same
-// question, how long, and it is the word `--until` takes for none, so one
-// reading serves the form and the command.
-const triggerNoExpiry = "never"
-
-// triggerSpan is the expiry as the form's two fields stand on it: how long the
-// trigger has left, and the unit that keeps that number whole. What is stored
-// is a moment while the field asks for a span from now, so an edit that moves
-// something else re-posts what is left and the expiry keeps meaning what the
-// field says. The largest unit the number divides into wins, so 90 minutes
-// reads as 90 minutes and never as 1.5 hours, and a trigger that expires
-// never, or whose moment has passed, answers zero with the select on No
-// expiry, which is the empty number the element greys out.
-func triggerSpan(until, now time.Time) (int, string) {
-	left := until.Sub(now)
-	if until.IsZero() || left <= 0 {
-		return 0, triggerNoExpiry
-	}
-	minutes := int((left + 30*time.Second) / time.Minute)
-	if minutes < 1 {
-		minutes = 1
-	}
-	if minutes%(24*60) == 0 {
-		return minutes / (24 * 60), "d"
-	}
-	if minutes%60 == 0 {
-		return minutes / 60, "h"
-	}
-	return minutes, "m"
-}
-
-func inTargets(picked map[string]string, terminal string) bool {
-	_, ok := picked[terminal]
-	return ok
-}
-
-// withStale appends the picked terminals the offered list does not hold, so a
-// coder that stopped or a job that closed stays picked and a save keeps it.
-// Only the select the event actually posts gets them.
-func withStale(offered []render.AssistantTriggerTarget, picked map[string]string, source, event string) []render.AssistantTriggerTarget {
-	if kind, err := assistant.ParseEventOption(event); err != nil || kind.Source != source {
-		return offered
-	}
-	for terminal, name := range picked {
-		if slices.ContainsFunc(offered, func(t render.AssistantTriggerTarget) bool { return t.Terminal == terminal }) {
-			continue
-		}
-		if name == "" {
-			name = terminal
-		}
-		offered = append(offered, render.AssistantTriggerTarget{Terminal: terminal, Name: name, Picked: true})
-	}
-	return offered
 }

@@ -67,7 +67,7 @@ func (f *fixture) service() *Service {
 			f.off[kind] = true
 			f.mu.Unlock()
 		},
-		Asker: func(owner string) (string, string) { return "Ops", "0a1b2c3d" },
+		Asker: func(owner string) (string, string, string) { return "Ops", "0a1b2c3d", "" },
 		Ended: func(a Approval, o Outcome) {
 			f.mu.Lock()
 			f.endings = append(f.endings, ending{a, o})

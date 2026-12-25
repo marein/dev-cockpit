@@ -1,0 +1,92 @@
+{{/* The global triggers, which belong to no assistant. triggers_ctx is their
+     list column, beside a trigger's page and as the phone's sheet. Its list is
+     a dc-assistant-list, so it follows the assistant event like the aside's
+     and unfolds the older spent ones in place, a row opens the trigger's page
+     and its menu holds what else there is to do (dc-global-triggers).
+     global_triggers is the area while there is no trigger, with examples that
+     fill in the form. One that comes in then stands in the column, and the page
+     points there. */}}
+{{define "triggers_ctx.gohtml"}}
+{{template "ctx_start.gohtml" (dict "Title" "Global triggers" "KeepScroll" true)}}
+<div class="dc-ctx-tools">
+  <a class="btn btn-icon btn-ghost-secondary" href="{{.NewURL}}" aria-label="New global trigger" title="New global trigger" data-global-trigger-new><i class="ti ti-plus" aria-hidden="true"></i></a>
+</div>
+{{template "ctx_body.gohtml"}}
+<dc-global-triggers class="d-block">
+  <dc-assistant-list class="d-block" list-url="/ctx/triggers?path={{urlquery .Path}}" follow="gitprompt" line="data-global-trigger-row" data-global-triggers>
+    <div data-assistant-body>
+      {{if or .Standing .Spent}}
+      {{if .Standing}}
+      <nav class="list-group list-group-flush dc-rows" aria-label="Standing global triggers" data-global-triggers-standing>
+        {{range .Standing}}{{template "global_trigger_row.gohtml" .}}{{end}}
+      </nav>
+      {{else}}
+      <div class="p-3 text-secondary small">No global trigger stands right now.</div>
+      {{end}}
+      {{if .Spent}}
+      <h2 class="dc-section-head mb-0">Done and expired</h2>
+      <nav class="list-group list-group-flush dc-rows" aria-label="Done and expired global triggers" data-global-triggers-spent>
+        {{range .Spent}}{{template "global_trigger_row.gohtml" .}}{{end}}
+      </nav>
+      {{if .Older}}<button type="button" class="btn btn-link btn-sm link-secondary px-3 dc-tap" data-assistant-older>and {{.Older}} older</button>{{end}}
+      {{end}}
+      {{else}}
+      <div class="d-lg-none">{{template "global_triggers_empty.gohtml" .}}</div>
+      <div class="d-none d-lg-block p-3 text-secondary small">No global trigger yet. The button above makes one.</div>
+      {{end}}
+    </div>
+  </dc-assistant-list>
+</dc-global-triggers>
+{{template "ctx_end.gohtml"}}
+{{end}}
+
+{{define "global_triggers.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "triggers_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<h1 class="dc-work-title">Global triggers</h1>
+{{template "work_body.gohtml" .}}
+<div data-triggers-none>{{template "global_triggers_empty.gohtml" .}}</div>
+<div class="dc-empty" data-triggers-pick>
+  <i class="ti ti-bolt" aria-hidden="true"></i>
+  <div class="dc-empty-title">Pick a global trigger</div>
+  <div class="d-none d-lg-block">The list beside holds them all.</div>
+  <button type="button" class="btn btn-primary d-lg-none mt-3" data-ctx-area="triggers">Show the global triggers</button>
+</div>
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{define "global_triggers_empty.gohtml"}}
+<div class="dc-empty dc-form-width mx-auto py-3 py-lg-5" data-global-triggers-empty>
+  <i class="ti ti-bolt d-none d-lg-block" aria-hidden="true"></i>
+  <div class="dc-empty-title">No global trigger yet</div>
+  <div class="mb-3">A global trigger does a task for you on a schedule or when something happens, like a failed pipeline. You get the answer as a notification.</div>
+  <div class="mb-2">Start with an example:</div>
+  <div class="card overflow-hidden text-start mb-3">
+    <nav class="list-group list-group-flush dc-rows" aria-label="Examples">
+      {{range .Examples}}
+      <a class="list-group-item list-group-item-action" href="{{.URL}}" draggable="false" data-global-trigger-example>
+        <i class="ti ti-{{.Icon}}" aria-hidden="true"></i>
+        <span class="min-w-0 flex-fill"><span class="d-block fw-medium">{{.Name}}</span><span class="d-block text-secondary small">{{.Gives}}</span></span>
+      </a>
+      {{end}}
+    </nav>
+  </div>
+  <div class="dc-empty-title">Got your own idea?</div>
+  <div class="mb-3" data-global-triggers-ask>Tell <a class="d-none d-lg-inline" href="/assistants">an assistant</a><button type="button" class="bg-transparent border-0 p-0 text-primary d-lg-none" data-ctx-area="assistants">an assistant</button> what you need and when: “Make a global trigger that reminds me every evening what I forgot to push.” Say “global” so it shows up here, otherwise it belongs to that assistant.</div>
+  <a class="btn btn-primary" href="{{.NewURL}}"><i class="ti ti-plus me-1" aria-hidden="true"></i>New global trigger</a>
+</div>
+{{end}}
+
+{{define "global_trigger_row.gohtml"}}
+<a class="list-group-item list-group-item-action align-items-start{{if .Active}} active{{end}}" href="{{.URL}}" draggable="false" data-global-trigger-row="{{.Trigger.ID}}" data-trigger-name="{{.Trigger.Heading}}" data-trigger-change="{{.Trigger.EditURL}}">
+  {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .Trigger "Target" .Target "News" .News)}}
+  <span class="d-flex flex-column min-w-0 flex-fill">
+    <span class="d-flex align-items-baseline gap-2 min-w-0"><span class="dc-trunc fw-medium" data-trigger-heading>{{.Trigger.Heading}}</span>{{if .Asks}}<span class="badge bg-orange-lt" data-trigger-asks>Asks</span>{{end}}{{with .AnsweredAt}}<dc-time datetime="{{.}}" relative class="text-secondary small text-nowrap flex-shrink-0 ms-auto"></dc-time>{{end}}</span>
+    {{if .Trigger.Name}}<span class="text-secondary small dc-trunc" data-trigger-event>{{.Trigger.Label}}{{with .Trigger.Where}} · {{.}}{{end}}</span>{{end}}
+    {{with .Trigger.Next}}<span class="text-secondary small dc-trunc" data-trigger-next>Next {{.}}</span>{{end}}
+    {{if .AnsweredAt}}<span class="small mt-1 dc-trigger-answer" data-trigger-answer>{{if .Failed}}<i class="ti ti-alert-triangle text-danger me-1" role="img" aria-label="Broke off" title="Broke off"></i>{{end}}{{.Answer}}</span>{{else}}<span class="text-secondary small mt-1" data-trigger-answer>No answer yet.</span>{{end}}
+  </span>
+  <span class="terminal-tab-menu align-self-center" role="button" tabindex="-1" aria-label="Global trigger actions" title="Actions" data-trigger-menu><i class="ti ti-dots" aria-hidden="true"></i></span>
+</a>
+{{end}}

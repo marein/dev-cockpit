@@ -1,12 +1,16 @@
-{{define "settings_assistant_approvals.gohtml"}}
+{{define "settings_approvals.gohtml"}}
 {{template "app_start.gohtml" .}}
-{{template "assistant_settings_start.gohtml" .}}
-<form method="post" action="/settings/assistant/approvals" id="settings-assistant-approvals">
+{{template "settings_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<h1 class="dc-work-title">Approvals</h1>
+{{template "work_body.gohtml" .}}
+<div class="dc-narrow">
+<form method="post" action="/settings/approvals" id="settings-approvals">
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-  <div class="text-secondary small mb-3">An approval asks you before any assistant takes that kind of action.</div>
-  <div class="list-group list-group-flush mb-3" data-assistant-approvals>
+  <div class="text-secondary small mb-3">An approval asks you before any assistant or global trigger takes that kind of action.</div>
+  <div class="list-group list-group-flush mb-3" data-approval-kinds>
     {{range .Approvals}}
-    <label class="list-group-item d-flex align-items-center gap-3" data-assistant-approval="{{.ID}}">
+    <label class="list-group-item d-flex align-items-center gap-3" data-approval-kind="{{.ID}}">
       <span class="flex-fill">
         <span class="d-block">{{.Label}}</span>
         <span class="d-block small text-secondary">{{.Hint}}</span>
@@ -25,7 +29,7 @@
   <h3 class="card-title mb-0">Always allowed tools</h3>
   <span class="badge bg-secondary-lt" data-allowed-tools-count{{if not .AllowedTools}} hidden{{end}}>{{len .AllowedTools}}</span>
 </div>
-<div class="text-secondary small mb-3" data-allowed-tools-hint>When a Claude or Codex assistant wants a tool that needs approval, like a Slack connector, it asks you first. The tools below run without asking. OpenCode and Copilot assistants never ask.</div>
+<div class="text-secondary small mb-3" data-allowed-tools-hint>When an assistant or global trigger on Claude or Codex wants a tool that needs approval, like a Slack connector, it asks you first. The tools below run without asking. OpenCode and Copilot never ask.</div>
 <div class="card mb-3" data-allowed-tools>
   <div class="list-group list-group-flush" data-allowed-tools-list{{if not .AllowedTools}} hidden{{end}}>
     {{range .AllowedTools}}
@@ -40,7 +44,7 @@
         <div class="small text-secondary">Built in tool</div>
         {{end}}
       </div>
-      <form method="post" action="/settings/assistant/approvals" class="flex-none">
+      <form method="post" action="/settings/approvals" class="flex-none">
         <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
         <input type="hidden" name="forget-tool" value="{{.Tool}}">
         <button type="submit" class="btn btn-sm btn-icon btn-outline-danger" aria-label="Remove {{.Tool}}" title="Remove"><i class="ti ti-trash" aria-hidden="true"></i></button>
@@ -55,6 +59,6 @@
   </div>
 </div>
 </dc-allowed-tools>
-{{template "assistant_settings_end.gohtml"}}
+</div>
 {{template "app_end.gohtml" .}}
 {{end}}

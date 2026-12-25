@@ -136,8 +136,8 @@ function syncJingle(dom) {
 window.app.peInit();
 
 // The phone has no list column on the page: [data-ctx-area] (the tab bar's
-// Projects, Terminals, Assistants and Cockpit, the list button in every work head) opens
-// the area's column as a sheet instead. A row in the sheet navigates and the
+// Projects, Terminals, Assistants and Cockpit, the Cockpit sheet's Triggers and
+// the way back in a trigger's head) opens the area's column as a sheet instead. A row in the sheet navigates and the
 // sheet closes with it.
 document.addEventListener("click", (event) => {
   const trigger = event.target instanceof Element && event.target.closest("[data-ctx-area]");

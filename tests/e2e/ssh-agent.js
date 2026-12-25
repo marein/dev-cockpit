@@ -59,6 +59,9 @@ const { assert, BASE, sleep } = L;
 //     command in its directory, and its `dev-cockpit git` signs under the
 //     assistants' allow while the shells are off and is refused under the
 //     assistants' off while the shells allow
+//   - a global trigger's reaction signs through the same socket under the same
+//     policy, and the question, its news and the git question under off name it
+//     as a global trigger with its name
 //   - under off, where ssh asks for the passphrase itself, the git question
 //     (gitQuestionView) names the kind of caller with its icon in its head:
 //     `dev-cockpit git` of the shell, of a window of the coder's session and
@@ -341,7 +344,7 @@ L.runFeature("SSH AGENT", async ({ engine, ctx, page, run, bag }) => {
       assert((await policy("ui")) === "allow" && (await policy("shell")) === "ask" && (await policy("coder")) === "ask" && (await policy("assistant")) === "ask",
         "the default policies are not allow, ask, ask, ask");
       const kinds = await page.locator("#settings-ssh-agent-policy label").allInnerTexts();
-      assert(kinds.join("|") === "Git actions of the UI|Shells|Coders|Assistants|Keep a key open for", `the policies read ${kinds.join(", ")}`);
+      assert(kinds.join("|") === "Git actions of the UI|Shells|Coders|Assistants and global triggers|Keep a key open for", `the policies read ${kinds.join(", ")}`);
       for (const kind of ["ui", "shell", "coder", "assistant"]) {
         const labels = await page.locator(`#settings-ssh-agent-policy [name="policy_${kind}"] option`).allTextContents();
         assert(labels.join("|") === "Allow|Ask in the browser|Off", `the ${kind} policy offers ${labels.join(", ")}`);
@@ -683,6 +686,45 @@ L.runFeature("SSH AGENT", async ({ engine, ctx, page, run, bag }) => {
           const token = document.querySelector('meta[name="csrf-token"]')?.content || "";
           await fetch(path, { method: "POST", headers: { "X-CSRF-Token": token } });
         }, `/coders/${coder}/delete`).catch(() => {});
+        await typeLine(page, shellUrl, "git config core.sshCommand $F/ssh; clear").catch(() => {});
+        await savePolicies(page, { shell: "allow" });
+      }
+    });
+
+    await run("a global trigger signs under the assistants' policy and is named as one", async () => {
+      await settle(page);
+      await savePolicies(page, { shell: "allow", assistant: "ask" });
+      const coder = new URL(await L.createSession(page, project, "zzsa-ring")).pathname.split("/").pop();
+      const line = (script) => `COCKPIT64:${Buffer.from(`sh ${td}/${script}`).toString("base64")}`;
+      const made = await postAs(page, "/triggers", { form: "new", event: "coder-news", terminal: coder, name: "zzsa night", batch: "0s", task: line("sign.sh"), coder: "claude", model: "cli" });
+      const trigger = JSON.parse(made.text || "{}").id;
+      assert(made.status === 200 && trigger, `no global trigger was made: ${made.status} ${made.text.slice(0, 160)}`);
+      const inbox = "$S/notification-inbox/claude/zzsa";
+      const fire = (n, report) => typeLine(page, shellUrl, `clear; rm -f ${td}/done ${td}/turn; ${fetchReset}; echo '{"session_id":"${coder}","hook_event_name":"Stop"}' > ${inbox}.tmp; mv ${inbox}.tmp ${inbox}-${n}.json; ` +
+        `until [ -e ${td}/done ]; do sleep 0.2; done; echo R$((${n}+0))$(${report})`);
+      try {
+        await fire(80, `cat ${td}/turn`);
+        const asked = await dialogUp(page);
+        assert(asked.details.Caller === "Global trigger · zzsa night" && JSON.stringify(asked.heads) === '["command · zzsa night"]', `the reaction's question reads ${JSON.stringify(asked)}`);
+        assert(await dialog(page).locator(".dc-ask-meta .ti-bolt").count() === 1, "the question wears another icon");
+        const news = await page.evaluate(async () => (await (await fetch("/notifications", { headers: { Accept: "application/json" } })).json()).notifications.find((n) => (n.targetId || "").startsWith("ssh-key:")));
+        assert(news && news.title === "SSH key wanted." && news.detail === "Global trigger · zzsa night", `the news reads ${JSON.stringify(news)}`);
+        if (asked.input) await dialog(page).locator("input.swal2-input").fill(PASSPHRASE);
+        await dialog(page).locator(".swal2-confirm").click();
+        assert((await outcome(page, 80, ["OK", "NO"], 40000)) === "OK", "the allowed reaction did not sign");
+        await dialogGone(page);
+
+        await savePolicies(page, { shell: "allow", assistant: "off" });
+        assert((await postAs(page, "/triggers", { form: "edit", id: trigger, task: line("git.sh") })).status === 200, "the task was not changed");
+        await typeLine(page, shellUrl, `${askSsh}; clear`);
+        await fire(81, "cat $F/out 2>/dev/null || echo NEVER");
+        const git = await gitAsked(page);
+        assert(JSON.stringify(git.caller) === '["Global trigger · zzsa night"]' && git.icon.every((c) => c.includes("ti-bolt")) && JSON.stringify(git.heads) === '["command · zzsa night"]', `the reaction's git asked ${JSON.stringify(git)}`);
+        assert((await outcome(page, 81, askWords, 40000)) === "ASKED", "the reaction never got the answer");
+      } finally {
+        await settle(page);
+        await postAs(page, "/triggers", { form: "remove", id: trigger }).catch(() => {});
+        await postAs(page, `/coders/${coder}/delete`, {}).catch(() => {});
         await typeLine(page, shellUrl, "git config core.sshCommand $F/ssh; clear").catch(() => {});
         await savePolicies(page, { shell: "allow" });
       }

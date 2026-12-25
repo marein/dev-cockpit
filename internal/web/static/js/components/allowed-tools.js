@@ -6,7 +6,7 @@ import { notifyError, notifySuccess } from "@dc/toast";
 // remove a tool nobody chose. Same span as a tap after a closed context menu.
 const MOVED_MS = 350;
 
-// The tools allowed for good on the Approvals tab. A row goes only once the
+// The tools allowed for good in the Approvals settings. A row goes only once the
 // server took its Remove, so a refusal leaves it standing, and the count and
 // the empty state are read from the rows that are left, which keeps two
 // removes on the wire at once from counting each other wrong.

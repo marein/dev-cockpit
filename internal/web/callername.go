@@ -13,22 +13,28 @@ import (
 // as it would without them.
 const callerNameWait = 250 * time.Millisecond
 
+// callerName is who a process runs for, Trigger says a global trigger's turn.
+type callerName struct {
+	Name    string
+	Trigger bool
+}
+
 // callerNames names who each chain of processes runs for, a chain being a
 // process with its ancestors, nearest first. A name is empty where nothing was
 // found or the lookup outlasted callerNameWait. It is display only.
-func (s *Server) callerNames(chains [][]int) []string {
-	return within(len(chains), func() []string { return s.nameChains(chains) })
+func (s *Server) callerNames(chains [][]int) []callerName {
+	return within(len(chains), func() []callerName { return s.nameChains(chains) })
 }
 
 // processName is callerNames for a process whose ancestors are read here.
-func (s *Server) processName(pid int) string {
-	return within(1, func() []string {
+func (s *Server) processName(pid int) callerName {
+	return within(1, func() []callerName {
 		return s.nameChains([][]int{append([]int{pid}, proctree.Capture().Ancestors(pid)...)})
 	})[0]
 }
 
-func within(n int, lookup func() []string) []string {
-	found := make(chan []string, 1)
+func within[T any](n int, lookup func() []T) []T {
+	found := make(chan []T, 1)
 	go func() { found <- lookup() }()
 	timer := time.NewTimer(callerNameWait)
 	defer timer.Stop()
@@ -36,13 +42,13 @@ func within(n int, lookup func() []string) []string {
 	case names := <-found:
 		return names
 	case <-timer.C:
-		return make([]string, n)
+		return make([]T, n)
 	}
 }
 
-// nameChains names the terminal or the assistant each chain runs in, from the
+// nameChains names the terminal, the assistant or the global trigger each chain runs in, from the
 // first process of it the cockpit knows, see anchorOf.
-func (s *Server) nameChains(chains [][]int) []string {
+func (s *Server) nameChains(chains [][]int) []callerName {
 	var turns map[int]string
 	if s.assistants != nil {
 		turns = s.assistants.TurnProcesses()
@@ -55,13 +61,13 @@ func (s *Server) nameChains(chains [][]int) []string {
 		}
 		return panes
 	}
-	names := make([]string, len(chains))
+	names := make([]callerName, len(chains))
 	for i, chain := range chains {
 		switch turn, session := anchorOf(chain, os.Getpid(), turns, listed); {
 		case turn != "":
-			names[i] = s.assistantLabel(turn)
+			names[i] = callerName{Name: s.assistantLabel(turn), Trigger: s.isGlobalTrigger(turn)}
 		case session != "":
-			names[i] = s.terminalName(session)
+			names[i].Name = s.terminalName(session)
 		}
 	}
 	return names

@@ -199,7 +199,7 @@ func (s *Server) assistantDraftQuoteViews(current assistant.Instance, draft assi
 		if q.File == "" && !present[q.MessageID] {
 			continue
 		}
-		out = append(out, quoteView(q, current.CoderID, base, ownerMedia(current.ID)))
+		out = append(out, quoteView(q, current.CoderID, base, s.ownerMedia(current.ID)))
 	}
 	return out
 }

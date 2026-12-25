@@ -74,7 +74,7 @@ func (s *Service) RecordApproval(report ApprovalReport) string {
 	}
 	id, now := s.recordNote(report.Owner, noteID, note, text, report.Outcome.Quiet)
 	if id == "" {
-		log.Printf("assistant: the assistant that asked for %q is gone, dropping its report", report.What)
+		log.Printf("assistant: whoever asked for %q is gone, dropping its report", report.What)
 		return ""
 	}
 	if kind, ok := report.Event.Kinds[report.Outcome.Verdict]; ok {

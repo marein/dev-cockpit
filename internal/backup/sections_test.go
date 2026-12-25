@@ -191,6 +191,66 @@ func TestTheForgeTokensTravelInASectionOfTheirOwn(t *testing.T) {
 	}
 }
 
+// The global triggers travel in a section of their own, with what each keeps
+// and which were looked at last, and either section comes back without the
+// other.
+func TestTheGlobalTriggersTravelBesideTheAssistants(t *testing.T) {
+	src, dirs := testService(t)
+	seedAssistant(t, dirs)
+	files := map[string]string{
+		"assistant/triggers/triggers.json":                         `[{"id":"t1","coder":"claude","model":"cli"}]`,
+		"assistant/triggers/t1/history.json":                       `[{"id":"m1"}]`,
+		"assistant/triggers/t1/workspace/assistant-files/seen.txt": "seen",
+		"recent-triggers.json":                                     `["t1"]`,
+	}
+	write := func(rel, data string) {
+		target := filepath.Join(dirs.state, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for rel, data := range files {
+		write(rel, data)
+	}
+	write("assistant/triggers/t1/workspace/cockpit", "generated")
+
+	sec := src.section("triggers")
+	if sec == nil || sec.Group != "Cockpit" || sec.Label != "Global triggers" || len(sec.Requires) > 0 {
+		t.Fatalf("the section %+v", sec)
+	}
+	var buf bytes.Buffer
+	if err := src.Export(&buf, []string{"assistant", "triggers"}); err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	for _, name := range archiveNames(t, buf.Bytes()) {
+		if strings.HasPrefix(name, "data/assistant/") && strings.Contains(name, "triggers") || strings.HasSuffix(name, "t1/workspace/cockpit") {
+			t.Errorf("%s travels", name)
+		}
+	}
+	for _, picked := range []string{"assistant", "triggers"} {
+		dst, dstDirs := testService(t)
+		id, err := dst.SavePending(encrypted(t, buf.Bytes()), "test-pw")
+		if err != nil {
+			t.Fatalf("save pending: %v", err)
+		}
+		if res, err := dst.Apply(id, []string{picked}); err != nil || res.Skipped > 0 {
+			t.Fatalf("apply %s: %+v, %v", picked, res, err)
+		}
+		if _, err := os.Stat(filepath.Join(dstDirs.state, "assistant", "assistant.json")); (err == nil) != (picked == "assistant") {
+			t.Errorf("the import of %s left the assistants %v", picked, err)
+		}
+		for rel, want := range files {
+			data, err := os.ReadFile(filepath.Join(dstDirs.state, filepath.FromSlash(rel)))
+			if picked == "triggers" && string(data) != want || picked == "assistant" && err == nil {
+				t.Errorf("the import of %s left %s as %q, %v", picked, rel, data, err)
+			}
+		}
+	}
+}
+
 // The message templates are the user's own texts, so they travel with the
 // assistant section, byte for byte, and so does when each was last picked,
 // which orders a picker.

@@ -137,7 +137,8 @@ type Event struct {
 	Missed int64 `json:"missed,omitempty"`
 	// Assistant is the id of the assistant the event belongs to: of a job
 	// event the one that steers the job, of a compose event the one that
-	// started the run. A coder's and a forge's events belong to none.
+	// started the run. A coder's and a forge's events belong to none, and so
+	// does a compose event of a run a global trigger started.
 	Assistant string `json:"assistant,omitempty"`
 	// Message is, on a closing job event, the id of the report the job closed
 	// with: the message in the thread of its Assistant, under the id the chat

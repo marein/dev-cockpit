@@ -79,8 +79,8 @@ func TestUnpricedRowsArePricedOnceTheirModelHasAPrice(t *testing.T) {
 	dir := t.TempDir()
 	s := newTestService(t, dir, owners{}, &now, src)
 	note(t, s.Collect())
-	if r := buildReport(s.rows(), now, Range30d); r.Unpriced != 1 || total(r) != 0 {
-		t.Fatalf("before a price: unpriced %d total %v", r.Unpriced, total(r))
+	if r := buildReport(s.rows(), now, Range30d); r.Unpriced != 1 || r.Total != 0 {
+		t.Fatalf("before a price: unpriced %d total %v", r.Unpriced, r.Total)
 	}
 
 	src.rates["nemotron"] = 0.01

@@ -789,7 +789,7 @@ func (s *stress) wire(w *stressWorld) {
 		Path:       filepath.Join(w.dir, "approvals.json"),
 		Asks:       func(string) bool { return true },
 		StopAsking: func(string) {},
-		Asker:      func(string) (string, string) { return "Ops", "0a1b2c3d" },
+		Asker:      func(string) (string, string, string) { return "Ops", "0a1b2c3d", "" },
 		Ended:      func(a approval.Approval, outcome approval.Outcome) { s.told(w, a, outcome) },
 		// An approved run is named after its approval and stands in the
 		// register of runs, which says whether it started, the way the web

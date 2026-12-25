@@ -173,7 +173,8 @@ func shellQuote(value string) string {
 // Key is what an answer names to reach its question, the key its action was
 // begun under: the project for a git question, the approval's id for an
 // approval. Kind tells the two apart, empty for a git question; an approval
-// carries who asks (Assistant with its AssistantID), the one line it is read
+// carries who asks (Assistant with its AssistantID, AskedBy where that is no
+// assistant), the one line it is read
 // by in its Action ("Delete project shop"), the shorter Title its dialog may
 // head with, the icon and tone its dialog wears, what the dialog shows (Details, written by the asker, so the dialog
 // knows no kind of action), for an action that runs a program its Command
@@ -196,6 +197,7 @@ type Question struct {
 	Name        string   `json:"name,omitempty"`
 	Assistant   string   `json:"assistant,omitempty"`
 	AssistantID string   `json:"assistantId,omitempty"`
+	AskedBy     string   `json:"askedBy,omitempty"`
 	Title       string   `json:"title,omitempty"`
 	Icon        string   `json:"icon,omitempty"`
 	Tone        string   `json:"tone,omitempty"`
@@ -220,15 +222,6 @@ type Caller struct {
 	Dir     string `json:"dir,omitempty"`
 	Head    string `json:"head,omitempty"`
 	Name    string `json:"name,omitempty"`
-}
-
-// Asker is who asks an approval in one line, the name with the short id that
-// tells two of the same name apart.
-func (q Question) Asker() string {
-	if q.AssistantID == "" {
-		return q.Assistant
-	}
-	return q.Assistant + " · " + q.AssistantID
 }
 
 // Detail is one piece of what an approval dialog shows, As says which: a row
@@ -342,7 +335,7 @@ type Action struct {
 
 	mu        sync.Mutex
 	by, icon  string
-	namer     func() string
+	namer     func() Who
 	pending   *question
 	cancelled bool
 	ended     sync.Once
@@ -650,6 +643,12 @@ func (a *Action) End() {
 	})
 }
 
+// Who is who an action runs for by name, with the kind of caller and its icon
+// where the name tells more than SetBy knew.
+type Who struct {
+	Name, By, Icon string
+}
+
 // SetBy names the kind of caller the action runs for and its icon, for the
 // questions its helpers ask. It is display only and decides nothing.
 func (a *Action) SetBy(by, icon string) {
@@ -659,8 +658,9 @@ func (a *Action) SetBy(by, icon string) {
 }
 
 // SetNamer hands the action what names who it runs for, asked each time a
-// helper asks. It is display only and decides nothing.
-func (a *Action) SetNamer(name func() string) {
+// helper asks. Who answers with a By of its own replaces the one of SetBy. It
+// is display only and decides nothing.
+func (a *Action) SetNamer(name func() Who) {
 	a.mu.Lock()
 	a.namer = name
 	a.mu.Unlock()
@@ -672,11 +672,14 @@ func (a *Action) ask(prompt string) (string, bool) {
 	a.mu.Lock()
 	by, icon, namer := a.by, a.icon, a.namer
 	a.mu.Unlock()
-	name := ""
+	var who Who
 	if namer != nil {
-		name = namer()
+		who = namer()
 	}
-	return a.Ask(Question{Action: a.action, By: by, Icon: icon, Prompt: prompt, Command: a.command, Dir: a.dir, Name: name})
+	if who.By != "" {
+		by, icon = who.By, who.Icon
+	}
+	return a.Ask(Question{Action: a.action, By: by, Icon: icon, Prompt: prompt, Command: a.command, Dir: a.dir, Name: who.Name})
 }
 
 // Ask parks a question of this process's own on the action, the ssh agent's,

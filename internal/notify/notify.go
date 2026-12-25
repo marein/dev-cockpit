@@ -169,6 +169,19 @@ func PipelineTarget(project string) string { return "pipeline:" + project }
 // project report under, one per project like the pipelines.
 func CommentsTarget(project string) string { return "comments:" + project }
 
+// TriggerTargetPrefix names the targets of the global triggers' answers, one
+// per trigger (`trigger:<id>`). An assistant's trigger rings as its assistant.
+const TriggerTargetPrefix = "trigger:"
+
+// TriggerTarget is the target id one global trigger's answers report under.
+func TriggerTarget(id string) string { return TriggerTargetPrefix + id }
+
+// TriggerTargetID answers the global trigger such an id names, false for an
+// id that is none of them.
+func TriggerTargetID(targetID string) (string, bool) {
+	return strings.CutPrefix(targetID, TriggerTargetPrefix)
+}
+
 // PluginTargetPrefix names the targets of the events a compiled plugin's
 // handler skipped, one per plugin (`plugin:<id>`).
 const PluginTargetPrefix = "plugin:"

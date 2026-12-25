@@ -99,12 +99,16 @@ cannot show stays at that function, within the comment rule below.
   sent cuts it, a flash rides the session cookie and has to fit it.
 - The local unix socket (`internal/localapi`) is the credential for local
   processes. It lives in a directory only the owner can enter, there are
-  no tokens. `--as <id>` names the calling assistant, it identifies but
-  does not authorize. Routes that change security or host settings
-  (approvals, compose actions, backup restore, sharing, browser extension
-  tokens, the Slack and Telegram bots) refuse the local socket. So do the
-  editor and the Files tab of an assistant's workspace, an assistant works on
-  its files with its own tools.
+  no tokens. `--as <id>` names the calling assistant or global trigger, it
+  identifies but does not authorize. `callingTrigger` checks a trigger's id
+  against the global triggers, a handler both may call asks `actingCaller`.
+  What a trigger may not do stands in one table (`triggerRefusals`) in front
+  of every handler, each with a sentence that names the way that works. A new
+  command goes there or into `trigger_instructions.md.tmpl`. Routes that
+  change security or host settings (approvals, compose actions, backup
+  restore, sharing, browser extension tokens, the Slack and Telegram bots)
+  refuse the local socket. So do the editor and the Files tab of an
+  assistant's workspace, an assistant works on its files with its own tools.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
   browser group, mirror the owner's routes from one table that refuses every
@@ -247,7 +251,7 @@ cannot show stays at that function, within the comment rule below.
   allowlisted root.
 - An assistant's workspace holds files guests sent or edited and files the
   assistant wrote for them, served from the cockpit's origin. One place serves
-  them (`serveAssistantMedia`). It sandboxes every file for a guest and in the
+  them (`serveWorkspaceFile`). It sandboxes every file for a guest and in the
   Files tab, and for the owner elsewhere every type it does not know to run no
   script. Beside it only the workspace's editor answers a file by address,
   pictures, clips and sounds alone, any other type as a download.
@@ -258,16 +262,16 @@ cannot show stays at that function, within the comment rule below.
   call and words every error without the address or the token.
 - The cockpit never parses, decrypts or holds a private key. OpenSSH's
   `ssh-agent` holds them, one per kind of caller (UI, shells, coders,
-  assistants), started by `internal/sshagent`, and `ssh-add` loads them. A
-  passphrase passes through the cockpit to `ssh-add` over the askpass bridge,
-  stays a `[]byte`, is cleared after use and never stored, and the process is
-  not dumpable while the agents run. Each kind has one socket at a fixed path
-  in the state directory, a relay to its agent, under its own policy. Every
-  process of the user may open every socket, so a policy guards against an
-  accident, not against intent, and the process on the other end is shown in
-  the question, never decided by. A git action of the UI gets the UI's
-  socket for a browser alone, `dev-cockpit git` the one its caller's
-  `SSH_AUTH_SOCK` names, every other git call none. Nothing sets
+  assistants with the global triggers), started by `internal/sshagent`, and
+  `ssh-add` loads them. A passphrase passes through the cockpit to `ssh-add`
+  over the askpass bridge, stays a `[]byte`, is cleared after use and never
+  stored, and the process is not dumpable while the agents run. Each kind has
+  one socket at a fixed path in the state directory, a relay to its agent,
+  under its own policy. Every process of the user may open every socket, so a
+  policy guards against an accident, not against intent, and the process on
+  the other end is shown in the question, never decided by. A git action of
+  the UI gets the UI's socket for a browser alone, `dev-cockpit git` the one
+  its caller's `SSH_AUTH_SOCK` names, every other git call none. Nothing sets
   `SSH_AUTH_SOCK` for the whole process.
 - A directory that holds a socket is made with `filesystem.PrivateDir`,
   which takes no link, no directory of another user and none that ever
@@ -548,7 +552,7 @@ templates plus ES modules.
   `internal/markdown`, `@dc/chat-code`), without text too,
   one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one focus the page moves by itself, hidden after a mouse or a finger (`moveFocus`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one reading of a workspace's files that answers link (`assistant.Files`, `chatMedia`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one focus the page moves by itself, hidden after a mouse or a finger (`moveFocus`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one hold of the row a reader looks at over a refresh (`@dc/held-line`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -675,6 +679,30 @@ templates plus ES modules.
   approvals belong to one assistant. The message templates
   (`assistant/templates/`) are shared like the memory but the user's
   alone: nothing of them reaches an instruction file.
+- **Global Triggers**: They belong to no assistant (`GlobalOwner`,
+  `globaltrigger.go`), stand in no list or count of the assistants and no
+  guest reaches them. One engine fires both kinds. What one does and runs on
+  stands on it alone: a coder and a model always, `ModelCLI` for the CLI's own
+  default, stored when it is made (`pickGlobal`) and moved by no default or
+  ring. The memory never reaches it. A reaction runs under the trigger's id in
+  `assistant/triggers/<id>/workspace`. Its answers and the notes of its
+  approvals and compose runs (`keepNote`) land in the history beside it and
+  ring as `trigger:<id>`. Its spend counts in an area of its own beside the
+  projects and the assistants (`cost.AreaTriggers`), what it starts counts on
+  its own. Its instruction file lists its commands, `--help` says the rest,
+  text an assistant's file needs too stands in
+  `shared.md.tmpl`. A coder it starts is the user's, with no job and no
+  owner, only what needs an assistant's thread is refused. They are an area of their own, `/triggers`
+  (`globaltriggers.go`), where the CLI's `--global` posts and lists too. The
+  rail has it under Assistants, on a phone the Cockpit sheet opens its list
+  (`triggers_ctx.gohtml`, `/ctx/triggers`). Text a person reads calls them
+  global triggers, only the rail's label is short. The examples of the empty
+  area (`triggerexamples.go`, their tasks `trigger_example_*.md.tmpl`) run in
+  any cockpit as they stand. `dc-trigger-history` pulls what
+  came after its newest entry (`?after=`) and touches no entry in between.
+  Workspace files are served sandboxed. An open approval carries the trigger's
+  page (`gitPromptView.Page`), which shows it as a card (`dc-approval`)
+  instead of the dialog.
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the

@@ -172,7 +172,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
       const made = await postAs(page, "/assistants/new", { form: "new", coder: "claude" });
       assistant = (JSON.parse(made.text || "{}").id) || "";
       assert(assistant, `no assistant for the check: ${made.status} ${made.text.slice(0, 200)}`);
-      const pages = [["/projects", "projects"], [new URL(shells[0]).pathname, "terminals"], [`/assistants/${assistant}`, "assistants"], ["/docs", "docs"], ["/settings/general", "settings"], ["/settings/projects/tags", "settings"]];
+      const pages = [["/projects", "projects"], [new URL(shells[0]).pathname, "terminals"], [`/assistants/${assistant}`, "assistants"], ["/triggers", "triggers"], ["/docs", "docs"], ["/settings/general", "settings"], ["/settings/projects/tags", "settings"]];
       for (const [path, area] of pages) {
         await open(page, path);
         const s = await readFold(page);

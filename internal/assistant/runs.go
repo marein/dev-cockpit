@@ -56,7 +56,10 @@ type RunRecord struct {
 	// process has to find the assistant of a turn the previous one started, or
 	// the answer that is still being written lands nowhere.
 	// TODO(v2.0.0): rename the key once no such binary can still be in memory.
-	Instance  string `json:"conversation,omitempty"`
+	Instance string `json:"conversation,omitempty"`
+	// Global says the turn is a reaction of a global trigger. Instance then is
+	// that trigger's id, no assistant carries it.
+	Global    bool   `json:"global,omitempty"`
 	MessageID string `json:"messageId"`
 	// CoderID picks the runner that can read this output, SessionID the
 	// provider session the turn drives. Both are needed to attach: the parser

@@ -20,9 +20,8 @@ const { assert, sleep, BASE } = L;
 //   -e HOST_STATE_DIR=<state-dir>
 //   -e STATE_DIR=/state -v <state-dir>:/state:ro
 // HOST_STATE_DIR is the instance's --state-dir as the host spells it, only
-// read as text: it names the assistants' workspaces, where their chat turns
-// leave their transcripts. STATE_DIR is the same directory mounted read
-// only, where the checks read the books on disk.
+// read as text: it names the workspaces the transcripts lie under. STATE_DIR is
+// the same directory mounted read only, where the checks read the books.
 //
 // Gotchas:
 // - the fixtures price output tokens only, at the embedded list prices:
@@ -102,7 +101,9 @@ const legendValue = (page, label, chart = "project") => page.evaluate(([l, c]) =
   return key ? key.lastElementChild.textContent.trim() : "";
 }, [label, chart]);
 const legendLabels = (page, chart) => page.$$eval(`[data-cost-chart="${chart}"] [data-cost-legend] [data-series] .text-break`, (els) => els.map((el) => el.textContent.trim()));
+const legendTotal = (page, chart) => page.locator(`[data-cost-chart="${chart}"] [data-cost-chart-total]`).innerText();
 const COL = '[data-cost-chart="project"] [data-cost-col]';
+const AREA_COL = '[data-cost-chart="area"] [data-cost-col]';
 
 // pickRange opens the period menu and takes a preset by its label.
 async function pickRange(page, label, want) {
@@ -178,7 +179,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
   await L.createProject(page, BLOG);
   const shopPath = await L.projectPath(page, SHOP);
   const blogPath = await L.projectPath(page, BLOG);
-  await run("with nothing booked the page shows both tiles at $0.00, the period and four empty charts", async () => {
+  await run("with nothing booked the page shows both tiles at $0.00, the period and six empty charts", async () => {
     for (const [p, shot] of [[page, "cost-empty-new-desktop.png"], [await mobilePage(), "cost-empty-new-mobile.png"]]) {
       await openCosts(p);
       const empty = await p.evaluate(() => {
@@ -193,7 +194,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
           old: document.querySelectorAll("dc-costs .empty").length,
         };
       });
-      assert(empty.tiles.join() === "$0.00,$0.00" && empty.bar && empty.charts === 4 && empty.legend === 0 && empty.note && empty.old === 0, `the empty page ${JSON.stringify(empty)}`);
+      assert(empty.tiles.join() === "$0.00,$0.00" && empty.bar && empty.charts === 6 && empty.legend === 0 && empty.note && empty.old === 0, `the empty page ${JSON.stringify(empty)}`);
       if (process.env.SHOTS_DIR) await p.screenshot({ path: path.join(process.env.SHOTS_DIR, shot) });
     }
   });
@@ -223,7 +224,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
       await waitFor(async () => {
         await openCosts(page);
         return (await legendValue(page, SHOP)) === "$3.00" && (await legendValue(page, BLOG)) === "$1.25" &&
-          (await legendValue(page, "Assistants")) === "$2.75";
+          (await legendValue(page, "Assistants", "area")) === "$2.75";
       }, "booking the fake transcripts", 30000);
     });
 
@@ -240,15 +241,16 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
       assert(file.cursors && file.cursors.claude, `${current} holds no cursor of claude`);
     });
 
-    await run("the assistants are one series by project and one each by assistant, apart from no project", async () => {
+    await run("the assistants are one series of the overview and one each by assistant, none by project", async () => {
       assert((await legendValue(page, "No project")) === "$4.00", "no project in the legend");
-      assert((await legendValue(page, OPS)) === "" && (await legendValue(page, WRITER)) === "", "an assistant is a series of its own");
-      const purple = await page.$$eval('[data-cost-chart="project"] [data-cost-legend] [data-series]', (items) => items.filter((i) => i.textContent.includes("Assistants"))
+      assert((await legendValue(page, OPS)) === "" && (await legendValue(page, WRITER)) === "" && (await legendValue(page, "Assistants")) === "", "the assistants stand by project");
+      assert((await legendLabels(page, "area")).sort().join() === "Assistants,Projects", `the areas ${await legendLabels(page, "area")}`);
+      const purple = await page.$$eval('[data-cost-chart="area"] [data-cost-legend] [data-series]', (items) => items.filter((i) => i.textContent.includes("Assistants"))
         .map((i) => getComputedStyle(i.querySelector(".dc-cost-swatch")).backgroundColor));
-      const others = await page.$$eval('[data-cost-chart="project"] [data-cost-legend] [data-series]', (items) => items.filter((i) => !i.textContent.includes("Assistants"))
+      const others = await page.$$eval('[data-cost-chart="area"] [data-cost-legend] [data-series]', (items) => items.filter((i) => !i.textContent.includes("Assistants"))
         .map((i) => getComputedStyle(i.querySelector(".dc-cost-swatch")).backgroundColor));
       assert(purple.length === 1 && !others.includes(purple[0]), `the assistants share a color: ${purple} in ${others}`);
-      const day = await page.$$eval("template[data-cost-tipbody]", (tips) => tips[27].content.textContent.replace(/\s+/g, " "));
+      const day = await page.$$eval('[data-cost-chart="area"] template[data-cost-tipbody]', (tips) => tips[27].content.textContent.replace(/\s+/g, " "));
       assert(/\$2\.75\s*Assistants/.test(day), `the tooltip two days ago ${day}`);
       assert((await legendValue(page, OPS, "assistant")) === "$2.00", "ops with its check");
       assert((await legendValue(page, WRITER, "assistant")) === "$0.75", "writer");
@@ -312,7 +314,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
       assert(shape.segments >= 2 && shape.gone === 0, `segments ${shape.segments}, removed parts left ${shape.gone}`);
     });
 
-    await run("four charts of one look, by project, assistant, coder and model, each series its own color", async () => {
+    await run("six charts of one look, the areas, by project, assistant, global trigger, model and coder, each series its own color", async () => {
       const charts = await page.$$eval("[data-cost-chart]", (cards) => cards.map((c) => ({
         key: c.dataset.costChart,
         title: c.querySelector(".card-title").textContent.trim(),
@@ -321,11 +323,14 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
         box: c.getBoundingClientRect().toJSON(),
         colors: [...c.querySelectorAll("[data-cost-legend] .dc-cost-swatch")].map((s) => getComputedStyle(s).backgroundColor),
       })));
-      assert(charts.map((c) => c.title).join("|") === "Spend per day by project|Spend per day by assistant|Spend per day by coder|Spend per day by model", `titles ${charts.map((c) => c.title)}`);
+      assert(charts.map((c) => c.title).join("|") === "Spend per day|Spend per day by project|Spend per day by assistant|Spend per day by global trigger|Spend per day by model|Spend per day by coder", `titles ${charts.map((c) => c.title)}`);
       assert(charts.every((c) => c.columns === 30 && c.box.width === charts[0].box.width && c.box.left === charts[0].box.left), `not one look ${JSON.stringify(charts)}`);
       assert(charts.every((c, i) => i === 0 || c.box.top >= charts[i - 1].box.bottom), "the charts do not stand one under the other");
       assert(charts.every((c) => new Set(c.colors).size === c.colors.length), `a color repeats in a chart ${JSON.stringify(charts.map((c) => c.colors))}`);
-      assert(charts[0].total === charts[3].total, `project ${charts[0].total} and model ${charts[3].total} totals differ`);
+      assert(charts[0].total === charts[4].total, `overview ${charts[0].total} and model ${charts[4].total} totals differ`);
+      const cents = (label) => Math.round(parseFloat(label.replace(/[^0-9.]/g, "")) * 100);
+      assert(cents(charts[1].total) + cents(charts[2].total) + cents(charts[3].total) === cents(charts[0].total), `the areas do not add up ${charts.map((c) => c.total)}`);
+      assert((await legendValue(page, "Projects", "area")) === (await legendTotal(page, "project")) && (await legendValue(page, "Assistants", "area")) === (await legendTotal(page, "assistant")), "an area differs from its own chart");
       assert((await legendValue(page, SHOP_TITLE, "coder")) === "$3.00" && (await legendValue(page, BLOG_TITLE, "coder")) === "$1.25", "the coders");
       const coders = await legendLabels(page, "coder");
       assert(!coders.some((l) => l.startsWith("Unnamed") || l === OPS), `the coder chart holds what is no coder ${coders}`);
@@ -350,7 +355,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
     await run("the periods: presets, steps back and forth, custom days, the chart's grain and Back", async () => {
       await openCosts(page);
       await page.evaluate(() => { window.__costsKeep = 1; });
-      const tops = await page.evaluate(() => ["[data-cost-tiles]", "[data-cost-toolbar]", '[data-cost-chart="project"]'].map((s) => document.querySelector(s).getBoundingClientRect().top));
+      const tops = await page.evaluate(() => ["[data-cost-tiles]", "[data-cost-toolbar]", '[data-cost-chart="area"]'].map((s) => document.querySelector(s).getBoundingClientRect().top));
       assert(tops[0] < tops[1] && tops[1] < tops[2], `the period is not between the tiles and the chart: ${tops}`);
       await pickRange(page, "Today", /range=today/);
       assert((await legendValue(page, SHOP)) === "", "the shop spent two days ago and is listed today");
@@ -457,7 +462,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
 
     await run("the chart's tooltip follows the mouse and the legend hides a series", async () => {
       await openCosts(page);
-      const col = page.locator(COL).nth(27);
+      const col = page.locator(AREA_COL).nth(27);
       await page.mouse.move(2, 2);
       await col.hover();
       const tip = await waitFor(() => tipShown(page), "the tooltip on hover", 4000);
@@ -538,7 +543,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
         assert(bad.length === 0, `legend keys whose value wraps or that stick out: ${JSON.stringify(bad)}`);
         assert(keys.some((k) => k.name === E_TITLE && k.lines > 1.5), `the long title does not wrap: ${JSON.stringify(keys.find((k) => k.name === E_TITLE))}`);
         const charts = await m.$$eval("[data-cost-chart]", (cards) => cards.map((c) => c.getBoundingClientRect()).map((b) => [Math.round(b.top), Math.round(b.bottom)]));
-        assert(charts.length === 4 && charts.every((c, i) => i === 0 || charts[i - 1][1] <= c[0]), `the charts are not stacked ${JSON.stringify(charts)}`);
+        assert(charts.length === 6 && charts.every((c, i) => i === 0 || charts[i - 1][1] <= c[0]), `the charts are not stacked ${JSON.stringify(charts)}`);
         const tiles = await m.$$eval("[data-cost-tiles] > div", (els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
         assert(tiles.length === 2 && tiles[0] === tiles[1], `the two tiles are not in one row ${tiles}`);
         const legendKey = `[data-cost-chart="project"] [data-cost-legend] [data-series="p:${BLOG}"]`;
@@ -640,7 +645,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
       await page.evaluate(() => { window.__costsMarker = 1; });
       await page.click('[data-cost-legend] [data-series="assistants"]', { modifiers: ["Control"] });
       await page.locator(".dc-work-body").evaluate((el) => { el.scrollTop = 120; });
-      await page.locator(COL).nth(29).hover();
+      await page.locator(AREA_COL).nth(29).hover();
       await waitFor(() => tipShown(page), "the tooltip before the update", 4000);
       const scroll = await page.locator(".dc-work-body").evaluate((el) => el.scrollTop);
       await page.focus('[data-cost-legend] [data-series="assistants"]');
@@ -697,117 +702,7 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
       assert(shop === "$3.50", `shop ${shop} after the project went`);
     });
 
-    await run("the costs settings switch the refresh and show where the prices stand", async () => {
-      const box = '#settings-costs input[name="price_refresh"]';
-      const text = (sel) => page.locator(sel).innerText();
-      await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
-      await L.dismissUpdate(page);
-      assert(await page.locator('input[name="price_refresh"], #settings-price-refresh, [data-price-status]').count() === 0, "the list prices still sit in the general settings");
-      await Promise.all([page.waitForURL(/\/settings\/costs$/), page.click('[data-settings-nav] a[href="/settings/costs"]')]);
-      await page.waitForSelector("#settings-costs", { state: "visible", timeout: 8000 });
-      assert(await page.locator('[data-settings-nav] a[href="/settings/costs"].active').count() === 1, "the costs entry is not marked");
-      assert(await page.locator(box).isChecked(), "the refresh is not on by default");
-      assert(/^API list prices\. Local Ollama models count tokens only\.$/.test(await text("[data-costs-settings-note]")), "the note is missing");
-      const table = await text("[data-price-table]");
-      const fetched = await text("[data-price-fetched]");
-      assert(table === "Built into this version" && fetched === "Never" || table === "Refreshed from LiteLLM" && fetched !== "Never" && fetched !== "",
-        `table ${table}, last fetch ${fetched}`);
-      const next = await text("[data-price-next]");
-      assert(next === "Within a minute" || /\d/.test(next), `next fetch ${next}`);
-      const otable = await text("[data-ollama-table]");
-      const ofetched = await text("[data-ollama-fetched]");
-      const outcome = await text("[data-ollama-outcome]");
-      assert(otable === "Built into this version" && ofetched === "Never" || otable === "Refreshed from ollama.com" && /\d/.test(ofetched) && /^Took \d+ models$/.test(outcome),
-        `ollama table ${otable}, last fetch ${ofetched}, outcome ${outcome}`);
-      assert(outcome === "None yet" || /^(Took \d+ models|Kept the last table, .+)$/.test(outcome), `ollama outcome ${outcome}`);
-      const ultra = '[data-ollama-model="nemotron-3-ultra"]';
-      assert(await visible(page, ultra), "the Ollama table lacks nemotron-3-ultra");
-      assert(/^\$\d/.test(await text(`${ultra} [data-ollama-input]`)) && /^\$\d/.test(await text(`${ultra} [data-ollama-output]`)), "nemotron-3-ultra prices");
-      assert(/^\$[\d.]+ \/ \$[\d.]+ \/ \$[\d.]+$/.test(await text('[data-ollama-model="deepseek-v4-pro"] [data-ollama-off-peak]')), "deepseek-v4-pro has no off-peak rate");
-      const models = await page.$$eval("[data-price-model]", (rows) => rows.map((r) => r.dataset.priceModel));
-      for (const m of ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-4-5", "nemotron-3-ultra", "qwen3:8b"]) assert(models.includes(m), `model ${m} missing in ${models}`);
-      const opus = '[data-price-model="claude-opus-5-5"]';
-      assert((await text(`${opus} [data-price-output]`)) === "$20.00", "opus output price");
-      for (const f of ["input", "cache-read", "cache-write-5m", "cache-write-1h", "web-search"]) {
-        assert(/^\$\d/.test(await text(`${opus} [data-price-${f}]`)), `opus ${f} price`);
-      }
-      assert((await text('[data-price-model="claude-haiku-4-5"] [data-price-output]')) === "$5.00", "haiku output price");
-      const ollama = '[data-price-model="nemotron-3-ultra"]';
-      assert(await page.locator(`${ollama} [data-price-unpriced]`).count() === 0, "the ollama cloud model is marked unpriced");
-      assert(/^\$\d/.test(await text(`${ollama} [data-price-input]`)), "the ollama cloud model shows no price");
-      const local = '[data-price-model="qwen3:8b"]';
-      assert(await visible(page, `${local} [data-price-unpriced]`), "the local model is not marked unpriced");
-      assert(await page.locator(`${local} [data-price-input]`).count() === 0, "the local model shows a price");
-
-      await page.locator(box).uncheck();
-      await Promise.all([page.waitForURL(/\/settings\/costs/), page.click('#settings-costs button[type="submit"]')]);
-      await page.goto(`${BASE}/settings/costs`, { waitUntil: "domcontentloaded" });
-      assert(!(await page.locator(box).isChecked()), "switching the refresh off did not stick");
-      assert((await text("[data-price-next]")) === "None, refresh is off", "the next fetch does not say the refresh is off");
-      await openCosts(page);
-      assert(/refresh is off\./.test(await page.locator("[data-cost-prices]").innerText()), "the page does not say the refresh is off");
-      await page.goto(`${BASE}/settings/costs`, { waitUntil: "domcontentloaded" });
-      await page.locator(box).check();
-      await Promise.all([page.waitForURL(/\/settings\/costs/), page.click('#settings-costs button[type="submit"]')]);
-      await page.goto(`${BASE}/settings/costs`, { waitUntil: "domcontentloaded" });
-      assert(await page.locator(box).isChecked(), "switching the refresh back on did not stick");
-      assert((await text("[data-price-next]")) !== "None, refresh is off", "the next fetch still says the refresh is off");
-      await openCosts(page);
-      assert(!/refresh is off/.test(await page.locator("[data-cost-prices]").innerText()), "the page still says the refresh is off");
-    });
-
-    await run("the costs settings keep three months by default, at least two", async () => {
-      const field = '#settings-costs input[name="retention"]';
-      const kept = () => page.locator("[data-cost-retention-kept]").innerText();
-      const months = (n) => {
-        const d = new Date();
-        const names = [];
-        for (let i = n - 1; i >= 0; i--) names.push(new Date(d.getFullYear(), d.getMonth() - i, 1).toLocaleString("en-US", { month: "long" }));
-        return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
-      };
-      const save = async (value) => {
-        await page.fill(field, value);
-        await page.evaluate(() => {
-          const form = document.querySelector("#settings-costs");
-          form.querySelector('input[name="retention"]').removeAttribute("min");
-          form.querySelector('input[name="retention"]').removeAttribute("max");
-          form.dataset.stale = "1";
-        });
-        await page.click('#settings-costs button[type="submit"]');
-        await page.waitForSelector("#settings-costs:not([data-stale])", { state: "visible", timeout: 8000 });
-      };
-      await page.goto(`${BASE}/settings/costs`, { waitUntil: "domcontentloaded" });
-      assert((await page.inputValue(field)) === "3", `default ${await page.inputValue(field)}`);
-      assert(await visible(page, field), "the months field is not visible");
-      const help = await page.locator("[data-cost-retention-help]").innerText();
-      assert(/^This month included, 2 to 120, default 3\. Older months are deleted\.$/.test(help), `help ${help}`);
-      assert((await kept()) === `Kept now: ${months(3)}.`, `kept ${await kept()}`);
-      for (const refused of ["1", "121", "9999999999999999"]) {
-        await save(refused);
-        assert(/Keep 2 to 120 months\./.test(await page.locator("#settings-costs").innerText()), `${refused} months are not refused`);
-        assert((await page.inputValue(field)) === "3", `a refused ${refused} was stored`);
-      }
-      await save("2");
-      assert((await page.inputValue(field)) === "2" && (await kept()) === `Kept now: ${months(2)}.`, `two months ${await kept()}`);
-      await save("3");
-      assert((await page.inputValue(field)) === "3", "three months did not come back");
-    });
-
-    await run("the phone reaches the costs settings from the Cockpit sheet", async () => {
-      const m = await mobilePage();
-      await m.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      await L.dismissUpdate(m);
-      await m.click('.dc-tabbar [data-ctx-area="cockpit"]');
-      const link = 'dc-ctx-sheet:not([hidden]) [data-settings-nav] a[href="/settings/costs"]';
-      await m.waitForSelector(link, { state: "visible", timeout: 8000 });
-      await Promise.all([m.waitForURL(/\/settings\/costs$/), m.click(link)]);
-      await m.waitForSelector('[data-price-model="claude-opus-5-5"]', { state: "visible", timeout: 8000 });
-      assert(await visible(m, '[data-price-model="claude-opus-5-5"] [data-price-web-search]'), "the last price of a row is not shown on a phone");
-      const cut = await m.$$eval("[data-price-model] dd", (dds) => dds.filter((d) => d.scrollWidth > d.clientWidth).map((d) => d.textContent));
-      assert(cut.length === 0, `prices overflow their cell: ${cut}`);
-      const overflow = await m.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      assert(overflow <= 0, `the costs settings scroll sideways by ${overflow}px`);
-    });
+    await require("./costs-settings").settingsChecks({ page, run, mobilePage, helpers: { openCosts, visible } });
 
     await run("the phone reaches the page from the Cockpit sheet", async () => {
       const m = await mobilePage();
@@ -824,124 +719,8 @@ L.runFeature("costs", async ({ browser, page, run, mobilePage }) => {
       assert(active, "the Cockpit tab is not active on the cost page");
     });
 
-    const many = (i) => `tccost-many-${tag}-${String(i).padStart(2, "0")}`;
-    const bars = () => page.$$eval(COL, (cols) => {
-      const card = getComputedStyle(cols[0].closest(".card")).backgroundColor;
-      const swatch = Object.fromEntries([...document.querySelectorAll('[data-cost-chart="project"] [data-cost-legend] [data-series]')]
-        .map((k) => [k.dataset.series, getComputedStyle(k.querySelector(".dc-cost-swatch")).backgroundColor]));
-      const plot = cols[0].closest("[data-cost-frame]").querySelector(".dc-cost-plot").getBoundingClientRect().height;
-      const grid = [...document.querySelectorAll('[data-cost-chart="project"] .dc-cost-grid')].filter((g) => getComputedStyle(g).display !== "none")
-        .map((g) => [parseFloat(g.style.getPropertyValue("--b")), g.textContent.trim()]).sort((x, y) => x[0] - y[0]).map((g) => g[1]);
-      return { card, plot, grid, order: Object.keys(swatch), keys: Object.keys(swatch).length, cols: cols.map((c) => {
-        const stack = c.querySelector(".dc-cost-stack");
-        const folded = [...stack.querySelectorAll(".dc-cost-seg[data-series]")].filter((s) => getComputedStyle(s).display === "none").map((s) => parseFloat(s.dataset.v));
-        const segs = [...stack.children].filter((s) => getComputedStyle(s).display !== "none").map((s) => ({
-          series: s.dataset.series || "other",
-          v: parseFloat(s.dataset.v),
-          h: s.getBoundingClientRect().height,
-          bg: getComputedStyle(s).backgroundColor,
-          swatch: swatch[s.dataset.series] || "",
-          shadow: getComputedStyle(s).boxShadow,
-        }));
-        return { segs, folded, stack: stack.getBoundingClientRect().height, share: parseFloat(stack.style.getPropertyValue("--h")) / 100 * plot };
-      }) };
-    });
-    const dollars = (label) => parseFloat(label.replace(/[^0-9.]/g, ""));
-    let before;
-
-    await run("a bar folds only the series too thin to show into Other on top, the biggest of the period at the bottom, without a gap, a line or a background block", async () => {
-      const dir = (name) => path.join(path.dirname(shopPath), name);
-      const book = (name, usd, at) => {
-        const id = crypto.randomUUID();
-        writeTranscript(id, dir(name), `cost ${name}`, call(id, dir(name), "claude-sonnet-5-5", usd, at));
-      };
-      book(`tccost-big-${tag}`, 600, now - 6 * 86400000);
-      for (let i = 0; i < 60; i++) book(many(i), 1, now - 5 * 86400000);
-      for (let i = 0; i < 30; i++) book(many(i), 0.25, now - 4 * 86400000);
-      book(`tccost-mid-${tag}`, 60, now - 4 * 86400000);
-      book(`tccost-top-${tag}`, 100, now - 4 * 86400000);
-      for (let i = 0; i < 12; i++) book(`tccost-wide-${tag}-${String(i).padStart(2, "0")}`, 30, now - 3 * 86400000);
-      await waitFor(async () => {
-        await openCosts(page);
-        return (await legendValue(page, many(59))) === "$1.00" && (await legendValue(page, many(0))) === "$1.25" && (await legendValue(page, `tccost-top-${tag}`)) === "$100.00" &&
-          (await legendValue(page, `tccost-wide-${tag}-11`)) === "$30.00";
-      }, "booking the 74 projects", 30000);
-      const cards = [];
-      for (const scheme of ["light", "dark"]) {
-        await page.emulateMedia({ colorScheme: scheme });
-        await openCosts(page);
-        const b = await bars();
-        cards.push(b.card);
-        assert(b.keys >= 20, `${b.keys} series in the legend`);
-        for (const [i, c] of b.cols.entries()) {
-          if (!c.segs.length) continue;
-          const own = c.segs.filter((s) => s.series !== "other");
-          const px = c.share / c.segs.reduce((sum, s) => sum + s.v, 0);
-          const thin = own.filter((s) => s.v * px < 3);
-          assert(c.folded.every((v) => v * px < 3) && (c.folded.length ? c.folded.length > 1 && !thin.length : thin.length <= 1) && !!c.folded.length === (c.segs.at(-1).series === "other"),
-            `${scheme} bar ${i} keeps ${JSON.stringify(own.map((s) => s.v * px))}px on its own, folds ${JSON.stringify(c.folded.map((v) => v * px))}px`);
-          const ranks = c.segs.map((s) => s.series === "other" ? b.order.length : b.order.indexOf(s.series));
-          assert(ranks.every((r, j) => r >= 0 && (j === 0 || ranks[j - 1] < r)), `${scheme} bar ${i} does not stack in the legend's order ${JSON.stringify(c.segs.map((s) => s.series))}`);
-          const drawn = c.segs.reduce((sum, s) => sum + s.h, 0);
-          assert(Math.abs(c.stack - c.share) < 1 && Math.abs(drawn - c.stack) < 1, `${scheme} bar ${i}: segments ${drawn}px, stack ${c.stack}px, share ${c.share}px`);
-          for (const s of c.segs) {
-            assert(s.bg !== b.card && s.bg !== "rgba(0, 0, 0, 0)" && (s.series === "other" || s.bg === s.swatch) && s.shadow === "none", `${scheme} bar ${i}: ${s.series} paints ${s.bg} with ${s.shadow} on a card of ${b.card}`);
-          }
-        }
-        const x = b.cols[24].segs;
-        assert(x.length === 1 && x[0].series === "other" && x[0].h >= 3, `${scheme} the bar of 60 thin projects ${JSON.stringify(x)}`);
-        const y = b.cols[25].segs;
-        assert(y.length === 3 && y[0].series === `p:tccost-top-${tag}` && y[1].series === `p:tccost-mid-${tag}` && y[2].series === "other" && y[2].h >= 3,
-          `${scheme} the bar of two big and 30 tiny ${JSON.stringify(y)}`);
-        const z = b.cols[26].segs;
-        assert(z.length === 12 && z.every((s) => s.series !== "other" && s.h >= 3), `${scheme} the bar of 12 wide projects folds ${JSON.stringify(z)}`);
-        if (process.env.SHOTS_DIR) await page.locator('[data-cost-chart="project"]').screenshot({ path: path.join(process.env.SHOTS_DIR, `cost-many-series-${scheme}.png`) });
-      }
-      await page.emulateMedia({ colorScheme: null });
-      assert(cards[0] !== cards[1], `the card is ${cards[0]} in both schemes`);
-      before = (await bars()).grid;
-    });
-
-    await run("isolating a series from Other draws it in its own color on a rescaled axis, showing all brings the scale back", async () => {
-      await openCosts(page);
-      assert(JSON.stringify((await bars()).grid) === JSON.stringify(before), "the axis is not the server's on a fresh page");
-      const key = `[data-cost-chart="project"] [data-cost-legend] [data-series="p:${many(20)}"]`;
-      await page.click(key);
-      const b = await bars();
-      const x = b.cols[24].segs;
-      assert(x.length === 1 && x[0].series === `p:${many(20)}` && x[0].bg === x[0].swatch && x[0].bg !== b.card, `the isolated series ${JSON.stringify(x)}`);
-      assert(dollars(b.grid.at(-1)) < dollars(before.at(-1)), `top label ${b.grid.at(-1)}, before ${before.at(-1)}`);
-      assert(x[0].h > b.plot / 2 && Math.abs(b.cols[24].stack - b.cols[24].share) < 1, `the bar is ${x[0].h}px of ${b.plot}px`);
-      await page.click(key);
-      const all = await bars();
-      assert(JSON.stringify(all.grid) === JSON.stringify(before), `the axis ${all.grid}, the server's ${before}`);
-      assert(all.cols[24].segs.at(-1).series === "other", "Other did not come back");
-    });
-
-    await run("a Ctrl click takes one series off and rescales, a second brings it and the server's axis back", async () => {
-      await openCosts(page);
-      const key = `[data-cost-chart="project"] [data-cost-legend] [data-series="p:tccost-big-${tag}"]`;
-      await page.click(key, { modifiers: ["Control"] });
-      const off = await bars();
-      assert((await page.getAttribute(key, "aria-pressed")) === "false" && off.cols[23].segs.length === 0, `the big series still draws ${JSON.stringify(off.cols[23])}`);
-      assert(dollars(off.grid.at(-1)) < dollars(before.at(-1)) && off.cols[25].segs.some((s) => s.series === `p:tccost-top-${tag}`), `top label ${off.grid.at(-1)}, before ${before.at(-1)}`);
-      const pressed = await page.$$eval('[data-cost-chart="project"] [data-cost-legend] [aria-pressed="false"]', (keys) => keys.length);
-      assert(pressed === 1, `${pressed} keys are off after one Ctrl click`);
-      await page.click(key, { modifiers: ["Control"] });
-      const on = await bars();
-      assert(JSON.stringify(on.grid) === JSON.stringify(before) && on.cols[23].segs.length === 1, `the axis ${on.grid}, the server's ${before}`);
-    });
-
-    await run("the tooltip lists every series of a bar by value, none at zero", async () => {
-      await openCosts(page);
-      await page.mouse.move(2, 2);
-      await page.locator(COL).nth(25).hover();
-      await waitFor(() => tipShown(page), "the tooltip on hover", 4000);
-      const rows = await page.$$eval("[data-cost-tip] .dc-cost-tiprow", (els) => els.map((el) => el.querySelector(".fw-medium").textContent.trim()));
-      const values = rows.map(dollars);
-      assert(rows.length === 32 && values.every((v, i) => v > 0 && (i === 0 || values[i - 1] >= v)), `tooltip rows ${rows}`);
-      await page.mouse.move(2, 2);
-    });
+    await require("./costs-bars").barChecks({ page, run, helpers: { tag, now, shopPath, COL, call, writeTranscript, openCosts, legendValue, tipShown, waitFor } });
+    await require("./costs-triggers").triggerChecks({ page, run, mobilePage, helpers: { tag, twoDaysAgo, HOST_STATE_DIR, call, writeTranscript, openCosts, legendValue, legendLabels, tipShown, waitFor } });
   } finally {
     await L.deleteProject(page, SHOP).catch(() => {});
     await L.deleteProject(page, BLOG).catch(() => {});

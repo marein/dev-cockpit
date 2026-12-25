@@ -1,0 +1,69 @@
+{{/* One global trigger with the answers and notes it keeps, the newest on top,
+     where its news leads. dc-trigger-history pulls global_trigger_body.gohtml
+     for what moved: the head line, the card and what stands open are swapped,
+     entries only come and go, so what a reader has open stays as it is. */}}
+{{define "global_trigger.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "triggers_ctx.gohtml" .Ctx}}
+<dc-trigger-history class="dc-work" role="main" target-id="trigger:{{.Trigger.ID}}" page-url="{{.URL}}" list-url="{{.ListURL}}" data-global-trigger="{{.Trigger.ID}}">
+  <div class="dc-work-head" data-trigger-head>{{template "global_trigger_head.gohtml" .}}</div>
+  <div class="position-relative">
+    <button type="button" class="btn btn-primary rounded-pill shadow position-absolute start-50 translate-middle-x mt-2 z-3 dc-tap" data-trigger-new-answer hidden><i class="ti ti-arrow-up me-1" aria-hidden="true"></i><span>New answer</span></button>
+  </div>
+  <dc-lightbox class="dc-work-body dc-work-pad dc-trigger-scroll" data-trigger-scroll>
+    {{template "flash.gohtml" .}}
+    <div class="dc-narrow">
+      {{template "global_trigger_parts.gohtml" .}}
+    </div>
+  </dc-lightbox>
+</dc-trigger-history>
+{{template "app_close.gohtml" .}}
+{{end}}
+
+{{define "global_trigger_body.gohtml"}}
+<div data-trigger-head>{{template "global_trigger_head.gohtml" .}}</div>
+{{template "global_trigger_parts.gohtml" .}}
+{{end}}
+
+{{define "global_trigger_head.gohtml"}}
+    {{template "list_fold.gohtml"}}
+    <button type="button" class="btn btn-icon btn-ghost-secondary d-lg-none" data-ctx-area="triggers" aria-label="All global triggers" title="All global triggers" data-trigger-back><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
+    <h1 class="dc-work-title flex-fill min-w-0 text-truncate" title="{{.Trigger.Heading}}" data-trigger-heading>{{.Trigger.Heading}}</h1>
+    {{with .Trigger.EditURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" aria-label="Change" title="Change" data-trigger-change><i class="ti ti-pencil" aria-hidden="true"></i></a>{{end}}
+    <button type="button" class="btn btn-icon btn-ghost-secondary tone-danger" aria-label="Delete" title="Delete" data-trigger-delete><i class="ti ti-trash" aria-hidden="true"></i></button>
+{{end}}
+
+{{define "global_trigger_parts.gohtml"}}
+<div class="card mb-3" data-trigger-card>
+  {{with .Trigger}}
+  <div class="card-body p-2 px-3">
+    <div class="d-flex align-items-center gap-2">
+      {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .)}}
+      <div class="min-w-0 flex-fill">
+        <div class="text-truncate" title="{{.Label}}{{with .Where}}, {{.}}{{end}}" data-trigger-event>{{.Label}}{{with .Where}} <span class="text-secondary">· {{.}}</span>{{end}}</div>
+        <div class="text-secondary small text-truncate" data-trigger-stand>{{if .Next}}Next {{.Next}}{{else}}{{.Task}}{{end}}</div>
+      </div>
+      <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#trigger-details" aria-expanded="false" aria-controls="trigger-details" aria-label="Details" title="Details" data-trigger-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>
+    </div>
+    <div class="collapse" id="trigger-details" data-trigger-details>
+      {{template "assistant_trigger_details.gohtml" .}}
+      {{with .TargetURL}}<a href="{{.}}" class="btn btn-sm mt-2" data-trigger-open-coder><i class="ti ti-terminal-2 me-1" aria-hidden="true"></i>Open coder</a>{{end}}
+    </div>
+  </div>
+  {{end}}
+</div>
+<div data-trigger-live aria-live="polite">
+  {{range .Approvals}}<dc-approval class="d-block mb-3" question="{{.}}"></dc-approval>{{end}}
+  {{if .Reacting}}
+  <div class="dc-msg dc-msg-info d-flex align-items-center gap-2 mb-3" data-trigger-reacting>
+    <span class="dc-term-icon steered working" data-working-since="{{.Trigger.Reacting}}" aria-hidden="true"><i class="ti ti-bolt"></i></span>
+    <span class="min-w-0 flex-fill text-truncate"><span class="fw-medium">Running</span> <span class="text-secondary">· {{.Reacting}}</span></span>
+    <dc-time datetime="{{.ReactingSince}}" relative class="text-secondary small flex-shrink-0"></dc-time>
+  </div>
+  {{end}}
+</div>
+<div class="d-flex flex-column gap-3" data-trigger-log="{{join .Kept " "}}" aria-label="History" role="log">
+  {{range .Entries}}{{template "chat_message.gohtml" (dict "Message" .)}}{{end}}
+</div>
+<p class="text-secondary mb-0" data-trigger-none{{if .Kept}} hidden{{end}}>No answer yet.{{if .Trigger.Open}} The first one shows here.{{end}}</p>
+{{end}}

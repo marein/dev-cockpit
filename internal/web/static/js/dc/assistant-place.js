@@ -191,6 +191,23 @@ function foldsBack(list) {
   return all && !!list.querySelector("[data-assistant-older][aria-expanded]");
 }
 
+// A row the reader unfolded stays unfolded over a swap: the ids that stand
+// open are carried onto the rows that arrive, as the class and the state of
+// the control, which is what Bootstrap reads before it ever instantiates a
+// collapse. Without it every event of the assistant closes what somebody is
+// reading. A fold still opening is open: its control says so from the click
+// on, the class only once the animation ended.
+export function carryUnfolded(current, fresh) {
+  for (const fold of current.querySelectorAll("[data-assistant-fold]")) {
+    const opening = current.querySelector(`[aria-controls="${CSS.escape(fold.id)}"]`)?.getAttribute("aria-expanded") === "true";
+    if (!fold.classList.contains("show") && !opening) continue;
+    const next = fresh.querySelector(`#${CSS.escape(fold.id)}[data-assistant-fold]`);
+    if (!next) continue;
+    next.classList.add("show");
+    fresh.querySelector(`[aria-controls="${CSS.escape(fold.id)}"]`)?.setAttribute("aria-expanded", "true");
+  }
+}
+
 // keepPlaces drops the place of every assistant whose id is not in living.
 // Only a list of every assistant that lives may judge, one that misses an
 // assistant would take its place.

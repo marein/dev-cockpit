@@ -28,11 +28,14 @@ func pluginSkipped(notifier *notify.Service) func(id string, ev plugin.Event, fa
 }
 
 // targetStands is what the startup prune keeps of the targets that name no
-// terminal: a plugin's while it is installed, an assistant's until it is
-// deleted for certain.
-func targetStands(target string, installed, gone func(id string) bool) bool {
+// terminal: a plugin's while it is installed, a global trigger's while its
+// directory stands and an assistant's until it is deleted for certain.
+func targetStands(target string, installed, triggerGone, gone func(id string) bool) bool {
 	if id, ok := notify.PluginTargetID(target); ok {
 		return installed(id)
+	}
+	if id, ok := notify.TriggerTargetID(target); ok {
+		return !triggerGone(id)
 	}
 	return !gone(target)
 }

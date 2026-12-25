@@ -84,7 +84,8 @@ func (s *Server) handleGitProxy(c *gin.Context) {
 	// answers a passphrase here is answering for a caller they cannot see,
 	// typed in a terminal or by a coding agent, so the dialog shows what is
 	// about to run and in which checkout.
-	action, prompt, open := s.promptActionCommand(scope, git.Subcommand(req.Args), commandLine(req.Args), dir, s.proxyKind(c, req.SSHAuthSock))
+	kind := s.proxyKind(c, req.SSHAuthSock)
+	action, prompt, open := s.promptActionCommand(scope, git.Subcommand(req.Args), commandLine(req.Args), dir, kind)
 	if !open {
 		c.JSON(http.StatusConflict, gin.H{"error": gitInUse})
 		return
@@ -92,7 +93,14 @@ func (s *Server) handleGitProxy(c *gin.Context) {
 	if action != nil {
 		defer action.End()
 		if pid := localapi.PeerPID(c.Request.Context()); pid > 0 {
-			action.SetNamer(func() string { return s.processName(pid) })
+			action.SetNamer(func() askpass.Who {
+				name := s.processName(pid)
+				who := askpass.Who{Name: name.Name}
+				if name.Trigger && kind != "" {
+					who.By, who.Icon = callerOf(kind, []callerName{name})
+				}
+				return who
+			})
 		}
 		// The request context is read here and not inside the watcher: gin
 		// recycles its Context once the handler returned.

@@ -37,11 +37,11 @@ type fileScope struct {
 
 func (f fileScope) url(route string) string { return f.base + "/files" + route }
 
-func (f fileScope) media() chatMedia {
+func (s *Server) scopeMedia(f fileScope) chatMedia {
 	if f.guest {
-		return guestMedia(f.base)
+		return s.guestMedia(f.id, f.base)
 	}
-	return ownerMedia(f.id)
+	return s.ownerMedia(f.id)
 }
 
 func (s *Server) fileScope(c *gin.Context) (fileScope, bool) {
@@ -161,7 +161,7 @@ func (s *Server) handleAssistantFileView(c *gin.Context) {
 		s.showText(&view, target, info.Size(), vector)
 	}
 	if view.Shows == "markdown" && access.Can(share.Write) && s.assistantCoderInstalled(scope.coder) {
-		view.Quote = fileQuoteSource(rel, scope.media())
+		view.Quote = fileQuoteSource(rel, s.scopeMedia(scope))
 	}
 	c.HTML(http.StatusOK, "assistant_file_view.gohtml", view)
 }
@@ -171,7 +171,7 @@ func (s *Server) openableFile(id, name string) (rel, target string, info os.File
 	if !ok {
 		return "", "", nil, false
 	}
-	target, err := s.workspace.ResolveWorkspaceFile(id, rel)
+	target, err := s.workspace.Files(id).Resolve(rel)
 	if err != nil {
 		return "", "", nil, false
 	}
@@ -291,7 +291,7 @@ func (s *Server) handleAssistantFileRaw(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := s.serveAssistantMedia(c, scope.id, strings.TrimPrefix(c.Param("path"), "/"), true); err != nil {
+	if err := serveWorkspaceFile(c, s.workspace.Files(scope.id), strings.TrimPrefix(c.Param("path"), "/"), true); err != nil {
 		c.String(http.StatusNotFound, errNoFile.Error())
 	}
 }

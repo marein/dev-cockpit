@@ -166,6 +166,32 @@ func (s *Server) callingAssistant(c *gin.Context) string {
 	return id
 }
 
+// callingTrigger is which global trigger sent this request, its reaction being
+// the caller, empty when none did. It is an identity of its own beside
+// callingAssistant: the id is checked against the global triggers that exist,
+// and what a trigger may not do is refused in front of the handlers, see
+// refuseTrigger.
+func (s *Server) callingTrigger(c *gin.Context) string {
+	if !s.localCall(c) || s.assistants == nil {
+		return ""
+	}
+	id := strings.TrimSpace(c.GetHeader(localapi.AssistantHeader))
+	if _, ok := s.assistants.Events().Global(id); !ok {
+		return ""
+	}
+	return id
+}
+
+// actingCaller is the assistant or the global trigger that sent this request,
+// for every action both take: it owns what comes of it, an approval, a compose
+// run, a tab.
+func (s *Server) actingCaller(c *gin.Context) (string, error) {
+	if id := s.callingTrigger(c); id != "" {
+		return id, nil
+	}
+	return s.assistantCaller(c)
+}
+
 // assistantCaller is callingAssistant with the sentence a refusal carries. The
 // sentence names the flag, because the one caller that can hit this and do
 // something about it is a turn that dropped it from the command its
@@ -222,6 +248,7 @@ func (s *Server) page(c *gin.Context, title, activeTab string) render.Page {
 		QuickNav:          qn,
 		Jingle:            s.selectedJingle(),
 		AssistantNews:     qn.AssistantNews(),
+		TriggerNews:       s.anyTriggerNews(),
 		BackupReviewCount: s.backups.PendingReviewCount(),
 		UnreadNews:        s.notifier.UnreadCount(),
 		Steered:           steered,

@@ -89,7 +89,8 @@ async function reconcile() {
   try {
     const data = await getJSON("/git/prompt").catch(() => null);
     if (!data || !window.Swal) return;
-    const questions = data.questions || [];
+    // A page that shows a question itself answers it there.
+    const questions = (data.questions || []).filter((q) => !q.page || q.page !== window.location.pathname);
     if (shownId) {
       if (!shownOpen || questions.some((q) => q.id === shownId)) return;
       shownId = "";
@@ -112,4 +113,5 @@ onServerEvent("gitprompt", () => void reconcile());
 document.addEventListener(CLOSED_EVENT, () => void reconcile());
 document.addEventListener("visibilitychange", markSeen);
 window.addEventListener("focus", markSeen);
+window.addEventListener("dc:navigated", () => void reconcile());
 void reconcile();

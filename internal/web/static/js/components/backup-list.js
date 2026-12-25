@@ -1,4 +1,4 @@
-import { onServerEvent } from "@dc/events";
+import { missedServerEvent, onServerEvent } from "@dc/events";
 
 class BackupList extends HTMLElement {
   connectedCallback() {
@@ -7,6 +7,7 @@ class BackupList extends HTMLElement {
     this.inFlight = false;
     this.dirty = false;
     onServerEvent("backups", () => this.refresh(), { signal: this.ac.signal });
+    if (missedServerEvent("backups")) this.refresh();
   }
 
   disconnectedCallback() {

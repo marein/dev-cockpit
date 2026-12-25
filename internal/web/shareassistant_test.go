@@ -589,7 +589,7 @@ func TestGuestWorkspacePaths(t *testing.T) {
 	for name, attr := range map[string]string{"bare.txt": "download", "bare.png": `target="_blank" rel="noopener"`} {
 		anchor := `<a href="` + media + name + `" ` + attr + ">" + root + "/" + name + "</a>"
 		if attr == "download" {
-			anchor += guestMedia(base).fileOpen(name, root+"/"+name).Control()
+			anchor += sa.s.guestMedia(sa.id, base).fileOpen(name, root+"/"+name).Control()
 		}
 		if strings.Count(page, anchor) != 2 || !strings.Contains(page, "<code>"+anchor+"</code>") {
 			t.Errorf("want %s in prose and code", anchor)
@@ -604,7 +604,7 @@ func TestGuestWorkspacePaths(t *testing.T) {
 	} {
 		anchor := `<a href="` + media + tc.rel + `" ` + tc.attr + ">" + tc.shown + "</a>"
 		if tc.attr == "download" {
-			anchor += guestMedia(base).fileOpen(tc.rel, root+"/"+tc.rel).Control()
+			anchor += sa.s.guestMedia(sa.id, base).fileOpen(tc.rel, root+"/"+tc.rel).Control()
 		}
 		if strings.Count(page, anchor) != 2 || !strings.Contains(page, "<code>"+anchor+"</code>") {
 			t.Errorf("want %s in prose and code", anchor)

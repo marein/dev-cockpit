@@ -260,14 +260,14 @@ func TestAllowedToolsAreKeptAndForgotten(t *testing.T) {
 	if tools := AllowedTools(f.s.settings); !slices.Equal(tools, []string{"WebFetch", slackTool}) {
 		t.Fatalf("the tools read %q", tools)
 	}
-	if rec := f.localPost(t, assistantApprovalsSettingsPath, f.owner, url.Values{"forget-tool": {"WebFetch"}}); rec.Code != http.StatusForbidden {
+	if rec := f.localPost(t, settingsApprovalsPath, f.owner, url.Values{"forget-tool": {"WebFetch"}}); rec.Code != http.StatusForbidden {
 		t.Fatalf("the socket removed a tool: %d", rec.Code)
 	}
 	f.postApprovals(t, url.Values{"forget-tool": {"WebFetch"}})
 	if tools := AllowedTools(f.s.settings); !slices.Equal(tools, []string{slackTool}) {
 		t.Fatalf("the tools read %q after a remove", tools)
 	}
-	req := httptest.NewRequest(http.MethodPost, assistantApprovalsSettingsPath, strings.NewReader(url.Values{"forget-tool": {slackTool}}.Encode()))
+	req := httptest.NewRequest(http.MethodPost, settingsApprovalsPath, strings.NewReader(url.Values{"forget-tool": {slackTool}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
 	rec := httptest.NewRecorder()

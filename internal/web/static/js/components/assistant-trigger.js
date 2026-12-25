@@ -1,4 +1,6 @@
 import { growTextarea, keepGrown } from "@dc/dom";
+import { getText } from "@dc/http";
+import { notifyError } from "@dc/toast";
 
 // The one form that makes a trigger and the one that changes it, in the create
 // dialog and on the page behind it. Every field arrives on the stand the server
@@ -12,7 +14,8 @@ import { growTextarea, keepGrown } from "@dc/dom";
 // it, or every one has to, and a compose run has no terminal. The batch window goes the other way round and stands for everything
 // but a schedule, which has no window to fold anything into. The expiry's unit
 // switches the same way: No expiry stands among the units, and picked it
-// leaves the number nothing to measure, so the number goes out with it.
+// leaves the number nothing to measure, so the number goes out with it. A
+// global trigger's coder decides which models and levels stand under it.
 class AssistantTrigger extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -25,6 +28,8 @@ class AssistantTrigger extends HTMLElement {
     this.unit = this.querySelector("[data-trigger-unit]");
     this.event?.addEventListener("change", () => this.syncFields(), { signal });
     this.unit?.addEventListener("change", () => this.syncExpiry(), { signal });
+    this.runsOn = this.querySelector("[data-trigger-runs-on]");
+    this.runsOn?.addEventListener("change", () => void this.syncPicks(), { signal });
     this.task?.addEventListener("input", () => this.grow(), { signal });
     keepGrown(this.task, () => this.grow(), signal);
     this.fillZones();
@@ -86,6 +91,22 @@ class AssistantTrigger extends HTMLElement {
   syncExpiry() {
     const number = this.querySelector("[data-trigger-span]");
     if (number) number.disabled = this.unit?.value === "never";
+  }
+
+  // Another coder has other models and levels. The server renders their two
+  // selects for it and the rest of the form stays as typed. Until they are here
+  // the ones of the coder before are off, so they are never sent for this one.
+  async syncPicks() {
+    const coder = this.runsOn.value;
+    const picks = this.querySelector("[data-trigger-picks]");
+    for (const field of picks.querySelectorAll("select, input")) field.disabled = true;
+    try {
+      const html = await getText(`${this.runsOn.dataset.triggerRunsOn}&modal=1&coder=${encodeURIComponent(coder)}`, { signal: this.ac.signal });
+      const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-trigger-picks]");
+      if (this.runsOn.value === coder) picks.replaceChildren(...fresh.childNodes);
+    } catch (err) {
+      if (this.ac) notifyError(err?.message || "The models could not be read.");
+    }
   }
 
   // A hidden field is disabled with it, so it posts nothing at all: a field

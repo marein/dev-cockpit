@@ -11,6 +11,9 @@ type TurnRequest struct {
 	// it runs in and whose instructions are rebuilt before it starts. A check
 	// carries the assistant whose job it is.
 	Instance string
+	// Global says Instance is a global trigger, whose own directory the turn
+	// runs in.
+	Global bool
 	// SessionID is the provider session this turn belongs to. The first turn
 	// creates it, every later turn resumes it.
 	SessionID string
@@ -171,6 +174,9 @@ type Coders interface {
 type Workdirs interface {
 	// Workdir is the workspace of one instance, created when it is missing.
 	Workdir(instanceID string) (string, error)
+	// TriggerWorkdir is the workspace of one global trigger, created the same
+	// way.
+	TriggerWorkdir(triggerID string) (string, error)
 }
 
 // WorkdirTruster is the optional capability of a runner whose CLI stops a

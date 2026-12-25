@@ -151,8 +151,16 @@ func CheckPicks(was, next Summary, defaults ModelDefaults, check func(model, lev
 // its own effort, as the pair it runs on: the trigger's model, else the one
 // its owner resolves to for triggers. A trigger without an effort of its own
 // runs at what its model's level gives it, which is checked where that was
-// picked. An owner that is gone refuses the trigger like it always did.
+// picked. An owner that is gone refuses the trigger like it always did. A
+// global one has no owner, its own coder has to be there.
 func (s *Service) checkOwnEffort(trigger Trigger) error {
+	if trigger.Global() {
+		co, err := s.triggerCoder(trigger.CoderID)
+		if err != nil || trigger.Effort == "" {
+			return err
+		}
+		return co.checkEffort(trigger.pick().Model, trigger.Effort)
+	}
 	c, err := s.Get(trigger.Owner)
 	if err != nil || trigger.Effort == "" {
 		return err

@@ -42,6 +42,7 @@
   <link rel="stylesheet" href="{{asset "/css/chat-quote.css"}}">
   <link rel="stylesheet" href="{{asset "/css/image-editor.css"}}">
   <link rel="stylesheet" href="{{asset "/css/lightbox.css"}}">
+  <link rel="stylesheet" href="{{asset "/css/triggers.css"}}">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.min.js"></script>
@@ -75,6 +76,7 @@
       "@dc/assistant-project-threads": "{{asset "/js/dc/assistant-project-threads.js"}}",
       "@dc/compare-base": "{{asset "/js/dc/compare-base.js"}}",
       "@dc/ref-picker": "{{asset "/js/dc/ref-picker.js"}}",
+      "@dc/held-line": "{{asset "/js/dc/held-line.js"}}",
       "@dc/fold": "{{asset "/js/dc/fold.js"}}",
       "@dc/termlinks": "{{asset "/js/dc/termlinks.js"}}",
       "@dc/linediff": "{{asset "/js/dc/linediff.js"}}",
@@ -132,6 +134,7 @@
       "@dc/ctx": "{{asset "/js/dc/ctx.js"}}",
       "@dc/volume-slider": "{{asset "/js/dc/volume-slider.js"}}",
       "@dc/swipe": "{{asset "/js/dc/swipe.js"}}",
+      "@dc/trigger-actions": "{{asset "/js/dc/trigger-actions.js"}}",
       "@dc/pull": "{{asset "/js/dc/pull.js"}}",
       "@dc/cost-chart": "{{asset "/js/dc/cost-chart.js"}}",
       "@dc/tags": "{{asset "/js/dc/tags.js"}}",
@@ -192,6 +195,9 @@
       "dc-message-from": "{{asset "/js/components/message-from.js"}}",
       "dc-image-editor": "{{asset "/js/components/image-editor.js"}}",
       "dc-assistant-trigger": "{{asset "/js/components/assistant-trigger.js"}}",
+      "dc-global-triggers": "{{asset "/js/components/global-triggers.js"}}",
+      "dc-trigger-history": "{{asset "/js/components/trigger-history.js"}}",
+      "dc-approval": "{{asset "/js/components/approval.js"}}",
       "dc-assistant-choices": "{{asset "/js/components/assistant-choices.js"}}",
       "dc-file-mention": "{{asset "/js/components/file-mention.js"}}",
       "dc-skill-mention": "{{asset "/js/components/skill-mention.js"}}",
@@ -426,13 +432,16 @@
 <nav class="dc-rail d-print-none" aria-label="Areas">
   <dc-working hidden></dc-working>
   <a class="dc-rail-mark" href="/projects" title="Dev Cockpit" aria-label="Dev Cockpit"><i class="ti ti-dashboard icon" aria-hidden="true"></i></a>
-  <a class="dc-rail-btn{{if eq .ActiveTab "projects"}} active{{end}}" href="/projects"><i class="ti ti-folders icon" aria-hidden="true"></i><span>Projects</span></a>
-  {{/* Always a link, empty or not: the entry leads to the projects list with
-       a notice saying what is missing, which is more use than a dead row. */}}
-  <a class="dc-rail-btn{{if eq $.ActiveTab "terminals"}} active{{end}}" href="/terminals"><span class="dc-news-anchor"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" true "Hidden" (not $.QuickNav.TerminalNews) "Label" "Something new in a terminal")}}</span><span>Terminals</span></a>
-  <a class="dc-rail-btn{{if eq .ActiveTab "editor"}} active{{end}}" href="/editor"><i class="ti ti-code icon" aria-hidden="true"></i><span>Editor</span></a>
-  <a class="dc-rail-btn{{if eq .ActiveTab "assistants"}} active{{end}}" href="/assistants" title="Assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "assistant" "Hidden" (not .AssistantNews) "Label" "Something new in an assistant")}}</span><span>Assistants</span></a>
-  {{template "plugin_region_rail" (dict "Tab" .ActiveTab)}}
+  <div class="dc-rail-areas">
+    <a class="dc-rail-btn{{if eq .ActiveTab "projects"}} active{{end}}" href="/projects"><i class="ti ti-folders icon" aria-hidden="true"></i><span>Projects</span></a>
+    {{/* Always a link, empty or not: the entry leads to the projects list with
+         a notice saying what is missing, which is more use than a dead row. */}}
+    <a class="dc-rail-btn{{if eq $.ActiveTab "terminals"}} active{{end}}" href="/terminals"><span class="dc-news-anchor"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" true "Hidden" (not $.QuickNav.TerminalNews) "Label" "Something new in a terminal")}}</span><span>Terminals</span></a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "editor"}} active{{end}}" href="/editor"><i class="ti ti-code icon" aria-hidden="true"></i><span>Editor</span></a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "assistants"}} active{{end}}" href="/assistants" title="Assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "assistant" "Hidden" (not .AssistantNews) "Label" "Something new in an assistant")}}</span><span>Assistants</span></a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "triggers"}} active{{end}}" href="/triggers" title="Global triggers"><span class="dc-news-anchor"><i class="ti ti-bolt icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "trigger" "Hidden" (not .TriggerNews) "Label" "Something new in a global trigger")}}</span><span aria-hidden="true">Triggers</span><span class="visually-hidden">Global triggers</span></a>
+    {{template "plugin_region_rail" (dict "Tab" .ActiveTab)}}
+  </div>
   <span class="dc-rail-gap"></span>
   <div class="dc-rail-foot">
     <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/settings/general"><i class="ti ti-settings icon" aria-hidden="true"></i><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
@@ -516,9 +525,9 @@
 </footer>
 {{end}}
 
-{{/* The phone's areas, one tab each: the rail's four areas and Cockpit,
-     which holds what the rail keeps at its foot (area "cockpit",
-     /ctx/cockpit). */}}
+{{/* The phone's areas, one tab each: the rail's first four and Cockpit,
+     which holds the triggers, the plugins' pages and what the rail keeps at
+     its foot (area "cockpit", /ctx/cockpit). */}}
 {{define "shell_tabbar.gohtml"}}
 <nav class="dc-tabbar d-print-none" aria-label="Areas">
   <button type="button" class="dc-tabbar-btn{{if eq .ActiveTab "projects"}} active{{end}}" data-ctx-area="projects"><i class="ti ti-folders icon" aria-hidden="true"></i><span>Projects</span></button>
@@ -531,9 +540,9 @@
        open backup review. No number, the counts stand inside the sheet. Its
        name carries both (CockpitLabel, @dc/cockpit live). The server renders
        it all on every page, host-status.js and notifications.js keep it live.
-       It stands active on the settings, the docs and the costs pages and on
-       a plugin's page, the areas a phone reaches through its sheet alone. */}}
-  <button type="button" class="dc-tabbar-btn{{if or (eq .ActiveTab "settings") (eq .ActiveTab "docs") (eq .ActiveTab "costs") (pluginPageTab .ActiveTab)}} active{{end}}" data-ctx-area="cockpit"{{with .CockpitLabel}} aria-label="{{.}}"{{end}}><span class="dc-news-anchor">{{template "host_status_tab.gohtml" .}}<span class="status-dot status-dot-animated status-blue dc-news-dot{{if not .CockpitNews}} d-none{{end}}" data-cockpit-dot data-unread="{{.UnreadNews}}" data-reviews="{{.BackupReviewCount}}" aria-hidden="true"></span></span><span>Cockpit</span></button>
+       It stands active on the settings, the docs, the costs and the triggers
+       pages and on a plugin's page, the areas a phone reaches through its sheet alone. */}}
+  <button type="button" class="dc-tabbar-btn{{if or (eq .ActiveTab "settings") (eq .ActiveTab "docs") (eq .ActiveTab "costs") (eq .ActiveTab "triggers") (pluginPageTab .ActiveTab)}} active{{end}}" data-ctx-area="cockpit"{{with .CockpitLabel}} aria-label="{{.}}"{{end}}><span class="dc-news-anchor">{{template "host_status_tab.gohtml" .}}<span class="status-dot status-dot-animated status-blue dc-news-dot{{if not .CockpitNews}} d-none{{end}}" data-cockpit-dot data-unread="{{.UnreadNews}}" data-reviews="{{.BackupReviewCount}}" aria-hidden="true"></span></span><span>Cockpit</span></button>
 </nav>
 {{end}}
 

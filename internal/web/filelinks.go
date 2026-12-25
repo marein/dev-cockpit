@@ -65,22 +65,21 @@ func projectLinker(p project.Project) *fileLinker {
 // its project itself. A guest's linker links only the projects of its link,
 // a path of any other stays text.
 type pathLinker struct {
-	workspace *assistant.Workspace
-	assistant string
-	media     chatMedia
-	projects  *project.Repository
-	linkers   map[string]*fileLinker // by project name, nil for a name that is no project
-	base      string
-	allowed   func(string) bool
+	media    chatMedia
+	projects *project.Repository
+	linkers  map[string]*fileLinker // by project name, nil for a name that is no project
+	base     string
+	allowed  func(string) bool
 }
 
 func (s *Server) pathLinker() *pathLinker {
 	return &pathLinker{projects: s.projects, linkers: map[string]*fileLinker{}}
 }
 
-func (s *Server) assistantPathLinker(instanceID string, media chatMedia) *pathLinker {
+// mediaPathLinker is pathLinker for a chat whose own files media serves.
+func (s *Server) mediaPathLinker(media chatMedia) *pathLinker {
 	l := s.pathLinker()
-	l.workspace, l.assistant, l.media = s.workspace, instanceID, media
+	l.media = media
 	return l
 }
 
@@ -110,18 +109,15 @@ func isAssistantFilesToken(s string) bool {
 }
 
 func (l *pathLinker) workspaceLink(token string) (string, int, bool) {
-	if l.workspace == nil || l.assistant == "" {
-		return "", 0, false
-	}
 	trimmed := strings.TrimRight(token, ".,:;!?")
 	var (
 		rel, target string
 		ok          bool
 	)
 	if filepath.IsAbs(trimmed) {
-		rel, target, ok = l.workspace.ResolveWorkspaceAbsolute(l.assistant, trimmed)
+		rel, target, ok = l.media.files.Absolute(trimmed)
 	} else if isAssistantFilesToken(trimmed) {
-		rel, target, ok = l.workspace.ResolveWorkspaceLink(l.assistant, trimmed)
+		rel, target, ok = l.media.files.Link(trimmed)
 	}
 	if !ok {
 		return "", 0, false

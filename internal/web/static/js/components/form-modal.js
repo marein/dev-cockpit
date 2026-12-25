@@ -15,7 +15,9 @@ import { errorText, notifySuccess } from "@dc/toast";
 // comment dialog: this is server rendered markup with selects, custom elements
 // and a POST target of its own, and the app's pe.js glue already closes open
 // modals and drops their backdrop on every boosted navigation.
-const PATHS = ["/coders/new", "/shells/new", "/projects/new", "/assistants/triggers", "/settings/plugins/new"];
+const PATHS = ["/coders/new", "/shells/new", "/projects/new", "/settings/plugins/new"];
+// The bare address is something else, form names one of its forms.
+const FORM_PATHS = ["/assistants/triggers", "/triggers"];
 const PATTERNS = [/^\/projects\/[^/]+\/(tags|forge|forge\/change)$/, /^\/settings\/(sharing|forges)\/[^/]+$/, /^\/settings\/forges\/[^/]+\/token$/];
 
 // A touch keyboard must not jump up over the dialog the moment it opens, so
@@ -34,7 +36,7 @@ export function opensAsModal(url) {
     return false;
   }
   return target.origin === window.location.origin
-    && (PATHS.includes(target.pathname) || PATTERNS.some((pattern) => pattern.test(target.pathname)));
+    && (PATHS.includes(target.pathname) || (FORM_PATHS.includes(target.pathname) && target.searchParams.has("form")) || PATTERNS.some((pattern) => pattern.test(target.pathname)));
 }
 
 // openFormModal opens the create dialog for a URL and reports whether it took

@@ -323,9 +323,9 @@ func TestBareNames(t *testing.T) {
 
 func TestAssistantPathLinks(t *testing.T) {
 	s, id, projects, rejected := workspaceLinkServer(t)
-	media := ownerMedia(id)
+	media := s.ownerMedia(id)
 	media.linked = map[string]bool{}
-	paths := s.assistantPathLinker(id, media)
+	paths := s.mediaPathLinker(media)
 	dir := s.workspace.Dir(id)
 	writeFiles(t, dir, "assistant-files/plan.md", "assistant-files/shot.png", "user-upload/pic.png", "README.md")
 	outside := filepath.Join(t.TempDir(), "escape.txt")

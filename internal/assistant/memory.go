@@ -22,6 +22,9 @@ import (
 // directly is lost, and the header says so.
 const generatedHeader = "<!-- Written by dev-cockpit from the memory directory. Edit the memory files, not this one. -->"
 
+// triggerHeader marks those of a global trigger, which no memory reaches.
+const triggerHeader = "<!-- Written by dev-cockpit before every run. An edit in here is lost. -->"
+
 // instructionFiles are the per coder names of the generated file, written into
 // every instance's workspace. The coders read their file from the working
 // directory at startup, which is how the memory and the identity reach a turn
@@ -217,25 +220,29 @@ func (s *Workspace) syncInstance(instanceID string) error {
 	return s.write(instanceID)
 }
 
-// write puts the generated files of one assistant into its workspace: the
-// instruction files and the wrapper. Two rebuilds at once must never leave
-// half a file behind, which is what a coder starting in that moment would read
-// as its whole instructions. The lock keeps them apart in this process, and the
-// write is a temporary file renamed into place, so a reader sees the old file
-// or the new one and never a file being written. The temporary name carries
-// the process id because a second serve process on the same state directory is
-// possible and one fixed name would have them overwriting each other's half
-// written file.
 func (s *Workspace) write(instanceID string) error {
+	return s.writeInto(s.Dir(instanceID), instanceID, assistantInstructions)
+}
+
+// writeInto puts the generated files of one assistant or one global trigger
+// into its workspace: the instruction files and the wrapper. Two rebuilds at
+// once must never leave half a file behind, which is what a coder starting in
+// that moment would read as its whole instructions. The lock keeps them apart
+// in this process, and the write is a temporary file renamed into place, so a
+// reader sees the old file or the new one and never a file being written. The
+// temporary name carries the process id because a second serve process on the
+// same state directory is possible and one fixed name would have them
+// overwriting each other's half written file.
+func (s *Workspace) writeInto(dir, id, instructionsTemplate string) error {
 	syncMu.Lock()
 	defer syncMu.Unlock()
-	instructions := []byte(s.instructions(instanceID))
+	instructions := []byte(s.instructionsFrom(instructionsTemplate, dir, id))
 	for _, name := range instructionFiles {
-		if err := replace(filepath.Join(s.Dir(instanceID), name), instructions, 0o600); err != nil {
+		if err := replace(filepath.Join(dir, name), instructions, 0o600); err != nil {
 			return err
 		}
 	}
-	return replace(s.Wrapper(instanceID), []byte(s.wrapper(instanceID)), 0o700)
+	return replace(wrapperIn(dir), []byte(s.wrapper(id)), 0o700)
 }
 
 func tempOf(path string, pid int) string { return fmt.Sprintf("%s.%d.tmp", path, pid) }
@@ -272,6 +279,8 @@ type instructionsData struct {
 	WorkspaceDirName string
 	FilesDir         string
 	MemoryDir        string
+	// ProjectsDir is the directory every project is a directory of.
+	ProjectsDir string
 	// Cockpit is how a command is spelled in every example, the wrapper by
 	// its short name in the directory the turn starts in; Wrapper is the same
 	// script by its absolute path, named once for the moments a turn stands
@@ -297,22 +306,36 @@ type instructionsData struct {
 // `assistant-list` marks its own row, so a name would be decoration a turn
 // never acts on.
 func (s *Workspace) instructions(instanceID string) string {
-	return render("instructions.md.tmpl", instructionsData{
-		Header:           generatedHeader,
-		ID:               instanceID,
-		Workspace:        s.Dir(instanceID),
+	return s.instructionsFrom(assistantInstructions, s.Dir(instanceID), instanceID)
+}
+
+// assistantInstructions and triggerInstructions are the templates of the two
+// instruction files. The memory reaches an assistant's alone.
+const (
+	assistantInstructions = "instructions.md.tmpl"
+	triggerInstructions   = "trigger_instructions.md.tmpl"
+)
+
+func (s *Workspace) instructionsFrom(name, dir, id string) string {
+	data := instructionsData{
+		Header:           triggerHeader,
+		ID:               id,
+		Workspace:        dir,
 		Instances:        s.instances,
 		WorkspaceDirName: workspaceDirName,
 		FilesDir:         FilesDirName,
-		MemoryDir:        s.memoryDir,
+		ProjectsDir:      strings.TrimSpace(s.cockpit.ProjectsDir),
 		Cockpit:          shortCockpit,
-		Wrapper:          s.Wrapper(instanceID),
+		Wrapper:          wrapperIn(dir),
 		Version:          strings.TrimSpace(s.cockpit.Version),
 		RepoURL:          strings.TrimSpace(s.cockpit.RepoURL),
 		Commands:         strings.TrimSpace(s.cockpit.Executable) != "",
 		BrowserControl:   s.cockpit.BrowserControl != nil && s.cockpit.BrowserControl(),
-		Memory:           s.Memory(),
-	})
+	}
+	if name == assistantInstructions {
+		data.Header, data.MemoryDir, data.Memory = generatedHeader, s.memoryDir, s.Memory()
+	}
+	return render(name, data)
 }
 
 // wrapperData is what the wrapper template is filled with.
@@ -323,21 +346,21 @@ type wrapperData struct {
 	ProjectsDir string
 }
 
-// wrapper is the script that runs the cockpit's own commands for one
-// assistant: the absolute path of the binary that is running, the assistant
-// command group, the directories of this cockpit and the assistant's id, with
+// wrapper is the script that runs the cockpit's own commands for one assistant
+// or one global trigger: the absolute path of the binary that is running, the
+// assistant command group, the directories of this cockpit and its id, with
 // every argument handed on. A bare `dev-cockpit` depends on a PATH a turn does
-// not control, and on a machine with several instances it would reach
-// whichever one owns the default state directory, which is the wrong cockpit
-// and possibly somebody else's terminal; a binary nobody named falls back to
-// exactly that, the way it always did.
-func (s *Workspace) wrapper(instanceID string) string {
+// not control, and on a machine with several instances it would reach whichever
+// one owns the default state directory, which is the wrong cockpit and possibly
+// somebody else's terminal; a binary nobody named falls back to exactly that,
+// the way it always did.
+func (s *Workspace) wrapper(id string) string {
 	exe := strings.TrimSpace(s.cockpit.Executable)
 	if exe == "" {
 		exe = "dev-cockpit"
 	}
 	return render("cockpit.sh.tmpl", wrapperData{
-		ID:          instanceID,
+		ID:          id,
 		Executable:  exe,
 		StateDir:    strings.TrimSpace(s.cockpit.StateDir),
 		ProjectsDir: strings.TrimSpace(s.cockpit.ProjectsDir),

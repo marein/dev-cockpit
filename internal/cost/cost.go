@@ -29,24 +29,49 @@ const (
 	// KindAssistant is everything an assistant ran, its own turns, its
 	// checks and its triggers, found by the workspace the session ran in.
 	KindAssistant Kind = "assistant"
-	KindOther     Kind = "other"
+	// KindTrigger is what a global trigger ran, found the same way. An
+	// assistant or a coder it started counts on its own.
+	KindTrigger Kind = "trigger"
+	KindOther   Kind = "other"
 )
 
 // Attribution is who spent a booking, joined from the owners when the rows
 // are read: a rename reaches every booking of the session. Assistant is the
-// instance id of an assistant's booking, Name its or the coder's name now,
-// or the last one the cockpit said for an owner that is gone.
+// instance id of an assistant's booking, Trigger the id of a global
+// trigger's, Name its or the coder's name now, or the last one the cockpit
+// said for an owner that is gone.
 type Attribution struct {
 	Kind      Kind
 	Project   string
 	Assistant string
+	Trigger   string
 	Name      string
 }
 
-// Placer reads a directory a session ran in: the assistant whose workspace it
-// is, else the project it lies in. Either may be empty. It reads the path
-// alone, never what runs.
-type Placer func(cwd string) (assistant, project string)
+// Place is whose a directory is: the id of the assistant or of the global
+// trigger whose workspace it is, else the project it lies in. All may be
+// empty.
+type Place struct {
+	Assistant string
+	Trigger   string
+	Project   string
+}
+
+// owner is the owner a workspace names for good, none for any other
+// directory.
+func (p Place) owner() (owner, bool) {
+	switch {
+	case p.Assistant != "":
+		return owner{Kind: KindAssistant, Assistant: p.Assistant, Known: true}, true
+	case p.Trigger != "":
+		return owner{Kind: KindTrigger, Trigger: p.Trigger, Known: true}, true
+	}
+	return owner{}, false
+}
+
+// Placer reads a directory a session ran in. It reads the path alone, never
+// what runs.
+type Placer func(cwd string) Place
 
 // Tokens is what an entry or a bucket used, per price class.
 type Tokens = price.Tokens

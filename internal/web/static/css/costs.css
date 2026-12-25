@@ -5,7 +5,9 @@
 .dc-cost-c5 { --dc-series: var(--tblr-indigo); }
 .dc-cost-c6 { --dc-series: color-mix(in oklab, var(--tblr-lime), var(--tblr-black) 10%); }
 .dc-cost-c7 { --dc-series: var(--tblr-cyan); }
+.dc-cost-projects { --dc-series: var(--tblr-azure); }
 .dc-cost-assistants { --dc-series: color-mix(in oklab, var(--tblr-purple), var(--tblr-black) 15%); }
+.dc-cost-triggers { --dc-series: color-mix(in oklab, var(--tblr-teal), var(--tblr-black) 20%); }
 .dc-cost-gen { --dc-series: oklch(64% .14 calc(var(--dc-h) * 1deg)); }
 .dc-cost-seg, .dc-cost-swatch, .dc-cost-linekey { background: var(--dc-series); }
 .dc-cost-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 2px; }

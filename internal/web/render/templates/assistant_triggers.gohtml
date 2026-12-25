@@ -10,24 +10,8 @@
   <div class="list-group list-group-flush" data-assistant-triggers>
     {{range .Triggers}}
     <div class="list-group-item px-0" data-assistant-trigger="{{.ID}}">
-      {{/* The icon carries the state alone: purple while it stands, purple
-           with the dot running along its edge while its reaction is on, red
-           where it ended without arriving, which is an expiry that never
-           fired and a reaction that broke off, grey where it is done. Never
-           green: green says "running" on every terminal icon in the cockpit,
-           and the same colour for "finished" in the same aside would give it
-           two meanings. The word is
-           the icon's own label, the way a note's badge in the thread names
-           itself, and the events waiting in the batch window ride the corner
-           of the icon as the count the tabs above already wear. */}}
-      {{$tone := "steered"}}{{$word := "Standing"}}{{if .Once}}{{$word = "Once"}}{{end}}
-      {{- if eq .State "done"}}{{$tone = ""}}{{$word = "Done"}}
-      {{- else if eq .State "expired"}}{{$word = "Expired"}}{{$tone = ""}}{{if not .Fired}}{{$tone = "text-danger"}}{{end}}{{end}}
-      {{- if .Broke}}{{$tone = "text-danger"}}{{$word = "Broke off"}}{{end}}
-      {{- if .Reacting}}{{$tone = "steered"}}{{$word = "Reacting"}}{{end}}
-      {{- if .Pending}}{{$word = printf "%s, %d waiting" $word .Pending}}{{end}}
       <div class="d-flex align-items-center gap-2">
-        <span class="dc-term-icon{{if $tone}} {{$tone}}{{end}}{{if .Reacting}} working{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}" data-assistant-trigger-state="{{if and .Open .Once}}once{{else}}{{.State}}{{end}}"{{with .Reacting}} data-assistant-working="react" data-working-since="{{.}}"{{end}}><i class="ti {{if eq .Source "cron"}}ti-clock-hour-4{{else}}ti-bolt{{end}}" aria-hidden="true"></i>{{if .Pending}}<span class="dc-steer-badge" data-assistant-trigger-pending aria-hidden="true">{{.Pending}}</span>{{end}}</span>
+        {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .)}}
         {{/* A name is the heading and the event, the target or the schedule
              drops to the line under it, where a steered coder's row carries
              its project; without a name the event is the heading, which is
@@ -46,22 +30,7 @@
         <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#assistant-trigger-{{.ID}}-details" aria-expanded="false" aria-controls="assistant-trigger-{{.ID}}-details" aria-label="Details" title="Details" data-assistant-trigger-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>
       </div>
       <div class="collapse" id="assistant-trigger-{{.ID}}-details" data-assistant-fold data-assistant-trigger-details>
-        <div class="mt-2">
-          <div class="datagrid-title mb-1">Then</div>
-          <div class="small text-break" data-assistant-trigger-task>{{.Task}}</div>
-        </div>
-        {{if .Note}}
-        <div class="mt-2">
-          <div class="datagrid-title mb-1">Last fire</div>
-          <div class="small text-break" data-assistant-trigger-note>{{.Note}}</div>
-        </div>
-        {{end}}
-        {{/* The next tick is written out by the server in the schedule's own zone
-             with that zone named, never handed to dc-time: dc-time answers in the
-             browser's zone, and a schedule that says nine in Berlin would read as
-             eight on a laptop in London. The expiry is a moment and not a wall
-             clock, so it stays dc-time's. */}}
-        <div class="text-secondary small mt-2" data-assistant-trigger-facts>fired {{.Fired}}{{if .Next}} · next <span data-assistant-trigger-next>{{.Next}}</span>{{end}}{{if .Until}} · until <dc-time datetime="{{.Until}}"></dc-time>{{else}} · no expiry{{end}}{{if .Model}} · model <span data-assistant-trigger-model>{{.Model}}</span>{{end}}{{if .Effort}} · effort <span data-assistant-trigger-effort>{{.Effort}}</span>{{end}}</div>
+        {{template "assistant_trigger_details.gohtml" .}}
       </div>
       {{/* The actions stand where a steered coder's stand, under the row and
            outside its fold: the coder it waits for, the form that changes it,
@@ -116,6 +85,48 @@
 </div>
 {{end}}
 
+{{/* The icon carries the state alone: purple while it stands, purple
+     with the dot running along its edge while its reaction is on, red
+     where it ended without arriving, which is an expiry that never
+     fired and a reaction that broke off, grey where it is done. Never
+     green: green says "running" on every terminal icon in the cockpit,
+     and the same colour for "finished" in the same aside would give it
+     two meanings. The word is
+     the icon's own label, the way a note's badge in the thread names
+     itself, and the events waiting in the batch window ride the corner
+     of the icon as the count the tabs above already wear. Target is a global
+     trigger's news, whose dot rides there while nothing waits. A global one,
+     the one with a coder, reads Running as its page does. */}}
+{{define "assistant_trigger_icon.gohtml"}}{{$o := .}}{{with .Trigger}}
+{{- $tone := "steered"}}{{$word := "Standing"}}{{if .Once}}{{$word = "Once"}}{{end}}
+{{- if eq .State "done"}}{{$tone = ""}}{{$word = "Done"}}
+{{- else if eq .State "expired"}}{{$word = "Expired"}}{{$tone = ""}}{{if not .Fired}}{{$tone = "text-danger"}}{{end}}{{end}}
+{{- if .Broke}}{{$tone = "text-danger"}}{{$word = "Broke off"}}{{end}}
+{{- if .Reacting}}{{$tone = "steered"}}{{$word = "Reacting"}}{{if .Coder}}{{$word = "Running"}}{{end}}{{end}}
+{{- if .Pending}}{{$word = printf "%s, %d waiting" $word .Pending}}{{end -}}
+<span class="dc-term-icon{{if $tone}} {{$tone}}{{end}}{{if .Reacting}} working{{end}}{{if $o.News}} news{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}" data-assistant-trigger-state="{{if and .Open .Once}}once{{else}}{{.State}}{{end}}"{{with .Reacting}} data-assistant-working="react" data-working-since="{{.}}"{{end}}{{with $o.Target}} data-notify-target="{{.}}"{{with $o.Trigger.Reacting}} data-working-held="{{.}}"{{end}}{{end}}><i class="ti {{if eq .Source "cron"}}ti-clock-hour-4{{else}}ti-bolt{{end}}" aria-hidden="true"></i>{{if .Pending}}<span class="dc-steer-badge" data-assistant-trigger-pending aria-hidden="true">{{.Pending}}</span>{{else if $o.Target}}{{template "news_dot.gohtml"}}{{end}}</span>
+{{- end}}{{end}}
+
+{{/* What a trigger's row folds away, in the aside and on a global one's page. */}}
+{{define "assistant_trigger_details.gohtml"}}
+<div class="mt-2">
+  <div class="datagrid-title mb-1">Then</div>
+  <div class="small text-break" data-assistant-trigger-task>{{.Task}}</div>
+</div>
+{{if .Note}}
+<div class="mt-2">
+  <div class="datagrid-title mb-1">Last fire</div>
+  <div class="small text-break" data-assistant-trigger-note>{{.Note}}</div>
+</div>
+{{end}}
+{{/* The next tick is written out by the server in the schedule's own zone
+     with that zone named, never handed to dc-time: dc-time answers in the
+     browser's zone, and a schedule that says nine in Berlin would read as
+     eight on a laptop in London. The expiry is a moment and not a wall
+     clock, so it stays dc-time's. */}}
+<div class="text-secondary small mt-2" data-assistant-trigger-facts>fired {{.Fired}}{{if .Next}} · next <span data-assistant-trigger-next>{{.Next}}</span>{{end}}{{if .Until}} · until <dc-time datetime="{{.Until}}"></dc-time>{{else}} · no expiry{{end}}{{if .Coder}} · coder <span data-assistant-trigger-coder>{{.Coder}}</span>{{end}}{{if .Model}} · model <span data-assistant-trigger-model>{{.Model}}</span>{{end}}{{if .Effort}} · effort <span data-assistant-trigger-effort>{{.Effort}}</span>{{end}}</div>
+{{end}}
+
 {{/* The page around the form, for every way to it that is not the dialog: a
      deep link, a login with a return, a browser without JS. The dialog asks
      for the same address with modal=1 and gets the form alone, the way the
@@ -124,7 +135,7 @@
 {{template "app_start.gohtml" .}}
 {{template "work_start.gohtml" .}}
 <a class="btn btn-icon btn-ghost-secondary" href="{{.Return}}" aria-label="Back" title="Back"><i class="ti ti-arrow-left" aria-hidden="true"></i></a>
-<h1 class="dc-work-title">{{if .Edit}}Change trigger{{else}}New trigger{{end}}</h1>
+<h1 class="dc-work-title">{{.Heading}}</h1>
 {{template "work_body.gohtml" .}}
 <div class="dc-narrow dc-form-width">
   <div class="card">
@@ -140,7 +151,8 @@
      nothing is page only, and every one of them posts, so what stands here is
      what is saved.
 
-     The event picks which target field shows: the owner's open jobs for a job
+     The event picks which target field shows, rendered here so that nothing
+     moves once the scripts run: the owner's open jobs for a job
      event, the running coders for a coder event, the project and its branch
      for a pipeline or review event, the schedule for cron; the element
      dc-assistant-trigger switches them. On a change the event is
@@ -149,7 +161,10 @@
      The hidden empty value in front of the terminal selects and the once box
      is what lets a change clear them: a multiple select with nothing picked
      and an unchecked box post nothing at all, and a field that is not there is
-     one nobody named, which leaves what stands. */}}
+     one nobody named, which leaves what stands.
+
+     A global trigger's form is this one without an assistant and with the
+     coder it runs on. */}}
 {{define "assistant_trigger_form.gohtml"}}
 {{/* In the dialog the body is the scroller (data-form-scrollable, which puts
      Bootstrap's modal-dialog-scrollable on it), so the growing task field
@@ -159,12 +174,13 @@
      gives a flex item the automatic minimum of zero. On the page the card
      grows with the text as a card does. */}}
 <dc-assistant-trigger class="{{if .Modal}}d-flex flex-column overflow-hidden{{else}}d-block{{end}}">
-<form method="post" action="{{.URL}}{{if .Modal}}?modal=1{{end}}" autocomplete="off" data-assistant-trigger-form{{if .Modal}} class="d-flex flex-column overflow-hidden" data-form-scrollable data-form-title="{{if .Edit}}Change trigger{{else}}New trigger{{end}}" data-form-wait="{{if .Edit}}Saving the trigger…{{else}}Adding the trigger…{{end}}"{{end}}>
+<form method="post" action="{{.URL}}{{if .Modal}}?modal=1{{end}}" autocomplete="off" data-assistant-trigger-form{{if .Modal}} class="d-flex flex-column overflow-hidden" data-form-scrollable data-form-title="{{.Heading}}" data-form-wait="{{if .Edit}}Saving{{else}}Adding{{end}} the {{.Kind}}…"{{end}}>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="{{if .Edit}}edit{{else}}new{{end}}">
   <input type="hidden" name="id" value="{{.Edit}}">
-  <input type="hidden" name="assistant" value="{{.Owner}}">
+  {{if not .Global}}<input type="hidden" name="assistant" value="{{.Owner}}">{{end}}
   <div class="{{if .Modal}}modal-body{{else}}card-body{{end}}">
+    {{with .Error}}{{template "notice.gohtml" (dict "Level" "error" "Message" .)}}{{end}}
     {{/* The name stands first because it is what the user looks for in the
          list afterwards, and the placeholder says it may be left out: without
          one the row reads by the event, which is what it always did. It posts
@@ -184,22 +200,23 @@
     <div class="mb-2">
       <label class="form-label" for="assistant-trigger-event">Event</label>
       <select class="form-select" name="event" id="assistant-trigger-event" data-trigger-event{{if .Edit}} disabled{{end}}>
-        {{range .Events}}<option value="{{.Name}}"{{if eq .Name $.Event}} selected{{end}} data-source="{{.Source}}" title="{{.Help}}">{{.Label}}</option>{{end}}
+        {{range .Events}}{{if .Label}}<optgroup label="{{.Label}}">{{end}}{{range .Events}}<option value="{{.Name}}"{{if eq .Name $.Event}} selected{{end}} data-source="{{.Source}}" title="{{.Help}}">{{.Label}}</option>{{end}}{{if .Label}}</optgroup>{{end}}{{end}}
       </select>
       {{if .Edit}}<div class="form-hint">Another event is another trigger, so this one stays.</div>{{end}}
     </div>
-    <div class="mb-2" data-trigger-target="job">
+    {{$source := .EventSource}}
+    <div class="mb-2" data-trigger-target="job"{{if ne $source "job"}} hidden{{end}}>
       <label class="form-label" for="assistant-trigger-job">Jobs</label>
-      <input type="hidden" name="terminal" value="">
-      <select class="form-select" name="terminal" id="assistant-trigger-job" multiple size="4">
+      <input type="hidden" name="terminal" value=""{{if ne $source "job"}} disabled{{end}}>
+      <select class="form-select" name="terminal" id="assistant-trigger-job" multiple size="4"{{if ne $source "job"}} disabled{{end}}>
         {{range .Jobs}}<option value="{{.Terminal}}"{{if .Picked}} selected{{end}}>{{.Name}}{{if .Project}} · {{.Project}}{{end}}</option>{{end}}
       </select>
-      <div class="form-hint">Nothing picked is any job of mine.</div>
+      <div class="form-hint">Nothing picked is any job{{if not .Global}} of mine{{end}}.</div>
     </div>
-    <div class="mb-2" data-trigger-target="coder" hidden>
+    <div class="mb-2" data-trigger-target="coder"{{if ne $source "coder"}} hidden{{end}}>
       <label class="form-label" for="assistant-trigger-coder">Coders</label>
-      <input type="hidden" name="terminal" value="" disabled>
-      <select class="form-select" name="terminal" id="assistant-trigger-coder" multiple size="4" disabled>
+      <input type="hidden" name="terminal" value=""{{if ne $source "coder"}} disabled{{end}}>
+      <select class="form-select" name="terminal" id="assistant-trigger-coder" multiple size="4"{{if ne $source "coder"}} disabled{{end}}>
         {{range .Coders}}<option value="{{.Terminal}}"{{if .Picked}} selected{{end}}>{{.Name}}{{if .Project}} · {{.Project}}{{end}}</option>{{end}}
       </select>
       <div class="form-hint">Nothing picked is any coder.</div>
@@ -207,22 +224,23 @@
     {{/* The poll reads the pipeline and the change request of the branch a
          project has checked out and of no other, so a branch named here
          narrows the trigger to the time that branch is checked out. */}}
-    <div class="mb-2" data-trigger-target="forge" hidden>
+    <div class="mb-2" data-trigger-target="forge"{{if ne $source "forge"}} hidden{{end}}>
       <label class="form-label" for="assistant-trigger-project">Project</label>
-      <select class="form-select" name="project" id="assistant-trigger-project" required disabled data-trigger-project>
+      <select class="form-select" name="project" id="assistant-trigger-project" required{{if ne $source "forge"}} disabled{{end}} data-trigger-project>
         {{range .Projects}}<option value="{{.}}"{{if eq . $.Project}} selected{{end}}>{{.}}</option>{{end}}
       </select>
       <div class="form-hint">{{if .Projects}}A project bound to a forge, its host needs a token.{{else}}No project is bound to a forge yet.{{end}}</div>
       <label class="form-label mt-2" for="assistant-trigger-branch">Branch</label>
-      <input type="text" class="form-control" name="branch" id="assistant-trigger-branch" value="{{.Branch}}" maxlength="{{.MaxBranch}}" placeholder="Any, the one checked out" autocapitalize="off" autocorrect="off" spellcheck="false" disabled data-trigger-branch>
+      <input type="text" class="form-control" name="branch" id="assistant-trigger-branch" value="{{.Branch}}" maxlength="{{.MaxBranch}}" placeholder="Any, the one checked out" autocapitalize="off" autocorrect="off" spellcheck="false"{{if ne $source "forge"}} disabled{{end}} data-trigger-branch>
       <div class="form-hint">A named branch fires only while it is checked out.</div>
     </div>
     {{/* With several terminals picked the mode decides: any of them fires it,
          or every one has to, which is a barrier that answers once with every
          report in one turn. */}}
-    <div class="mb-2" data-trigger-mode>
+    {{$mode := or (eq $source "job") (eq $source "coder")}}
+    <div class="mb-2" data-trigger-mode{{if not $mode}} hidden{{end}}>
       <label class="form-label" for="assistant-trigger-mode">Fires on</label>
-      <select class="form-select" name="mode" id="assistant-trigger-mode">
+      <select class="form-select" name="mode" id="assistant-trigger-mode"{{if not $mode}} disabled{{end}}>
         <option value="any"{{if ne .Mode "all"}} selected{{end}}>Any of them</option>
         <option value="all"{{if eq .Mode "all"}} selected{{end}}>All of them</option>
       </select>
@@ -236,12 +254,12 @@
          had to curate. Picking one is also what moves the stored default:
          this is the field the user sees, and only a choice they saw may move
          what every schedule after it starts on. */}}
-    <div class="mb-2" data-trigger-target="cron" hidden>
+    <div class="mb-2" data-trigger-target="cron"{{if ne $source "cron"}} hidden{{end}}>
       <label class="form-label" for="assistant-trigger-spec">Schedule</label>
-      <input type="text" class="form-control font-monospace" name="spec" id="assistant-trigger-spec" value="{{.Spec}}" placeholder="*/30 9-17 * * 1-5" disabled>
+      <input type="text" class="form-control font-monospace" name="spec" id="assistant-trigger-spec" value="{{.Spec}}" placeholder="*/30 9-17 * * 1-5"{{if ne $source "cron"}} disabled{{end}}>
       <div class="form-hint">Minute, hour, day, month, weekday.</div>
       <label class="form-label mt-2" for="assistant-trigger-timezone">Time zone</label>
-      <input type="text" class="form-control" name="timezone" id="assistant-trigger-timezone" value="{{.Timezone}}" list="assistant-trigger-zones" placeholder="Europe/Berlin" autocapitalize="off" autocorrect="off" spellcheck="false" disabled data-trigger-timezone>
+      <input type="text" class="form-control" name="timezone" id="assistant-trigger-timezone" value="{{.Timezone}}" list="assistant-trigger-zones" placeholder="Europe/Berlin" autocapitalize="off" autocorrect="off" spellcheck="false"{{if ne $source "cron"}} disabled{{end}} data-trigger-timezone>
       <datalist id="assistant-trigger-zones" data-trigger-zones></datalist>
       <div class="form-hint">The wall clock the schedule is read on. Saved as the zone the next schedule starts on.</div>
     </div>
@@ -251,7 +269,7 @@
     <div class="mb-2">
       <label class="form-label" for="assistant-trigger-task">Task</label>
       <textarea class="form-control" name="task" id="assistant-trigger-task" rows="2" placeholder="What to do when it fires" required autofocus data-trigger-task>{{.Task}}</textarea>
-      <div class="form-hint">A reaction answering NOTHING pushes nothing into the thread and notifies nobody.</div>
+      <div class="form-hint">{{if .Global}}An answer of NOTHING is not kept and notifies nobody.{{else}}A reaction answering NOTHING pushes nothing into the thread and notifies nobody.{{end}}</div>
     </div>
     {{/* The model the reaction runs on, and the effort under it, read the
          same way. The empty entry is the assistant
@@ -261,7 +279,18 @@
          mostly answers NOTHING is the reason the select is here. It posts on
          every save, so an emptied one clears the choice rather than leaving
          the old one standing. */}}
+    {{/* A global trigger runs on the coder and the model stored on it. Another
+         coder asks the server for its models and levels below. */}}
+    {{if .Global}}
     <div class="mb-2">
+      <label class="form-label" for="assistant-trigger-runs-on">Coder</label>
+      <select class="form-select" name="coder" id="assistant-trigger-runs-on" required data-trigger-runs-on="{{.URL}}?form={{if .Edit}}edit&amp;id={{.Edit}}{{else}}new{{end}}">
+        {{range .Coder}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{if not .Coder}}<div class="form-hint">No coder is installed.</div>{{end}}
+    </div>
+    {{end}}
+    <div class="mb-2" data-trigger-picks>
       <label class="form-label" for="assistant-trigger-model">Model</label>
       {{template "assistant_model_pick.gohtml" (dict "Pick" .Model "ID" "assistant-trigger-model")}}
       {{template "assistant_effort_pick.gohtml" (dict "Pick" .Effort "ID" "assistant-trigger-effort")}}
@@ -302,9 +331,9 @@
            next one, so there is nothing for it to fold. It shares its line
            with the one shot box, so the form is no taller than it was and
            neither of them falls under the fold of a dialog that scrolls. */}}
-      <div class="col-12 col-sm-6" data-trigger-batch>
+      <div class="col-12 col-sm-6" data-trigger-batch{{if eq $source "cron"}} hidden{{end}}>
         <label class="form-label" for="assistant-trigger-batch">Batch window, seconds</label>
-        <input type="number" class="form-control" name="batch" id="assistant-trigger-batch" value="{{.Batch}}" min="0" max="3600" inputmode="numeric">
+        <input type="number" class="form-control" name="batch" id="assistant-trigger-batch" value="{{.Batch}}" min="0" max="3600" inputmode="numeric"{{if eq $source "cron"}} disabled{{end}}>
       </div>
       <div class="col-12 col-sm-6 d-flex align-items-end">
         <label class="form-check mb-2">
@@ -318,13 +347,13 @@
   {{if .Modal}}
   <div class="modal-footer">
     <button type="button" class="btn btn-link link-secondary dc-tap" data-bs-dismiss="modal">Cancel</button>
-    <button type="submit" class="btn btn-primary dc-tap">{{if .Edit}}Save trigger{{else}}Add trigger{{end}}</button>
+    <button type="submit" class="btn btn-primary dc-tap">{{if .Edit}}Save{{else}}Add{{end}} {{.Kind}}</button>
   </div>
   {{else}}
   <div class="card-footer">
     <div class="d-grid gap-2 d-sm-flex justify-content-sm-end">
       <a class="btn btn-ghost-secondary" href="{{.Return}}">Cancel</a>
-      <button type="submit" class="btn btn-primary">{{if .Edit}}Save trigger{{else}}Add trigger{{end}}</button>
+      <button type="submit" class="btn btn-primary">{{if .Edit}}Save{{else}}Add{{end}} {{.Kind}}</button>
     </div>
   </div>
   {{end}}

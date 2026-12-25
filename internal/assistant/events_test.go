@@ -280,7 +280,7 @@ func TestAReactionRunsInASessionOfItsOwnAndPushesItsAnswer(t *testing.T) {
 		// the rule the check's prompt carries, and it says that the verdicts
 		// of a check are not this turn's: a reaction reads the same
 		// instruction file a check reads.
-		"Your whole answer starts with the result", "Do not announce what you are about to do",
+		"Your whole answer starts with the result. Do not announce what you are about to do",
 		"DONE, BLOCKED and WORKING belong to a check", "Write in the language the task is written in",
 		// A reaction has the two hours a check has and no next turn behind
 		// it, so a reaction that works up to the deadline is killed and
@@ -1441,7 +1441,7 @@ func orphanReaction(t *testing.T, f *eventFixture, trigger Trigger, ev CockpitEv
 		SessionID: "reaction-session-" + statefile.NewID(),
 		Origin:    &origin,
 	}
-	if _, err := f.svc.launch(&rec, f.runner, TurnRequest{Instance: c.ID, SessionID: rec.SessionID, Title: reactionSessionName(c.Title), Workdir: mustWorkdir(t, f.svc, c.ID), Prompt: reactionPrompt(origin, ev.Body)}); err != nil {
+	if _, err := f.svc.launch(&rec, f.runner, TurnRequest{Instance: c.ID, SessionID: rec.SessionID, Title: reactionSessionName(c.Title), Workdir: mustWorkdir(t, f.svc, c.ID), Prompt: reactionPrompt(origin, ev.Body, false)}); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
 	return rec

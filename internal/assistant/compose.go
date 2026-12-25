@@ -187,7 +187,7 @@ func (s *Service) RecordCompose(report ComposeReport) string {
 	}
 	id, now := s.recordNote(report.Owner, noteID, note, text, report.ByUser)
 	if id == "" {
-		log.Printf("assistant: the assistant of compose run %s is gone, dropping its report", report.Run)
+		log.Printf("assistant: whoever started compose run %s is gone, dropping its report", report.Run)
 		return ""
 	}
 	s.publishEvent(CockpitEvent{
@@ -214,21 +214,12 @@ func (s *Service) RecordCompose(report ComposeReport) string {
 // a fresh one. An end that is reported a second time finds its note standing
 // under that id and writes, announces and rings nothing: the answer is the
 // note that stands, with the stamp it was written at.
+//
+// An owner that is a global trigger has no thread, its note lands in the
+// trigger's history, see keepNote.
 func (s *Service) recordNote(owner, id string, note Note, text string, byUser bool) (string, time.Time) {
-	s.mu.Lock()
-	c, ok := s.store.Load(owner)
-	if !ok {
-		s.mu.Unlock()
-		return "", time.Time{}
-	}
 	if id == "" {
 		id = statefile.NewID()
-	}
-	for _, existing := range c.Messages {
-		if existing.ID == id {
-			s.mu.Unlock()
-			return existing.ID, existing.CreatedAt
-		}
 	}
 	now := s.now().UTC()
 	message := Message{
@@ -238,6 +229,23 @@ func (s *Service) recordNote(owner, id string, note Note, text string, byUser bo
 		CreatedAt: now,
 		State:     StateComplete,
 		Note:      &note,
+	}
+	if s.events != nil {
+		if kept, ok := s.events.keepNote(owner, message, byUser); ok {
+			return kept.ID, kept.CreatedAt
+		}
+	}
+	s.mu.Lock()
+	c, ok := s.store.Load(owner)
+	if !ok {
+		s.mu.Unlock()
+		return "", time.Time{}
+	}
+	for _, existing := range c.Messages {
+		if existing.ID == id {
+			s.mu.Unlock()
+			return existing.ID, existing.CreatedAt
+		}
 	}
 	c.Messages = append(c.Messages, message)
 	c.UpdatedAt = now
@@ -264,9 +272,11 @@ var ComposeApprovalEvent = ApprovalEvent{
 }
 
 // ComposeStarted is the outcome an approved compose command reads in the
-// thread: the run it started and where.
-func ComposeStarted(run, action, project, stack string) string {
+// thread, or with history in the history of a global trigger: the run it
+// started and where.
+func ComposeStarted(run, action, project, stack string, history bool) string {
 	return strings.TrimSuffix(render("approval_compose_started.md.tmpl", struct {
 		Run, Action, Where string
-	}{run, strings.TrimSpace(action), composeWhere(project, stack)}), "\n")
+		History            bool
+	}{run, strings.TrimSpace(action), composeWhere(project, stack), history}), "\n")
 }

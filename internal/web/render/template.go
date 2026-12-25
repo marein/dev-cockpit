@@ -127,6 +127,9 @@ type Page struct {
 	// AssistantNews is QuickNav.AssistantNews at render time, what the rail,
 	// the tab bar and the switcher's overview row carry as the area's one dot.
 	AssistantNews bool
+	// TriggerNews says whether a global trigger holds unread news, the dot of
+	// the rail's Triggers and of its row in the Cockpit sheet.
+	TriggerNews bool
 	// BackupReviewCount is the number of open backup overwrite reviews,
 	// rendered as a badge on the Settings nav so the pending resolution is
 	// visible app wide. Fresh on every navigation (whole body boost).

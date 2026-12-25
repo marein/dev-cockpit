@@ -395,7 +395,7 @@ func TestLocalSocketCannotBypassTagDeleteOrMergeApprovals(t *testing.T) {
 	}
 
 	// Attempt 3: flip approval switches over local socket.
-	rec = f.post(t, assistantApprovalsSettingsPath, url.Values{"approval-" + approvalTagDelete: {"0"}, "approval-" + approvalTagMerge: {"0"}}, true, f.owner)
+	rec = f.post(t, settingsApprovalsPath, url.Values{"approval-" + approvalTagDelete: {"0"}, "approval-" + approvalTagMerge: {"0"}}, true, f.owner)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("local approval switch bypass answered %d %s", rec.Code, rec.Body.String())
 	}

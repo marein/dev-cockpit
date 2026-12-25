@@ -103,7 +103,7 @@ L.runFeature("slack", async ({ page, run, mobilePage }) => {
     await run("the Slack tab stands after Thread, opens the app and its tokens and hands out the manifest, copied on a phone too", async () => {
       await openTab(page);
       const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-      assert(tabs.join(",") === "Models,Approvals,Voice,Jobs,Thread,Slack*,Telegram", `the tabs read ${tabs}`);
+      assert(tabs.join(",") === "Models,Voice,Jobs,Thread,Slack*,Telegram", `the tabs read ${tabs}`);
       const manifest = await readManifest(page);
       for (const want of ["socket_mode_enabled: true", "- message.im", "- app_mention", "- chat:write", "- reactions:write", "is_enabled: true"]) assert(manifest.includes(want), `the manifest lacks ${want}`);
       const st = await status(page);

@@ -152,7 +152,7 @@ func (a chatAssistants) Hear(ctx context.Context, clip []byte) (string, error) {
 }
 
 func (a chatAssistants) File(id, link string) (string, error) {
-	_, real, ok := a.s.workspace.ResolveWorkspaceLink(id, link)
+	_, real, ok := a.s.workspace.Files(id).Link(link)
 	if !ok {
 		return "", errors.New("No file of the workspace.")
 	}
@@ -184,7 +184,7 @@ func (a chatAssistants) Read(id string) (chatbot.Thread, bool) {
 	for i, m := range current.Messages {
 		out := chatMessage(m)
 		if out.Kind != chatbot.KindTyped {
-			out.Text = a.s.workspace.LinkSpaces(id, out.Text)
+			out.Text = a.s.workspace.Files(id).LinkSpaces(out.Text)
 		}
 		for f := range out.Files {
 			out.Files[f].Path = a.s.attachmentPath(id, m.Attachments[f])

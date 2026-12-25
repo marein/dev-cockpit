@@ -174,8 +174,8 @@ func newDeleteCoderCommand(opts *inspectOptions) *cobra.Command {
 			"half an hour pass or the cockpit restarts while it waits, the coder stays. Either way " +
 			"a note lands in your thread with the outcome; do not wait, sleep or poll for it, and " +
 			"do not run the delete again while it waits, a second one is refused. The user can " +
-			"turn the question off for every assistant, when approving or with the Coder delete " +
-			"approval under Settings › Assistants › Approvals; you cannot. With the question off " +
+			"turn the question off for every assistant and global trigger, when approving or with the Coder delete " +
+			"approval under Settings › Approvals; you cannot. With the question off " +
 			"the delete runs at once and prints what it deleted." + deleteManyHelp("coders"),
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -447,8 +447,8 @@ func newDeleteAssistantCommand(opts *inspectOptions) *cobra.Command {
 			"way a note lands in your thread with the outcome, unless the assistant deleted is " +
 			"you; do not wait, sleep or poll for it, and do not run the delete again while it " +
 			"waits, a second one is refused. The user can turn the question off for every " +
-			"assistant, when approving or with the Assistant delete approval under Settings › " +
-			"Assistants › Approvals; you cannot. With the question off the delete runs at once." + deleteManyHelp("assistants"),
+			"assistant and global trigger, when approving or with the Assistant delete approval under Settings › " +
+			"Approvals; you cannot. With the question off the delete runs at once." + deleteManyHelp("assistants"),
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 {
@@ -663,8 +663,8 @@ func newDeleteProjectCommand(opts *inspectOptions) *cobra.Command {
 			"for an approved delete once the project is gone, its containers brought down first, " +
 			"or with the reason it is not; " +
 			"do not wait, sleep or poll for it, and do not run the delete again while it waits, " +
-			"a second one is refused. The user can turn the question off for every assistant, " +
-			"when approving or with the Project delete approval under Settings › Assistants › " +
+			"a second one is refused. The user can turn the question off for every assistant " +
+			"and global trigger, when approving or with the Project delete approval under Settings › " +
 			"Approvals; you cannot. With the question off the delete runs at once and prints " +
 			"what it deleted, or that it is being deleted where its containers go down first." + deleteManyHelp("projects"),
 		Args: cobra.MinimumNArgs(1),
@@ -762,13 +762,6 @@ func runDeleteMany(out io.Writer, opts inspectOptions, path, field string, targe
 		return fmt.Errorf("%d of %d not deleted", failed, len(results))
 	}
 	return nil
-}
-
-// approvalLine is what a command that asks the user first prints when the
-// action waits for the approval. Without a question the command answers the
-// way it answers for an action nobody has to approve.
-func approvalLine(answer map[string]any) string {
-	return text(answer["what"]) + " waits for the user's approval. A note lands in your thread once they decide; do not run it again.\n"
 }
 
 // projectPath is what the create form expects: the absolute directory. A name

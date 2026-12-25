@@ -35,6 +35,7 @@ func (s *Server) assistantTriggerSpec(c *gin.Context, stood assistant.Trigger) (
 	// posts the empty field, while a request without one leaves what stands.
 	spec.Model, spec.ModelSet = c.GetPostForm("model")
 	spec.Effort, spec.EffortSet = c.GetPostForm("effort")
+	spec.CoderID, spec.CoderSet = c.GetPostForm("coder")
 	// The name is optional and an empty one is a value: the page posts the
 	// field on every save, so clearing it is saying so, while a request
 	// without the field named nothing and leaves what stands.

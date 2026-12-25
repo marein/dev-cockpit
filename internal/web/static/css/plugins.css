@@ -1,1 +1,2 @@
 dc-plugin-region, .dc-plugin-mount { display: contents; }
+[data-cockpit-section="triggers"]:has(+ dc-plugin-region > *) { border-bottom: 1px solid var(--tblr-border-color); }

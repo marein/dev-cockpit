@@ -25,8 +25,10 @@ const (
 	realSessions = `{
   "sessions": {
     "claude/00000000-0000-4000-8000-000000000001": {"kind": "coder", "project": "shop", "name": "fix", "known": true, "seen": "2026-10-02T00:00:00Z"},
-    "claude/00000000-0000-4000-8000-000000000003": {"kind": "assistant", "assistant": "a1", "known": true, "seen": "2026-10-01T00:00:00Z"}
+    "claude/00000000-0000-4000-8000-000000000003": {"kind": "assistant", "assistant": "a1", "known": true, "seen": "2026-10-01T00:00:00Z"},
+    "claude/00000000-0000-4000-8000-000000000004": {"kind": "trigger", "trigger": "t1", "known": true, "seen": "2026-10-01T00:00:00Z"}
   },
+  "triggers": {"t1": {"name": "Nightly", "seen": "2026-10-01T00:00:00Z"}},
   "assistants": {"a1": {"name": "Helper", "seen": "2026-10-01T00:00:00Z"}}
 }`
 )
@@ -34,10 +36,10 @@ const (
 func checkReport(t *testing.T, r Report) {
 	t.Helper()
 	ok := func(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }
-	if !ok(r.Today) || !ok(r.Week) || !ok(r.Month) || !ok(r.TopUp) {
-		t.Fatalf("report holds %g, %g, %g, %g", r.Today, r.Week, r.Month, r.TopUp)
+	if !ok(r.Today) || !ok(r.Week) || !ok(r.Month) || !ok(r.TopUp) || !ok(r.Total) {
+		t.Fatalf("report holds %g, %g, %g, %g, %g", r.Today, r.Week, r.Month, r.TopUp, r.Total)
 	}
-	for _, list := range [][]Share{r.Projects, r.Assistants} {
+	for _, list := range [][]Share{r.Projects, r.Assistants, r.Triggers, r.Models} {
 		for _, s := range list {
 			if !ok(s.USD) {
 				t.Fatalf("share %+v", s)
@@ -71,7 +73,7 @@ func FuzzCostFolder(f *testing.F) {
 	f.Add([]byte(realMonth), []byte(realMonth), []byte(realSessions))
 	f.Add([]byte(`{"rows":[{"at":"2026-10-02T09:55:00Z","coder":"claude","session":"s","usd":1e308},{"at":"0001-01-01T00:00:00Z","coder":"claude","session":"s","usd":-1}]}`),
 		[]byte(`{"rows":[{"at":"9999-12-31T23:59:59Z","coder":"claude","session":"s","usd":9999999,"tokens":{"input":9223372036854775807}}]}`),
-		[]byte(`{"sessions":{"claude/s":null},"assistants":null}`))
+		[]byte(`{"sessions":{"claude/s":null},"assistants":null,"triggers":null}`))
 	f.Add([]byte(`{"rows":[{"at":"2026-10-02T09:55:00Z","usd":"1"}],"cursors":5}`), []byte(`null`), []byte(`{"sessions":[]}`))
 	f.Add([]byte("\x00"), []byte(`{"rows":null}`), []byte(`{"sessions":{"claude/s":{"kind":"assistant","assistant":"","seen":"x"}}}`))
 	f.Add([]byte(``), []byte(`[`), []byte(`{}`))
@@ -106,7 +108,8 @@ func FuzzCostFolder(f *testing.F) {
 		for _, span := range []Span{
 			{From: DayStart(now), To: AddDays(now, 1), Step: StepHour, By: BySession},
 			{From: AddDays(now, -89), To: AddDays(now, 1), Step: StepWeek, By: ByModel, Filter: Filter{Kind: KindCoder}},
-			{From: AddMonths(now, -12), To: AddMonths(now, 1), Step: StepMonth, Filter: Filter{Assistants: true}},
+			{From: AddMonths(now, -12), To: AddMonths(now, 1), Step: StepMonth, Filter: Filter{Area: AreaAssistants}},
+			{From: AddMonths(now, -12), To: AddMonths(now, 1), Step: StepMonth, By: BySession, Filter: Filter{Kind: KindTrigger}},
 			{From: DayStart(now)},
 		} {
 			checkReport(t, s.Query(time.UTC, span))

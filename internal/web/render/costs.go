@@ -68,12 +68,15 @@ type CostTile struct {
 	Hint  string
 }
 
-// CostSplits are the period's steps split by coder session, by assistant
-// and by model. The report's own buckets are split by project.
+// CostSplits are the period's steps split by project, by assistant, by global
+// trigger, by model and by coder session. The report's own buckets are split
+// by area.
 type CostSplits struct {
-	Coders     []cost.Bucket
+	Projects   []cost.Bucket
 	Assistants []cost.Bucket
+	Triggers   []cost.Bucket
 	Models     []cost.Bucket
+	Coders     []cost.Bucket
 }
 
 // NewCostBoard lays a report out for the page in its state.
@@ -94,10 +97,12 @@ func NewCostBoard(r cost.Report, splits CostSplits, s CostState, prices string) 
 		{Label: "This month", Value: Money(r.Month), Hint: "since the 1st"},
 	}
 	b.Charts = []CostChart{
-		newCostChart("project", "by project", r.Buckets, s, now, costProject),
-		newCostChart("assistant", "by assistant", splits.Assistants, s, now, costSession("a:")),
-		newCostChart("coder", "by coder", splits.Coders, s, now, costSession("c:")),
-		newCostChart("model", "by model", splits.Models, s, now, costModel),
+		newCostChart("area", "", r.Buckets, s, now, costArea),
+		newCostChart("project", " by project", splits.Projects, s, now, costProject),
+		newCostChart("assistant", " by assistant", splits.Assistants, s, now, costSession("a:")),
+		newCostChart("trigger", " by global trigger", splits.Triggers, s, now, costSession("t:")),
+		newCostChart("model", " by model", splits.Models, s, now, costModel),
+		newCostChart("coder", " by coder", splits.Coders, s, now, costSession("c:")),
 	}
 	return b
 }
@@ -144,7 +149,7 @@ func sessionLabel(s cost.Share) string {
 	if s.Name != "" {
 		return s.Name
 	}
-	if id := s.Session + s.Assistant; id != "" {
+	if id := s.Session + s.Assistant + s.Trigger; id != "" {
 		return "Unnamed " + shortID(id)
 	}
 	return "Unnamed"

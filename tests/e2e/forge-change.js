@@ -15,7 +15,7 @@ const { assert, BASE, sleep } = L;
 // token without the right to write is refused in a sentence over what was
 // typed. An assistant's open over the local socket waits for the user's
 // approval (internal/approval, the Change request approval under Settings ›
-// Assistants › Approvals): the app-wide dialog names the title, the
+// Approvals): the app-wide dialog names the title, the
 // description, the branch and where it merges into, Approve opens it and the
 // note in the assistant's thread links it; asked again while one stands open,
 // the open one answers; with the switch off it opens at once. On a GitHub
@@ -516,22 +516,22 @@ L.runFeature("FORGE_CHANGE", async ({ browser, page, run, mobilePage, bag }) => 
       assert(state.changes.length === 0, "a denied open opened something");
     });
 
-    await run("the Approvals tab lists the Change request approval, off opens at once as named, the socket cannot move it", async () => {
-      await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
-      const kinds = await page.locator("[data-assistant-approval]").evaluateAll((rows) => rows.map((row) => row.dataset.assistantApproval));
-      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the tab lists ${JSON.stringify(kinds)}`);
-      const label = (await page.locator('[data-assistant-approval="forge-change"]').innerText()).replace(/\s+/g, " ").trim();
+    await run("the Approvals settings list the Change request approval, off opens at once as named, the socket cannot move it", async () => {
+      await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
+      const kinds = await page.locator("[data-approval-kind]").evaluateAll((rows) => rows.map((row) => row.dataset.approvalKind));
+      assert(JSON.stringify(kinds) === JSON.stringify(["compose-actions", "project-delete", "coder-delete", "assistant-delete", "worktree-post-script", "forge-retry", "forge-change", "forge-publish", "forge-thread", "tag-delete", "tag-merge"]), `the page lists ${JSON.stringify(kinds)}`);
+      const label = (await page.locator('[data-approval-kind="forge-change"]').innerText()).replace(/\s+/g, " ").trim();
       assert(label === "Change request approval A merge or pull request an assistant wants to open stays unopened until you approve.", `the switch reads ${label}`);
-      const refused = await asAssistant(assistant, "/settings/assistant/approvals", { "approval-forge-change": "0" });
+      const refused = await asAssistant(assistant, "/settings/approvals", { "approval-forge-change": "0" });
       assert(refused.status === 403, `the socket moved the switch: ${refused.status}`);
-      const off = await post("/settings/assistant/approvals", { "approval-forge-change": "0" });
+      const off = await post("/settings/approvals", { "approval-forge-change": "0" });
       assert(off.status === 200, `switching it off answered ${off.status}`);
       state.changes = [];
       await refresh();
       const answer = await asAssistant(assistant, `/projects/${project}/forge/change`, { title: "Ship the login", body: "", target: "main" });
       assert(answer.status === 200 && !answer.json.pending && answer.json.opened === `On GitLab ${address} the merge request !20 "Ship the login" of login into main in ${project} is open: https://gitlab.example.com/team/sub/app/-/merge_requests/20.`, `with the switch off the socket answered ${answer.raw}`);
       assert(state.changes.length === 1 && state.changes[0].title === "Ship the login" && state.changes[0].description === null, `the open sent ${JSON.stringify(state.changes)}`);
-      const on = await post("/settings/assistant/approvals", { "approval-forge-change": "1" });
+      const on = await post("/settings/approvals", { "approval-forge-change": "1" });
       assert(on.status === 200, `switching it on answered ${on.status}`);
     });
 
@@ -624,7 +624,7 @@ L.runFeature("FORGE_CHANGE", async ({ browser, page, run, mobilePage, bag }) => 
     });
   } finally {
     if (linkId) await post(`/settings/sharing/${linkId}`, { form: "revoke" }).catch(() => {});
-    await post("/settings/assistant/approvals", { "approval-forge-change": "1" }).catch(() => {});
+    await post("/settings/approvals", { "approval-forge-change": "1" }).catch(() => {});
     if (hostEdit) await post(hostEdit, { form: "delete" }).catch(() => {});
     await L.deleteProject(page, project).catch(() => {});
     if (assistant) await post(`/assistants/${assistant}`, { form: "delete" }).catch(() => {});

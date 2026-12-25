@@ -33,7 +33,7 @@ func (s *Server) newApprovals(stateDir string) *approval.Service {
 		Path:       filepath.Join(stateDir, "approvals.json"),
 		Asks:       func(kind string) bool { return ApprovalAsks(s.settings, kind) },
 		StopAsking: func(kind string) { setApprovalAsks(s.settings, kind, false) },
-		Asker:      func(owner string) (string, string) { return s.assistantLabel(owner), coder.ShortID(owner) },
+		Asker:      s.approvalAsker,
 		Ended:      s.approvalEnded,
 		Closed:     s.approvalClosed,
 		Started:    s.composeApprovalStarted,
@@ -62,9 +62,27 @@ func (s *Server) askApproval(c *gin.Context, req approval.Request) bool {
 	case err != nil:
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 	case waiting:
-		c.JSON(http.StatusOK, gin.H{"pending": true, "what": req.What})
+		c.JSON(http.StatusOK, gin.H{"pending": true, "what": req.What, "history": s.isGlobalTrigger(req.Owner)})
 	}
 	return err != nil || waiting
+}
+
+// approvalAsker names who asks for an approval.
+func (s *Server) approvalAsker(owner string) (name, id, by string) {
+	if s.isGlobalTrigger(owner) {
+		by = askpass.AskedByTrigger
+	}
+	return s.assistantLabel(owner), coder.ShortID(owner), by
+}
+
+// isGlobalTrigger reports whether an owner is a global trigger. Its notes land
+// in its history, it has no thread.
+func (s *Server) isGlobalTrigger(owner string) bool {
+	if s.assistants == nil {
+		return false
+	}
+	_, ok := s.assistants.Events().Global(owner)
+	return ok
 }
 
 // approvalEnded writes how an approval ended into its owner's thread, with
@@ -111,14 +129,17 @@ func withShortID(name, id string) string {
 	return name + " · " + coder.ShortID(id)
 }
 
-// assistantLabel is what a question calls an assistant: its title cut to a
-// label, or the surface's own word for one nobody named.
+// assistantLabel is what a question calls an assistant or a global trigger:
+// its name cut to a label, or the surface's own word for one nobody named.
 func (s *Server) assistantLabel(id string) string {
 	if s.assistants == nil {
 		return assistant.Name
 	}
 	entry, err := s.assistants.Get(id)
 	if err != nil {
+		if trigger, ok := s.assistants.Events().Global(id); ok {
+			return trigger.Label()
+		}
 		return assistant.Name
 	}
 	if title := strings.TrimSpace(entry.Title); title != "" && title != assistant.DefaultTitle {

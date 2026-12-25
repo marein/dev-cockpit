@@ -241,3 +241,18 @@ func sweepCheckSessions(coders []*coder.Manager, ownWorkdir func(string) bool) {
 		m.Invalidate()
 	}
 }
+
+// reservedSessions collects the provider sessions that belong to an assistant
+// and to the turns that run right now, a check and a reaction of a trigger
+// among them, so they are not reported as coders anybody could resume. It
+// mirrors the filter the server installs.
+func reservedSessions(stateDir string) map[string]bool {
+	out := map[string]bool{}
+	for _, entry := range assistant.NewStore(stateDir).List() {
+		out[entry.ID] = true
+	}
+	for _, turn := range assistant.NewRunStore(stateDir).List() {
+		out[turn.SessionID] = true
+	}
+	return out
+}

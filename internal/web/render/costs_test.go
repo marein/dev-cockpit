@@ -36,6 +36,10 @@ func costDayReport(now time.Time, parts []cost.Share) cost.Report {
 	return r
 }
 
+func costProjectChart(now time.Time, buckets []cost.Bucket, s CostState) CostChart {
+	return NewCostBoard(cost.Report{Now: now}, CostSplits{Projects: buckets}, s, "").Charts[1]
+}
+
 func costTestState(raw string, now time.Time) CostState {
 	q, _ := url.ParseQuery(raw)
 	return ParseCostState(q, now)
@@ -47,8 +51,7 @@ func TestCostChartGivesEveryProjectItsOwnColor(t *testing.T) {
 	for i := 0; i < 9; i++ {
 		parts = append(parts, cost.Share{Project: string(rune('a' + i)), USD: float64(10 - i)})
 	}
-	r := costDayReport(now, parts)
-	c := NewCostBoard(r, CostSplits{}, costTestState("range=today", now), "").Charts[0]
+	c := costProjectChart(now, costDayReport(now, parts).Buckets, costTestState("range=today", now))
 	if c.Title != "Spend per hour by project" || c.Total != "$54.00" || len(c.Columns) != 24 || !c.Columns[15].Current || c.Columns[14].Current {
 		t.Fatalf("columns %d, title %s", len(c.Columns), c.Title)
 	}
@@ -80,10 +83,10 @@ func TestCostChartGivesEveryProjectItsOwnColor(t *testing.T) {
 
 func TestCostChartStacksEveryBarBySpendOverThePeriod(t *testing.T) {
 	now := time.Date(2026, 10, 2, 15, 0, 0, 0, time.UTC)
-	r := costDayReport(now, []cost.Share{{Project: "a", USD: 1}, {Project: "z", USD: 2}, {Assistants: true, USD: 4}})
+	r := costDayReport(now, []cost.Share{{Project: "a", USD: 1}, {Project: "z", USD: 2}, {Project: "m", USD: 4}})
 	r.Buckets[14].USD = 8
 	r.Buckets[14].Parts = []cost.Share{{Project: "z", USD: 8}}
-	c := NewCostBoard(r, CostSplits{}, costTestState("range=today", now), "").Charts[0]
+	c := costProjectChart(now, r.Buckets, costTestState("range=today", now))
 	var legend, stack, tips []string
 	for _, l := range c.Legend {
 		legend = append(legend, l.Key+" "+l.Color)
@@ -94,33 +97,47 @@ func TestCostChartStacksEveryBarBySpendOverThePeriod(t *testing.T) {
 	for _, t := range c.Columns[15].Tips {
 		tips = append(tips, t.Series)
 	}
-	if strings.Join(legend, ",") != "p:z dc-cost-c2,assistants dc-cost-assistants,p:a dc-cost-c1" {
+	if strings.Join(legend, ",") != "p:z dc-cost-c3,p:m dc-cost-c2,p:a dc-cost-c1" {
 		t.Fatalf("the legend leads with the biggest and colors by name: %v", legend)
 	}
-	if strings.Join(stack, ",") != "p:z,assistants,p:a" || strings.Join(tips, ",") != "assistants,p:z,p:a" {
+	if strings.Join(stack, ",") != "p:z,p:m,p:a" || strings.Join(tips, ",") != "p:m,p:z,p:a" {
 		t.Fatalf("the bar stacks %v by the period and tips %v by its own values", stack, tips)
 	}
 }
 
-func TestCostChartShowsTheAssistantsAsOneSeries(t *testing.T) {
+func TestTheOverviewShowsTheThreeAreasInColorsOfTheirOwn(t *testing.T) {
 	now := time.Date(2026, 10, 2, 15, 0, 0, 0, time.UTC)
-	r := costDayReport(now, []cost.Share{{Assistants: true, USD: 6}, {Project: "shop", USD: 3}, {USD: 1}})
-	legend := map[string]string{}
-	for _, l := range NewCostBoard(r, CostSplits{}, costTestState("", now), "").Charts[0].Legend {
-		legend[l.Label] = l.Color + " " + l.Value
+	all := []cost.Share{{Area: cost.AreaAssistants, USD: 6}, {Area: cost.AreaTriggers, USD: 5}, {Area: cost.AreaProjects, USD: 1}}
+	legend := func(parts []cost.Share) string {
+		c := NewCostBoard(costDayReport(now, parts), CostSplits{}, costTestState("range=today", now), "").Charts[0]
+		var out []string
+		for i, l := range c.Legend {
+			out = append(out, l.Key+" "+l.Label+" "+l.Color+" "+l.Value)
+			if col := c.Columns[15]; col.Segments[i].Series != l.Key || col.Segments[i].CostColor != l.CostColor || col.Tips[i].Label != l.Label {
+				t.Errorf("the bar of now = %+v", col)
+			}
+		}
+		return strings.Join(out, "|")
 	}
-	if len(legend) != 3 || legend["Assistants"] != "dc-cost-assistants $6.00" || !strings.HasPrefix(legend["No project"], "dc-cost-c") {
-		t.Fatalf("legend %v", legend)
+	if got := legend(all); got != "assistants Assistants dc-cost-assistants $6.00|triggers Global triggers dc-cost-triggers $5.00|projects Projects dc-cost-projects $1.00" {
+		t.Fatalf("legend %s", got)
+	}
+	if got := legend(all[2:]); got != "projects Projects dc-cost-projects $1.00" {
+		t.Fatalf("the projects alone: %s", got)
 	}
 }
 
-func TestCostChartsSplitByCoderAssistantAndModel(t *testing.T) {
+func TestCostChartsStandInOrderAndSplitByTheirOwn(t *testing.T) {
 	now := time.Date(2026, 10, 2, 15, 0, 0, 0, time.UTC)
-	r := costDayReport(now, nil)
+	r := costDayReport(now, []cost.Share{{Area: cost.AreaTriggers, USD: 6}, {Area: cost.AreaProjects, USD: 4}, {Area: cost.AreaAssistants, USD: 1}})
 	splits := CostSplits{
+		Projects:   costDayReport(now, []cost.Share{{Project: "shop", USD: 3}, {USD: 1}}).Buckets,
 		Coders:     costDayReport(now, []cost.Share{{Kind: cost.KindCoder, Name: "fix", Coder: "claude", Session: "s1", USD: 2}, {Kind: cost.KindCoder, Coder: "claude", Session: "s2abcdefgh", USD: 1}}).Buckets,
 		Assistants: costDayReport(now, []cost.Share{{Kind: cost.KindAssistant, Assistant: "a1", Name: "ops", USD: 1}}).Buckets,
-		Models:     costDayReport(now, []cost.Share{{Model: "opus", USD: 3}, {USD: 1}}).Buckets,
+		Triggers: costDayReport(now, []cost.Share{
+			{Kind: cost.KindTrigger, Trigger: "t1", Name: "nightly", USD: 3}, {Kind: cost.KindTrigger, Trigger: "t2", Name: "nightly", USD: 2}, {Kind: cost.KindTrigger, Trigger: "t3abcdefgh", USD: 1},
+		}).Buckets,
+		Models: costDayReport(now, []cost.Share{{Model: "opus", USD: 3}, {USD: 1}}).Buckets,
 	}
 	var got []string
 	for _, c := range NewCostBoard(r, splits, costTestState("range=today", now), "").Charts {
@@ -130,7 +147,7 @@ func TestCostChartsSplitByCoderAssistantAndModel(t *testing.T) {
 		}
 		got = append(got, c.Title+": "+c.Total+" "+strings.Join(keys, ", "))
 	}
-	want := "Spend per hour by project: $0.00 |Spend per hour by assistant: $1.00 ops $1.00|Spend per hour by coder: $3.00 fix $2.00, Unnamed s2abcdef $1.00|Spend per hour by model: $4.00 opus $3.00, Unnamed model $1.00"
+	want := "Spend per hour: $11.00 Global triggers $6.00, Projects $4.00, Assistants $1.00|Spend per hour by project: $4.00 shop $3.00, No project $1.00|Spend per hour by assistant: $1.00 ops $1.00|Spend per hour by global trigger: $6.00 nightly $3.00, nightly $2.00, Unnamed t3abcdef $1.00|Spend per hour by model: $4.00 opus $3.00, Unnamed model $1.00|Spend per hour by coder: $3.00 fix $2.00, Unnamed s2abcdef $1.00"
 	if strings.Join(got, "|") != want {
 		t.Fatalf("charts\n got %s\nwant %s", strings.Join(got, "|"), want)
 	}
@@ -201,7 +218,10 @@ func TestCostChartDrillsIntoADayAndAWeek(t *testing.T) {
 		r.Buckets = append(r.Buckets, cost.Bucket{Start: start, End: end})
 		start = end
 	}
-	c := NewCostBoard(r, CostSplits{}, s, "").Charts[0]
+	if area := NewCostBoard(r, CostSplits{}, s, "").Charts[0]; area.Title != "Spend per week" || area.Columns[0].Drill != "/costs?from=2026-07-10&range=custom&to=2026-07-12#cost-area" {
+		t.Fatalf("the first week of the overview %+v", area.Columns[0])
+	}
+	c := costProjectChart(now, r.Buckets, s)
 	if c.Title != "Spend per week by project" || c.Columns[0].Drill != "/costs?from=2026-07-10&range=custom&to=2026-07-12#cost-project" || !c.Empty {
 		t.Fatalf("the first week %+v", c.Columns[0])
 	}
@@ -214,7 +234,7 @@ func TestCostChartDrillsIntoADayAndAWeek(t *testing.T) {
 		start := cost.AddDays(cost.WeekStart(now), d)
 		r.Buckets = append(r.Buckets, cost.Bucket{Start: start, End: cost.AddDays(start, 1)})
 	}
-	c = NewCostBoard(r, CostSplits{}, s, "").Charts[0]
+	c = costProjectChart(now, r.Buckets, s)
 	if c.Columns[1].Drill != "/costs?range=yesterday#cost-project" || c.Columns[3].Drill != "" || c.Labels[0].Label != "Mon 5" || c.Labels[0].Anchor != "start" || c.Labels[6].Anchor != "end" || !c.Labels[1].Minor || c.Labels[6].Minor {
 		t.Fatalf("week columns %+v labels %+v", c.Columns[1], c.Labels)
 	}
@@ -222,15 +242,15 @@ func TestCostChartDrillsIntoADayAndAWeek(t *testing.T) {
 
 func TestCostBoardTemplateRenders(t *testing.T) {
 	now := time.Date(2026, 10, 2, 15, 0, 0, 0, time.UTC)
-	r := costDayReport(now, []cost.Share{{Project: "shop", USD: 3}, {Assistants: true, USD: 1}})
+	r := costDayReport(now, []cost.Share{{Area: cost.AreaProjects, USD: 3}, {Area: cost.AreaAssistants, USD: 1}})
 	r.Unpriced = 1
 	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
 	var out strings.Builder
-	if err := tmpl.ExecuteTemplate(&out, "costs_board.gohtml", NewCostBoard(r, CostSplits{}, costTestState("range=today", now), "List prices.")); err != nil {
+	if err := tmpl.ExecuteTemplate(&out, "costs_board.gohtml", NewCostBoard(r, CostSplits{Projects: costDayReport(now, []cost.Share{{Project: "shop", USD: 3}}).Buckets}, costTestState("range=today", now), "List prices.")); err != nil {
 		t.Fatal(err)
 	}
 	html := out.String()
-	for _, want := range []string{`data-cost-col="`, `data-cost-tipbody="`, `data-series="p:shop"`, `data-cost-chart="model"`, `data-cost-nothing>`, `data-cost-unpriced>1 session ran`} {
+	for _, want := range []string{`data-cost-col="`, `data-cost-tipbody="`, `data-series="p:shop"`, `data-series="projects"`, `id="cost-area"`, `id="cost-project"`, `data-cost-chart="model"`, `data-cost-nothing>`, `data-cost-unpriced>1 session ran`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("the board misses %s", want)
 		}
@@ -245,7 +265,7 @@ func TestAnEmptyBoardRendersTheWholePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := out.String()
-	counts := map[string]int{`data-cost-tile="Today">$0.00<`: 1, `data-cost-tile="This month">$0.00<`: 1, `data-cost-toolbar`: 1, `data-cost-frame`: 4, `dc-cost-axis`: 4, `data-cost-nothing>`: 4, `data-cost-legend`: 0}
+	counts := map[string]int{`data-cost-tile="Today">$0.00<`: 1, `data-cost-tile="This month">$0.00<`: 1, `data-cost-toolbar`: 1, `data-cost-frame`: 6, `dc-cost-axis`: 6, `data-cost-nothing>`: 6, `data-cost-legend`: 0}
 	for want, n := range counts {
 		if got := strings.Count(html, want); got != n {
 			t.Errorf("%s %d times, want %d", want, got, n)
@@ -280,7 +300,7 @@ func TestCostChartOfAnAbsurdDayDrawsBarsInsideThePlot(t *testing.T) {
 	now := time.Date(2026, 10, 2, 15, 0, 0, 0, time.UTC)
 	r := costDayReport(now, []cost.Share{{Project: "a", USD: 1.6e308}, {Project: "b", USD: 1.6e308}})
 	r.Buckets[3].USD, r.Buckets[3].Parts = 1, []cost.Share{{Project: "a", USD: 1}}
-	c := NewCostBoard(r, CostSplits{}, costTestState("range=today", now), "").Charts[0]
+	c := costProjectChart(now, r.Buckets, costTestState("range=today", now))
 	if math.IsInf(c.Top, 0) || len(c.Grid) > costGridLines {
 		t.Fatalf("top %v grid %+v", c.Top, c.Grid)
 	}
@@ -308,7 +328,7 @@ func TestCostDaysPastTheFoldHaveNoHours(t *testing.T) {
 	for d := from; d.Before(to); d = cost.AddDays(d, 1) {
 		r.Buckets = append(r.Buckets, cost.Bucket{Start: d, End: cost.AddDays(d, 1)})
 	}
-	c := NewCostBoard(r, CostSplits{}, s, "").Charts[0]
+	c := costProjectChart(now, r.Buckets, s)
 	if c.Columns[5].Drill != "" || c.Columns[6].Drill != "/costs?from=2026-09-07&range=custom&to=2026-09-07#cost-project" || !strings.HasPrefix(c.Columns[6].DrillLabel, "Show the hours of") {
 		t.Fatalf("6 Sep %+v, 7 Sep %+v", c.Columns[5], c.Columns[6])
 	}

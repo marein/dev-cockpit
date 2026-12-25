@@ -361,6 +361,11 @@ func (p *fakeWorkdirs) Workdir(instanceID string) (string, error) {
 	return dir, nil
 }
 
+func (p *fakeWorkdirs) TriggerWorkdir(triggerID string) (string, error) {
+	dir := filepath.Join(filepath.Dir(p.root), "assistant", triggersDirName, triggerID, workspaceDirName)
+	return dir, os.MkdirAll(dir, 0o700)
+}
+
 func newTestService(t *testing.T, runner *fakeRunner) (*Service, *Store, *fakeWorkdirs) {
 	t.Helper()
 	svc, store, projects, _ := newTestServiceIn(t, t.TempDir(), runner)

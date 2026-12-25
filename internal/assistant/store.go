@@ -41,6 +41,12 @@ const transcriptFileName = "transcript.json"
 // and the workspace it works in are deleted, backed up and reasoned about as
 // one thing.
 //
+// Beside the instances stand the global triggers, which belong to none:
+//
+//	<triggers>/triggers.json       the global triggers
+//	<triggers>/<id>/history.json   the answers of one
+//	<triggers>/<id>/workspace      where its reactions run
+//
 // Index and transcripts go through internal/statefile, so reads pick up outside
 // changes, writes are atomic and a corrupt file is quarantined instead of
 // overwritten.
@@ -239,6 +245,16 @@ func (s *Store) Delete(id string) error {
 // InstanceDir is everything one instance owns on disk. Exported because the
 // jobs of an instance live in it and are stored by a store of their own.
 func (s *Store) InstanceDir(id string) string { return filepath.Join(s.dir, id) }
+
+// triggersDir is where the global triggers stand, beside the instances: an
+// instance directory no assistant owns is swept at the start, by this release
+// and by the ones before.
+func (s *Store) triggersDir() string {
+	return filepath.Join(filepath.Dir(s.indexPath), triggersDirName)
+}
+
+// TriggerDir is everything one global trigger owns on disk.
+func (s *Store) TriggerDir(id string) string { return filepath.Join(s.triggersDir(), id) }
 
 func (s *Store) transcriptPath(id string) string {
 	return filepath.Join(s.InstanceDir(id), transcriptFileName)

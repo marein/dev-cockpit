@@ -26,6 +26,9 @@ type AssistantModelPick struct {
 	Current  string
 	MaxRunes int
 	Options  []AssistantModelOption
+	// Required says a model always stands, so an empty name typed under Other…
+	// is refused.
+	Required bool
 	// FollowLabel and OwnLabel are an effort select's two words for its empty
 	// entry: what it stands for while the model select above it is empty too,
 	// and what it stands for beside a model of its own, the CLI's level.
@@ -422,6 +425,9 @@ type AssistantTriggerView struct {
 	// level the same way.
 	Model  string
 	Effort string
+	// Coder is the coder a global trigger runs on, empty on every trigger of
+	// an assistant.
+	Coder string
 	// EditURL opens the form that changes it, empty on one that is over: a
 	// spent trigger cannot be changed, and the row carrying nothing is what
 	// keeps the button off it.
@@ -472,6 +478,15 @@ type AssistantTriggersData struct {
 type AssistantTriggerFormData struct {
 	Page
 	Modal bool
+	// Error is why a post was refused, over the form as it was sent. Empty in
+	// the dialog, which shows the refusal itself.
+	Error string
+	// Global makes or changes a trigger that belongs to no assistant. Coder is
+	// what it may run on, empty while no coder is installed, and CoderID the
+	// one that stands.
+	Global  bool
+	Coder   []AssistantModelOption
+	CoderID string
 	// Edit is the trigger this form changes, empty for a new one. It is what
 	// the POST dispatches on and what locks the event: another event is
 	// another trigger.
@@ -482,7 +497,7 @@ type AssistantTriggerFormData struct {
 	URL    string
 	Return string
 	// Events are the kinds the form offers, every one the CLI offers too.
-	Events []AssistantEventOption
+	Events []AssistantEventGroup
 	// Jobs and Coders are the terminals it offers as targets: the owner's open
 	// jobs for a job event, the running coders for a coder event. A target the
 	// stand names that neither list holds any more rides along picked, so
@@ -516,7 +531,8 @@ type AssistantTriggerFormData struct {
 	// the owner's coder offers with the empty entry reading Same as the
 	// assistant, and ModelNote the line under it saying where that list comes
 	// from. Effort is the select for its effort beside it, over the coder's
-	// levels, its empty entry reading the same way.
+	// levels, its empty entry reading the same way. A global one has no such
+	// entry for the model, and an empty effort is the CLI's level.
 	Model     AssistantModelPick
 	Effort    AssistantModelPick
 	ModelNote string
@@ -532,6 +548,46 @@ type AssistantTriggerFormData struct {
 	UntilCount int
 	UntilUnit  string
 	Until      string
+}
+
+// Kind is what the form calls the trigger it makes or changes.
+func (d AssistantTriggerFormData) Kind() string {
+	if d.Global {
+		return "global trigger"
+	}
+	return "trigger"
+}
+
+// Heading is the title of the page and of the dialog.
+func (d AssistantTriggerFormData) Heading() string {
+	if d.Edit != "" {
+		return "Change " + d.Kind()
+	}
+	return "New " + d.Kind()
+}
+
+// EventSource is the source of the event the select stands on, the first one
+// where Event names none it offers.
+func (d AssistantTriggerFormData) EventSource() string {
+	first := ""
+	for _, group := range d.Events {
+		for _, event := range group.Events {
+			if event.Name == d.Event {
+				return event.Source
+			}
+			if first == "" {
+				first = event.Source
+			}
+		}
+	}
+	return first
+}
+
+// AssistantEventGroup is a group of the form's event select, without a label
+// for events that stand in no group.
+type AssistantEventGroup struct {
+	Label  string
+	Events []AssistantEventOption
 }
 
 // AssistantEventOption is one event the form's select offers.

@@ -51,9 +51,11 @@ func (s *Server) costBoard(c *gin.Context) render.CostBoard {
 			span.By, span.Filter = by, f
 			return s.costs.Query(r.Now.Location(), span).Buckets
 		}
-		splits.Coders = split(cost.BySession, cost.Filter{Kind: cost.KindCoder})
-		splits.Assistants = split(cost.BySession, cost.Filter{Assistants: true})
+		splits.Projects = split(cost.ByProject, cost.Filter{Area: cost.AreaProjects})
+		splits.Assistants = split(cost.BySession, cost.Filter{Area: cost.AreaAssistants})
+		splits.Triggers = split(cost.BySession, cost.Filter{Area: cost.AreaTriggers})
 		splits.Models = split(cost.ByModel, cost.Filter{})
+		splits.Coders = split(cost.BySession, cost.Filter{Kind: cost.KindCoder})
 	}
 	return render.NewCostBoard(r, splits, state, s.priceStatus())
 }
@@ -67,40 +69,58 @@ func (s *Server) costStatus() render.CostStatus {
 }
 
 // CostsAnswer is what /costs answers a local caller, cost-show reads it.
-func CostsAnswer(report cost.Report) gin.H {
-	projects := make([]gin.H, 0, len(report.Projects))
-	for _, p := range report.Projects {
-		if !p.Assistants {
-			projects = append(projects, gin.H{"project": p.Project, "usd": p.USD})
-			continue
-		}
-		names := make([]gin.H, 0, len(report.Assistants))
-		for _, a := range report.Assistants {
-			names = append(names, gin.H{"name": a.Name, "usd": a.USD})
-		}
-		projects = append(projects, gin.H{"assistants": names, "usd": p.USD})
-	}
+func CostsAnswer(period render.CostPeriod, report cost.Report) gin.H {
+	from, to := period.Days()
 	return gin.H{
-		"today":    report.Today,
-		"week":     report.Week,
-		"month":    report.Month,
-		"projects": projects,
-		"unpriced": report.Unpriced,
+		"period":     period.Label,
+		"from":       from,
+		"to":         to,
+		"today":      report.Today,
+		"week":       report.Week,
+		"month":      report.Month,
+		"total":      report.Total,
+		"areas":      report.Areas,
+		"projects":   namedShares(report.Projects),
+		"assistants": namedShares(report.Assistants),
+		"triggers":   namedShares(report.Triggers),
+		"models":     namedShares(report.Models),
+		"unpriced":   report.Unpriced,
 	}
+}
+
+func namedShares(shares []cost.Share) []gin.H {
+	names := make([]gin.H, 0, len(shares))
+	for _, s := range shares {
+		names = append(names, gin.H{"name": s.Project + s.Name + s.Model, "usd": s.USD})
+	}
+	return names
 }
 
 // handleCosts renders the cost page, and answers a local caller the numbers
 // as JSON.
 func (s *Server) handleCosts(c *gin.Context) {
 	if wantsJSON(c.Request) {
-		_, report := s.costQuery(c)
-		c.JSON(http.StatusOK, CostsAnswer(report))
+		s.answerCosts(c)
 		return
 	}
 	c.HTML(http.StatusOK, "costs.gohtml", render.CostsData{
 		Page:  s.page(c, "Costs", "costs"),
 		Board: s.costBoard(c),
 	})
+}
+
+func (s *Server) answerCosts(c *gin.Context) {
+	now := time.Now().In(s.costZone())
+	period, err := render.ParseCostPeriod(c.Request.URL.Query(), now)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	report := cost.Report{Now: now}
+	if s.costs != nil {
+		report = s.costs.Query(now.Location(), cost.Span{From: period.From, To: period.To})
+	}
+	c.JSON(http.StatusOK, CostsAnswer(period, report))
 }
 
 func (s *Server) handleCostsBoard(c *gin.Context) {

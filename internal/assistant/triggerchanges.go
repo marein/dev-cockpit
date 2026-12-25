@@ -22,8 +22,13 @@ func triggerChanges(before, after Trigger) string {
 	if before.Task != after.Task {
 		out = append(out, "task")
 	}
+	if before.CoderID != after.CoderID {
+		out = append(out, "coder "+after.CoderID)
+	}
 	if before.Model != after.Model {
-		if after.Model == "" {
+		if after.Global() && after.Model == ModelCLI {
+			out = append(out, "the CLI's default model")
+		} else if after.Model == "" {
 			out = append(out, "the assistant default")
 		} else {
 			out = append(out, "model "+after.Model)

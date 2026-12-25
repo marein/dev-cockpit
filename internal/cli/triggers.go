@@ -10,6 +10,7 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/localapi"
+	"github.com/marein/dev-cockpit/internal/web"
 	"github.com/spf13/cobra"
 )
 
@@ -21,6 +22,15 @@ import (
 // assistantTriggersPath is where the triggers live, the same path the page's
 // list and form use.
 const assistantTriggersPath = "/assistants/triggers"
+
+// triggersPath is where new triggers are made and listed, the global ones in
+// their own area.
+func triggersPath(global bool) string {
+	if global {
+		return web.GlobalTriggersPath
+	}
+	return assistantTriggersPath
+}
 
 func newTriggerNewCommand(opts *inspectOptions) *cobra.Command {
 	var a triggerArgs
@@ -49,7 +59,7 @@ func newTriggerNewCommand(opts *inspectOptions) *cobra.Command {
 			"thread. `--name` is optional, at most " + strconv.Itoa(assistant.MaxTriggerNameRunes) +
 			" runes; with one the row and `trigger-list` read by it. `--terminal` narrows a job or coder event to one " +
 			"terminal and may be repeated for several, left out it is any job of yours or any " +
-			"coder; a job event only ever reaches the assistant whose job it is. With several " +
+			"coder; a job event reaches the assistant whose job it is and the global triggers. With several " +
 			"terminals any of them fires it; `--all` makes them a barrier instead, one turn once " +
 			"every one of them produced an event, with every report in it. A barrier belongs on " +
 			"job-closed: on job-done it waits forever for a job that closes blocked. A terminal " +
@@ -70,6 +80,14 @@ func newTriggerNewCommand(opts *inspectOptions) *cobra.Command {
 			"NOTHING is what the flag is for. `--effort` sets the effort level the same way, one " +
 			"`model-list` names. Without it a reaction on a `--model` of its own runs at the CLI's " +
 			"level, else at your Triggers effort at the ring, else Same as chat. " +
+			"`--global` makes one that belongs to no assistant and stays when you are deleted, only when the user " +
+			"asks for a global one. It fires on the jobs of every assistant and on the compose commands of " +
+			"assistants and global triggers, its own included. It runs in a " +
+			"directory of its own, whose files stay for the next run. Its answers land in its own history, never " +
+			"in a thread, and notify the user. The coder and the model it runs on are stored on it, the answer names " +
+			"them. Without `--coder` it takes yours, without `--model` the model your triggers run on right now, " +
+			"from a global trigger that trigger's own. Another coder than yours needs `--model`. `--model cli` is " +
+			"the CLI's own default. Without `--effort` it runs at the CLI's level. " +
 			"The answer names the id `trigger-edit` and `trigger-delete` take.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -78,13 +96,14 @@ func newTriggerNewCommand(opts *inspectOptions) *cobra.Command {
 		},
 	}
 	triggerFlags(cmd, &a)
+	cmd.Flags().BoolVar(&a.global, "global", false, "make a global trigger, which belongs to no assistant")
 	return cmd
 }
 
 type triggerArgs struct {
-	event, name, spec, zone, task, until, batch, model, effort, project, branch string
-	terminals                                                                   []string
-	once, all                                                                   bool
+	event, name, spec, zone, task, until, batch, coder, model, effort, project, branch string
+	terminals                                                                          []string
+	once, all, global                                                                  bool
 }
 
 // triggerFlags are the fields of a trigger, the same set on the command that
@@ -103,7 +122,8 @@ func triggerFlags(cmd *cobra.Command, a *triggerArgs) {
 	cmd.Flags().BoolVar(&a.once, "once", false, "end the trigger after its first turn")
 	cmd.Flags().StringVar(&a.until, "until", "", "expiry as a span from now, like 8h or 2d; never for none (default: none, it stands until removed)")
 	cmd.Flags().StringVar(&a.batch, "batch", "", "how long to collect events into one turn, like 30s (default 30s; ignored for cron)")
-	cmd.Flags().StringVar(&a.model, "model", "", "the model the reaction runs on, a name the coder takes (default: the assistant default, evaluated when it fires, your Triggers pick at the ring, else Same as chat; on an edit, default clears it back to that)")
+	cmd.Flags().StringVar(&a.coder, "coder", "", "the coder a global trigger runs on (default: the caller's; another one needs --model and clears --effort)")
+	cmd.Flags().StringVar(&a.model, "model", "", "the model the reaction runs on, a name the coder takes (default: the assistant default, evaluated when it fires, your Triggers pick at the ring, else Same as chat; on an edit, default clears it back to that; a global trigger stores the model your triggers run on now, cli is the CLI's own default)")
 	cmd.Flags().StringVar(&a.effort, "effort", "", "the effort level the reaction runs at, one model-list names (default: the CLI's with a --model of its own, else the assistant default, evaluated when it fires, your Triggers effort at the ring, else Same as chat; on an edit, default clears it back to that)")
 }
 
@@ -157,6 +177,9 @@ func runTriggerNew(out io.Writer, opts inspectOptions, a triggerArgs) error {
 	if a.once {
 		form.Set("once", "on")
 	}
+	if coder := modelField(a.coder); coder != "" {
+		form.Set("coder", coder)
+	}
 	pick := assistant.ModelPick{Model: modelField(a.model), Effort: modelField(a.effort)}
 	if pick.Model != "" {
 		form.Set("model", pick.Model)
@@ -164,11 +187,15 @@ func runTriggerNew(out io.Writer, opts inspectOptions, a triggerArgs) error {
 	if pick.Effort != "" {
 		form.Set("effort", pick.Effort)
 	}
-	answer, err := client.PostForm(assistantTriggersPath, form, actionTimeout)
+	answer, err := client.PostForm(triggersPath(a.global), form, actionTimeout)
 	if err != nil {
 		return err
 	}
-	io.WriteString(out, addedLine(pick, answer))
+	if a.global {
+		io.WriteString(out, addedGlobalLine(answer))
+	} else {
+		io.WriteString(out, addedLine(pick, answer))
+	}
 	io.WriteString(out, scheduleLine(answer))
 	io.WriteString(out, ignoredLine(answer))
 	return nil
@@ -190,6 +217,23 @@ func addedLine(pick assistant.ModelPick, answer map[string]any) string {
 		line += " at " + at + " effort"
 	}
 	return line + "\n"
+}
+
+// addedGlobalLine names what a global trigger was stored with, picked or taken
+// over from the caller alike.
+func addedGlobalLine(answer map[string]any) string {
+	line := fmt.Sprintf("added %s: %s on %s, %s", word(answer["id"]), word(answer["summary"]), word(answer["coder"]), globalModel(word(answer["model"])))
+	if effort := word(answer["effort"]); effort != "" {
+		line += " at " + effort + " effort"
+	}
+	return line + "\n"
+}
+
+func globalModel(model string) string {
+	if model == assistant.ModelCLI {
+		return "the CLI's default model"
+	}
+	return "model " + model
 }
 
 // ignoredLine says what the call named that the trigger has no use for, so a
@@ -242,7 +286,8 @@ func newTriggerListCommand(opts *inspectOptions) *cobra.Command {
 			"each with the id `trigger-edit` and `trigger-delete` take. It lists your " +
 			"own; `--assistant all` " +
 			"lists every assistant's, each line naming whose it is, and `--assistant <id>` one " +
-			"other's. Run outside a turn it lists everybody's. " +
+			"other's. Run outside a turn it lists everybody's. `--global` lists the global ones, which " +
+			"no other list shows. " +
 			"Every standing trigger is listed; the spent ones are capped at the recent ones and " +
 			"stand as their state and their last fire alone, the way a closed job stands in `job-list`, " +
 			"and a long task is cut and says so. `--contains` and `--since` narrow the list before the " +
@@ -253,6 +298,9 @@ func newTriggerListCommand(opts *inspectOptions) *cobra.Command {
 			"lifts the cap. Reads only, changes nothing.",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if filter.Global && strings.TrimSpace(filter.Assistant) != "" {
+				return fmt.Errorf("A global trigger belongs to no assistant: pass --global or --assistant, not both.")
+			}
 			ready, err := filter.parse(since, time.Now())
 			if err != nil {
 				return err
@@ -261,6 +309,7 @@ func newTriggerListCommand(opts *inspectOptions) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&filter.Assistant, "assistant", "", "whose triggers to list: an assistant id, or all (default: your own)")
+	cmd.Flags().BoolVar(&filter.Global, "global", false, "list the global triggers, which belong to no assistant")
 	cmd.Flags().StringVar(&filter.Contains, "contains", "", "list only triggers carrying this word in the name, the event, the task or the last fire")
 	cmd.Flags().StringVar(&since, "since", "", "list only triggers that changed since then, a span like 24h or a date like 2026-03-04")
 	cmd.Flags().BoolVar(&filter.All, "all", false, "list every spent trigger instead of the recent ones")
@@ -275,6 +324,7 @@ func newTriggerListCommand(opts *inspectOptions) *cobra.Command {
 // cut on the task.
 type triggerFilter struct {
 	Assistant string
+	Global    bool
 	Contains  string
 	// Since is the moment a trigger must have moved after, already resolved
 	// from the flag. A trigger moves on every fire, every end and every edit,
@@ -321,7 +371,7 @@ func runTriggerList(out io.Writer, opts inspectOptions, filter triggerFilter) er
 	if filter.All {
 		query.Set("all", "1")
 	}
-	path := assistantTriggersPath
+	path := triggersPath(filter.Global)
 	if len(query) > 0 {
 		path += "?" + query.Encode()
 	}
@@ -368,7 +418,11 @@ type triggerReport struct {
 // the cap held back and what searches past it.
 func formatTriggers(r triggerReport) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Triggers at %s%s\n", r.Now.Format("2006-01-02 15:04"), triggerFilterLine(r))
+	title := "Triggers"
+	if r.Filter.Global {
+		title = "Global triggers"
+	}
+	fmt.Fprintf(&b, "%s at %s%s\n", title, r.Now.Format("2006-01-02 15:04"), triggerFilterLine(r))
 	if line := triggerZoneLine(r); line != "" {
 		b.WriteString(line)
 	}
@@ -484,8 +538,16 @@ func printTrigger(b *strings.Builder, row map[string]any, r triggerReport) {
 	fired := count(row["fired"])
 	fmt.Fprintf(b, "  state     %s, fired %d time%s\n", state, fired, plural(fired))
 	// A model or an effort of its own is the exception and stands where it is
-	// set; a trigger on the assistant's says nothing, that is the rule.
-	if model := word(row["model"]); model != "" {
+	// set; a trigger on the assistant's says nothing, that is the rule. A
+	// global one has a coder and always names both.
+	coder, model := word(row["coder"]), word(row["model"])
+	if coder != "" {
+		fmt.Fprintf(b, "  coder     %s\n", coder)
+		if model == assistant.ModelCLI {
+			model += ", the CLI's own default"
+		}
+	}
+	if model != "" {
 		fmt.Fprintf(b, "  model     %s\n", model)
 	}
 	if effort := word(row["effort"]); effort != "" {
@@ -510,7 +572,11 @@ func printTrigger(b *strings.Builder, row map[string]any, r triggerReport) {
 		fmt.Fprintf(b, "  waiting   %s\n", strings.Join(missing, ", "))
 	}
 	if note := word(row["note"]); note != "" {
-		fmt.Fprintf(b, "  last      %s\n", shorten(foldLine(note), maxJobNoteRunes))
+		last := shorten(foldLine(note), maxJobNoteRunes)
+		if answered, _ := row["answered"].(bool); answered && r.Filter.Global {
+			last += " trigger-show prints it."
+		}
+		fmt.Fprintf(b, "  last      %s\n", last)
 	}
 }
 
@@ -584,7 +650,7 @@ func newTriggerEditCommand(opts *inspectOptions) *cobra.Command {
 			"changed is the name with `--name` (an empty one takes the name away and the row reads by " +
 			"the event again), the model with `--model` (`--model default` clears it back to " +
 			"the assistant default, evaluated when it fires: your Triggers pick at the ring, else " +
-			"Same as chat), the effort with `--effort` the same way, the project of a pipeline or review " +
+			"Same as chat, a global one always names a model, `cli` is the CLI's own default), the effort with `--effort` the same way, the project of a pipeline or review " +
 			"event with `--project` and its branch with `--branch` (an empty one takes it back to " +
 			"whichever is checked out) and everything else the flags below name. Moving " +
 			"the schedule or its zone works the next tick out again and the answer names it; " +
@@ -596,7 +662,7 @@ func newTriggerEditCommand(opts *inspectOptions) *cobra.Command {
 			"unless its job is already closed, and a removed one takes its state with it. What the " +
 			"trigger already did is untouched: how often it fired, when it was made, the " +
 			"events waiting in its window, and a reaction that runs right now, which keeps the task " +
-			"it was given. Only your own, like the removal. The answer names what changed.",
+			"it was given. You can change your own and the global ones. Only a global one takes `--coder`, another coder needs `--model` with it. The answer names what changed.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTriggerEdit(cmd.OutOrStdout(), *opts, args[0], a, cmd.Flags().Changed)
@@ -619,6 +685,9 @@ func runTriggerEdit(out io.Writer, opts inspectOptions, id string, a triggerArgs
 	}
 	if named("task") {
 		form.Set("task", strings.TrimSpace(a.task))
+	}
+	if named("coder") {
+		form.Set("coder", modelField(a.coder))
 	}
 	if named("model") {
 		// `default` posts the empty field, which clears the trigger's own model
@@ -671,7 +740,7 @@ func runTriggerEdit(out io.Writer, opts inspectOptions, id string, a triggerArgs
 	// form holds the action and the id and nothing else: nothing was named, so
 	// there is nothing to change and no call to make.
 	if len(form) == 2 {
-		return fmt.Errorf("Name what to change: --name, --task, --model, --effort, --terminal, --all, --project, --branch, --cron, --tz, --once, --until or --batch.")
+		return fmt.Errorf("Name what to change: --name, --task, --coder, --model, --effort, --terminal, --all, --project, --branch, --cron, --tz, --once, --until or --batch.")
 	}
 	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
 	if err != nil {
@@ -695,8 +764,9 @@ func newTriggerDeleteCommand(opts *inspectOptions) *cobra.Command {
 	return &cobra.Command{
 		Use:   "trigger-delete <id>",
 		Short: "Remove a trigger",
-		Long: "Remove one trigger by the id `trigger-list` shows. Only your own: a " +
-			"trigger of another assistant is theirs, and the refusal says so. To change one " +
+		Long: "Remove one trigger by the id `trigger-list` shows. You can remove your own and the global " +
+			"ones, never another assistant's. A global one takes its history and its files along, and its " +
+			"running reaction ends. To change one " +
 			"instead of taking it away, `trigger-edit`.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -717,97 +787,5 @@ func runTriggerDelete(out io.Writer, opts inspectOptions, id string) error {
 		return err
 	}
 	fmt.Fprintf(out, "%s is removed\n", strings.TrimSpace(id))
-	return nil
-}
-
-// newTimezoneGetCommand answers where the user sits, in one line. The same
-// two facts ride in every `trigger-list`, but a caller that only wants to know
-// which clock a schedule would be read on would have to buy the whole list to
-// read them, and "which time zone am I in" is a question the user asks on its
-// own.
-func newTimezoneGetCommand(opts *inspectOptions) *cobra.Command {
-	return &cobra.Command{
-		Use:   "timezone-get",
-		Short: "Say which zone new schedules are read in",
-		Long: "Say the zone a schedule takes when it names none of its own, whether anybody stored " +
-			"it and which zone this server runs in. Nobody has stored one until `timezone-set` is " +
-			"run, and until then a schedule is read on this server's clock, which is nobody's " +
-			"answer about where they are. Reads only, changes nothing.",
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTimezoneGet(cmd.OutOrStdout(), *opts)
-		},
-	}
-}
-
-func runTimezoneGet(out io.Writer, opts inspectOptions) error {
-	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
-	if err != nil {
-		return err
-	}
-	answer, err := client.GetJSON(assistantTriggersPath+"?timezone=1", inputTimeout)
-	if err != nil {
-		return err
-	}
-	_, err = io.WriteString(out, timezoneLine(answer))
-	return err
-}
-
-// timezoneLine is that one line. A stored zone and this server's own are two
-// different facts and the sentence says which it is looking at: a stored one
-// is where the user said they are, an unstored one is only the host's setting
-// and says nothing about anybody.
-func timezoneLine(answer map[string]any) string {
-	server := word(answer["server"])
-	if stored, _ := answer["stored"].(bool); stored {
-		return fmt.Sprintf("New schedules are read in %s, the stored zone; this server runs in %s.\n",
-			word(answer["timezone"]), server)
-	}
-	return fmt.Sprintf("Nobody stored a zone, so new schedules are read in %s, this server's own; timezone-set stores one.\n", server)
-}
-
-// newTimezoneSetCommand stores the zone new schedules are read in. It is a
-// verb of its own and not a flag on a trigger, and that line is the whole
-// point: `--tz` says where one schedule's clock hangs, this says where the
-// user sits. In the browser a person picks the zone and sees the field they
-// picked it in; here a turn picks one out of a sentence on their behalf, and a
-// choice somebody derived must never become the default every later schedule
-// starts on. Making that its own command draws the line in the tool instead of
-// leaving it to a rule somebody has to remember.
-func newTimezoneSetCommand(opts *inspectOptions) *cobra.Command {
-	return &cobra.Command{
-		Use:   "timezone-set <zone>",
-		Short: "Store the zone new schedules are read in",
-		Long: "Store the zone a schedule takes when it names none of its own, an IANA name like " +
-			"Europe/Berlin, never an offset. Use it only when the user says where they are, \"I am in " +
-			"Berlin\", and never to record a zone you worked out from something they wrote. For " +
-			"one schedule in another place, \"nine o'clock in New York\", pass `--tz` to " +
-			"`trigger-new` instead: that is a zone for that schedule and it moves nothing here. " +
-			"What already stands is untouched either way, every schedule carries the zone it was " +
-			"made with. `timezone-get` says which zone is in force and whether it is stored.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTimezoneSet(cmd.OutOrStdout(), *opts, args[0])
-		},
-	}
-}
-
-func runTimezoneSet(out io.Writer, opts inspectOptions, zone string) error {
-	zone = strings.TrimSpace(zone)
-	if _, err := assistant.LoadZone(zone); err != nil {
-		return err
-	}
-	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
-	if err != nil {
-		return err
-	}
-	answer, err := client.PostForm(assistantTriggersPath, url.Values{
-		"form":     {"timezone"},
-		"timezone": {zone},
-	}, actionTimeout)
-	if err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "new schedules are read in %s\n", word(answer["timezone"]))
 	return nil
 }

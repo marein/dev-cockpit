@@ -152,7 +152,7 @@ func (s *Server) handleAssistantExtensionTabPress(c *gin.Context) {
 	})
 }
 
-// The picture lands in the workspace of the assistant that asked, where its
+// The picture lands in the workspace of the caller that asked, where its
 // coder reads files.
 func (s *Server) handleAssistantExtensionTabScreenshot(c *gin.Context) {
 	owner, ok := s.extensionTabCaller(c)
@@ -176,7 +176,11 @@ func (s *Server) handleAssistantExtensionTabScreenshot(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": errTabPicture.Error()})
 		return
 	}
-	dir, err := s.workspace.Workdir(owner)
+	workdir := s.workspace.Workdir
+	if s.isGlobalTrigger(owner) {
+		workdir = s.workspace.TriggerWorkdir
+	}
+	dir, err := workdir(owner)
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return

@@ -88,8 +88,11 @@ type Service struct {
 	onDone    func(instanceID string)
 	onReport  func(instanceID, messageID string)
 	onRetitle func(id string)
-	render    func(string) (string, error)
-	agent     []string
+	// onTriggerAnswer rings for an answer of a global trigger.
+	onTriggerAnswer func(trigger, answer string)
+
+	render func(string) (string, error)
+	agent  []string
 
 	// events is the reactor: where an event a source publishes goes, and where
 	// the triggers live. Built with the service, see newReactor.
@@ -272,29 +275,33 @@ func (s *Service) Transcript(id, contains string, entries, budget int) (Instance
 	if !ok {
 		return Instance{}, 0, ErrNotFound
 	}
-	if word := strings.ToLower(strings.TrimSpace(contains)); word != "" {
-		kept := make([]Message, 0, len(c.Messages))
-		for _, m := range c.Messages {
-			if m.carries(word) {
-				kept = append(kept, m)
-			}
+	var dropped int
+	c.Messages, dropped = window(c.Messages, contains, entries, budget, Message.searched)
+	return c, dropped, nil
+}
+
+// window is the reading Transcript describes, over the texts searched names
+// of a message.
+func window(messages []Message, contains string, entries, budget int, searched func(Message) []string) (shown []Message, dropped int) {
+	word := strings.ToLower(strings.TrimSpace(contains))
+	for _, m := range messages {
+		if word == "" || carries(searched(m), word) {
+			shown = append(shown, m)
 		}
-		c.Messages = kept
 	}
 	if entries <= 0 {
 		entries = TranscriptEntriesShown
 	}
-	dropped := 0
-	if len(c.Messages) > entries {
-		dropped = len(c.Messages) - entries
-		c.Messages = c.Messages[dropped:]
+	if len(shown) > entries {
+		dropped = len(shown) - entries
+		shown = shown[dropped:]
 	}
 	if budget > 0 {
-		for i := range c.Messages {
-			c.Messages[i].Content = cutMessage(c.Messages[i].Content, budget)
+		for i := range shown {
+			shown[i].Content = cutMessage(shown[i].Content, budget)
 		}
 	}
-	return c, dropped, nil
+	return shown, dropped
 }
 
 // cutMessage cuts one message to max runes, visibly: a cut message says how
@@ -422,27 +429,8 @@ func (s *Service) create(coderID string) (Instance, error) {
 		return Instance{}, err
 	}
 	now := s.now().UTC()
-	// The three defaults of the Models tab are creation defaults, copied onto
-	// the new assistant's chat, check and trigger model where one is set and
-	// left empty otherwise, the coder's start default for the chat and Same
-	// as chat for the other two, and the effort beside each the same way.
-	// Nothing on that tab is read at run time, and a trigger takes nothing at
-	// all, it carries a model only where somebody set one on it.
-	defaults := co.ModelDefaults()
 	c := Instance{
-		Summary: Summary{
-			ID:            id,
-			Title:         DefaultTitle,
-			CoderID:       co.ID,
-			Model:         defaults.Chat,
-			CheckModel:    defaults.Check,
-			TriggerModel:  defaults.Trigger,
-			Effort:        defaults.ChatEffort,
-			CheckEffort:   defaults.CheckEffort,
-			TriggerEffort: defaults.TriggerEffort,
-			CreatedAt:     now,
-			LastMessageAt: now,
-		},
+		Summary:         newSummary(id, DefaultTitle, co, now),
 		NativeSessionID: id,
 		UpdatedAt:       now,
 	}

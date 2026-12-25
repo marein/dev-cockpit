@@ -117,10 +117,18 @@ type costSeries struct {
 	color CostColor
 }
 
-func costProject(p cost.Share) costSeries {
-	if p.Assistants {
-		return costSeries{key: "assistants", label: "Assistants", color: CostColor{Color: "dc-cost-assistants"}}
+func costArea(p cost.Share) costSeries {
+	label := "Projects"
+	switch p.Area {
+	case cost.AreaAssistants:
+		label = "Assistants"
+	case cost.AreaTriggers:
+		label = "Global triggers"
 	}
+	return costSeries{key: string(p.Area), label: label, color: CostColor{Color: "dc-cost-" + string(p.Area)}}
+}
+
+func costProject(p cost.Share) costSeries {
 	return costSeries{key: "p:" + p.Project, label: projectLabel(p.Project)}
 }
 
@@ -130,7 +138,7 @@ func costModel(p cost.Share) costSeries {
 
 func costSession(prefix string) func(cost.Share) costSeries {
 	return func(p cost.Share) costSeries {
-		return costSeries{key: prefix + p.Coder + "/" + p.Session + "/" + p.Assistant, label: sessionLabel(p)}
+		return costSeries{key: prefix + p.Coder + "/" + p.Session + "/" + p.Assistant + p.Trigger, label: sessionLabel(p)}
 	}
 }
 
@@ -182,7 +190,7 @@ func costBySpend(set map[string]costSeries, totals map[string]float64) []costSer
 func newCostChart(key, by string, buckets []cost.Bucket, s CostState, now time.Time, of func(cost.Share) costSeries) CostChart {
 	from, to := s.Bounds(now)
 	step := costStep(from, to, now)
-	c := CostChart{Key: key, Title: costChartTitle(step) + " " + by}
+	c := CostChart{Key: key, Title: costChartTitle(step) + by}
 	set := costSeriesSet(buckets, of)
 	totals := map[string]float64{}
 	for _, b := range buckets {

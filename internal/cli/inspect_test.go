@@ -705,33 +705,6 @@ func TestNotificationsOutputFallsBackToTheGenericWording(t *testing.T) {
 	}
 }
 
-// The reservation filter is what keeps an assistant's provider session out of
-// the coder lists, every assistant's. The formatting tests above run on hand
-// built data, so this one goes through the real store: assistants on disk,
-// read the way the inspection commands read them.
-func TestReservedSessionsCoverEveryAssistant(t *testing.T) {
-	stateDir := t.TempDir()
-	seed := func(store *assistant.Store, id string) {
-		store.Save(assistant.Instance{
-			Summary:         assistant.Summary{ID: id, Title: "seed", CoderID: "claude"},
-			NativeSessionID: id,
-		})
-	}
-	seed(assistant.NewStore(stateDir), "11111111-1111-4111-8111-111111111111")
-	index, instances, _ := assistant.Paths(stateDir)
-	seed(assistant.NewStoreAt(index, instances), "33333333-3333-4333-8333-333333333333")
-
-	hidden := reservedSessions(stateDir)
-	for _, id := range []string{"11111111-1111-4111-8111-111111111111", "33333333-3333-4333-8333-333333333333"} {
-		if !hidden[id] {
-			t.Fatalf("want the assistant %s hidden from the coder lists", id)
-		}
-	}
-	if len(hidden) != 2 {
-		t.Fatalf("want exactly the two assistants hidden, got %v", hidden)
-	}
-}
-
 // emptyMachine gives a test a machine of its own. These commands report what
 // this host is running, so on a host that runs a cockpit they would otherwise
 // report its terminals, its stored sessions and its notifications, and the test

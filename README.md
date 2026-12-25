@@ -91,7 +91,7 @@ Each area of the cockpit is described below.
     changed files as the editor's filterable tree or list, and links into the editor, the change
     request and what a commit changed.
   * **Actions**: They run compose commands and delete projects, coders or assistants, with an approval step
-    where configured.
+    set under Settings › Approvals.
   * **Media**: Attach pictures and files, draw and write on a picture or crop it before you send it, paste
     a long text as a file, speak by holding the microphone to send or insert the transcript, and have
     answers spoken. Speech runs locally in Docker. A picture or a clip in the thread opens in a
@@ -103,6 +103,20 @@ Each area of the cockpit is described below.
   * **Messengers**: A Slack app or a Telegram bot, set up under Settings › Assistants. A direct message or
     a mention starts an assistant that answers in its Slack thread or Telegram topic. Messages of others
     wait for an approval.
+</details>
+
+<details>
+  <summary>Global triggers</summary>
+
+  ### Global triggers
+
+  * **Tasks**: A global trigger does a task for you on a schedule or when something happens, like a summary every
+    morning or a look at a failed pipeline. You get the answer as a notification.
+  * **Examples**: Triggers in the rail, on a phone Global triggers in the Cockpit sheet, starts with three examples
+    that fill in the form.
+  * **Events**: They react to the events an assistant's trigger takes and belong to no assistant.
+  * **Runs**: Each runs on its own coder and model in its own directory and keeps its answers on its own page.
+  * **Actions**: They start assistants and coders and use projects, Compose and forges, with the same approvals.
 </details>
 
 <details>
@@ -149,8 +163,8 @@ Each area of the cockpit is described below.
   ### Costs
 
   * **Scope**: Experimental, counts claude with Claude and Ollama Cloud models.
-  * **Spend**: What coders and assistants spent, at API list price.
-  * **Charts**: Stacked bar charts per project, assistant, coder and model over any period.
+  * **Spend**: What coders, assistants and global triggers spent, at API list price.
+  * **Charts**: Stacked bar charts of projects, assistants and global triggers side by side, then per project, assistant, global trigger, model and coder, over any period.
   * **Prices**: Price lists are refreshed daily from LiteLLM and ollama.com. Months to keep are set under Settings.
 </details>
 
@@ -453,8 +467,8 @@ HTTP on `DEV_COCKPIT_SOCKET` with `Authorization: Bearer <DEV_COCKPIT_TOKEN>`, J
   The kinds `done`, `blocked` and `expired` come when the job closes, with the id of the report its check
   wrote into the assistant's thread in `message`, the `data-message-id` of that message in the chat. A
   report written again after a restart keeps both ids. A job closed by a release before has no `message`.
-* `assistant` of a `compose` event is the assistant that started the run. `project` is a directory of that
-  name right in `projects_dir`, a worktree project too.
+* `assistant` of a `compose` event is the assistant that started the run. It is missing for a run of a
+  global trigger. `project` is a directory of that name right in `projects_dir`, a worktree project too.
 * A stream begins at the newest event. One sent with `Last-Event-ID: <seq>` or `?after=<seq>` begins right
   after that event, the header before the query, and anything else answers `400`. At the newest event the
   stream sends an `id:` line without data with the `seq` it read up to, past events of other sources too,

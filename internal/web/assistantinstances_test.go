@@ -209,7 +209,7 @@ func workspaceLinkServer(t *testing.T) (*Server, string, string, []string) {
 func TestMarkdownWithAbsoluteWorkspaceMedia(t *testing.T) {
 	s, id, _, rejected := workspaceLinkServer(t)
 	root := s.workspace.Dir(id) + "/"
-	media := ownerMedia(id)
+	media := s.ownerMedia(id)
 	for name, tag := range map[string]string{
 		"assistant-files/proof.txt": `<a href="`,
 		"shot.png":                  `<img src="`,
@@ -220,7 +220,7 @@ func TestMarkdownWithAbsoluteWorkspaceMedia(t *testing.T) {
 		if name == "shot.png" {
 			src = "!" + src
 		}
-		got, _ := s.markdownWithMedia(id, src, media, -1)
+		got, _ := markdownWithMedia(src, media, -1)
 		want := tag + media.base + name + `"`
 		if name == "assistant-files/proof.txt" {
 			want += " download>proof</a>"
@@ -230,7 +230,7 @@ func TestMarkdownWithAbsoluteWorkspaceMedia(t *testing.T) {
 		}
 	}
 	for _, dest := range rejected {
-		got, _ := s.markdownWithMedia(id, "[private]("+dest+")", media, -1)
+		got, _ := markdownWithMedia("[private]("+dest+")", media, -1)
 		if strings.Contains(string(got), media.base) {
 			t.Errorf("served %s as %s", dest, got)
 		}

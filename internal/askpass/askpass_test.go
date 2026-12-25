@@ -117,7 +117,7 @@ func TestAQuestionNamesWhoItsCommandRunsFor(t *testing.T) {
 		a := b.BeginCommand("shop", "push", "git push", "/zz/shop")
 		var asked atomic.Int32
 		if want != "-" {
-			a.SetNamer(func() string { asked.Add(1); return want })
+			a.SetNamer(func() Who { asked.Add(1); return Who{Name: want} })
 		}
 		for i := 1; i <= 2; i++ {
 			go func() { _, _ = Ask(b.socketPath, a.token, "Enter passphrase for key '/zz/k':") }()
@@ -131,6 +131,28 @@ func TestAQuestionNamesWhoItsCommandRunsFor(t *testing.T) {
 		}
 		if want != "-" && asked.Load() != 2 {
 			t.Fatalf("the namer %q was asked %d times", want, asked.Load())
+		}
+		a.End()
+	}
+}
+
+// A namer that knows the caller better than its socket replaces the kind and
+// its icon, one that only knows the name leaves both.
+func TestANamerMayNameTheKindOfCallerToo(t *testing.T) {
+	b := bridge(t)
+	for _, c := range []struct {
+		who      Who
+		by, icon string
+	}{
+		{Who{Name: "Nightly", By: "Global trigger · Nightly", Icon: "bolt"}, "Global trigger · Nightly", "bolt"},
+		{Who{Name: "Ops"}, "Assistant", "sparkles"},
+	} {
+		a := b.BeginCommand("shop", "push", "git push", "/zz/shop")
+		a.SetBy("Assistant", "sparkles")
+		a.SetNamer(func() Who { return c.who })
+		go func() { _, _ = Ask(b.socketPath, a.token, "Enter passphrase for key '/zz/k':") }()
+		if q := waitQuestion(t, a); q.By != c.by || q.Icon != c.icon || q.Name != c.who.Name {
+			t.Fatalf("the question reads %+v, want %s with %s", q, c.by, c.icon)
 		}
 		a.End()
 	}

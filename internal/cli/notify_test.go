@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/marein/dev-cockpit/internal/approval"
+	"github.com/marein/dev-cockpit/internal/askpass"
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/coder"
 	"github.com/marein/dev-cockpit/internal/docker"
@@ -73,10 +74,10 @@ func TestEveryKindIsBuiltTheSameWayRound(t *testing.T) {
 		{"git question", "Git asks a question.", "push", func() (string, string) { return gitPromptNews("push") }},
 		{"compose", "Compose finished.", "Compose up", run("Compose up", "")},
 		{"approval", "Assistant asks approval.", "Ops: Compose down with volumes in shop", func() (string, string) {
-			return approvalNews("Ops", "Compose down with volumes in shop")
+			return approvalNews(askpass.Question{Assistant: "Ops", Action: "Compose down with volumes in shop"})
 		}},
 		{"approval nobody names", "Assistant asks approval.", "Assistant: an action", func() (string, string) {
-			return approvalNews("", "")
+			return approvalNews(askpass.Question{})
 		}},
 		{"ssh key", "SSH key wanted.", "Shell", func() (string, string) { return sshKeyNews("Shell") }},
 		{"ssh key nobody names", "SSH key wanted.", "A terminal", func() (string, string) { return sshKeyNews("") }},
@@ -463,8 +464,14 @@ func TestATitleIsTheKindAndNothingElse(t *testing.T) {
 			if first != c.want || second != c.want {
 				t.Fatalf("want %q from both, got %q and %q", c.want, first, second)
 			}
-			if n := utf8.RuneCountInString(first); n > newsTitleRunes {
-				t.Fatalf("a title of %d runes does not fit %d: %q", n, newsTitleRunes, first)
+			global, _, _ := globalTriggerNews(who, c.first)
+			if want := strings.Replace(c.want, "Trigger", "Global trigger", 1); global != want {
+				t.Fatalf("a global trigger's news reads %q, want %q", global, want)
+			}
+			for _, title := range []string{first, global} {
+				if n := utf8.RuneCountInString(title); n > newsTitleRunes {
+					t.Fatalf("a title of %d runes does not fit %d: %q", n, newsTitleRunes, title)
+				}
 			}
 		}
 	}

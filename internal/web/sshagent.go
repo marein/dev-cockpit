@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -53,22 +54,18 @@ func (s *Server) askSSHKey(ctx context.Context, r sshagent.Request) ([]byte, boo
 	if s.askpassBroker == nil {
 		return nil, false
 	}
-	name, _ := caller(r.Kind)
-	action := s.askpassBroker.BeginSSHKey(statefile.NewID(), name, r.Kind != sshagent.KindUI)
+	chains := make([][]int, len(r.Callers))
+	for i, c := range r.Callers {
+		chains[i] = c.Chain
+	}
+	q := sshKeyQuestion(r, s.callerNames(chains))
+	action := s.askpassBroker.BeginSSHKey(statefile.NewID(), q.Action, r.Kind != sshagent.KindUI)
 	if action == nil {
 		return nil, false
 	}
 	defer action.End()
 	stop := context.AfterFunc(ctx, action.End)
 	defer stop()
-	q := sshKeyQuestion(r)
-	chains := make([][]int, len(r.Callers))
-	for i, c := range r.Callers {
-		chains[i] = c.Chain
-	}
-	for i, name := range s.callerNames(chains) {
-		q.Callers[i].Name = name
-	}
 	answer, ok := action.Ask(q)
 	return []byte(answer), ok
 }
@@ -87,6 +84,23 @@ func caller(k sshagent.Kind) (name, icon string) {
 	return "Shell", "terminal-2"
 }
 
+// callerOf is caller where the processes behind a question could be named: the
+// assistants' socket serves the global triggers too, and one that asks is
+// named as what it is.
+func callerOf(k sshagent.Kind, who []callerName) (name, icon string) {
+	name, icon = caller(k)
+	if k != sshagent.KindAssistant || !slices.ContainsFunc(who, func(w callerName) bool { return w.Trigger }) {
+		return name, icon
+	}
+	if slices.ContainsFunc(who, func(w callerName) bool { return !w.Trigger }) {
+		return "Assistant or global trigger", icon
+	}
+	if slices.ContainsFunc(who, func(w callerName) bool { return w != who[0] }) {
+		return "Global triggers", "bolt"
+	}
+	return "Global trigger · " + who[0].Name, "bolt"
+}
+
 // transferHeads name an ssh line by the git transfer it carries, above the
 // line in the dialog.
 var transferHeads = map[sshagent.Transfer]string{
@@ -96,9 +110,10 @@ var transferHeads = map[sshagent.Transfer]string{
 
 // sshKeyQuestion words a request of the agent for the dialog. The processes
 // connected to the socket are read from the system and shown as they are,
-// quoted where they could otherwise forge lines of the dialog.
-func sshKeyQuestion(r sshagent.Request) askpass.Question {
-	name, icon := caller(r.Kind)
+// quoted where they could otherwise forge lines of the dialog. who names whom
+// each of them runs for.
+func sshKeyQuestion(r sshagent.Request, who []callerName) askpass.Question {
+	name, icon := callerOf(r.Kind, who)
 	q := askpass.Question{
 		Kind:   askpass.KindSSHKey,
 		Action: name,
@@ -113,8 +128,8 @@ func sshKeyQuestion(r sshagent.Request) askpass.Question {
 	if r.Unlock {
 		q.Prompt = "Enter the passphrase for " + r.Key.Path
 	}
-	for _, c := range r.Callers {
-		process := askpass.Caller{Command: argvLine(c.Command), Head: transferHeads[c.Transfer]}
+	for i, c := range r.Callers {
+		process := askpass.Caller{Command: argvLine(c.Command), Head: transferHeads[c.Transfer], Name: who[i].Name}
 		if c.Dir != "" {
 			process.Dir = readableArg(c.Dir)
 		}

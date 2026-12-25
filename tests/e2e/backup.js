@@ -324,6 +324,38 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     return "exported, deleted, imported, the same bytes";
   });
 
+  await run("the global triggers are a section of their own and come back without the assistants", async () => {
+    const post = (fields) => page.evaluate(async (values) => {
+      const body = new URLSearchParams(values);
+      body.set("csrf_token", document.querySelector('meta[name="csrf-token"]').content);
+      return (await fetch("/triggers", { method: "POST", headers: { Accept: "application/json" }, body })).json();
+    }, fields);
+    const listed = () => page.evaluate(async () => (await (await fetch("/triggers", { headers: { Accept: "application/json" } })).json()).triggers);
+    await page.goto(`${BASE}/triggers?form=new`, { waitUntil: "domcontentloaded" });
+    const coder = await page.locator("[data-trigger-runs-on]").inputValue();
+    if (!coder) return "no coder installed, nothing to make";
+    const { id } = await post({ form: "new", event: "coder-news", name: `zzbk ${project}`, task: "x", coder, model: "cli" });
+    assert(id, "the trigger was not made");
+    await page.goto(`${BASE}/settings/backup/new`, { waitUntil: "domcontentloaded" });
+    const offered = await page.textContent('.form-check:has(input[value="triggers"])');
+    assert(offered.includes("Global triggers") && !offered.includes("Needs"), `the export offers ${offered}`);
+    const file = await exportOnly("triggers");
+    await post({ form: "remove", id });
+    assert(!(await listed()).some((t) => t.id === id), "the trigger was not deleted before the import");
+    await uploadArchive(file);
+    await page.waitForSelector("#backup-apply", { timeout: 8000 });
+    const sections = await page.$$eval('#backup-apply input[name="sections"]', (els) => els.map((el) => el.value));
+    assert(sections.join() === "triggers", `the archive holds ${sections}`);
+    await page.uncheck('#backup-apply input[name="restart"]');
+    await page.click("#backup-apply button.btn-primary");
+    await confirmSwal(page);
+    await page.waitForURL(/settings\/backup(?!\?import)/, { timeout: 10000 });
+    const back = (await listed()).find((t) => t.id === id);
+    assert(back && back.coder === coder && back.model === "cli", `the import brought back ${JSON.stringify(back)}`);
+    await post({ form: "remove", id });
+    return "exported alone, deleted, imported";
+  });
+
   await L.deleteShell(page, shellUrl).catch(() => {});
   await L.deleteProject(page, project).catch(() => {});
   fs.rmSync(dlDir, { recursive: true, force: true });

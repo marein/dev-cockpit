@@ -115,6 +115,7 @@ export function keepCtxScroll(body, area) {
   const key = areaKey("scroll", area);
   const top = parseInt(get(key, "0"), 10) || 0;
   if (top > 0) body.scrollTop = top;
+  body.querySelector(".list-group-item.active")?.scrollIntoView({ block: "nearest" });
   if (body.dataset.ctxScroll) return;
   body.dataset.ctxScroll = "1";
   let timer = null;

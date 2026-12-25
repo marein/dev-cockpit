@@ -34,6 +34,13 @@ func (s *Server) handleCtx(c *gin.Context) {
 	if path == "" {
 		path = "/"
 	}
+	// The triggers' list pulls itself on every change of one, so it takes no
+	// page: that would take the flash of the page a change leads to.
+	if area == "triggers" {
+		at, _, _ := strings.Cut(path, "?")
+		c.HTML(http.StatusOK, "ctx_triggers.gohtml", s.globalTriggersCtx(render.Page{}, at, listsAll(c)))
+		return
+	}
 	page := s.page(c, "", area)
 	id, name, cleanPath, focus := quicknavContextFromPath(path)
 	page.QuickNav = s.buildQuickNav(id, name, cleanPath, focus)
@@ -60,6 +67,9 @@ func (s *Server) handleCtx(c *gin.Context) {
 		active := settingsSectionOf(cleanPath)
 		if cleanPath == "/docs" {
 			active = "docs"
+		}
+		if cleanPath == GlobalTriggersPath || strings.HasPrefix(cleanPath, GlobalTriggersPath+"/") {
+			active = "triggers"
 		}
 		for _, p := range pluginhost.Pages(s.plugins.Serves()) {
 			if cleanPath == p.URL {

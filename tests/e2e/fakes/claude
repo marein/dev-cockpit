@@ -150,6 +150,7 @@ for line in open(sys.argv[1]):
         print("> " + entry["message"]["content"])' "$transcript"
   fi
   echo "resumed $session"
+  record_name "$name"
   # The session records what it was asked and what it answered, and then sits
   # there: a coder whose turn is over. With LEAVE_WORKING it never records an
   # answer at all: the last thing is a tool call it still owes a result, which is
@@ -397,6 +398,22 @@ case "$prompt" in
     script=${script%%[[:space:]]*}
     answer=$(sh "$script" 2>&1 | tail -c 2000)
     [ -n "$answer" ] || answer="ran $script"
+    ;;
+  *COCKPIT64:*)
+    # A line of shell in base64, so nothing in it reads as another word of this
+    # fake: it runs in the workspace, where ./cockpit is, and what it printed is
+    # the answer.
+    line=$(printf '%s' "$prompt" | grep -o 'COCKPIT64:[A-Za-z0-9+/=]*' | head -1 | cut -d: -f2 | base64 -d)
+    answer=$(printf '```\n%s\n```' "$(sh -c "$line" 2>&1)")
+    ;;
+  *ANSWER64:*)
+    # The answer itself in base64, so it may hold any Markdown.
+    answer=$(printf '%s' "$prompt" | grep -o 'ANSWER64:[A-Za-z0-9+/=]*' | head -1 | cut -d: -f2 | base64 -d)
+    ;;
+  *EVENT_COUNT*)
+    # A file one run leaves and the next one finds, with the directory it lies in.
+    echo run >> "$PWD/runs.txt"
+    answer="Run $(wc -l < "$PWD/runs.txt" | tr -d ' ') in $PWD"
     ;;
   ECHO_ANSWER*|"From Slack, "*$'\n\n'ECHO_ANSWER*|"From Telegram, "*$'\n\n'ECHO_ANSWER*|"From a shared link, "*$'\n\n'ECHO_ANSWER*)
     # The answer is the prompt after its first line, a line at a time with a

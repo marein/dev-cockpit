@@ -82,7 +82,7 @@ func TestTheApprovalsAreKinds(t *testing.T) {
 
 func (f *composeFixture) postApprovals(t *testing.T, form url.Values) {
 	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/settings/assistant/approvals", strings.NewReader(form.Encode()))
+	req := httptest.NewRequest(http.MethodPost, settingsApprovalsPath, strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec := httptest.NewRecorder()
 	f.router.ServeHTTP(rec, req)
@@ -216,7 +216,7 @@ func TestAConfirmActionOfAnAssistantWaitsForTheApproval(t *testing.T) {
 	if len(runs) != 1 || runs[0].Owner != f.owner {
 		t.Fatalf("the approval started %+v", runs)
 	}
-	if note.Note.Verdict != approval.Done || note.Note.Headline != "Approved: Compose down with volumes in shop" || !strings.Contains(note.Content, "Run "+runs[0].ID+" started") {
+	if note.Note.Verdict != approval.Done || note.Note.Headline != "Approved: Compose down with volumes in shop" || !strings.Contains(note.Content, "Run "+runs[0].ID+" started") || !strings.Contains(note.Content, "a note lands in this thread when it ends.") {
 		t.Fatalf("the approval's note reads %+v\n%s", note.Note, note.Content)
 	}
 	f.waitNoteOf(t, runs[0].ID)
@@ -570,11 +570,11 @@ func TestApproveAndDontAskAgainTurnsTheApprovalOff(t *testing.T) {
 
 // The approval is the user's word: the assistant that asked cannot answer its
 // own question over the socket, neither with nor without the don't ask again
-// box, and cannot flip the approval on the Approvals tab. The question stays
+// box, and cannot flip the approval in the Approvals settings. The question stays
 // up and the browser still answers it.
 func TestAnAssistantCannotApproveItself(t *testing.T) {
 	f := newComposeFixture(t)
-	rec := f.localPost(t, "/settings/assistant/approvals", f.owner, url.Values{composeApprovalField: {"0"}})
+	rec := f.localPost(t, settingsApprovalsPath, f.owner, url.Values{composeApprovalField: {"0"}})
 	if rec.Code != http.StatusForbidden || decodeJSON(t, rec)["error"] != approvalLocalRefusal || !ApprovalAsks(f.s.settings, approvalComposeActions) {
 		t.Fatalf("a local save answered %d and moved the approval", rec.Code)
 	}

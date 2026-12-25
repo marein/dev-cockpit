@@ -137,6 +137,9 @@ type Server struct {
 	// the plus button, which offers the coder the assistant opened last runs
 	// on instead of whichever the list happens to return first.
 	assistantRecent *recent.Store
+	// triggerRecent is which global triggers were opened last, what their
+	// area's address resolves through.
+	triggerRecent *recent.Store
 	// guestFiles is which files each message of a shared assistant's
 	// conversation links, so a guest's request of one renders only the
 	// messages that moved.
@@ -268,6 +271,7 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 		editorRecent:    recent.NewCapped(filepath.Join(cfg.StateDir, "recent-editor-projects.json"), recentEntries),
 		terminalRecent:  recent.NewCapped(filepath.Join(cfg.StateDir, "recent-terminals.json"), recentEntries),
 		assistantRecent: recent.NewCapped(filepath.Join(cfg.StateDir, "recent-assistants.json"), recentEntries),
+		triggerRecent:   recent.NewCapped(filepath.Join(cfg.StateDir, "recent-triggers.json"), recentEntries),
 		host:            hostinfo.NewCache(cfg.ProjectsRoot, hostSampleTTL),
 		docker:          dockerService,
 		intel:           intel,
@@ -331,6 +335,7 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 	// How many projects run servers at once is one too, asked on every
 	// admission and janitor round.
 	intel.SetMaxProjects(s.lspMaxProjects)
+	conversations.Events().StoreGlobalPicks(s.assistantDefaultCoderID)
 	return s, nil
 }
 

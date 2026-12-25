@@ -113,8 +113,8 @@ func TestTheFolderHoldsAFileOfRowsPerMonthAndOnlyTheBookedMonthIsWritten(t *test
 		t.Fatal("the booked month was not written")
 	}
 	r := buildReport(s.rows(), now, Range90d)
-	if !near(total(r), 31) || !near(r.Buckets[89-3].USD, 16) {
-		t.Fatalf("total %v, the late call on its own day %v", total(r), r.Buckets[89-3].USD)
+	if !near(r.Total, 31) || !near(r.Buckets[89-3].USD, 16) {
+		t.Fatalf("total %v, the late call on its own day %v", r.Total, r.Buckets[89-3].USD)
 	}
 }
 
@@ -158,8 +158,8 @@ func TestAMonthPastTheRetentionGoesAndIsNeverBookedAgain(t *testing.T) {
 	if _, err := os.Stat(s.monthPath("2026-08")); !os.IsNotExist(err) {
 		t.Fatalf("august came back: %v", err)
 	}
-	if r := buildReport(s.rows(), now, Range90d); !near(total(r), 6) {
-		t.Fatalf("total %v, want 6", total(r))
+	if r := buildReport(s.rows(), now, Range90d); !near(r.Total, 6) {
+		t.Fatalf("total %v, want 6", r.Total)
 	}
 }
 
@@ -199,15 +199,20 @@ func TestAnOwnerGoesWithItsRowsOnceNobodyNamedItWithinTheMonthsKept(t *testing.T
 			"claude/forgotten": {Kind: KindCoder, Seen: old},
 			"claude/announced": {Kind: KindCoder, Seen: recent},
 			"claude/ops":       {Kind: KindAssistant, Assistant: "a1", Seen: old},
+			"claude/nightly":   {Kind: KindTrigger, Trigger: "t1", Seen: old},
 		},
-		Assistants: map[string]assistantName{"a1": {Name: "Ops", Seen: old}, "a2": {Name: "Gone", Seen: old}, "a3": {Name: "New", Seen: recent}},
+		Assistants: map[string]lastName{"a1": {Name: "Ops", Seen: old}, "a2": {Name: "Gone", Seen: old}, "a3": {Name: "New", Seen: recent}},
+		Triggers:   map[string]lastName{"t1": {Name: "Nightly", Seen: old}, "t2": {Name: "Gone", Seen: old}, "t3": {Name: "New", Seen: recent}},
 	}
-	d.prune([]Row{{Coder: "claude", Session: "booked"}, {Coder: "claude", Session: "ops"}}, cut)
-	if got := slices.Sorted(maps.Keys(d.Sessions)); !slices.Equal(got, []string{"claude/announced", "claude/booked", "claude/ops"}) {
+	d.prune([]Row{{Coder: "claude", Session: "booked"}, {Coder: "claude", Session: "ops"}, {Coder: "claude", Session: "nightly"}}, cut)
+	if got := slices.Sorted(maps.Keys(d.Sessions)); !slices.Equal(got, []string{"claude/announced", "claude/booked", "claude/nightly", "claude/ops"}) {
 		t.Fatalf("owners %v", got)
 	}
 	if got := slices.Sorted(maps.Keys(d.Assistants)); !slices.Equal(got, []string{"a1", "a3"}) {
 		t.Fatalf("assistants %v", got)
+	}
+	if got := slices.Sorted(maps.Keys(d.Triggers)); !slices.Equal(got, []string{"t1", "t3"}) {
+		t.Fatalf("triggers %v", got)
 	}
 }
 
@@ -235,8 +240,8 @@ func TestACorruptCurrentMonthFileDoesNotDoubleTheBookings(t *testing.T) {
 	if err := s.Collect(); err != nil {
 		t.Fatal(err)
 	}
-	if r := buildReport(s.rows(), now, Range30d); !near(total(r), 3) {
-		t.Fatalf("total %v after a corrupt month file, want 3", total(r))
+	if r := buildReport(s.rows(), now, Range30d); !near(r.Total, 3) {
+		t.Fatalf("total %v after a corrupt month file, want 3", r.Total)
 	}
 }
 
@@ -257,8 +262,8 @@ func TestAHugeRetentionKeepsEverything(t *testing.T) {
 	if err := s.Collect(); err != nil {
 		t.Fatal(err)
 	}
-	if r := buildReport(s.rows(), now, RangeToday); !near(total(r), 5) {
-		t.Fatalf("total %v, want 5", total(r))
+	if r := buildReport(s.rows(), now, RangeToday); !near(r.Total, 5) {
+		t.Fatalf("total %v, want 5", r.Total)
 	}
 }
 
@@ -277,8 +282,8 @@ func TestAReadAfterAWriteInTheSameClockTickShowsTheWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := buildReport(s.rows(), now, RangeToday); !near(total(r), 1) {
-		t.Fatalf("total %v, want 1", total(r))
+	if r := buildReport(s.rows(), now, RangeToday); !near(r.Total, 1) {
+		t.Fatalf("total %v, want 1", r.Total)
 	}
 	records = append(records, Entry{Session: "s", At: now.Add(-time.Hour), Model: "opus", USD: 1})
 	now = now.Add(10 * time.Second)
@@ -291,8 +296,8 @@ func TestAReadAfterAWriteInTheSameClockTickShowsTheWrite(t *testing.T) {
 	if second, _ := os.Stat(path); second.Size() != first.Size() {
 		t.Fatalf("the two writes differ in size, %d and %d: the test needs them alike", first.Size(), second.Size())
 	}
-	if r := buildReport(s.rows(), now, RangeToday); !near(total(r), 2) {
-		t.Fatalf("total %v after the second write, want 2", total(r))
+	if r := buildReport(s.rows(), now, RangeToday); !near(r.Total, 2) {
+		t.Fatalf("total %v after the second write, want 2", r.Total)
 	}
 }
 
@@ -333,8 +338,8 @@ func TestAnUnreadableFileIsNeitherReadAsEmptyNorOverwritten(t *testing.T) {
 			if err := s.Collect(); err != nil {
 				t.Fatal(err)
 			}
-			if r := buildReport(s.rows(), now, RangeToday); !near(total(r), 7) {
-				t.Fatalf("total %v, want 7", total(r))
+			if r := buildReport(s.rows(), now, RangeToday); !near(r.Total, 7) {
+				t.Fatalf("total %v, want 7", r.Total)
 			}
 		})
 	}
@@ -368,8 +373,8 @@ func TestAWriteThatKeepsFailingBooksNothingTwice(t *testing.T) {
 	if err := s.Collect(); err != nil {
 		t.Fatal(err)
 	}
-	if r := buildReport(s.rows(), now, RangeToday); !near(total(r), 3) {
-		t.Fatalf("total %v after five failing ticks, want 3", total(r))
+	if r := buildReport(s.rows(), now, RangeToday); !near(r.Total, 3) {
+		t.Fatalf("total %v after five failing ticks, want 3", r.Total)
 	}
 }
 

@@ -73,13 +73,16 @@ func TestASkippedEventRingsOnceAtThePlugin(t *testing.T) {
 	}
 	installed := func(id string) bool { return id == "pulse" }
 	gone := func(id string) bool { return id != "4c1d2a9e0b7f3e65" }
+	triggerGone := func(id string) bool { return id != "7d1f" }
 	for target, want := range map[string]bool{
+		notify.TriggerTarget("7d1f"):   true,
+		notify.TriggerTarget("9e2a"):   false,
 		notify.PluginTarget("pulse"):   true,
 		notify.PluginTarget("removed"): false,
 		"4c1d2a9e0b7f3e65":             true,
 		"deleted":                      false,
 	} {
-		if got := targetStands(target, installed, gone); got != want {
+		if got := targetStands(target, installed, triggerGone, gone); got != want {
 			t.Fatalf("the prune keeps %s: %v, want %v", target, got, want)
 		}
 	}

@@ -144,8 +144,8 @@ func newComposeStartCommand(opts *inspectOptions) *cobra.Command {
 			"they deny it, let half an hour pass or the cockpit restarts while it waits, nothing " +
 			"runs, the note says so and `compose-declined` fires. Do not start it again while it " +
 			"waits, a second one is refused. The user can turn the question off for every " +
-			"assistant, when approving or with the Compose actions approval under Settings › " +
-			"Assistants › Approvals; you cannot. With the question off the command starts like any " +
+			"assistant and global trigger, when approving or with the Compose actions approval under Settings › " +
+			"Approvals; you cannot. With the question off the command starts like any " +
 			"other and prints its run id. A stack already running a command refuses a second one.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -236,8 +236,8 @@ func chooseStack(project, stack string, answer map[string]any) (string, error) {
 // answers no run, see approvalLine.
 func startedRunLine(answer map[string]any) string {
 	where := stackWord(answer["stack"]) + " in " + text(answer["project"])
-	return fmt.Sprintf("run %s started: %s on %s. compose-show reads where it stands, a note lands in your thread when it ends.\n",
-		text(answer["run"]), text(answer["action"]), where)
+	return fmt.Sprintf("run %s started: %s on %s. compose-show reads where it stands, a note lands in %s when it ends.\n",
+		text(answer["run"]), text(answer["action"]), where, notePlace(answer))
 }
 
 func newComposeShowCommand(opts *inspectOptions) *cobra.Command {

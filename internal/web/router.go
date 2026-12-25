@@ -53,7 +53,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	browser.GET("/login", s.handleLoginGet)
 	browser.POST("/login", s.handleLoginPost)
 
-	auth := browser.Group("/", s.requireAuth)
+	auth := browser.Group("/", s.requireAuth, s.refuseTrigger)
 	auth.GET("/", func(c *gin.Context) { c.Redirect(http.StatusSeeOther, "/projects") })
 	auth.POST("/logout", s.handleLogout)
 	auth.GET("/ctx/:area", s.handleCtx)
@@ -239,6 +239,13 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.GET("/assistants/:id/editor/name", s.refuseLocalEditor, s.handleAssistantEditorName)
 	s.registerEditorFiles(auth.Group("/assistants/:id/editor", s.refuseLocalEditor, s.invalidateQuickOpenAfterWrite))
 	s.registerAssistantFiles(func(method, path string, handlers ...gin.HandlerFunc) { auth.Handle(method, path, handlers...) }, s.refuseLocalEditor)
+	// The global triggers belong to no assistant and are an area of their own:
+	// the bare address leads to the one looked at last, its answers stand on
+	// its page with the files they link to.
+	auth.GET(GlobalTriggersPath, s.handleGlobalTriggers)
+	auth.POST(GlobalTriggersPath, s.handleAssistantTriggersAction)
+	auth.GET(GlobalTriggersPath+"/:id", s.handleGlobalTrigger)
+	auth.GET(GlobalTriggersPath+"/:id/media/*path", s.handleGlobalTriggerMedia)
 	// The @ of a message box: the projects as rows, then one project's files
 	// out of the quick open index, each with the text that names it.
 	auth.GET("/mention/projects", s.handleMentionProjects)
@@ -311,8 +318,9 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST("/settings/assistant/voice", s.handleSettingsVoiceSave)
 	auth.GET("/settings/assistant/jobs", s.handleSettingsAssistantJobs)
 	auth.POST("/settings/assistant/jobs", s.handleSettingsAssistantJobsSave)
-	auth.GET("/settings/assistant/approvals", s.handleSettingsAssistantApprovals)
-	auth.POST("/settings/assistant/approvals", s.handleSettingsAssistantApprovalsSave)
+	// TODO(v2.0.0): the approvals were a tab of the assistants' settings.
+	auth.GET("/settings/assistant/approvals", retiredPath(settingsApprovalsPath))
+	auth.POST("/settings/assistant/approvals", retiredPath(settingsApprovalsPath))
 	auth.GET("/settings/assistant/models", s.handleSettingsAssistantModels)
 	auth.POST("/settings/assistant/models", s.handleSettingsAssistantModelsSave)
 	auth.GET("/settings/assistant/thread", s.handleSettingsAssistantThread)
@@ -324,6 +332,8 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.GET("/settings/assistant/telegram", s.handleSettingsAssistantTelegram)
 	auth.POST("/settings/assistant/telegram", s.handleSettingsAssistantTelegramSave)
 	auth.GET("/settings/assistant/telegram/status", s.handleSettingsAssistantTelegramStatus)
+	auth.GET(settingsApprovalsPath, s.handleSettingsApprovals)
+	auth.POST(settingsApprovalsPath, s.handleSettingsApprovalsSave)
 	auth.GET("/settings/general", s.handleSettingsGeneral)
 	auth.POST("/settings/general", s.handleSettingsGeneralSave)
 	auth.GET(settingsBrowserPath, s.handleSettingsBrowser)

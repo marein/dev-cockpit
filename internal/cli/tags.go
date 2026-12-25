@@ -257,8 +257,8 @@ func newProjectTagDeleteCommand(opts *inspectOptions) *cobra.Command {
 			"they approve. When they deny it, let half an hour pass or the cockpit restarts while " +
 			"it waits, the tags stay. Either way a note lands in your thread with the outcome; do " +
 			"not wait, sleep or poll for it, and do not run the delete again while it waits, a " +
-			"second one is refused. The user can turn the question off for every assistant, when " +
-			"approving or with the Tag delete approval under Settings › Assistants › Approvals; " +
+			"second one is refused. The user can turn the question off for every assistant and global trigger, when " +
+			"approving or with the Tag delete approval under Settings › Approvals; " +
 			"you cannot. With the question off the delete runs at once and prints what it deleted." + deleteManyHelp("tags"),
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -282,8 +282,8 @@ func newProjectTagMergeCommand(opts *inspectOptions) *cobra.Command {
 			"cockpit restarts while it waits, the tags stay separate. Either way a note lands in " +
 			"your thread with the outcome; do not wait, sleep or poll for it, and do not run the " +
 			"merge again while it waits, a second one is refused. The user can turn the question " +
-			"off for every assistant, when approving or with the Tag merge approval under " +
-			"Settings › Assistants › Approvals; you cannot. With the question off the merge runs " +
+			"off for every assistant and global trigger, when approving or with the Tag merge approval under " +
+			"Settings › Approvals; you cannot. With the question off the merge runs " +
 			"at once and prints what it merged.",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

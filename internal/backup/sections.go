@@ -94,6 +94,14 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 				{Name: "jobs.json", Path: st("assistant/jobs.json")},
 				{Name: "workspace", Path: st("assistant/workspace"), Skip: []string{"CLAUDE.md", "AGENTS.md"}}},
 			Requires: []string{"projects", "claude-sessions", "copilot-sessions", "antigravity-sessions"}},
+		// The global triggers belong to no assistant. They stand below the
+		// assistants' directory on disk alone. Every reaction is a session of
+		// its own, so they need no coder's sessions.
+		{ID: "triggers", Group: "Cockpit", Label: "Global triggers",
+			Description: "The global triggers with their answers and files.",
+			Sources: []Source{
+				{Name: "triggers", Path: st("assistant/triggers"), Skip: []string{"*/workspace/CLAUDE.md", "*/workspace/AGENTS.md", "*/workspace/cockpit"}},
+				{Name: "recent-triggers.json", Path: st("recent-triggers.json")}}},
 
 		{ID: "claude", Group: "Coders", Label: "Claude config",
 			Description: "Instructions, agents, skills, settings and the login credentials.",

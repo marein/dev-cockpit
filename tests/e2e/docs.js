@@ -8,7 +8,7 @@ const { assert, BASE } = L;
 // list column and as one section each on the work surface, a list group of
 // title/description rows per section. Built from Tabler components only.
 
-const TOPICS = ["navigation", "terminals", "editor", "docker", "browser", "notifications", "push", "settings"];
+const TOPICS = ["navigation", "assistants", "triggers", "terminals", "editor", "docker", "browser", "notifications", "push", "settings"];
 
 const docsText = (page) => page.locator(".dc-work-body").evaluate((el) => el.textContent);
 
@@ -78,6 +78,14 @@ L.runFeature("DOCS", async ({ page, run }) => {
     for (const [topic, icon] of [["terminals", "ti-upload"], ["terminals", "ti-refresh"], ["editor", "ti-eye"], ["navigation", "ti-brand-git"]]) {
       assert(await page.locator(`#${topic} .list-group-item i.${icon}`).count() >= 1, `${icon} missing in ${topic}`);
     }
+  });
+
+  await run("the global triggers are a topic of their own beside the assistants", async () => {
+    const heads = (topic) => page.locator(`section#${topic} .dc-docs-item-head`).allTextContents();
+    assert((await heads("triggers")).some((head) => head.includes("What it runs on")), "the topic does not say what a trigger runs on");
+    assert(!(await heads("assistants")).some((head) => /global trigger/i.test(head)), "a global trigger is documented below the assistants");
+    assert((await page.locator("section#triggers").innerText()).includes("does a task for you on a schedule or when something happens"), "the topic does not say what it is good for");
+    assert(await page.locator('section#triggers a[href="/triggers"]').count() === 1, "the topic does not open the triggers");
   });
 
   await run("the assistants topic describes the templates sheet behind its icon with the bounds the sheet names, how a placeholder is written, and both sheets their save keys", async () => {

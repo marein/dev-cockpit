@@ -72,24 +72,15 @@ func inProject(project string) string {
 // pushed answer (Message.Choices), because a click lands in the chat
 // session, which knows only the headline of this answer. The block would
 // stand as raw text.
-func reactionPrompt(origin Note, body string) string {
-	var b strings.Builder
-	b.WriteString("This turn was started by the cockpit, not by the user: an event you set a trigger on fired. You run in a session of your own and see nothing of the conversation; your answer is pushed into your thread, where the user reads it as one started without them.\n\n")
-	if origin.Count > 1 {
-		fmt.Fprintf(&b, "%d events arrived inside one window, here they are:\n\n", origin.Count)
-	} else {
-		fmt.Fprintf(&b, "Event: %s\n\n", oneLine(origin.Occasion()))
-	}
-	if body = strings.TrimSpace(body); body != "" {
-		b.WriteString(body + "\n\n")
-	}
-	if task := strings.TrimSpace(origin.Task); task != "" {
-		fmt.Fprintf(&b, "Your task for this event: %s\n\n", task)
-	}
-	b.WriteString("This turn has two hours and is killed when that runs out, and nothing carries on after it: if you cannot finish inside that, answer with what you have and what is still open.\n\n")
-	b.WriteString("Your whole answer starts with the result. Do not announce what you are about to do: the user reads its first line on their phone, where a sentence or two is all that fits. You have no verdict here: DONE, BLOCKED and WORKING belong to a check, not to a reaction. Write in the language the task is written in.\n\n")
-	b.WriteString("If there is nothing to do or say, answer NOTHING on the first line and nothing else: then nothing is pushed and nobody is notified. Otherwise answer as you would answer the user, they read it. When the user has to decide something, ask in plain words and never with an `ask` block: the page shows no buttons on an answer pushed into your thread, and the user answers in the chat.")
-	return b.String()
+//
+// A reaction of a global trigger reads the same with its own ground: its answer
+// lands in the trigger's history, and nobody answers it there.
+func reactionPrompt(origin Note, body string, global bool) string {
+	return render("reaction_prompt.md.tmpl", struct {
+		Global               bool
+		Count                int
+		Occasion, Body, Task string
+	}{global, origin.Count, oneLine(origin.Occasion()), strings.TrimSpace(body), strings.TrimSpace(origin.Task)})
 }
 
 // quietAnswer reports whether a reaction had nothing to say. The contract is

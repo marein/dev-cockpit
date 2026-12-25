@@ -16,6 +16,6 @@
     {{range .Pick.Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
     <option value="{{.Pick.Current}}" data-model-other>Other…</option>
   </select>
-  <input type="text" class="form-control{{if .Small}} form-control-sm{{end}} mt-1" name="{{.Pick.Field}}"{{if .Form}} form="{{.Form}}"{{end}} placeholder="Model name" maxlength="{{.Pick.MaxRunes}}" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Model name" hidden disabled data-model-other-input>
+  <input type="text" class="form-control{{if .Small}} form-control-sm{{end}} mt-1" name="{{.Pick.Field}}"{{if .Form}} form="{{.Form}}"{{end}} placeholder="Model name" maxlength="{{.Pick.MaxRunes}}" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Model name"{{if .Pick.Required}} required{{end}} hidden disabled data-model-other-input>
 </dc-model-pick>
 {{end}}

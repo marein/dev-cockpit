@@ -52,7 +52,7 @@ func newProjectWorktreeScriptSetCommand(opts *inspectOptions) *cobra.Command {
 			"user first: the answer says `waits for the user's approval` at once, the user sees the " +
 			"new content and the script changes when they approve. Either way a note lands in your " +
 			"thread with the outcome; do not run it again while it waits. The user can turn the " +
-			"question off with the Worktree post script approval under Settings › Assistants › " +
+			"question off with the Worktree post script approval under Settings › " +
 			"Approvals; you cannot. With the question off the script is written at once.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

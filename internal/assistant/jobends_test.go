@@ -870,7 +870,7 @@ func TestARestartRightAfterAReactionRegisteredStartsNoSecondTurn(t *testing.T) {
 	launcher := &fakeRunner{answer: eventAnswer}
 	launching, _, _, _ := newTestServiceIn(t, t.TempDir(), launcher)
 	launching.runs = f.svc.runs
-	if _, err := launching.launch(&rec, launcher, TurnRequest{Instance: f.owner.ID, SessionID: rec.SessionID, Workdir: mustWorkdir(t, f.svc, f.owner.ID), Prompt: reactionPrompt(origin, "")}); err != nil {
+	if _, err := launching.launch(&rec, launcher, TurnRequest{Instance: f.owner.ID, SessionID: rec.SessionID, Workdir: mustWorkdir(t, f.svc, f.owner.ID), Prompt: reactionPrompt(origin, "", false)}); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
 

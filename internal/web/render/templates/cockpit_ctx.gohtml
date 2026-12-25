@@ -1,6 +1,7 @@
 {{/* The phone's Cockpit sheet, what /ctx/cockpit answers: the rail's foot for a
      screen without a rail. Top to bottom the server, the latest news, the
-     quick actions (theme, costs, update, logout), the pages the plugins add,
+     quick actions (theme, costs, update, logout), the triggers, whose list
+     opens in the same sheet, the pages the plugins add,
      the way into the settings, whose head counts the open backup reviews,
      and the docs. It is pulled fresh on every open, so the server
      rows and the settings count start from the moment it opened. */}}
@@ -44,6 +45,13 @@
           </button>
         </form>
       </div>
+    </div>
+  </section>
+  <section data-cockpit-section="triggers">
+    <div class="list-group list-group-flush dc-rows">
+      <button type="button" class="list-group-item list-group-item-action{{if eq .SettingsNav.Active "triggers"}} active{{end}}" data-ctx-area="triggers">
+        <i class="ti ti-bolt" aria-hidden="true"></i><span class="flex-fill dc-trunc">Global triggers</span>{{template "news_dot.gohtml" (dict "Any" "trigger" "Hidden" (not .Page.TriggerNews) "Label" "Something new in a global trigger")}}
+      </button>
     </div>
   </section>
   {{template "plugin_region_cockpit" (dict "Tab" .SettingsNav.Active)}}

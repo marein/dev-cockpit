@@ -257,7 +257,7 @@ func (s *Server) handleDockerCompose(c *gin.Context) {
 	// exactly the calls that would slip through here otherwise.
 	owner := ""
 	if s.localCall(c) {
-		from, err := s.assistantCaller(c)
+		from, err := s.actingCaller(c)
 		if err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
@@ -274,7 +274,7 @@ func (s *Server) handleDockerCompose(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"ok": true, "action": action.Label, "stack": stack.Label, "project": p.Name,
-		"run": id, "url": dockerRunPath(p.Name, id),
+		"run": id, "url": dockerRunPath(p.Name, id), "history": s.isGlobalTrigger(owner),
 	})
 }
 
@@ -322,7 +322,7 @@ func (s *Server) composeApprovalStarted(a approval.Approval) (approval.Outcome, 
 	if key := strings.Split(a.Key, "\n"); len(key) == 3 {
 		stack = key[1]
 	}
-	return approval.Outcome{Verdict: approval.Done, Text: assistant.ComposeStarted(run.ID, run.Action, run.Project, stack), Quiet: true}, true
+	return approval.Outcome{Verdict: approval.Done, Text: assistant.ComposeStarted(run.ID, run.Action, run.Project, stack, s.isGlobalTrigger(a.Owner)), Quiet: true}, true
 }
 
 // composeApproval is the approval a confirm compose command of an assistant
@@ -376,7 +376,7 @@ func (s *Server) composeApproval(owner string, p project.Project, stack docker.S
 			if err != nil {
 				return "", err
 			}
-			return assistant.ComposeStarted(run, action.Label, p.Name, stack.Label), nil
+			return assistant.ComposeStarted(run, action.Label, p.Name, stack.Label, s.isGlobalTrigger(owner)), nil
 		},
 	}
 }
@@ -608,7 +608,7 @@ func (s *Server) handleDockerRunStop(c *gin.Context) {
 	}
 	local := s.localCall(c)
 	if local {
-		from, err := s.assistantCaller(c)
+		from, err := s.actingCaller(c)
 		if err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
@@ -627,11 +627,14 @@ func (s *Server) handleDockerRunStop(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// composeStopRefusal is what an assistant reads when it tries to stop a run
-// that is not its own, naming whose it is.
+// composeStopRefusal is what an assistant or a global trigger reads when it
+// tries to stop a run that is not its own, naming whose it is.
 func (s *Server) composeStopRefusal(owner string) string {
 	if owner == "" {
 		return "That run belongs to the user. Only the user stops it."
+	}
+	if s.isGlobalTrigger(owner) {
+		return "That run belongs to the global trigger " + s.assistantLabel(owner) + ". Only the user or that trigger stops it."
 	}
 	return "That run belongs to " + s.assistantName(owner) + ". Only the user or that assistant stops it."
 }
@@ -684,14 +687,18 @@ func (s *Server) composeDone(run docker.ComposeRun, err error, output string) {
 	s.bus.Publish(eventbus.Event{Type: "docker"})
 }
 
-// composeReportURL is the run page the note links, with the owner's thread as
-// its way back.
-func composeReportURL(run docker.ComposeRun) string {
+// composeReportURL is the run page the note links, with the owner's thread or
+// a global trigger's page as its way back.
+func (s *Server) composeReportURL(run docker.ComposeRun) string {
 	path := dockerRunPath(run.Label, run.ID)
-	if run.Owner == "" {
+	back := "/assistants/" + run.Owner
+	switch {
+	case run.Owner == "":
 		return path
+	case s.isGlobalTrigger(run.Owner):
+		back = GlobalTriggerURL(run.Owner, "")
 	}
-	return path + "?return=" + url.QueryEscape("/assistants/"+run.Owner)
+	return path + "?return=" + url.QueryEscape(back)
 }
 
 // composeReport is what the assistant's thread is told about an owned run
@@ -705,7 +712,7 @@ func (s *Server) composeReport(run docker.ComposeRun, err error, output string) 
 		Project: run.Label,
 		Stack:   run.Dir,
 		Action:  run.Action,
-		URL:     composeReportURL(run),
+		URL:     s.composeReportURL(run),
 		Failed:  run.Failed,
 		Exited:  run.Exited,
 		Exit:    run.Exit,

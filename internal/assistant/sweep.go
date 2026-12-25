@@ -24,7 +24,7 @@ import (
 // touches nothing. That costs nothing but a sweep skipped, and the alternative
 // costs everything.
 func (s *Store) SweepOrphans() {
-	known, ok := s.indexIDs()
+	known, ok := knownIDs(s.indexPath, func(entry Summary) string { return entry.ID })
 	if !ok {
 		return
 	}
@@ -43,21 +43,37 @@ func (s *Store) SweepOrphans() {
 	}
 }
 
-// indexIDs answers the assistants the index lists, and whether it was read at
+// SweepTriggerOrphans is SweepOrphans for the directories of global triggers
+// that were deleted in a process that died before the directory went.
+func (s *Store) SweepTriggerOrphans() {
+	known, ok := knownIDs(filepath.Join(s.triggersDir(), triggersFileName), func(t Trigger) string { return t.ID })
+	if !ok {
+		return
+	}
+	for _, name := range orphanDirs(s.triggersDir(), known) {
+		if err := os.RemoveAll(s.TriggerDir(name)); err != nil {
+			log.Printf("assistant: remove the directory %s of a trigger nobody knows: %v", name, err)
+			continue
+		}
+		log.Printf("assistant: removed the directory %s, no trigger owns it", name)
+	}
+}
+
+// knownIDs answers the ids a list on disk holds, and whether it was read at
 // all. False is every reason not to sweep: no file, an empty file, a file that
 // cannot be read or does not parse, and an index that lists nothing.
-func (s *Store) indexIDs() (map[string]bool, bool) {
-	data, err := os.ReadFile(s.indexPath)
+func knownIDs[T any](path string, id func(T) string) (map[string]bool, bool) {
+	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
 		return nil, false
 	}
-	var index []Summary
+	var index []T
 	if err := json.Unmarshal(data, &index); err != nil || len(index) == 0 {
 		return nil, false
 	}
 	known := make(map[string]bool, len(index))
 	for _, entry := range index {
-		known[entry.ID] = true
+		known[id(entry)] = true
 	}
 	return known, true
 }
@@ -93,3 +109,12 @@ func (s *Store) Gone(id string) bool {
 // Gone reports an assistant that is deleted for certain, however it went,
 // and not one that only cannot be read right now.
 func (s *Service) Gone(id string) bool { return s.store.Gone(id) }
+
+// TriggerGone is Gone for a global trigger that has kept an answer.
+func (s *Service) TriggerGone(id string) bool {
+	if !ValidID(id) {
+		return true
+	}
+	_, err := os.Lstat(s.store.TriggerDir(id))
+	return errors.Is(err, os.ErrNotExist)
+}

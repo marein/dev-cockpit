@@ -86,7 +86,7 @@ func (s *Server) pinsData(inst assistant.Instance, base, owner string) render.As
 		if i, ok := at[pin.Message]; ok {
 			m := inst.Messages[i]
 			if m.Role != assistant.RoleUser {
-				m.Content = s.workspace.LinkSpaces(inst.ID, m.Content)
+				m.Content = s.workspace.Files(inst.ID).LinkSpaces(m.Content)
 			}
 			entry := s.pinEntry(inst.CoderID, m, base, owner)
 			entry.Number = len(data.Pins) + 1

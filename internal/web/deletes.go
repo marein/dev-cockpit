@@ -73,7 +73,7 @@ func (s *Server) deleteTargets(c *gin.Context, kind deleteKind, keys []string) {
 	var owner string
 	if local {
 		var err error
-		if owner, err = s.assistantCaller(c); err != nil {
+		if owner, err = s.actingCaller(c); err != nil {
 			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 			return
 		}

@@ -123,7 +123,7 @@ func newHandoverProcess(t *testing.T, dir, owner, die, watch string, rang *int, 
 		Path:       filepath.Join(dir, "approvals.json"),
 		Asks:       func(string) bool { return true },
 		StopAsking: func(string) {},
-		Asker:      func(string) (string, string) { return "Ops", "0a1b2c3d" },
+		Asker:      func(string) (string, string, string) { return "Ops", "0a1b2c3d", "" },
 		Ended: func(a approval.Approval, outcome approval.Outcome) {
 			heard(func() {
 				p.f.svc.RecordApproval(ApprovalReport{ID: a.ID, Owner: a.Owner, What: a.What, Outcome: outcome, Event: ComposeApprovalEvent})

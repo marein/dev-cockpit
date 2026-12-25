@@ -270,18 +270,18 @@ func TestWorkspaceLinksStayWithTheirAssistant(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, raw := range []string{name, "./" + name, abs, real} {
-			rel, got, ok := w.ResolveWorkspaceLink(id, raw)
+			rel, got, ok := w.Files(id).Link(raw)
 			if !ok || rel != name || got != real {
 				t.Errorf("link %q = %q, %q, %t", raw, rel, got, ok)
 			}
-			rel, got, ok = w.ResolveWorkspaceAbsolute(id, raw)
+			rel, got, ok = w.Files(id).Absolute(raw)
 			if filepath.IsAbs(raw) {
 				if !ok || rel != name || got != real {
 					t.Errorf("absolute %q = %q, %q, %t", raw, rel, got, ok)
 				}
 			} else if ok {
 				t.Errorf("treated %q as absolute", raw)
-			} else if file, err := w.ResolveWorkspaceFile(id, raw); err != nil || file != real {
+			} else if file, err := w.Files(id).Resolve(raw); err != nil || file != real {
 				t.Errorf("file %q = %q, %v", raw, file, err)
 			}
 		}
@@ -301,14 +301,14 @@ func TestWorkspaceLinksStayWithTheirAssistant(t *testing.T) {
 		rejected = append(rejected, rel)
 	}
 	for _, raw := range append(rejected, foreign, sibling, ws, "/etc/passwd", "/"+ws+"/"+proof, "https://example.com", "#anchor") {
-		if file, err := w.ResolveWorkspaceFile(id, raw); err == nil || file != "" {
+		if file, err := w.Files(id).Resolve(raw); err == nil || file != "" {
 			t.Errorf("served %q as %q", raw, file)
 		}
 		for _, dest := range []string{raw, ws + "/" + raw} {
-			if rel, file, ok := w.ResolveWorkspaceLink(id, dest); ok || rel != "" || file != "" {
+			if rel, file, ok := w.Files(id).Link(dest); ok || rel != "" || file != "" {
 				t.Errorf("linked %q as %q, %q", dest, rel, file)
 			}
-			if rel, file, ok := w.ResolveWorkspaceAbsolute(id, dest); ok || rel != "" || file != "" {
+			if rel, file, ok := w.Files(id).Absolute(dest); ok || rel != "" || file != "" {
 				t.Errorf("resolved %q as %q, %q", dest, rel, file)
 			}
 		}
@@ -338,7 +338,7 @@ func TestARelativeLinkMayBePercentEncoded(t *testing.T) {
 		"assistant-files/my%2520file.md":            "",
 		"assistant-files/my%file.md":                "",
 	} {
-		if rel, _, ok := w.ResolveWorkspaceLink(id, link); rel != want || ok != (want != "") {
+		if rel, _, ok := w.Files(id).Link(link); rel != want || ok != (want != "") {
 			t.Errorf("link %q = %q, %t", link, rel, ok)
 		}
 	}
@@ -371,12 +371,12 @@ func TestAGoneFileIsKnownFromItsLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, dest := range []string{"assistant-files/was.md", "./assistant-files/sub/was.md", "user-upload/was.pdf", ws + "/assistant-files/was.md"} {
-		if rel, ok := w.GoneWorkspaceLink(id, dest); !ok || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, ".") {
+		if rel, ok := w.Files(id).Gone(dest); !ok || strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, ".") {
 			t.Errorf("%q is not known as gone: %q", dest, rel)
 		}
 	}
 	for _, dest := range []string{"", "assistant-files", "assistant-files/", "assistant-files/here.md", "assistant-files/away.txt", "assistant-files/here.md#top", "assistant-files/here.md:12", "assistant-files/my%20file.md", "assistant-files/../was.md", "was.md", "CLAUDE.md", "docs/was.md", "/etc/was", "https://example.com/assistant-files/was.md"} {
-		if rel, ok := w.GoneWorkspaceLink(id, dest); ok {
+		if rel, ok := w.Files(id).Gone(dest); ok {
 			t.Errorf("%q is taken for a gone file %q", dest, rel)
 		}
 	}

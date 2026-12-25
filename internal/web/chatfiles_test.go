@@ -25,20 +25,20 @@ func TestAThreadOffersToOpenWhatTheFilesTabShows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, media := range []chatMedia{ownerMedia(id), guestMedia("/share/t/assistants/" + id)} {
+	for _, media := range []chatMedia{s.ownerMedia(id), s.guestMedia(id, "/share/t/assistants/"+id)} {
 		for name, opens := range map[string]bool{
 			"assistant-files/plan.md": true, "assistant-files/page.html": true, "assistant-files/empty.txt": true, "assistant-files/full.log": true,
 			"assistant-files/pack.zip": false, "assistant-files/large.log": false, "assistant-files/paper.pdf": false, "assistant-files/pic.svg": false,
 			"shot.png": false, "clip.mp4": false, "voice.mp3": false,
 		} {
-			html, _ := s.markdownWithMedia(id, "[it]("+name+")", media, -1)
+			html, _ := markdownWithMedia("[it]("+name+")", media, -1)
 			control := `data-chat-file-open="` + name + `"`
 			if strings.Contains(string(html), control) != opens || strings.Contains(string(html), assistantGone) {
 				t.Errorf("%s: opens %v, got %s", name, opens, html)
 			}
 		}
 	}
-	guest, _ := s.markdownWithMedia(id, "[it](assistant-files/plan.md)", guestMedia("/share/t/assistants/"+id), -1)
+	guest, _ := markdownWithMedia("[it](assistant-files/plan.md)", s.guestMedia(id, "/share/t/assistants/"+id), -1)
 	if strings.Contains(string(guest), `href="/assistants/`) || !strings.Contains(string(guest), `href="/share/t/assistants/`+id+`/files/raw/assistant-files/plan.md"`) {
 		t.Errorf("a guest's control leads out of the link: %s", guest)
 	}
@@ -50,8 +50,8 @@ func TestAThreadKnowsTheFilesThatAreGone(t *testing.T) {
 	f := newAssistantFilesFixture(t)
 	s, id := f.s, f.assistant
 	f.write(t, "user-upload/notes.txt", "notes")
-	media := ownerMedia(id)
-	html, _ := s.markdownWithMedia(id, "[it](assistant-files/was.md)", media, -1)
+	media := s.ownerMedia(id)
+	html, _ := markdownWithMedia("[it](assistant-files/was.md)", media, -1)
 	if want := `<a href="` + media.base + `assistant-files/was.md" data-chat-file-gone="assistant-files/was.md">it</a>`; !strings.Contains(string(html), want) {
 		t.Errorf("want %s in %s", want, html)
 	}
@@ -76,7 +76,7 @@ func TestALinkWithSpacesReadsAlikeOnThePageAndInAChat(t *testing.T) {
 	f.write(t, "user-upload/Bild von iOS.jpg", "picture")
 	f.write(t, "assistant-files/Größe  (1) neu.md", "words")
 	const answer = "Here ![Bild von iOS](user-upload/Bild von iOS.jpg) and [it](assistant-files/Größe  (1) neu.md \"title\"), `[c](user-upload/Bild von iOS.jpg)`, [no](user-upload/not there.jpg)."
-	media := ownerMedia(id)
+	media := s.ownerMedia(id)
 	html := string(s.messageView(id, assistant.Message{ID: "m1", Role: assistant.RoleAssistant, State: assistant.StateComplete, Content: answer}, false, false, "", "", media).HTML)
 	for _, want := range []string{
 		`<img src="` + media.base + `user-upload/Bild%20von%20iOS.jpg" alt="Bild von iOS"`,
