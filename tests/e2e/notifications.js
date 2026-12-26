@@ -3,6 +3,7 @@ const http = require("http");
 const path = require("path");
 const L = require("./lib");
 const { assert, sleep, BASE } = L;
+const { hideSetup, showSetup } = require("./setup-page");
 
 // Notification center: custom element dc-notifications (the rail's bell, and
 // inline lists in the phone's Cockpit sheet, one shared SSE channel in the
@@ -42,6 +43,7 @@ L.runFeature("NOTIFICATIONS", async ({ page, run, mobilePage, bag }) => {
   const hookHits = [];
   let hookStub = null;
   let hookUrl = null;
+  await hideSetup(page);
   try {
     await run("bell renders in the header and the center opens empty", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
@@ -479,8 +481,8 @@ L.runFeature("NOTIFICATIONS", async ({ page, run, mobilePage, bag }) => {
       // a boost, not a full reload (which would restore the dot anyway).
       await page.evaluate(() => { window.__peProbe = true; });
       await Promise.all([
-        page.waitForURL(/\/settings/, { timeout: 15000 }),
-        page.locator('a[href="/settings/approvals"]:visible').first().click(),
+        page.waitForURL(/\/setup$/, { timeout: 15000 }),
+        page.locator('a[href="/setup"]:visible').first().click(),
       ]);
       await sleep(600);
       assert(await page.evaluate(() => window.__peProbe === true), "navigation was a full reload, probe lost");
@@ -692,6 +694,7 @@ L.runFeature("NOTIFICATIONS", async ({ page, run, mobilePage, bag }) => {
       }, coderId, { timeout: 6000 });
     });
   } finally {
+    await showSetup(page).catch(() => {});
     if (hookUrl) {
       await page.goto(`${BASE}/settings/notifications`, { waitUntil: "domcontentloaded" }).catch(() => {});
       await page.evaluate(async (stub) => {

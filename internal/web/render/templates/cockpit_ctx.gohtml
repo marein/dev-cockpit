@@ -57,7 +57,7 @@
   {{template "plugin_region_cockpit" (dict "Tab" .SettingsNav.Active)}}
   <section data-cockpit-section="settings">
     <div class="dc-section-head"><span class="flex-fill">Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .Page.BackupReviewCount "Class" "badge bg-primary-lt")}}</div>
-    {{template "settings_nav" .SettingsNav}}
+    {{template "settings_nav" (dict "Nav" .SettingsNav "SetupOpen" .SetupOpen)}}
     <nav class="list-group list-group-flush dc-rows" aria-label="Docs">
       <a href="/docs" class="list-group-item list-group-item-action{{if eq .SettingsNav.Active "docs"}} active{{end}}" data-dc-focus="work">
         <i class="ti ti-book" aria-hidden="true"></i><span class="flex-fill dc-trunc">Docs</span>

@@ -94,6 +94,10 @@ func TestEveryKindIsBuiltTheSameWayRound(t *testing.T) {
 		{"long git question", "Git asks a question.", "fetch --all --prune --tags", func() (string, string) {
 			return gitPromptNews("fetch --all --prune --tags")
 		}},
+		{"setup", "Setup has new items.", "Browser extension, Forge token", func() (string, string) {
+			return setupNews([]string{"Browser extension", "Forge token"})
+		}},
+		{"setup done", "Setup is complete.", "", func() (string, string) { return setupNews(nil) }},
 		{"post script", "Post script failed.", "app-feature: exit status 3: c d e", func() (string, string) {
 			return postScriptNews("app-feature", project.PostScriptRun{Output: "a\nb\nc\nd\ne\n", Err: "exit status 3"})
 		}},

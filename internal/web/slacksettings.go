@@ -23,7 +23,10 @@ const slackLocalRefusal = "Only the user sets up Slack, in the browser. Ask the 
 // SetSlack wires the Slack bot: its status is an event the settings follow.
 func (s *Server) SetSlack(bot *slack.Service) {
 	s.slack = bot
-	bot.SetOnChange(func() { s.bus.Publish(eventbus.Event{Type: "slack"}) })
+	bot.SetOnChange(func() {
+		s.bus.Publish(eventbus.Event{Type: "slack"})
+		s.setup.Check(setupMessengers)
+	})
 }
 
 func (s *Server) refuseSlack(c *gin.Context) bool {

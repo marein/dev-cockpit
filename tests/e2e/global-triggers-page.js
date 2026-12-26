@@ -1,5 +1,6 @@
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
+const { hideSetup, showSetup } = require("./setup-page");
 const fs = require("fs");
 const path = require("path");
 
@@ -64,6 +65,7 @@ const seen = (locator) => locator.first().waitFor({ state: "visible", timeout: 1
 
 L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, bag }) => {
   assert(NOTIFY_DIR, "NOTIFY_DIR is not set: run with -v <state-dir>/notification-inbox/claude:/inbox -e NOTIFY_DIR=/inbox");
+  await hideSetup(page);
   const phone = await mobilePage();
   let coder = "";
   let owner = "";
@@ -208,7 +210,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
       const box = n.getBoundingClientRect();
       return n.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) && box.bottom <= document.querySelector(".dc-rail").getBoundingClientRect().bottom;
     });
-    for (const foot of ['a[href="/settings/approvals"]', ".dc-notify-bell", '[aria-label="Logout"]']) assert(await reached(`.dc-rail ${foot}`), `the rail cuts off ${foot}`);
+    for (const foot of ['a[href="/setup"]', ".dc-notify-bell", '[aria-label="Logout"]']) assert(await reached(`.dc-rail ${foot}`), `the rail cuts off ${foot}`);
     const entry = `.dc-rail a[href="${LIST}"]`;
     assert(!await reached(entry), "the window is not low enough to tell");
     await page.locator(".dc-rail-areas").hover();
@@ -730,4 +732,5 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
 
   await post(page, `/assistants/${owner}`, { form: "delete" }).catch(() => {});
   await L.deleteProject(page, PROJECT).catch(() => {});
+  await showSetup(page).catch(() => {});
 });

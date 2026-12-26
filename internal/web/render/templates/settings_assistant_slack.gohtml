@@ -19,7 +19,7 @@
      shape stayed keeps its body, with what is typed, picked and unfolded
      in it, and takes only its [data-slack-live] parts. */}}
 {{define "settings_assistant_slack_steps"}}
-<div class="card" data-slack-status data-slack-connection="{{if .Slack.Set}}{{.Slack.State}}{{else}}off{{end}}">
+<div class="card" id="settings-messengers" style="scroll-margin-top:100vh" data-slack-status data-slack-connection="{{if .Slack.Set}}{{.Slack.State}}{{else}}off{{end}}">
   <div class="list-group list-group-flush">
     <div class="list-group-item py-3" data-slack-step="app" data-slack-state="{{.Steps.App.State}}" data-slack-shape="{{.Steps.App.Shape}}">
       {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "app" "Title" "Slack app" "Step" .Steps.App)}}

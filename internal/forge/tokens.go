@@ -169,6 +169,22 @@ func (s *Service) Tested() map[string]Connection {
 	return maps.Clone(s.poll.tested)
 }
 
+// Accepted reports whether a server accepted a host's token since the start,
+// in a test or in a read of the poller, which sends no request without a token.
+func (s *Service) Accepted() bool {
+	s.poll.mu.Lock()
+	defer s.poll.mu.Unlock()
+	if len(s.poll.tested) > 0 {
+		return true
+	}
+	for _, k := range s.poll.watched {
+		if !k.polled.Read.IsZero() && k.polled.Err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // connect asks h through its provider who its token belongs to and which
 // server answers, as the server wrote them.
 func (s *Service) connect(ctx context.Context, h Host) (Connection, error) {

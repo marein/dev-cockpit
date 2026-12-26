@@ -134,6 +134,12 @@ type Page struct {
 	// rendered as a badge on the Settings nav so the pending resolution is
 	// visible app wide. Fresh on every navigation (whole body boost).
 	BackupReviewCount int
+	// Setup is the state of the setup for the ring, its menu and the dots on
+	// Settings, Setup and the phone's Cockpit tab.
+	Setup SetupStatus
+	// SetupWay is the line on the settings pages of a Setup item, nil on every
+	// other page.
+	SetupWay *SetupWay
 	// UnreadNews is the number of unread notifications at render time, what
 	// the bell counts. The phone's Cockpit tab carries no bell and reads it for
 	// its dot, see CockpitNews.
@@ -338,10 +344,16 @@ func (t StripTab) MemberKinds() string {
 	return strings.Join(kinds, " ")
 }
 
+// SetupOpen is how many items of the setup are neither done nor hidden.
+func (p Page) SetupOpen() int { return len(p.Setup.Open) }
+
 // CockpitNews says whether the phone's Cockpit tab wears its dot: something in the
-// sheet it opens wants attention, an unread notification or an open backup
-// review. A dot and no number, the two counts stand inside the sheet.
-func (p Page) CockpitNews() bool { return p.UnreadNews > 0 || p.BackupReviewCount > 0 }
+// sheet it opens wants attention, an unread notification, an open backup
+// review or an open setup item. It carries no number, the counts are in the
+// sheet.
+func (p Page) CockpitNews() bool {
+	return p.UnreadNews > 0 || p.BackupReviewCount > 0 || p.SetupOpen() > 0
+}
 
 // CockpitLabel is the Cockpit tab's name while it says more than its word:
 // the server's state past a threshold and the news the dot stands for, empty
@@ -355,8 +367,11 @@ func (p Page) CockpitLabel() string {
 	case "text-yellow":
 		parts = append(parts, "server busy")
 	}
-	if p.CockpitNews() {
+	if p.UnreadNews > 0 || p.BackupReviewCount > 0 {
 		parts = append(parts, "news")
+	}
+	if p.SetupOpen() > 0 {
+		parts = append(parts, "something to set up")
 	}
 	if len(parts) == 1 {
 		return ""

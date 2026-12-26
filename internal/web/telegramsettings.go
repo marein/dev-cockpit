@@ -22,7 +22,10 @@ const telegramLocalRefusal = "Only the user sets up Telegram, in the browser. As
 // follow.
 func (s *Server) SetTelegram(bot *telegram.Service) {
 	s.telegram = bot
-	bot.SetOnChange(func() { s.bus.Publish(eventbus.Event{Type: "telegram"}) })
+	bot.SetOnChange(func() {
+		s.bus.Publish(eventbus.Event{Type: "telegram"})
+		s.setup.Check(setupMessengers)
+	})
 }
 
 func (s *Server) refuseTelegram(c *gin.Context) bool {

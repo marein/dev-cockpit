@@ -18,7 +18,7 @@
      shape stayed keeps its body and takes only its [data-telegram-live]
      parts. */}}
 {{define "settings_assistant_telegram_steps"}}
-<div class="card" data-telegram-status data-telegram-connection="{{if .Telegram.Set}}{{.Telegram.State}}{{else}}off{{end}}">
+<div class="card" id="settings-messengers" style="scroll-margin-top:100vh" data-telegram-status data-telegram-connection="{{if .Telegram.Set}}{{.Telegram.State}}{{else}}off{{end}}">
   <div class="list-group list-group-flush">
     <div class="list-group-item py-3" data-telegram-step="bot" data-telegram-state="{{.Steps.Bot.State}}" data-telegram-shape="{{.Steps.Bot.Shape}}">
       {{template "settings_bot_step_head" (dict "Prefix" "telegram" "Key" "bot" "Title" "Telegram bot" "Step" .Steps.Bot)}}

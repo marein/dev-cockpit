@@ -283,6 +283,15 @@ func postScriptNews(name string, run project.PostScriptRun) (title, detail strin
 	return "Post script failed.", newsDetail(name, excerpt)
 }
 
+// setupNews names the items an update added to Setup, no names say that the last
+// open item got done.
+func setupNews(names []string) (title, detail string) {
+	if len(names) == 0 {
+		return "Setup is complete.", ""
+	}
+	return "Setup has new items.", strings.Join(names, ", ")
+}
+
 // skipNews is what an event a plugin's handler skipped says: what the event
 // said and what the handler panicked with.
 func skipNews(id string, ev plugin.Event, failure string) (title, detail string) {

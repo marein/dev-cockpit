@@ -33,7 +33,7 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 	// the first for its updates.
 	return []Section{
 		{ID: "settings", Group: "Cockpit", Label: "Settings",
-			Description: "The cockpit's settings, the configured compose actions, the claude status line, the notification jingle and the worktree post script.",
+			Description: "The cockpit's settings, what is done, hidden and read in Setup, the configured compose actions, the claude status line, the notification jingle and the worktree post script.",
 			Sources: []Source{
 				{Name: "settings.json", Path: st("settings.json")},
 				{Name: "worktree-post-script", Path: st("worktree-post-script")}}},

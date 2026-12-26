@@ -97,7 +97,19 @@ func DocsTopics() []DocsTopic {
 					Title:    "Cockpit",
 					Tag:      "Phone and tablet",
 					TagClass: "bg-blue-lt",
-					Desc:     `The last tab bar entry. Its gauge icon keeps the tab's color while CPU, RAM and disk stay below 80 percent, turns yellow from 80 and red from 95. A blue dot means an unread notification or a backup file to resolve. A tap opens a sheet as tall as the other lists: CPU, RAM and disk in one row (with a pointer, hover shows the numbers), the three newest notifications with Mark all read and Show all, tiles for theme (shows the mode in force), update (Up to date, or Update to the newer version, a tap checks now) and logout, Global triggers, which opens their list, a row for each page a plugin adds, the settings sections with the count of backup files to resolve, and the docs.`,
+					Desc:     `The last tab bar entry. Its gauge icon keeps the tab's color while CPU, RAM and disk stay below 80 percent, turns yellow from 80 and red from 95. A blue dot means an unread notification, a backup file to resolve or an open item in Setup. A tap opens a sheet as tall as the other lists: CPU, RAM and disk in one row (with a pointer, hover shows the numbers), the three newest notifications with Mark all read and Show all, tiles for theme (shows the mode in force), update (Up to date, or Update to the newer version, a tap checks now) and logout, Global triggers, which opens their list, a row for each page a plugin adds, the settings sections with the count of backup files to resolve, and the docs.`,
+				},
+				{
+					Title: "Setup",
+					Desc:  `<a href="/setup">Setup</a> is the start page of the settings. It lists a messenger, push notifications, the browser extension and a forge token, all optional and off until you set them up. <em>Set up</em> opens the settings of an item and marks the place briefly. While an item is open, a line at the top of each item's settings names that item, its arrow leads back to Setup. On a done item, the line says <em>Done</em> and links the next open item. A hidden item has no line, and no item has one once nothing is open. What makes an item done: a bot is connected and has an owner, a device is registered for push, a token for the extension was made, or a forge accepted a token. An item stays done when the bot, the device or the token is removed later. Open items are unfolded, done and hidden ones are folded at their place. A click on a row folds or unfolds it. <em>Hide</em> takes an item out of the count, <em>Show again</em> in that item brings it back. What is done, hidden and read is the same on every device and part of a backup's Settings section.`,
+				},
+				{
+					Title: "Open items in Setup",
+					Desc:  `An item that is neither done nor hidden is open. While one is open, a blue dot shows on Settings, on Setup and on a phone's Cockpit tab. On a desktop, a ring in the status line shows how many items are done. Its menu lists the open items, each opens its settings. <em>Open Setup</em> opens the page. When an update adds items, one notification names the open ones. When the last open item gets done, one notification says <em>Setup is complete</em>. Hiding the last one sends none.`,
+				},
+				{
+					Title: "Tips in Setup",
+					Desc:  `The tips below the items name features that are easy to miss and say how to use them. Opening a tip marks it as read and turns it gray. Tips light no dot and do not count in the ring. A tip this cockpit cannot use is not listed, like one about assistants when no installed coder can run them.`,
 				},
 				{
 					Title: "The project row's menu",
@@ -659,7 +671,7 @@ func DocsTopics() []DocsTopic {
 			Title:    "Settings and data",
 			Icon:     "ti-settings",
 			Lead:     "Appearance, optional behaviors, and moving your setup between hosts.",
-			LinkURL:  "/settings/approvals",
+			LinkURL:  "/setup",
 			LinkText: "Open settings",
 			Items: []DocsItem{
 				{

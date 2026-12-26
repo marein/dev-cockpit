@@ -241,6 +241,8 @@ func TestCockpitLabelNamesTheServerAndTheNews(t *testing.T) {
 		{Page{UnreadNews: 1}, "Cockpit, news"},
 		{Page{Host: busy}, "Cockpit, server busy"},
 		{Page{Host: crit, BackupReviewCount: 2}, "Cockpit, server critical, news"},
+		{Page{Setup: SetupStatus{Open: make([]SetupLink, 1)}}, "Cockpit, something to set up"},
+		{Page{Host: busy, UnreadNews: 1, Setup: SetupStatus{Open: make([]SetupLink, 2)}}, "Cockpit, server busy, news, something to set up"},
 	}
 	for _, tc := range cases {
 		if got := tc.page.CockpitLabel(); got != tc.want {

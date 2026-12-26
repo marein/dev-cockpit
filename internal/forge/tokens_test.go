@@ -167,12 +167,18 @@ func TestATestAsksTheHostsProviderWithItsToken(t *testing.T) {
 	if err := s.ChangeToken("gitlab.com", token, false); err != nil {
 		t.Fatal(err)
 	}
+	if s.Accepted() {
+		t.Fatal("a token nobody took yet counts as accepted")
+	}
 	conn, err := s.Test(context.Background(), "gitlab.com")
 	if err != nil || conn.Account != "root" || conn.Server != "GitLab 17.5.1" || len([]rune(conn.Name)) != 64 || !strings.HasSuffix(conn.Name, "…") {
 		t.Fatalf("got %+v, %v", conn, err)
 	}
 	if stub.got.WebURL != "https://gitlab.com" || stub.tok != token {
 		t.Fatalf("the provider got %+v with %q", stub.got, stub.tok)
+	}
+	if !s.Accepted() {
+		t.Fatal("a token the test found working does not count as accepted")
 	}
 }
 

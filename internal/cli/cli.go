@@ -58,6 +58,10 @@ import (
 // before the reaper treats it as abandoned.
 const uploadGrace = time.Hour
 
+// setupMeetDelay gives services time to connect after the start, so a setup
+// item that already works is neither announced as new nor as the last one done.
+const setupMeetDelay = 10 * time.Second
+
 const (
 	ollamaCatalogURL    = "https://ollama.com/api/tags"
 	ollamaCatalogURLEnv = "DEV_COCKPIT_OLLAMA_CATALOG_URL"
@@ -710,6 +714,14 @@ func runServe(opts serveOptions) error {
 	for _, bot := range bots {
 		bot.Start()
 	}
+	srv.CheckSetup()
+	time.AfterFunc(setupMeetDelay, func() {
+		srv.MeetSetup(func(names []string, key string) {
+			info := notify.TargetInfo{Name: "Setup", URL: "/setup"}
+			info.Title, info.Detail = setupNews(names)
+			notifier.AddResolvedOnce(notify.SetupTarget, info, key)
+		})
+	})
 
 	for _, c := range selected {
 		go notifier.RunInbox(notify.InboxDir(cfg.StateDir, c.ID()), c.ID(), time.Second)

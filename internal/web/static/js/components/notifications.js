@@ -14,9 +14,10 @@ import "@dc/gitprompt";
 // and its Show all the whole list). The toast, the title counter and the
 // shared unread state live in a module level channel shared by all instances;
 // each element only mirrors the channel state into its own DOM. The channel
-// also keeps the phone's Cockpit tab dot ([data-cockpit-dot]) and the open backup
-// review counts ([data-backup-reviews]) live. The server stream itself is the app-wide one in @dc/events; the channel just
-// subscribes to its "notifications" events.
+// also keeps the phone's Cockpit tab dot ([data-cockpit-dot]), the open backup
+// review counts ([data-backup-reviews]) and the dots for open setup items
+// ([data-setup-dot]) live. The server stream itself is the app-wide one in
+// @dc/events; the channel just subscribes to its "notifications" events.
 
 const channel = {
   unread: null,
@@ -143,9 +144,11 @@ document.addEventListener("dc:terminal-activated", (event) => {
 
 for (const type of ["dc:assistant-shown", "dc:trigger-shown"]) document.addEventListener(type, () => reconcileOwnTarget(channel.targets));
 
-// reviews is the open backup review count: the event's when one arrived
-// last, else what a freshly rendered page said (adoptRendered).
+// reviews counts the open backup reviews, setupOpen the open setup items. Both
+// come from the last event, else from the freshly rendered page
+// (adoptRendered).
 let reviews = null;
+let setupOpen = null;
 
 onServerEvent("backupreviews", (event) => {
   adoptRendered();
@@ -154,17 +157,31 @@ onServerEvent("backupreviews", (event) => {
   paintCockpit();
 });
 
-// A boosted navigation brings the server's render of both marks.
-window.addEventListener("dc:navigated", () => { paintReviews(); paintCockpit(); });
+onServerEvent("setup", (event) => {
+  adoptRendered();
+  setupOpen = Number(event.detail && event.detail.open) || 0;
+  paintSetup();
+  paintCockpit();
+});
 
-// adoptRendered takes the review count out of a dot the server rendered and
-// nobody read yet. That render is at least as fresh as the page it came with,
+// A boosted navigation brings the server's render of the marks.
+window.addEventListener("dc:navigated", () => { paintReviews(); paintSetup(); paintCockpit(); });
+
+// adoptRendered takes both counts out of a dot the server rendered and nobody
+// read yet. That render is at least as fresh as the page it came with,
 // so it stands over an older event, the way the next event stands over it.
 function adoptRendered() {
   document.querySelectorAll("[data-cockpit-dot]:not([data-cockpit-adopted])").forEach((dot) => {
     dot.dataset.cockpitAdopted = "";
     reviews = Number(dot.dataset.reviews) || 0;
+    setupOpen = Number(dot.dataset.setup) || 0;
   });
+}
+
+function paintSetup() {
+  adoptRendered();
+  if (setupOpen === null) return;
+  document.querySelectorAll("[data-setup-dot]").forEach((dot) => dot.classList.toggle("d-none", setupOpen === 0));
 }
 
 // paintReviews writes the open backup reviews onto every count of them, the
@@ -181,15 +198,15 @@ function paintReviews() {
 }
 
 // paintCockpit shows the phone's Cockpit tab dot while anything in its sheet wants
-// attention, an unread notification or an open backup review. Until the
-// stream has spoken, the unread part is what the server rendered. The dot
-// carries no number, so the tab's own label says it.
+// attention, an unread notification, an open backup review or an open setup
+// item. Until the stream has spoken, the unread part is what the server
+// rendered. The dot carries no number, so the tab's own label says it.
 function paintCockpit() {
   adoptRendered();
   document.querySelectorAll("[data-cockpit-dot]").forEach((dot) => {
     const unread = channel.unread !== null ? channel.unread : Number(dot.dataset.unread) || 0;
-    const news = unread > 0 || (reviews || 0) > 0;
-    dot.classList.toggle("d-none", !news);
+    Object.assign(dot.dataset, { unread, reviews: reviews || 0, setup: setupOpen || 0 });
+    dot.classList.toggle("d-none", !unread && !reviews && !setupOpen);
   });
   labelCockpitTab();
 }
@@ -626,5 +643,12 @@ if (missedReviews) {
   adoptRendered();
   reviews = Number(missedReviews.count) || 0;
   paintReviews();
+  paintCockpit();
+}
+const missedSetup = latestServerEvent("setup");
+if (missedSetup) {
+  adoptRendered();
+  setupOpen = Number(missedSetup.open) || 0;
+  paintSetup();
   paintCockpit();
 }

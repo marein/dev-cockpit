@@ -103,6 +103,9 @@ func settingsSectionOf(path string) string {
 	if path == settingsOllamaPath || strings.HasPrefix(path, settingsOllamaPath+"/") {
 		return "ollama"
 	}
+	if path == setupPath {
+		return "setup"
+	}
 	rest := strings.TrimPrefix(path, "/settings/")
 	if rest == path {
 		return ""

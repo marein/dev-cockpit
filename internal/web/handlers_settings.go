@@ -53,7 +53,7 @@ func (s *Server) selectedJingle() string {
 }
 
 func (s *Server) handleSettings(c *gin.Context) {
-	c.Redirect(http.StatusSeeOther, settingsApprovalsPath)
+	c.Redirect(http.StatusSeeOther, setupPath)
 }
 
 // handleSettingsDocker is docker's own settings page: the daemon to talk to and

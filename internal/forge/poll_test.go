@@ -148,7 +148,17 @@ func TestThePollerReadsARunningPipelineFastAndAnEndedOneSlow(t *testing.T) {
 	f := newPollFixture(t)
 	w := f.watch("app", "feature", "a1")
 	f.stub.answer("a1", Failed)
+	f.stub.failWith(errors.New("The token was refused."))
 	f.round(w)
+	if f.s.Accepted() {
+		t.Fatal("a refused token counts as accepted")
+	}
+	f = newPollFixture(t)
+	f.stub.answer("a1", Failed)
+	f.round(w)
+	if !f.s.Accepted() {
+		t.Fatal("a token the poller reads with does not count as accepted")
+	}
 	if got := f.stub.asked(); !slices.Equal(got, []string{"group/app feature@a1 " + pollToken}) {
 		t.Fatalf("first seen, the forge was asked %q", got)
 	}

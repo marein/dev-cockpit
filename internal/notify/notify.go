@@ -182,6 +182,9 @@ func TriggerTargetID(targetID string) (string, bool) {
 	return strings.CutPrefix(targetID, TriggerTargetPrefix)
 }
 
+// SetupTarget is the target id of the news about Setup.
+const SetupTarget = "setup"
+
 // PluginTargetPrefix names the targets of the events a compiled plugin's
 // handler skipped, one per plugin (`plugin:<id>`).
 const PluginTargetPrefix = "plugin:"

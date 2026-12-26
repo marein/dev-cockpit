@@ -143,7 +143,7 @@ module.exports.guestChecks = async function guestChecks({ browser, page, run, ba
       const line = await gp.$eval(".dc-status", (el) => ({
         shown: getComputedStyle(el).display !== "none" && el.getBoundingClientRect().height > 0,
         meters: [...el.querySelectorAll("dc-host-status [data-host-meter]")].filter((m) => m.getClientRects().length).map((m) => m.dataset.hostMeter),
-        owners: !!el.querySelector("dc-cost-status, dc-song-player, dc-update-check, a[href]:not(.dc-status-link)"),
+        owners: !!el.querySelector("dc-cost-status, dc-setup-ring, dc-song-player, dc-update-check, a[href]:not(.dc-status-link)"),
         text: el.textContent.replace(/\s+/g, " "),
         html: el.innerHTML,
       }));

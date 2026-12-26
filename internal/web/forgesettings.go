@@ -317,6 +317,7 @@ func (s *Server) handleForgeTokenSave(c *gin.Context) {
 	asJSON := inFormModal(c) || wantsJSON(c.Request)
 	switch {
 	case err == nil:
+		s.setup.Check(setupForge)
 		s.anchoredFlashResponse(c, settingsForgesPath, forgeHostAnchor(id), "The token works.", "")
 	case code == http.StatusNotFound && !asJSON:
 		s.renderSettingsForges(c, code, "", err.Error())
@@ -368,6 +369,7 @@ func (s *Server) handleForgeHostSave(c *gin.Context) {
 		case err != nil:
 			s.renderSettingsForges(c, http.StatusConflict, forgeHostAnchor(id), err.Error())
 		default:
+			s.setup.Check(setupForge)
 			s.redirectWithAnchoredFlash(c, settingsForgesPath, forgeHostAnchor(id), "The token works.", "")
 		}
 	default:

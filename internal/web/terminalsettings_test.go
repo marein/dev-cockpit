@@ -96,14 +96,14 @@ func TestAFormLoadedBeforeGeneralWasSplitStillSaves(t *testing.T) {
 	}
 }
 
-func TestTheSettingsStartAtApprovals(t *testing.T) {
-	ss := newSharingSession(t)
+func TestTheSettingsStartAtSetup(t *testing.T) {
+	ss := newSetupSession(t)
 	send, _ := ownerSession(t, ss.s)
 	for path, want := range map[string]struct {
 		code int
 		to   string
 	}{
-		"/settings":                {http.StatusSeeOther, settingsApprovalsPath},
+		"/settings":                {http.StatusSeeOther, setupPath},
 		settingsGeneralPath:        {http.StatusPermanentRedirect, settingsTerminalsPath},
 		settingsGeneralPath + "?a": {http.StatusPermanentRedirect, settingsTerminalsPath + "?a"},
 	} {
@@ -113,9 +113,9 @@ func TestTheSettingsStartAtApprovals(t *testing.T) {
 		}
 	}
 	page := ss.get("/docs")
-	link := `href="` + settingsApprovalsPath + `"`
+	link := `href="` + setupPath + `"`
 	if !strings.Contains(between(t, page, `class="dc-rail-foot"`, "</div>"), link) || !strings.Contains(between(t, page, `id="settings"`, "</section>"), link) {
-		t.Error("the rail or the docs do not lead to Approvals")
+		t.Error("the rail or the docs do not lead to Setup")
 	}
 	for _, old := range []string{settingsGeneralPath, "/settings/assistant/slack", "/settings/assistant/telegram", "Assistants &rarr; Slack", "Settings &rarr; General"} {
 		if strings.Contains(page, old) {
@@ -126,16 +126,16 @@ func TestTheSettingsStartAtApprovals(t *testing.T) {
 
 var navRow = regexp.MustCompile(`(?s)<a href="([^"]+)" class="[^"]*?( is-nested)?(?: active)?"[^>]*>.*?<span[^>]*>\s*(?:<span>)?([^<]+)</span>|dc-section-head"><i[^>]*></i>([^<]+)<`)
 
-// The rows are sorted by name. The coders stand as one group where Coder
-// belongs, in the order they have everywhere.
+// Setup stands first, the other rows are sorted by name. The coders stand as
+// one group where Coder belongs, in the order they have everywhere.
 func TestTheSettingsColumnIsSortedByName(t *testing.T) {
-	ss := newSharingSession(t)
-	want := []string{"Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals"}
+	ss := newSetupSession(t)
+	want := []string{"Setup", "Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals"}
 	for _, several := range []bool{false, true} {
 		if several {
 			ss.s.coders = append(ss.s.coders, ss.s.coders[0])
 		}
-		for _, path := range []string{settingsApprovalsPath, "/ctx/settings", "/ctx/cockpit"} {
+		for _, path := range []string{setupPath, "/ctx/settings", "/ctx/cockpit"} {
 			nav := between(t, ss.get(path), "data-settings-nav", "</nav>")
 			var names []string
 			nested := 0

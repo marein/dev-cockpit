@@ -44,6 +44,7 @@ func (s *Server) createBrowserExtensionToken(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	s.setup.Check(setupExtension)
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"name": created.Name, "token": token})
 }
@@ -55,6 +56,7 @@ func (s *Server) createBrowserExtensionControlToken(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	s.setup.Check(setupExtension)
 	c.Header("Cache-Control", "no-store")
 	c.JSON(http.StatusOK, gin.H{"name": created.Name, "token": token, "expires": machineTime(created.ExpiresAt)})
 }

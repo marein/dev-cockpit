@@ -275,6 +275,11 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST("/shells/:id/resize", s.handleShellResize)
 	auth.GET("/shells/:id/stream", s.handleShellStream)
 
+	auth.GET(setupPath, s.handleSetup)
+	auth.POST(setupPath, s.handleSetupSave)
+	auth.GET(setupPath+"/items", s.handleSetupItems)
+	auth.GET(setupPath+"/ring", s.handleSetupRing)
+	auth.GET(setupPath+"/way/:id", s.handleSetupWay)
 	auth.GET("/settings", s.handleSettings)
 	// The editor settings sit behind a tab, like a coder's sections, so the page
 	// can grow more of them; the bare path leads to the one there is.

@@ -224,7 +224,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
       await open(page, "/docs");
       await clickFold(page, "folded", "docs");
       await resetFrames(page);
-      await Promise.all([page.waitForURL(/\/settings\/approvals$/), page.click('.dc-rail .dc-rail-btn[href="/settings/approvals"]')]);
+      await Promise.all([page.waitForURL(/\/setup$/), page.click('.dc-rail .dc-rail-btn[href="/setup"]')]);
       await page.waitForFunction(() => document.querySelector(".dc-app")?.dataset.area === "settings");
       await sleep(300);
       assertOpen(await readFold(page), "settings after docs folded");

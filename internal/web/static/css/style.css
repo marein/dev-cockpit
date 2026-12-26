@@ -401,6 +401,7 @@ dc-host-status.dc-cockpit-icon { display: flex; }
    carrier has no one target whose news it could wear. */
 .dc-news-anchor { position: relative; display: inline-flex; }
 .dc-term-icon > .dc-news-dot, .dc-news-anchor > .dc-news-dot { position: absolute; top: -3px; right: -3px; }
+.dc-rail-btn:has(> .dc-rail-count:not(.d-none)) .dc-news-dot { right: auto; left: -3px; }
 .dc-term-icon > .dc-news-dot:not([data-notify-any]) { display: none; }
 .dc-term-icon.news > .dc-news-dot, .dc-term-icon.changed > .dc-news-dot { display: inline-block; }
 /* A count on a session icon hangs where the news dot hangs, so the two marks
@@ -1269,7 +1270,8 @@ textarea[data-line-thread-reply-text], textarea[data-line-comment-text], [data-a
 [data-assistant-job-fold] .ti, [data-assistant-trigger-fold] .ti, [data-slack-step-fold] .ti, [data-telegram-step-fold] .ti { transition: transform 0.15s ease; }
 [data-assistant-job-fold][aria-expanded="true"] .ti, [data-assistant-trigger-fold][aria-expanded="true"] .ti, [data-slack-step-fold][aria-expanded="true"] .ti, [data-telegram-step-fold][aria-expanded="true"] .ti { transform: rotate(180deg); }
 [data-assistant-note-fold] > .ti, [data-assistant-held-more] > .ti, [data-assistant-held-note] > .ti, [data-entry-toggle] > .ti, [data-picked-fold] > .ti { transition: transform 0.15s ease; }
-[data-assistant-note-fold][aria-expanded="true"] > .ti, [data-assistant-held-more][aria-expanded="true"] > .ti, [data-assistant-held-note][aria-expanded="true"] > .ti, [data-entry-toggle][aria-expanded="true"] > .ti, [data-picked-fold][aria-expanded="true"] > .ti { transform: rotate(180deg); }
+[data-assistant-note-fold][aria-expanded="true"] > .ti, [data-assistant-held-more][aria-expanded="true"] > .ti, [data-assistant-held-note][aria-expanded="true"] > .ti, [data-entry-toggle][aria-expanded="true"] > .ti, [data-picked-fold][aria-expanded="true"] > .ti, dc-setup [open] > summary > .ti-chevron-down { transform: rotate(180deg); }
+dc-setup summary::-webkit-details-marker { display: none; }
 [data-assistant-held-note], [data-assistant-held-more] {
   --tblr-btn-hover-color: var(--tblr-btn-color);
   --tblr-btn-hover-bg: var(--tblr-btn-bg);

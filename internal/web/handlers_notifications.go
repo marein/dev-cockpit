@@ -56,7 +56,7 @@ const hostSampleTTL = 4 * time.Second
 // element can subscribe. On connect, including every EventSource reconnect, it
 // pushes a snapshot of the current state (unread notifications, the terminals,
 // projects and docker signals, the draft and assistant ones, the open backup
-// reviews, the costs and forge signals, the host reading),
+// reviews, the open setup items, the costs and forge signals, the host reading),
 // so a freshly attached or a woken background page catches up in one shot.
 func (s *Server) handleEventStream(c *gin.Context) {
 	w := c.Writer
@@ -181,6 +181,12 @@ func (s *Server) handleEventStream(c *gin.Context) {
 	if err := writeEnvelope(w, eventbus.Event{Type: "backupreviews", Data: map[string]int{"count": s.backups.PendingReviewCount()}}); err != nil {
 		return
 	}
+	// The open setup items, for the dots of a page that missed a change.
+	if !s.localCall(c) {
+		if err := writeEnvelope(w, s.setupEvent()); err != nil {
+			return
+		}
+	}
 	// A bare sshagent signal: a key that opened or closed while the socket was
 	// down shows on the SSH agent page.
 	if err := writeEnvelope(w, eventbus.Event{Type: "sshagent"}); err != nil {
@@ -238,6 +244,9 @@ func (s *Server) handleEventStream(c *gin.Context) {
 				return
 			}
 		case ev := <-busEvents:
+			if ev.Type == "setup" && s.localCall(c) {
+				continue
+			}
 			if err := writeEnvelope(w, ev); err != nil {
 				return
 			}
@@ -338,6 +347,7 @@ func (s *Server) publishLineComments(projectName string) {
 // state, every surface that shows it pulls its own.
 func (s *Server) PublishForge(projectName string) {
 	s.bus.Publish(eventbus.Event{Type: "forge", Data: map[string]string{"project": projectName}})
+	s.setup.Check(setupForge)
 }
 
 // publishGitPrompt signals that the standing askpass questions moved: one was

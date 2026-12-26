@@ -1,6 +1,6 @@
 const fs = require("fs");
 const L = require("./lib");
-const { BASE, sleep } = L;
+const { assert, BASE, sleep } = L;
 
 // The page side of the Slack runners, which runs nowhere on its own: the
 // Slack tab of Settings › Messengers, its status, saving the tokens, picking
@@ -136,6 +136,18 @@ async function connectAndBind(page, fake, bot, app) {
 const assistants = async (page) => (await getJSON(page, "/assistants/instances")).assistants;
 const transcript = async (page, id) => (await getJSON(page, `/assistants/instances/${id}?entries=50&full=1`)).messages || [];
 
+// restartThrough has an assistant on the fake claude end the cockpit and start
+// it again, the tmux server untouched.
+async function restartThrough(page, id) {
+  const before = (await transcript(page, id)).length;
+  const sent = await postTo(page, `/assistants/${id}`, { form: "message", message: "RESTART_CHAT" });
+  assert(sent.status === 200, `the message answered ${sent.status}: ${sent.text.slice(0, 200)}`);
+  await until("the answer across the restart", async () => {
+    const all = await transcript(page, id).catch(() => []);
+    return all.length > before && all.some((m, i) => i >= before && /and after it/.test(m.content || ""));
+  }, 40000);
+}
+
 // newAssistant waits for the one assistant that is not among before.
 async function newAssistant(page, before) {
   const known = new Set(before.map((a) => a.id));
@@ -208,4 +220,4 @@ function logSince(path) {
   return () => fs.readFileSync(path).subarray(from).toString("utf8");
 }
 
-module.exports = { logSince, TAB, until, postTo, openTab, status, manifest, unfold, saveTokens, pickIn, fixCoder, connectAndBind, assistants, transcript, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced };
+module.exports = { logSince, TAB, until, postTo, openTab, status, manifest, unfold, saveTokens, pickIn, fixCoder, connectAndBind, assistants, transcript, restartThrough, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced };

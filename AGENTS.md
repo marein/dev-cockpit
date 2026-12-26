@@ -357,6 +357,7 @@ The layers are listed top down, a layer imports only the layers below it.
    `coder` (one subpackage per coder CLI: `claude`, `copilot`,
    `opencode`, `codex`, `antigravity`), `shell`, `terminal`, `share`, `project`, `docker`, `git`,
    `editorintelligence`, `voice`, `backup`, `notify`, `push`, `restore`,
+   `setup` (which setup items are done or hidden and which tips were read),
    `linecomment` (the editor's line comments, a forge's review notes among
    them), `browser` (the picker, console catch and drawing the extension
    runs), `browserextension` (the extension's tokens and control
@@ -474,9 +475,9 @@ templates plus ES modules.
   Unsent words, quotes and picked answers stay in the guest's browser, a file
   is uploaded at once and the browser keeps its name and thumbnail.
   `dc-assistant` never runs for a guest. A guest's status line is the
-  owner's (`shell_status.gohtml`) without the spend, the songs and the
-  update check. What shows the owner that something works shows the guest
-  the same.
+  owner's (`shell_status.gohtml`) without the spend, the setup, the songs
+  and the update check. What shows the owner that something works shows the
+  guest the same.
 - **Templates**: They live in `internal/web/render/templates/*.gohtml`,
   view models in `internal/web/render`. One template serves every
   place a thing is shown (page, dialog, fragment, sheet). Do not render
@@ -497,9 +498,9 @@ templates plus ES modules.
   cancelable `pe:popstate` before it loads the page again, the picture
   viewer cancels it for its own history entry. A link marked
   `data-file-link` opens through `openFileLink` (`@dc/termlinks`) on
-  every surface, `data-no-pe` included. The rows of the settings column
-  (`settings_nav.gohtml`) are sorted by name, the coders as one group
-  under Coder.
+  every surface, `data-no-pe` included. In the settings column
+  (`settings_nav.gohtml`) Setup stands first, the other rows are sorted by
+  name, the coders as one group under Coder.
 - **Forms**: The POST path equals the GET path that renders the form
   (pairs in `router.go`). Create forms open in `dc-form-modal` from the
   same GET with `modal=1` and stay reachable as pages. A dialog view that
@@ -648,6 +649,30 @@ templates plus ES modules.
   (`coder.Running.Launch`) names its terminal from start to end. A view that
   stays open through such a change, like an editor tab or the coder's page,
   holds the launch.
+- **Setup**: `/setup` is the start page of the settings. It lists optional
+  features that are off until the user sets them up, and tips below them.
+  The list keeps its order, a done or hidden item folds at its place.
+  One list (`setupEntries`, `internal/web/setup.go`) feeds the page, the ring,
+  the dots, the line on an item's settings and the notification. A new item
+  needs an entry there, its picture in `setup.gohtml` and a `Check` with its
+  id where it starts to work. An item only links to its settings
+  page, the fragment of its URL is the id of the place that page marks. An
+  item with several pages, like the tabs of Messengers, has that id on each.
+  The server alone decides what the line on an item's settings says
+  (`setupWayOf`), `dc-setup-way` pulls and shows it. Once nothing is open it is
+  gone.
+  `internal/setup` keeps the state in the settings store and answers from
+  memory, so a page asks no service. Done is for good. `Check` runs at the
+  start and on the events of an item's own service and reads only what that
+  service holds. `Meet` compares the list with the items met before and rings
+  once for the open ones an update added. From then on it rings each time the
+  last open item gets done, not when it is hidden.
+  The tips are a list of their own (`setupTips`,
+  `internal/web/setuptips.go`). Who changes a control a tip names changes the
+  tip too, `setup-tips-use.js` follows each but the install tip. A tip this
+  instance cannot use is not offered. Opening a tip marks it as read for good.
+  No tip counts in the ring or lights a dot.
+  Guests and local calls never see or change the setup.
 - **Editor**: One large component (`editor.js`) over the routes in the
   editor group (`/projects/:name/editor/...`). It reads git and writes it
   only through a short list of explicit actions (commit, push, pull,

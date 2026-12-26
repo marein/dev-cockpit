@@ -1,17 +1,22 @@
 {{/* The settings column: one row per section, the coders indented under their
      label when more than one is active, the backup with its review count. Every
      settings page renders it through settings_ctx.gohtml, which takes the page
-     and reads .SettingsNav. The rows are sorted by name, the coders stand as one
-     group at the place of Coder. */}}
+     and reads .SettingsNav and .SetupOpen. Setup stands first, the other rows are
+     sorted by name, the coders stand as one group at the place of Coder. */}}
 {{define "settings_ctx.gohtml"}}
 {{template "ctx_start.gohtml" (dict "Title" "Settings")}}
 {{template "ctx_body.gohtml"}}
-{{template "settings_nav" .SettingsNav}}
+{{template "settings_nav" (dict "Nav" .SettingsNav "SetupOpen" .SetupOpen)}}
 {{template "ctx_end.gohtml"}}
 {{end}}
 
 {{define "settings_nav"}}
+{{$setupOpen := .SetupOpen}}
+{{with .Nav}}
 <nav class="list-group list-group-flush dc-rows" data-settings-nav aria-label="Settings sections">
+  <a href="/setup" class="list-group-item list-group-item-action{{if eq .Active "setup"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-checklist" aria-hidden="true"></i><span class="flex-fill dc-trunc">Setup</span>{{template "news_dot.gohtml" (dict "Setup" true "Hidden" (not $setupOpen) "Label" "Something to set up")}}
+  </a>
   <a href="/settings/approvals" class="list-group-item list-group-item-action{{if eq .Active "approvals"}} active{{end}}" data-dc-focus="work">
     <i class="ti ti-shield-check" aria-hidden="true"></i><span class="flex-fill dc-trunc">Approvals</span>
   </a>
@@ -84,4 +89,5 @@
     <i class="ti ti-terminal-2" aria-hidden="true"></i><span class="flex-fill dc-trunc">Terminals</span>
   </a>
 </nav>
+{{end}}
 {{end}}

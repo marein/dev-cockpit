@@ -291,6 +291,7 @@ func (s *Service) pruneDeadTargets() {
 		valid[sh.Identifier] = true
 	}
 	valid[notify.BackupTarget] = true
+	valid[notify.SetupTarget] = true
 	for _, name := range s.projects() {
 		valid[notify.DockerTarget(name)] = true
 		valid[notify.GitPromptTarget(name)] = true

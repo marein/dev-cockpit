@@ -76,6 +76,7 @@ func (s *Server) handlePushSubscribe(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	s.setup.Check(setupPush)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 

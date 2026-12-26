@@ -250,6 +250,8 @@ func (s *Server) page(c *gin.Context, title, activeTab string) render.Page {
 		AssistantNews:     qn.AssistantNews(),
 		TriggerNews:       s.anyTriggerNews(),
 		BackupReviewCount: s.backups.PendingReviewCount(),
+		Setup:             s.setupStatus(c),
+		SetupWay:          s.setupWay(c),
 		UnreadNews:        s.notifier.UnreadCount(),
 		Steered:           steered,
 		SteerPrefill:      prefill,

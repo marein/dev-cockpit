@@ -2,6 +2,7 @@
 const fs = require("fs");
 const L = require("./lib");
 const { assert, sleep, BASE } = L;
+const { hideSetup, showSetup } = require("./setup-page");
 
 // The phone's Cockpit sheet, the tab labelled Cockpit: the last entry of the
 // tab bar, in the place Settings had. Its icon is the app's gauge
@@ -41,6 +42,8 @@ const { assert, sleep, BASE } = L;
 //   the prompt for that version marked as shown, so no dialog pops on load.
 //   SHOTS_DIR also saves the Up to date dialog after the tap, 360 wide, as
 //   mobile-update-dialog.png.
+// - the open setup items are hidden for the run, they light the dot too
+//   (setup.js covers that).
 // - logout ends the phone's session, so it runs last.
 // - SHOTS_DIR saves the tab bar and the open sheet side by side as
 //   control-center.png.
@@ -103,7 +106,8 @@ async function closeSheet(mp) {
   await mp.waitForFunction(() => document.querySelector("dc-ctx-sheet").hidden, null, { timeout: 4000 });
 }
 
-L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
+L.runFeature("COCKPIT", async ({ page, run, mobilePage }) => {
+  await hideSetup(page);
   const mp = await mobilePage();
   await mp.route("**/notifications", (route) => {
     if (route.request().method() !== "GET") return route.continue();
@@ -775,4 +779,5 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
     await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     assert(/\/login/.test(mp.url()), "still signed in after the logout tile");
   });
+  await showSetup(page);
 });

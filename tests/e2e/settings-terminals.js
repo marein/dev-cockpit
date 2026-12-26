@@ -4,8 +4,8 @@ const { until } = require("./slack-page");
 
 // The order of the settings pages and the pages that replace General, chromium,
 // a 390x844 touch phone beside a desktop. The rail's Settings, /settings and
-// the docs open Approvals, the first page. The column is sorted by name, the
-// coders as one group. Settings › Terminals (settings_terminals.gohtml) holds
+// the docs open Setup, the first page. The rest of the column is sorted by name,
+// the coders as one group. Settings › Terminals (settings_terminals.gohtml) holds
 // Restore, Shell history and the coders' Paste as file, Settings › Assistants ›
 // Thread the assistants' Paste as file. Each page saves its own settings, shows
 // the message in view and leaves the other page's alone. Settings › Messengers
@@ -18,7 +18,7 @@ const { until } = require("./slack-page");
 
 const COCKPIT = '.dc-tabbar button[data-ctx-area="cockpit"]';
 const SHEET = "dc-ctx-sheet:not([hidden])";
-const FIRST = "/settings/approvals";
+const FIRST = "/setup";
 const TERMINALS = "/settings/terminals";
 const THREAD = "/settings/assistant/thread";
 const DEFAULTS = { restore: false, history: false, coder: "true 7500", assistant: "true 7500", done: false };
@@ -74,10 +74,10 @@ L.runFeature("settings-terminals", async ({ page, run, mobilePage }) => {
   await open(page, "/projects");
   same(await stands(page), DEFAULTS, "this instance has stored settings already, it needs a fresh one");
 
-  await run("the rail's Settings, /settings and the docs open Approvals, the first row of the column", async () => {
+  await run("the rail's Settings, /settings and the docs open Setup, the first row of the column", async () => {
     await page.click('.dc-rail a:has-text("Settings")');
     await page.waitForURL(`${BASE}${FIRST}`);
-    assert(await page.locator(`.dc-rail a[href="${FIRST}"].active`).count() === 1 && await page.locator(`[data-settings-nav] a[href="${FIRST}"].active`).isVisible(), "Approvals is not marked");
+    assert(await page.locator(`.dc-rail a[href="${FIRST}"].active`).count() === 1 && await page.locator(`[data-settings-nav] a[href="${FIRST}"].active`).isVisible(), "Setup is not marked");
     await open(page, "/settings");
     assert(page.url() === `${BASE}${FIRST}`, `/settings led to ${page.url()}`);
     await open(page, "/docs");
@@ -85,7 +85,7 @@ L.runFeature("settings-terminals", async ({ page, run, mobilePage }) => {
     assert(await page.locator(`#settings a[href="${FIRST}"]`).count() === 1, "the docs do not lead to the settings");
   });
 
-  await run("the column and the phone's Cockpit sheet are sorted by name, the coders one group, General is gone", async () => {
+  await run("the column and the phone's Cockpit sheet start with Setup, the rest is sorted by name, the coders one group, General is gone", async () => {
     await open(page, TERMINALS);
     await open(phone, "/projects");
     await phone.tap(COCKPIT);
@@ -94,7 +94,7 @@ L.runFeature("settings-terminals", async ({ page, run, mobilePage }) => {
       const all = await rows(one, scope);
       const top = all.filter((name) => !name.startsWith("("));
       const group = all.slice(all.indexOf("Coder") + 1, all.indexOf("Costs"));
-      same(top, ["Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals"], "the rows are");
+      same(top, ["Setup", "Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals"], "the rows are");
       assert(group.length > 1 && group.every((name) => name.startsWith("(")) && group.length === all.length - top.length, `the coders stand apart: ${all}`);
     }
     await phone.locator(`${SHEET} a[href="${TERMINALS}"]`).tap();

@@ -1,0 +1,179 @@
+{{/* The Setup page: the items in one list, each with a picture of what it brings
+     and a link to its settings, a done or hidden one folded at its place, and
+     the folded tips below. dc-setup pulls setup_items again on every setup
+     event, so the list carries no flash. */}}
+{{define "setup.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "settings_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<h1 class="dc-work-title">Setup</h1>
+{{template "work_body.gohtml" .}}
+<div class="dc-narrow">
+  <dc-setup class="d-block">
+{{template "setup_items" .}}
+  </dc-setup>
+</div>
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{define "setup_items"}}
+<div data-setup-list>
+  {{/* The count and the bar keep their room while all items are hidden, so the
+       list under them stays where it is. */}}
+  <div class="mb-3" data-setup-summary>
+    <div class="d-md-flex align-items-baseline column-gap-3 mb-2">
+      <div class="text-secondary flex-fill" data-setup-said>{{if not .Setup.All}}All items are hidden.{{else if .Setup.Open}}Optional features that are off until you set them up.{{else if lt .Setup.All (len .Items)}}All items are done or hidden.{{else}}All items are done.{{end}}</div>
+      <div class="fw-medium text-nowrap{{if not .Setup.All}} invisible{{end}}" data-setup-count>{{.Setup.Done}} of {{.Setup.All}} done</div>
+    </div>
+    <div class="progress progress-sm{{if not .Setup.All}} invisible{{end}}" aria-hidden="true"><div class="progress-bar bg-green" style="width:{{.Setup.Percent}}%"></div></div>
+  </div>
+  <div class="card">
+    <div class="list-group list-group-flush">
+      {{range .Items}}{{template "setup_item" (dict "Item" . "CSRFToken" $.CSRFToken)}}{{end}}
+    </div>
+  </div>
+</div>
+{{with .Tips}}
+<section class="mt-4" aria-labelledby="setup-tips">
+  <h2 class="h3 mb-1" id="setup-tips">Tips</h2>
+  <p class="text-secondary mb-2">Features that are easy to miss. A tip you opened turns gray.</p>
+  <div class="card">
+    <div class="list-group list-group-flush">
+      {{range .}}{{template "setup_tip" .}}{{end}}
+    </div>
+  </div>
+</section>
+{{end}}
+{{end}}
+
+{{define "setup_item"}}
+{{with .Item}}
+<details class="list-group-item p-0" data-setup-item="{{.ID}}" data-setup-state="{{.State}}"{{if eq .State "open"}} open{{end}}>
+  <summary class="d-flex align-items-center gap-2 px-3 py-2" style="min-height:3rem">
+    <i class="ti {{if .Done}}ti-circle-check text-green{{else if .Hidden}}ti-eye-off text-secondary{{else}}ti-circle text-secondary{{end}} fs-2 flex-shrink-0" aria-hidden="true"></i>
+    <span class="flex-fill min-w-0 {{if eq .State "open"}}fw-medium{{else}}text-secondary{{end}}">{{.Name}}</span>
+    {{if .Done}}<span class="small text-green flex-shrink-0">Done</span>{{else if .Hidden}}<span class="small text-secondary flex-shrink-0">Hidden</span>{{else}}<span class="visually-hidden">Not set up</span>{{end}}
+    <i class="ti ti-chevron-down flex-shrink-0 text-secondary" aria-hidden="true"></i>
+  </summary>
+  <div class="row g-3 px-3 pt-1 pb-3">
+    <div class="col-md-6">
+      <div class="bg-surface-secondary border rounded px-3 d-flex flex-column justify-content-center overflow-hidden" style="height:10rem" inert aria-hidden="true" data-setup-picture>
+        {{template "setup_picture" .}}
+      </div>
+    </div>
+    <div class="col-md-6 d-flex flex-column">
+      <h2 class="card-title mb-1">{{.Title}}</h2>
+      <p class="text-secondary mb-3">{{.Text}}</p>
+      <div class="d-flex gap-2 mt-auto">
+        {{if .Done}}
+        <a class="btn" href="{{.URL}}" aria-label="Open the settings of {{.Name}}" data-setup-open>Open settings</a>
+        {{else}}
+        <a class="btn btn-primary" href="{{.URL}}" aria-label="Set up {{.Name}}" data-setup-open>Set up</a>
+        <form method="post" action="/setup" class="m-0 ms-auto">
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="form" value="{{if .Hidden}}show{{else}}hide{{end}}">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <button type="submit" class="btn btn-ghost-secondary" aria-label="{{if .Hidden}}Show again: {{else}}Hide {{end}}{{.Name}}" data-setup-{{if .Hidden}}show{{else}}hide{{end}}>{{if .Hidden}}Show again{{else}}Hide{{end}}</button>
+        </form>
+        {{end}}
+      </div>
+    </div>
+  </div>
+</details>
+{{end}}
+{{end}}
+
+{{define "setup_tip"}}
+<details class="list-group-item p-0" data-setup-tip="{{.ID}}">
+  <summary class="d-flex align-items-center gap-2 px-3 py-2" style="min-height:2.75rem"{{if .Read}} data-setup-tip-read{{end}}>
+    <i class="ti {{.Icon}} fs-2 flex-shrink-0 {{if .Read}}text-secondary{{else}}text-primary{{end}}" aria-hidden="true"></i>
+    <span class="flex-fill min-w-0 {{if .Read}}text-secondary{{else}}fw-medium{{end}}">{{.Title}}{{if .Read}}<span class="visually-hidden">, read</span>{{end}}</span>
+    {{with .Tag}}<span class="badge bg-secondary-lt flex-shrink-0">{{.}}</span>{{end}}
+    <i class="ti ti-chevron-down flex-shrink-0 text-secondary" aria-hidden="true"></i>
+  </summary>
+  <div class="px-3 pt-1 pb-3">
+    <p class="mb-0">{{.Text}}</p>
+    {{with .Ways}}<dl class="mt-2 mb-0">{{range .}}<dt class="fw-medium">{{.Name}}</dt><dd>{{.Text}}</dd>{{end}}</dl>{{end}}
+    {{if .Link}}<a class="btn btn-sm mt-2" href="{{.Link}}">{{.LinkText}}</a>{{end}}
+  </div>
+</details>
+{{end}}
+
+{{define "setup_picture"}}
+{{if .Messages}}
+<div class="d-flex flex-column gap-2">
+  {{range .Messages}}{{template "chat_message.gohtml" (dict "Message" .)}}{{end}}
+</div>
+{{else if eq .ID "push"}}
+<div class="card shadow-sm">
+  <div class="list-group list-group-flush">
+    <div class="list-group-item d-flex align-items-start gap-3 py-2">
+      <i class="ti ti-bell-ringing text-primary fs-2"></i>
+      <span class="d-flex flex-column min-w-0 flex-fill"><span class="text-truncate">Coder has news.</span><span class="text-secondary small">login-fix</span></span>
+      <span class="status-dot bg-blue mt-2 flex-shrink-0"></span>
+    </div>
+    <div class="list-group-item d-flex align-items-start gap-3 py-2">
+      <i class="ti ti-bell-ringing text-danger fs-2"></i>
+      <span class="d-flex flex-column min-w-0 flex-fill"><span class="text-truncate">Compose failed.</span><span class="text-secondary small">shop</span></span>
+      <span class="status-dot bg-blue mt-2 flex-shrink-0"></span>
+    </div>
+  </div>
+</div>
+{{else if eq .ID "forge"}}
+<div class="card shadow-sm">
+  <div class="list-group list-group-flush">
+    {{range .Projects}}
+    <div class="list-group-item py-3">
+      <div class="d-flex align-items-baseline gap-3 text-nowrap">
+        <span class="dc-project-name">{{.Name}}</span>
+        <span class="text-secondary small text-truncate"><i class="ti ti-git-branch icon icon-xs"></i> {{.Branch}}</span>
+        <span class="ms-auto">{{template "forge_badge.gohtml" .Badge}}</span>
+      </div>
+    </div>
+    {{end}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{/* The ring in the status line shows how many items are done, its menu links
+     each open item and the Setup page. It is hidden while nothing is open.
+     dc-setup-ring pulls this template again on every setup event. The status
+     line scrolls sideways, which clips a menu inside it, so the menu is
+     positioned fixed. */}}
+{{define "setup_ring.gohtml"}}
+{{with .Setup}}
+<dc-setup-ring class="dropup"{{if not .Open}} hidden{{end}}>
+  <div class="d-flex align-items-center gap-2">
+    <span class="dc-status-sep" aria-hidden="true"></span>
+    <button type="button" class="dc-status-item" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="Setup" data-setup-ring>
+      <svg viewBox="0 0 16 16" width="1.15em" height="1.15em" fill="none" stroke="currentColor" stroke-width="3" class="flex-shrink-0" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity="0.25"/>{{if .Done}}<circle class="text-green" cx="8" cy="8" r="6" pathLength="100" stroke-dasharray="{{.Percent}} 100" transform="rotate(-90 8 8)"/>{{end}}</svg>
+      <span>Setup</span>
+      <span class="text-secondary" data-setup-ring-count>{{.Done}} of {{.All}}<span class="visually-hidden"> done</span></span>
+    </button>
+    <div class="dropdown-menu" data-setup-ring-menu>
+      <h6 class="dropdown-header">Not set up</h6>
+      {{range .Open}}
+      <a class="dropdown-item" href="{{.URL}}" data-setup-ring-item="{{.ID}}"><i class="ti {{.Icon}} me-2" aria-hidden="true"></i>{{.Name}}</a>
+      {{end}}
+      <div class="dropdown-divider"></div>
+      <a class="dropdown-item" href="/setup" data-setup-ring-page><i class="ti ti-checklist me-2" aria-hidden="true"></i>Open Setup</a>
+    </div>
+  </div>
+</dc-setup-ring>
+{{end}}
+{{end}}
+
+{{/* The line on the settings pages of an item. Without a state it is there but
+     hidden, so a change elsewhere can show it. It stands between the head and
+     the scrolling body, so it stays in view and covers nothing. dc-setup-way
+     pulls it again on every setup event. */}}
+{{define "setup_way.gohtml"}}
+{{with .SetupWay}}
+<dc-setup-way class="d-flex align-items-center gap-2 px-2 py-1 border-bottom small flex-shrink-0 {{if eq .State "open"}}bg-primary-lt{{else}}bg-green-lt{{end}}" item="{{.ID}}" data-setup-way="{{.State}}"{{if not .State}} hidden{{end}}>
+  <a class="btn btn-sm btn-ghost-secondary flex-shrink-0" href="/setup" aria-label="Back to Setup"><i class="ti ti-arrow-left" aria-hidden="true"></i><span class="ms-1{{if .Next}} d-none d-sm-inline{{end}}">Setup</span></a>
+  <span class="flex-fill min-w-0 text-truncate text-body" role="status"><i class="ti {{if eq .State "open"}}{{.Icon}}{{else}}ti-circle-check text-green{{end}} me-1" aria-hidden="true"></i>{{if .Next}}Done: {{end}}{{.Name}}</span>
+  <span class="flex-shrink-0">{{with .Next}}<a class="btn btn-sm btn-primary" href="{{.URL}}" aria-label="Next: {{.Name}}"><span class="d-none d-sm-inline me-1">Next:</span>{{.Name}}<i class="ti ti-arrow-right ms-1" aria-hidden="true"></i></a>{{end}}</span>
+</dc-setup-way>
+{{end}}
+{{end}}

@@ -12,14 +12,14 @@
 <h1 class="dc-work-title">Forges</h1>
 {{template "work_body.gohtml" .}}
 <div class="dc-narrow">
-  <p class="text-secondary">The GitLab and GitHub servers your origins are matched against. A host's token lets the cockpit act there as you.</p>
+  <p class="text-secondary">Your projects' origins are matched against these GitHub and GitLab servers. Use <em>add token</em> on a host to let the cockpit read its pull requests and pipelines and act there as you.</p>
   {{with .Pace}}<p class="text-secondary" data-forge-pace>Each project is checked on its own: every {{.Fast}} while a pipeline runs or {{.Moved}} after a push, every {{.Slow}} when idle. Review threads are read along with these checks, at most every {{.Review}}. After a failed check it waits longer, up to {{.Slow}}.</p>{{end}}
   <div class="d-flex align-items-center gap-2 mb-3">
     <h3 class="card-title mb-0">Hosts</h3>
     <span class="badge bg-secondary-lt">{{len .Hosts}}</span>
     <a class="btn btn-primary ms-auto" href="/settings/forges/new" data-forge-add><i class="ti ti-plus me-1" aria-hidden="true"></i>Add host</a>
   </div>
-  <div class="card">
+  <div class="card" id="settings-forge-hosts">
     <div class="card-header d-none d-md-block py-2 small text-secondary">
       <div class="row g-2 align-items-center">
         <div class="col-6">Host</div>

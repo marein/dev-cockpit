@@ -173,6 +173,9 @@ Each area of the cockpit is described below.
 
   ### Settings
 
+  * **Setup**: The start page lists what is off until you set it up: a messenger, push, the browser extension and
+    a forge token. A ring in the status line leads to the open items. Tips name features that are easy to miss.
+
   Most of the app is configured here. The documentation is built in at `/docs`.
 </details>
 

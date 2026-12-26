@@ -40,6 +40,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/recent"
 	"github.com/marein/dev-cockpit/internal/restore"
 	"github.com/marein/dev-cockpit/internal/settings"
+	"github.com/marein/dev-cockpit/internal/setup"
 	"github.com/marein/dev-cockpit/internal/share"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/slack"
@@ -201,6 +202,8 @@ type Server struct {
 	// browserExtensionTokens open the routes under /api/, never a session.
 	browserExtensionTokens  *browserextension.Store
 	browserExtensionControl *browserextension.Control
+	// setup keeps which setup items are done or hidden and which tips were read.
+	setup *setup.Service
 	// slack and telegram are the chat bots the owner talks to the assistants
 	// through.
 	slack    *slack.Service
@@ -290,6 +293,7 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 		browserExtensionTokens:  browserextension.NewStore(cfg.StateDir),
 		browserExtensionControl: browserextension.NewControl(),
 	}
+	s.setup = s.newSetup()
 	handler, err := s.newHandler()
 	if err != nil {
 		return nil, err

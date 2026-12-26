@@ -231,6 +231,9 @@
       "dc-allowed-tools": "{{asset "/js/components/allowed-tools.js"}}",
       "dc-backup-busy": "{{asset "/js/components/backup-busy.js"}}",
       "dc-backup-sections": "{{asset "/js/components/backup-sections.js"}}",
+      "dc-setup": "{{asset "/js/components/setup.js"}}",
+      "dc-setup-ring": "{{asset "/js/components/setup-ring.js"}}",
+      "dc-setup-way": "{{asset "/js/components/setup-way.js"}}",
       "dc-backup-list": "{{asset "/js/components/backup-list.js"}}",
       "dc-backup-upload": "{{asset "/js/components/backup-upload.js"}}",
       "dc-ssh-keys": "{{asset "/js/components/ssh-keys.js"}}",
@@ -444,7 +447,7 @@
   </div>
   <span class="dc-rail-gap"></span>
   <div class="dc-rail-foot">
-    <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/settings/approvals"><i class="ti ti-settings icon" aria-hidden="true"></i><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/setup"><span class="dc-news-anchor"><i class="ti ti-settings icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Setup" true "Hidden" (not .SetupOpen) "Label" "Something to set up")}}</span><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
     <a class="dc-rail-btn{{if eq .ActiveTab "docs"}} active{{end}}" href="/docs"><i class="ti ti-book icon" aria-hidden="true"></i><span>Docs</span></a>
     <span class="dc-rail-sep"></span>
     {{template "theme_cycle.gohtml" (dict "Class" "dc-rail-mini")}}
@@ -469,15 +472,15 @@
 {{define "backup_reviews_badge.gohtml"}}<span class="{{.Class}}{{if not .Count}} d-none{{end}}" data-backup-reviews title="Backup files to resolve" aria-label="{{.Count}} backup {{if eq .Count 1}}file{{else}}files{{end}} to resolve">{{.Count}}</span>{{end}}
 
 {{/* The status line under the shell: the server, the links of the running
-     stacks and the coders' spend at the left, the song player and the version
-     at the right. A guest's is the server, the links of the link's projects
-     and the version: the spend, the songs and the update check stay the
-     owner's. */}}
+     stacks, the coders' spend and the Setup ring at the left, the song player
+     and the version at the right. A guest's is the server, the links of the
+     link's projects and the version: the spend, the setup, the songs and the
+     update check stay the owner's. */}}
 {{define "shell_status.gohtml"}}
 <footer class="dc-status d-print-none">
   {{template "host_status_bar.gohtml" .}}
   {{template "status_links.gohtml" .}}
-  {{if not .Access.Guest}}{{template "cost_status.gohtml" .}}{{end}}
+  {{if not .Access.Guest}}{{template "cost_status.gohtml" .}}{{template "setup_ring.gohtml" .}}{{end}}
   <span class="dc-status-gap"></span>
   {{if not .Access.Guest}}
   {{/* Like the server status, the list is a dropup positioned fixed, so the
@@ -536,13 +539,14 @@
   <button type="button" class="dc-tabbar-btn{{if eq .ActiveTab "assistants"}} active{{end}}" data-ctx-area="assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "assistant" "Hidden" (not .AssistantNews) "Label" "Something new in an assistant")}}</span><span>Assistants</span></button>
   {{/* The Cockpit tab replaces Settings on the phone: the app's gauge is its
        icon, colored by the worst server reading, and one plain dot says that
-       something in its sheet wants attention, an unread notification or an
-       open backup review. No number, the counts stand inside the sheet. Its
-       name carries both (CockpitLabel, @dc/cockpit live). The server renders
-       it all on every page, host-status.js and notifications.js keep it live.
+       something in its sheet wants attention, an unread notification, an open
+       backup review or an open setup item. It has no number, the counts are in
+       the sheet. The tab's name says what it stands for (CockpitLabel,
+       @dc/cockpit live). The server renders it all on every page,
+       host-status.js and notifications.js keep it live.
        It stands active on the settings, the docs, the costs and the triggers
        pages and on a plugin's page, the areas a phone reaches through its sheet alone. */}}
-  <button type="button" class="dc-tabbar-btn{{if or (eq .ActiveTab "settings") (eq .ActiveTab "docs") (eq .ActiveTab "costs") (eq .ActiveTab "triggers") (pluginPageTab .ActiveTab)}} active{{end}}" data-ctx-area="cockpit"{{with .CockpitLabel}} aria-label="{{.}}"{{end}}><span class="dc-news-anchor">{{template "host_status_tab.gohtml" .}}<span class="status-dot status-dot-animated status-blue dc-news-dot{{if not .CockpitNews}} d-none{{end}}" data-cockpit-dot data-unread="{{.UnreadNews}}" data-reviews="{{.BackupReviewCount}}" aria-hidden="true"></span></span><span>Cockpit</span></button>
+  <button type="button" class="dc-tabbar-btn{{if or (eq .ActiveTab "settings") (eq .ActiveTab "docs") (eq .ActiveTab "costs") (eq .ActiveTab "triggers") (pluginPageTab .ActiveTab)}} active{{end}}" data-ctx-area="cockpit"{{with .CockpitLabel}} aria-label="{{.}}"{{end}}><span class="dc-news-anchor">{{template "host_status_tab.gohtml" .}}<span class="status-dot status-dot-animated status-blue dc-news-dot{{if not .CockpitNews}} d-none{{end}}" data-cockpit-dot data-unread="{{.UnreadNews}}" data-reviews="{{.BackupReviewCount}}" data-setup="{{.SetupOpen}}" aria-hidden="true"></span></span><span>Cockpit</span></button>
 </nav>
 {{end}}
 
@@ -609,6 +613,7 @@
 
 {{define "work_body.gohtml"}}
   </div>
+  {{template "setup_way.gohtml" .}}
   <div class="dc-work-body dc-work-pad">
     {{template "flash.gohtml" .}}
 {{end}}

@@ -4,8 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 )
+
+// Available says whether this host has git.
+func Available() bool {
+	_, err := exec.LookPath("git")
+	return err == nil
+}
 
 // ExecResult is one proxied git call's answer, one to one: both streams as
 // git wrote them, capped like every call of this package, and the exit code
