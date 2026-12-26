@@ -93,6 +93,11 @@ L.runFeature("global-trigger-actions", async ({ page, run, mobilePage }) => {
     for (const text of want) assert(out.includes(text), `${line} printed ${out}, not ${text}`);
     return out;
   };
+  const labelOf = (name) => waitFor(`the coder ${name}`, () => page.evaluate(async ([target, called]) => {
+    const holder = document.createElement("div");
+    holder.innerHTML = await (await fetch(target)).text();
+    return holder.querySelector(`[data-term-name="${called}"]`)?.dataset.termCoderLabel;
+  }, [`/projects/${PROJECT}/editor/terminals`, name]));
   const waitNote = (kind, count, timeout) => waitFor(`${count} ${kind} notes`, async () => {
     const got = (await notes()).filter((m) => m.note === kind);
     return got.length >= count ? got : null;
@@ -162,8 +167,11 @@ L.runFeature("global-trigger-actions", async ({ page, run, mobilePage }) => {
   });
 
   await run("it starts, answers, prompts, stops and resumes a coder that has no job", async () => {
-    const out = await says(`./cockpit coder-new ${PROJECT} zzgtown --coder claude --prompt "QUESTION run them"`, `started in ${PROJECT}, working on the task`);
+    const out = await says(`./cockpit coder-new ${PROJECT} zzgtown --prompt "QUESTION run them"`, `started in ${PROJECT}, working on the task`);
     const own = out.match(UUID)[0];
+    const offered = await page.evaluate(async () => new DOMParser().parseFromString(await (await fetch("/coders/new")).text(), "text/html").querySelector('select[name="coder"] option').value);
+    assert(offered !== "claude", "claude is the first coder, the start proves nothing");
+    assert(await labelOf("zzgtown") === "Claude", `without --coder it started ${await labelOf("zzgtown")}`);
     const screen = (text) => says(`for i in $(seq 20); do ./cockpit terminal-screen ${own} > screen.txt; grep -q "${text}" screen.txt && break; sleep 0.5; done; cat screen.txt`, text);
     await screen("Yes, run them");
     await says(`./cockpit coder-send-control-keys ${own} arrow-down enter`, `pressed arrow-down enter in ${own}`);
@@ -271,6 +279,7 @@ L.runFeature("global-trigger-actions", async ({ page, run, mobilePage }) => {
       const got = await json(page, `/assistants/instances/${helper}?full=1`);
       return JSON.stringify(got.messages || []).includes("steering it, ") || null;
     });
+    assert(await labelOf("helped") === "Claude", `without --coder the helper started ${await labelOf("helped")}`);
     await says(`./cockpit assistant-rename ${helper} Mate; ./cockpit assistant-send-prompt ${helper} MAGIC`, 'to "Mate"', "prompt sent");
     await waitFor("its second answer", async () => {
       const got = await json(page, `/assistants/instances/${helper}?full=1`);

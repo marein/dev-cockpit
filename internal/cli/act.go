@@ -246,7 +246,7 @@ func newCoderCommand(opts *inspectOptions) *cobra.Command {
 			return runNewCoder(cmd.OutOrStdout(), *opts, args[0], name, coderID, agent, pick, prompt, doneWhen, then)
 		},
 	}
-	cmd.Flags().StringVar(&coderID, "coder", "", "which coder answers (default: the cockpit's first installed one)")
+	cmd.Flags().StringVar(&coderID, "coder", "", "which coder answers (default: the one you run on, else the cockpit's first installed one)")
 	cmd.Flags().StringVar(&agent, "agent", "", agentUsage(knownCoders("", nil, nil)))
 	cmd.Flags().StringVar(&pick.Model, "model", "", "model the session starts on (default: the coder's own default)")
 	cmd.Flags().StringVar(&pick.Effort, "effort", "", "effort level the session starts at, claude, codex and opencode only, one model-list names (default: the coder's start effort, the CLI's with --model)")

@@ -42,15 +42,14 @@ func (s *Server) coderRename(id string) string {
 }
 
 // coderFromRequest picks the coder addressed by the request's "coder" form or
-// query value. Empty selects the first active coder, so single-coder setups
-// never need the parameter.
+// query value, see unnamedCoder for a request that names none.
 func (s *Server) coderFromRequest(c *gin.Context) (*coder.Manager, error) {
 	raw := c.PostForm("coder")
 	if raw == "" {
 		raw = c.Query("coder")
 	}
 	if raw == "" {
-		return s.coders[0], nil
+		return s.unnamedCoder(c), nil
 	}
 	if co := s.coderByID(raw); co != nil {
 		return co, nil
@@ -59,6 +58,18 @@ func (s *Server) coderFromRequest(c *gin.Context) (*coder.Manager, error) {
 		return nil, errors.New(reason)
 	}
 	return nil, errors.New(`Unknown coder "` + raw + `".`)
+}
+
+// unnamedCoder is the coder of a request that names none: the one the calling
+// assistant or global trigger runs on, else the first active one.
+func (s *Server) unnamedCoder(c *gin.Context) *coder.Manager {
+	if caller, err := s.actingCaller(c); err == nil {
+		id, _ := s.assistants.Events().CallerPick(caller)
+		if co := s.coderByID(id); co != nil {
+			return co
+		}
+	}
+	return s.coders[0]
 }
 
 // coderBase returns the canonical URL prefix of a coder's scoped pages. They

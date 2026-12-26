@@ -144,10 +144,11 @@ func (s *Service) GlobalPick(coderID string) (coder string, pick ModelPick) {
 	}
 }
 
-// callerPick is the coder and the model a global trigger takes over from who
+// CallerPick is the coder and the model a global trigger takes over from who
 // makes it: those of a reacting global trigger, or an assistant's coder with
-// the model its triggers run on right now.
-func (r *Reactor) callerPick(by string) (coder, model string) {
+// the model its triggers run on right now. A coder that by starts takes over
+// the coder alone. Both are empty for anybody else.
+func (r *Reactor) CallerPick(by string) (coder, model string) {
 	if trigger, ok := r.Global(by); ok {
 		return trigger.CoderID, trigger.Model
 	}

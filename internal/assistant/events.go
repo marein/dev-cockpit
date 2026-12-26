@@ -91,7 +91,7 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if spec.Owner == GlobalOwner {
-		coder, model := r.callerPick(spec.By)
+		coder, model := r.CallerPick(spec.By)
 		if err := r.service.pickGlobal(&spec, coder, model); err != nil {
 			return Trigger{}, err
 		}
