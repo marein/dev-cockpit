@@ -3,6 +3,7 @@ package claude
 import (
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -204,6 +205,37 @@ func TestTurnArgvFirstAndResume(t *testing.T) {
 	}
 	if strings.Contains(argv, "--session-id") || strings.Contains(argv, "--name") {
 		t.Fatalf("want no session creation flags on a resumed turn, got %q", argv)
+	}
+}
+
+func TestOnlyATurnRunsWithoutClaudesOwnScheduler(t *testing.T) {
+	withOllamaOnPath(t)
+	r := &runner{sessions: stubSessions{}}
+	for _, model := range []string{"haiku", "ollama/qwen3.5:cloud"} {
+		req := assistant.TurnRequest{SessionID: sessionID, Workdir: "/work", Prompt: "hello", Model: model}
+		first, firstErr := r.Command(req)
+		req.Resume = true
+		resumed, resumedErr := r.Command(req)
+		compaction, compactionErr := r.CompactCommand(req)
+		if err := errors.Join(firstErr, resumedErr, compactionErr); err != nil {
+			t.Fatal(err)
+		}
+		for _, cmd := range []assistant.Command{first, resumed, compaction} {
+			if !slices.Contains(cmd.Env, "CLAUDE_CODE_DISABLE_CRON=1") {
+				t.Fatalf("%s: want the scheduler off, got %v for %v", model, cmd.Env, cmd.Args)
+			}
+		}
+		terminal := runtime{sessions: newOllamaSessions(t.TempDir())}
+		start := coder.SessionStart{SessionID: sessionID, Workdir: "/work", Model: model}
+		terminal.SessionStarted(start)
+		for _, command := range []string{terminal.StartCommand(start), terminal.ResumeCommand(sessionID, "/work", true)} {
+			if strings.Contains(command, "DISABLE_CRON") {
+				t.Fatalf("a terminal keeps the scheduler, got %s", command)
+			}
+		}
+		if _, off := terminal.Env()["CLAUDE_CODE_DISABLE_CRON"]; off {
+			t.Fatal("a terminal keeps the scheduler, its environment turns it off")
+		}
 	}
 }
 

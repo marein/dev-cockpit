@@ -36,6 +36,10 @@ type runner struct {
 	asksTools bool
 }
 
+// disableCron keeps claude's own scheduler out of a turn. Its jobs run only
+// while claude does, and a turn's claude exits after the answer.
+const disableCron = "CLAUDE_CODE_DISABLE_CRON=1"
+
 const upgradeRequired = "Upgrade required"
 
 const upgradeFailed = "error running upgrade"
@@ -172,17 +176,17 @@ func (r *runner) Command(req assistant.TurnRequest) (assistant.Command, error) {
 		args = append(args, "--effort", req.Effort)
 	}
 	args = append(args, endOfOptions, req.Prompt)
+	env := []string{disableCron}
 	if !viaOllama {
 		r.launched.forget(req.SessionID)
-		return assistant.Command{Name: "claude", Args: args}, nil
+		return assistant.Command{Name: "claude", Args: args, Env: env}, nil
 	}
 	if !ollama.Available() {
 		return assistant.Command{}, ollama.ErrMissing
 	}
 	r.launched.remember(req.SessionID, ollamaName)
-	var env []string
 	if host := r.launcher.Host(); host != "" {
-		env = []string{ollamaHostEnv + "=" + host}
+		env = append(env, ollamaHostEnv+"="+host)
 	}
 	if window := r.launcher.ServedWindow(ollamaName); window > 0 && os.Getenv(maxContextEnv) == "" {
 		env = append(env, maxContextEnv+"="+strconv.Itoa(window))

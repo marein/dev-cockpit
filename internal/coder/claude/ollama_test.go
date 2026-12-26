@@ -170,11 +170,11 @@ func TestTheTurnCommandRunsAnOllamaPickThroughTheLauncher(t *testing.T) {
 	if !strings.HasSuffix(argv, " --verbose -- -hello") {
 		t.Fatalf("want the prompt behind claude's own separator, got %s", argv)
 	}
-	if strings.Join(cmd.Env, ",") != "OLLAMA_HOST=http://ollama.home:11434" {
+	if !slices.Equal(cmd.Env, []string{disableCron, "OLLAMA_HOST=http://ollama.home:11434"}) {
 		t.Fatalf("want the host in the turn environment, got %v", cmd.Env)
 	}
 	plain, err := r.Command(assistant.TurnRequest{SessionID: sessionID, Workdir: "/work", Prompt: "hello", Model: "haiku"})
-	if err != nil || plain.Name != "claude" || plain.Env != nil || !strings.Contains(strings.Join(plain.Args, " "), " --model haiku ") {
+	if err != nil || plain.Name != "claude" || !slices.Equal(plain.Env, []string{disableCron}) || !strings.Contains(strings.Join(plain.Args, " "), " --model haiku ") {
 		t.Fatalf("a plain pick must run claude as before, got %+v %v", plain, err)
 	}
 }
@@ -571,14 +571,14 @@ func TestAnAssistantTurnOnACloudModelGetsItsServedWindow(t *testing.T) {
 		return command.Env
 	}
 	t.Setenv("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "")
-	if got := envOf(map[string]int{"glm-5.3": 1048576}); !slices.Equal(got, []string{"CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576"}) {
+	if got := envOf(map[string]int{"glm-5.3": 1048576}); !slices.Equal(got, []string{disableCron, "CLAUDE_CODE_MAX_CONTEXT_TOKENS=1048576"}) {
 		t.Fatalf("want the served window in the turn's environment, got %v", got)
 	}
-	if got := envOf(map[string]int{"glm-5.3": 0}); len(got) != 0 {
-		t.Fatalf("want nothing for an unknown window, got %v", got)
+	if got := envOf(map[string]int{"glm-5.3": 0}); !slices.Equal(got, []string{disableCron}) {
+		t.Fatalf("want no window for an unknown one, got %v", got)
 	}
 	t.Setenv("CLAUDE_CODE_MAX_CONTEXT_TOKENS", "500000")
-	if got := envOf(map[string]int{"glm-5.3": 1048576}); len(got) != 0 {
+	if got := envOf(map[string]int{"glm-5.3": 1048576}); !slices.Equal(got, []string{disableCron}) {
 		t.Fatalf("want the user's own value left to win, got %v", got)
 	}
 }
