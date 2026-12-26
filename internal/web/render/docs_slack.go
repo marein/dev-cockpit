@@ -6,8 +6,8 @@ func docsSlackTopic() DocsTopic {
 		Title:    "Slack",
 		Icon:     "ti-brand-slack",
 		Lead:     "Talk to the assistants from Slack, in a direct message, a channel or a group DM.",
-		Intro:    `Each developer makes their own Slack app under Settings &rarr; Assistants &rarr; Slack. The app reaches only this cockpit.`,
-		LinkURL:  "/settings/assistant/slack",
+		Intro:    `Each developer makes their own Slack app under Settings &rarr; Messengers &rarr; Slack. The app reaches only this cockpit.`,
+		LinkURL:  "/settings/messengers/slack",
 		LinkText: "Open settings",
 		Items: []DocsItem{
 			{

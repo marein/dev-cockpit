@@ -42,10 +42,14 @@ func TestChatPlatformSettings(t *testing.T) {
 				{"slack", "Slack", tt.slack, url.Values{"form": {"tokens"}, "bot_token": {"xoxb-secret-1"}, "app_token": {"xapp-secret-1"}}},
 				{"telegram", "Telegram", tt.telegram, url.Values{"form": {"token"}, "token": {"123456789:AAHsecretTokenOfTheTieTest_abcdefgh"}}},
 			} {
-				path := "/settings/assistant/" + bot.key
+				path := "/settings/messengers/" + bot.key
 				page := session.get(path)
-				if !strings.Contains(page, `href="`+path+`"`) {
-					t.Errorf("missing %s tab", bot.label)
+				tabs := between(t, page, "data-messenger-sections", "</nav>")
+				if !strings.Contains(tabs, `<a class="nav-link active" href="`+path+`">`) || strings.Count(tabs, "<a ") != 2 || strings.Count(tabs, " active") != 1 {
+					t.Errorf("the tabs of %s: %s", bot.label, tabs)
+				}
+				if column := between(t, page, "data-settings-nav", "</nav>"); !strings.Contains(column, `<a href="`+slackSettingsPath+`" class="list-group-item list-group-item-action active"`) || strings.Count(column, " active") != 1 {
+					t.Errorf("Messengers is not the active entry on %s: %s", path, column)
 				}
 				for _, marker := range []string{"<dc-bot-steps", `id="settings-assistant-` + bot.key + `"`, "data-" + bot.key + "-status", "data-" + bot.key + "-coder-form"} {
 					if strings.Contains(page, marker) != bot.on {
@@ -105,6 +109,31 @@ func TestOldMessagesKeepTheirSourceWhenBothBotsAreOff(t *testing.T) {
 		head, _, _ := strings.Cut(after, "</dc-message-from>")
 		if !found || !strings.Contains(head, "ti-brand-"+strings.ToLower(label)) {
 			t.Errorf("missing %s message head or icon", label)
+		}
+	}
+}
+
+// A page loaded before the move posts its forms and pulls its steps at the old
+// addresses, a bookmark opens one.
+func TestTheBotsOldAddressesLeadToMessengers(t *testing.T) {
+	ss := newSharingSession(t)
+	send, _ := ownerSession(t, ss.s)
+	for old, to := range map[string]string{
+		"/settings/assistant/slack":               slackSettingsPath,
+		"/settings/assistant/slack/status":        slackSettingsPath + "/status",
+		"/settings/assistant/slack/members?q=mar": slackSettingsPath + "/members?q=mar",
+		"/settings/assistant/telegram":            telegramSettingsPath,
+		"/settings/assistant/telegram/status":     telegramSettingsPath + "/status",
+	} {
+		rec := send(httptest.NewRequest(http.MethodGet, old, nil))
+		if rec.Code != http.StatusPermanentRedirect || rec.Header().Get("Location") != to {
+			t.Errorf("%s answers %d to %q", old, rec.Code, rec.Header().Get("Location"))
+		}
+	}
+	for old, to := range map[string]string{"/settings/assistant/slack": slackSettingsPath, "/settings/assistant/telegram": telegramSettingsPath} {
+		rec := ss.post(old, url.Values{"form": {"check"}})
+		if rec.Code != http.StatusPermanentRedirect || rec.Header().Get("Location") != to {
+			t.Errorf("a post to %s answers %d to %q", old, rec.Code, rec.Header().Get("Location"))
 		}
 	}
 }

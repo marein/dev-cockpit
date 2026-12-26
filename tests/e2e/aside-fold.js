@@ -463,7 +463,7 @@ L.runFeature("ASIDE FOLD", async ({ ctx, page, run, mobilePage }) => {
         await mp.waitForFunction(() => !document.querySelector("[data-assistant-aside].show"), null, { timeout: 5000 });
       }
       await mp.evaluate((key) => localStorage.removeItem(key), KEY);
-      await mp.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+      await mp.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     });
 
     await run("editor: an assistant tab keeps its own eye and sheet", async () => {
@@ -516,7 +516,7 @@ L.runFeature("ASIDE FOLD", async ({ ctx, page, run, mobilePage }) => {
     });
   } finally {
     await page.setViewportSize(WIDE).catch(() => {});
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" }).catch(() => {});
     await page.evaluate(() => Object.keys(localStorage).filter((k) => /^(dc-guest:)?(dc-ctx-|dc-assistant-aside:)/.test(k)).forEach((k) => localStorage.removeItem(k))).catch(() => {});
     if (fx.link) {
       const id = await page.goto(`${BASE}/settings/sharing`, { waitUntil: "domcontentloaded" }).then(() => page.evaluate((name) => [...document.querySelectorAll("[data-share-row]")].find((row) => row.querySelector("[data-share-name]")?.textContent.trim() === name)?.dataset.shareRow || "", `afold${TAG}`)).catch(() => "");

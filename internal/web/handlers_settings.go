@@ -16,9 +16,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/editorintelligence"
 	"github.com/marein/dev-cockpit/internal/eventbus"
 	"github.com/marein/dev-cockpit/internal/project"
-	"github.com/marein/dev-cockpit/internal/restore"
 	"github.com/marein/dev-cockpit/internal/settings"
-	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -55,28 +53,12 @@ func (s *Server) selectedJingle() string {
 }
 
 func (s *Server) handleSettings(c *gin.Context) {
-	c.Redirect(http.StatusSeeOther, "/settings/general")
-}
-
-func (s *Server) handleSettingsGeneral(c *gin.Context) {
-	s.renderSettingsGeneral(c, http.StatusOK, s.settings.Get(restore.SettingKey) == "on",
-		s.settings.Get(shell.HistorySettingKey) == "on", assistantPaste.form(s.settings), coderPaste.form(s.settings))
-}
-
-func (s *Server) renderSettingsGeneral(c *gin.Context, code int, restoreOn, historyOn bool, assistantForm, coderForm render.PasteSetting) {
-	c.HTML(code, "settings_general.gohtml", render.SettingsGeneralData{
-		Page:           s.page(c, "Settings", "settings"),
-		SettingsNav:    s.settingsNav("general"),
-		RestoreEnabled: restoreOn,
-		HistoryEnabled: historyOn,
-		PasteAssistant: assistantForm,
-		PasteCoder:     coderForm,
-	})
+	c.Redirect(http.StatusSeeOther, settingsApprovalsPath)
 }
 
 // handleSettingsDocker is docker's own settings page: the daemon to talk to and
 // the commands its menus offer. Both describe the same thing, what this cockpit
-// does with docker, so they sit together and not in the general drawer.
+// does with docker, so they sit together.
 func (s *Server) handleSettingsDocker(c *gin.Context) {
 	dockerState := s.docker.State()
 	dockerStatus := "No Docker host answers right now."
@@ -135,44 +117,6 @@ func (s *Server) handleSettingsDockerSave(c *gin.Context) {
 	s.docker.Kick()
 	s.bus.Publish(eventbus.Event{Type: "docker"})
 	s.redirectWithAnchoredFlash(c, "/settings/docker", "settings-docker", "Settings saved.", "")
-}
-
-// handleSettingsGeneralSave stores the general settings. The page is one
-// form saving every section at once; the older per-section form values keep
-// answering so a tab loaded before the merge still saves what it carries.
-// Values are explicit ("on"/"off") instead of deleting the key, so a later
-// default flip cannot silently re-enable a switch somebody turned off.
-func (s *Server) handleSettingsGeneralSave(c *gin.Context) {
-	onOff := func(field string) string {
-		if c.PostForm(field) == "on" {
-			return "on"
-		}
-		return "off"
-	}
-	switch c.PostForm("form") {
-	case "general":
-		assistantForm, assistantPosted := assistantPaste.posted(c, s.settings)
-		coderForm, coderPosted := coderPaste.posted(c, s.settings)
-		if assistantForm.Error != "" || coderForm.Error != "" {
-			s.renderSettingsGeneral(c, http.StatusUnprocessableEntity, onOff("restore") == "on", onOff("history") == "on", assistantForm, coderForm)
-			return
-		}
-		s.settings.Set(restore.SettingKey, onOff("restore"))
-		s.settings.Set(shell.HistorySettingKey, onOff("history"))
-		if assistantPosted {
-			assistantPaste.store(s.settings, assistantForm)
-		}
-		if coderPosted {
-			coderPaste.store(s.settings, coderForm)
-		}
-		s.redirectWithAnchoredFlash(c, "/settings/general", "settings-general", "Settings saved.", "")
-	case "shell-history":
-		s.settings.Set(shell.HistorySettingKey, onOff("history"))
-		s.redirectWithAnchoredFlash(c, "/settings/general", "settings-shell-history", "Settings saved.", "")
-	default:
-		s.settings.Set(restore.SettingKey, onOff("restore"))
-		s.redirectWithAnchoredFlash(c, "/settings/general", "settings-terminal-restore", "Settings saved.", "")
-	}
 }
 
 // storeComposeActions writes the edited list, unless it is exactly the default
@@ -388,7 +332,7 @@ func (s *Server) handleSettingsEditorFiles(c *gin.Context) {
 // own.
 func (s *Server) handleSettingsEditorFilesSave(c *gin.Context) {
 	s.storeInt(editorFilePollSecondsKey, c.PostForm("file_poll_seconds"), 0, 60)
-	// Written explicitly, like the general page's switches: a later change of
+	// Written explicitly, like Restore on the Terminals page: a later change of
 	// the default must not move a choice somebody made.
 	autosave := "off"
 	if c.PostForm("autosave") == "on" {

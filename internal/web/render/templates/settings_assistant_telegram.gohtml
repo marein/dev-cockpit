@@ -5,12 +5,12 @@
      token never comes back to the page, a set one says so. */}}
 {{define "settings_assistant_telegram.gohtml"}}
 {{template "app_start.gohtml" .}}
-{{template "assistant_settings_start.gohtml" .}}
+{{template "messengers_settings_start.gohtml" .}}
 <div class="text-secondary small mb-3">Talk to the assistants from Telegram through your own bot. The cockpit asks Telegram for new messages, so it needs no public address. <a href="/docs#telegram">How it works</a>.</div>
-<dc-bot-steps class="d-block" status-url="/settings/assistant/telegram/status" event="telegram" prefix="telegram">
+<dc-bot-steps class="d-block" status-url="/settings/messengers/telegram/status" event="telegram" prefix="telegram">
 {{template "settings_assistant_telegram_steps" .}}
 </dc-bot-steps>
-{{template "assistant_settings_end.gohtml"}}
+</div>
 {{template "app_end.gohtml" .}}
 {{end}}
 
@@ -39,7 +39,7 @@
           <div class="d-flex flex-wrap gap-2">
             <a class="btn" href="https://t.me/BotFather" target="_blank" rel="noopener"><i class="ti ti-brand-telegram me-1" aria-hidden="true"></i>Open BotFather<i class="ti ti-external-link ms-1" aria-hidden="true"></i></a>
             {{if ne .Steps.Bot.State "done"}}
-            <form method="post" action="/settings/assistant/telegram" class="d-inline-flex" data-telegram-check>
+            <form method="post" action="/settings/messengers/telegram" class="d-inline-flex" data-telegram-check>
               <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
               <input type="hidden" name="form" value="check">
               <button type="submit" class="btn">Check again</button>
@@ -72,7 +72,7 @@
       {{template "settings_bot_step_head" (dict "Prefix" "telegram" "Key" "coder" "Title" "Coder" "Step" .Steps.Coder)}}
       <div class="collapse{{if .Steps.Coder.Open}} show{{end}}" id="telegram-step-coder">
         <div class="pt-2 ps-0 ps-md-5">
-          {{template "settings_bot_coder" (dict "Prefix" "telegram" "Path" "/settings/assistant/telegram" "CSRFToken" .CSRFToken "Coder" .Coder "Error" .CoderError)}}
+          {{template "settings_bot_coder" (dict "Prefix" "telegram" "Path" "/settings/messengers/telegram" "CSRFToken" .CSRFToken "Coder" .Coder "Error" .CoderError)}}
         </div>
       </div>
     </div>
@@ -86,7 +86,7 @@
 <div class="small {{if and (eq .Steps.Token.State "failed") (ne .Telegram.At "token")}}text-danger{{else}}text-secondary{{end}}{{if .Telegram.Set}} mb-2{{end}}" data-telegram-live="token-status">
   {{- if not .Telegram.Set}}{{else if eq .Steps.Token.State "busy"}}Reaching Telegram.{{else if eq .Steps.Token.State "retry"}}{{.Telegram.Error}}{{else if and (eq .Steps.Token.State "failed") (ne .Telegram.At "token")}}{{.Telegram.Error}}{{else if .Telegram.Bot}}The bot is @{{.Telegram.Bot}}.{{end -}}
 </div>
-<form method="post" action="/settings/assistant/telegram" id="settings-assistant-telegram" autocomplete="off">
+<form method="post" action="/settings/messengers/telegram" id="settings-assistant-telegram" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="token">
   <div class="row">
@@ -105,7 +105,7 @@
   </div>
 </form>
 {{if .Telegram.Set}}
-<form method="post" action="/settings/assistant/telegram" id="settings-assistant-telegram-remove" data-confirm="Remove the token?" data-confirm-kind="delete" data-confirm-warning="The bot stops at once." data-confirm-button="Remove" hidden>
+<form method="post" action="/settings/messengers/telegram" id="settings-assistant-telegram-remove" data-confirm="Remove the token?" data-confirm-kind="delete" data-confirm-warning="The bot stops at once." data-confirm-button="Remove" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="remove">
 </form>
@@ -119,7 +119,7 @@
 {{with .Telegram.Owner}}
 <div class="d-flex align-items-center gap-3 mb-1" data-telegram-owner data-telegram-live="owner">
   {{template "settings_bot_person" (dict "Prefix" "telegram" "Person" .)}}
-  <form method="post" action="/settings/assistant/telegram" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is bound again. The topics in the direct message with the bot get untied." data-confirm-button="Unbind">
+  <form method="post" action="/settings/messengers/telegram" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is bound again. The topics in the direct message with the bot get untied." data-confirm-button="Unbind">
     <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
     <input type="hidden" name="form" value="unbind">
     <button type="submit" class="btn btn-sm" data-telegram-bind>Unbind</button>
@@ -136,7 +136,7 @@
 {{else}}
 <div class="small text-secondary mb-2">The bot answers nobody until its owner is bound. A link binds you: open it on the device you use Telegram on and press <span class="text-body fw-medium">Start</span>.</div>
 {{end}}
-<form method="post" action="/settings/assistant/telegram" class="d-inline-flex" data-telegram-make-link>
+<form method="post" action="/settings/messengers/telegram" class="d-inline-flex" data-telegram-make-link>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="link">
   <button type="submit" class="btn{{if not .Telegram.Link}} btn-primary{{end}}">{{if .Telegram.Link}}New link{{else}}Make a link{{end}}</button>

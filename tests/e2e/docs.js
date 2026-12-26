@@ -49,9 +49,8 @@ L.runFeature("DOCS", async ({ page, run }) => {
     assert(/Web push/.test(text) && /Webhooks/.test(text), "push channels missing");
     assert(/Restore terminals at startup/.test(text) && /Separate history per shell/.test(text) && /Back up/.test(text), "settings tips missing");
     assert(await page.locator('#push a[href="/settings/notifications#settings-webpush"]').count() === 1, "push settings link missing");
-    // The main nav carries /settings/general too, so the topic link is scoped
-    // to the settings topic.
-    assert(await page.locator('#settings a[href="/settings/general"]').count() === 1, "general settings link missing");
+    // The rail leads to /settings/approvals too, so the topic link is scoped to its topic.
+    assert(await page.locator('#settings a[href="/settings/approvals"]').count() === 1, "the link to the settings is missing");
   });
 
   await run("the plus menu names Cmd+T, the assistants Ctrl+T and Cmd+T, deleting the open assistant Ctrl+Shift+X", async () => {

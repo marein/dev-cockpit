@@ -293,7 +293,7 @@ L.runFeature("TOOL APPROVALS", async ({ page, run, mobilePage }) => {
     await Promise.all([phone.waitForURL(`**${APPROVALS}`), row.tap()]);
     await page.goto(`${BASE}/settings/assistant/jobs`, { waitUntil: "domcontentloaded" });
     const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim()));
-    assert(tabs.join(",") === "Models,Voice,Jobs,Thread,Slack,Telegram", `the tabs read ${tabs}`);
+    assert(tabs.join(",") === "Models,Voice,Jobs,Thread", `the tabs read ${tabs}`);
     await Promise.all([page.waitForURL(`**${APPROVALS}`), page.click(link)]);
     await page.goto(`${BASE}/settings/assistant/approvals`, { waitUntil: "domcontentloaded" });
     assert(new URL(page.url()).pathname === APPROVALS, `the old address leads to ${page.url()}`);

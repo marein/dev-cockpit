@@ -9,9 +9,9 @@ async function settingsChecks({ page, run, mobilePage, helpers }) {
   await run("the costs settings switch the refresh and show where the prices stand", async () => {
     const box = '#settings-costs input[name="price_refresh"]';
     const text = (sel) => page.locator(sel).innerText();
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     await L.dismissUpdate(page);
-    assert(await page.locator('input[name="price_refresh"], #settings-price-refresh, [data-price-status]').count() === 0, "the list prices still sit in the general settings");
+    assert(await page.locator('input[name="price_refresh"], #settings-price-refresh, [data-price-status]').count() === 0, "the list prices stand on the terminals page");
     await Promise.all([page.waitForURL(/\/settings\/costs$/), page.click('[data-settings-nav] a[href="/settings/costs"]')]);
     await page.waitForSelector("#settings-costs", { state: "visible", timeout: 8000 });
     assert(await page.locator('[data-settings-nav] a[href="/settings/costs"].active').count() === 1, "the costs entry is not marked");

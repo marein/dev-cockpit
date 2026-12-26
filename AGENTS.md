@@ -491,12 +491,15 @@ templates plus ES modules.
   holds the loading bar, the lazy element loader, `data-confirm`, a
   build check that reloads after a deploy and the global `dc:navigated`
   event. On every page it brings the active tab of each row of work
-  tabs (`.dc-work-tabs`) into view. The head is never swapped, so head
-  values go stale in an open tab. `data-no-pe` opts out. On back it
-  fires a cancelable `pe:popstate` before it loads the page again, the
-  picture viewer cancels it for its own history entry. A link marked
+  tabs (`.dc-work-tabs`) into view. After a form it scrolls to the message
+  at the top of the work body. The head is never swapped, so head values
+  go stale in an open tab. `data-no-pe` opts out. On back it fires a
+  cancelable `pe:popstate` before it loads the page again, the picture
+  viewer cancels it for its own history entry. A link marked
   `data-file-link` opens through `openFileLink` (`@dc/termlinks`) on
-  every surface, `data-no-pe` included.
+  every surface, `data-no-pe` included. The rows of the settings column
+  (`settings_nav.gohtml`) are sorted by name, the coders as one group
+  under Coder.
 - **Forms**: The POST path equals the GET path that renders the form
   (pairs in `router.go`). Create forms open in `dc-form-modal` from the
   same GET with `modal=1` and stay reachable as pages. A dialog view that

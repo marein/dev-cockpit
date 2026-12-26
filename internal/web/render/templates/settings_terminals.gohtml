@@ -1,17 +1,17 @@
-{{define "settings_general.gohtml"}}
+{{define "settings_terminals.gohtml"}}
 {{template "app_start.gohtml" .}}
 {{template "settings_ctx.gohtml" .}}
 {{template "work_start.gohtml" .}}
-<h1 class="dc-work-title">General</h1>
+<h1 class="dc-work-title">Terminals</h1>
 {{template "work_body.gohtml" .}}
 <div class="dc-narrow">
-        <form method="post" action="/settings/general" id="settings-general">
-          {{if and (eq $.FlashProject "settings-general") $.Flash.Message}}{{template "settings_section_flash" $}}{{end}}
+        <form method="post" action="/settings/terminals" id="settings-terminals">
+          {{if and (eq $.FlashProject "settings-terminals") $.Flash.Message}}{{template "settings_section_flash" $}}{{end}}
           <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
-          <input type="hidden" name="form" value="general">
           <div class="mb-3" id="settings-terminal-restore">
             <label class="form-label">Restore</label>
-            <div class="text-secondary small mb-2">On host reboot, the next start brings the working set back: coders are resumed, shells are recreated empty in their project directory, the tab order is kept.</div>
+            <div class="text-secondary small mb-2">After a host reboot, the next start of the cockpit resumes coders, recreates shells empty in their project directory and keeps the tab order.</div>
+            <input type="hidden" name="restore" value="off">
             <label class="form-check">
               <input class="form-check-input" type="checkbox" name="restore" value="on"{{if .RestoreEnabled}} checked{{end}}>
               <span class="form-check-label">Restore terminals at startup</span>
@@ -21,6 +21,7 @@
           <div class="mb-3" id="settings-shell-history">
             <label class="form-label">Shell history</label>
             <div class="text-secondary small mb-2">Give every shell its own command history instead of sharing the login shell's file. History is kept per shell and survives a restore. Only affects newly started shells.</div>
+            <input type="hidden" name="history" value="off">
             <label class="form-check">
               <input class="form-check-input" type="checkbox" name="history" value="on"{{if .HistoryEnabled}} checked{{end}}>
               <span class="form-check-label">Separate history per shell</span>
@@ -29,17 +30,9 @@
           <hr class="my-4">
           <div class="mb-3" id="settings-paste-file">
             <label class="form-label">Paste as file</label>
-            <div class="text-secondary small mb-2">A paste longer than set below becomes a file: an assistant gets it in its tray, a coder its path. Open pages take a change on their next load.</div>
-            <div class="row g-3">
-              <div class="col-12 col-lg-6">
-                {{template "settings_paste_threshold" (dict "Name" "paste_assistant" "ID" "settings-paste-assistant-chars" "Switch" "Assistants" "Label" "Longer than" "Setting" .PasteAssistant)}}
-                <div class="form-text">Between {{.PasteAssistant.Min}} and {{.PasteAssistant.Max}}, {{.PasteAssistant.Default}} by default. A paste that would push the message over {{.PasteAssistant.Max}} bytes becomes a file too.</div>
-              </div>
-              <div class="col-12 col-lg-6">
-                {{template "settings_paste_threshold" (dict "Name" "paste_coder" "ID" "settings-paste-coder-chars" "Switch" "Coders" "Label" "Longer than" "Setting" .PasteCoder)}}
-                <div class="form-text">Between {{.PasteCoder.Min}} and {{.PasteCoder.Max}}, {{.PasteCoder.Default}} by default. A paste over {{.PasteCoder.Max}} bytes, the most a terminal takes at once, becomes a file too.</div>
-              </div>
-            </div>
+            <div class="text-secondary small mb-2">A paste longer than set below becomes a file. The coder gets its path. Open pages take a change on their next load. The setting for assistants is under <a href="/settings/assistant/thread#settings-paste-file">Assistants › Thread</a>.</div>
+            {{template "settings_paste_threshold" (dict "Name" "paste_coder" "ID" "settings-paste-coder-chars" "Setting" .Paste)}}
+            <div class="form-text">Between {{.Paste.Min}} and {{.Paste.Max}}, {{.Paste.Default}} by default. A paste over {{.Paste.Max}} bytes, the most a terminal takes at once, becomes a file too.</div>
           </div>
           <button type="submit" class="btn btn-primary">Save</button>
         </form>
@@ -47,14 +40,16 @@
 {{template "app_end.gohtml" .}}
 {{end}}
 
-{{/* The hidden field in front posts an unticked box. */}}
+{{/* The switch and the length of Paste as file, for coders here and for
+     assistants on their Thread tab. The hidden field makes an unticked box a
+     posted value. */}}
 {{define "settings_paste_threshold"}}
 <input type="hidden" name="{{.Name}}" value="0">
 <label class="form-check">
   <input class="form-check-input" type="checkbox" name="{{.Name}}" value="1"{{if .Setting.On}} checked{{end}}>
-  <span class="form-check-label">{{.Switch}}</span>
+  <span class="form-check-label">Paste long text as a file</span>
 </label>
-<label class="form-label" for="{{.ID}}">{{.Label}}</label>
+<label class="form-label" for="{{.ID}}">Longer than</label>
 <div class="input-group{{if .Setting.Error}} has-validation{{end}}">
   <input class="form-control{{if .Setting.Error}} is-invalid{{end}}" type="number" id="{{.ID}}" name="{{.Name}}_chars" min="{{.Setting.Min}}" max="{{.Setting.Max}}" step="1" required inputmode="numeric" value="{{.Setting.Chars}}"{{if .Setting.Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{end}}>
   <span class="input-group-text">characters</span>

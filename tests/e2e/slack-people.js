@@ -7,7 +7,7 @@ const { startFakeSlack } = require("./fakes/slack");
 const { logSince, TAB, until, postTo, openTab, saveTokens, status, unfold, pickIn, fixCoder, assistants, transcript, newAssistant } = require("./slack-page");
 
 // The owner and the invited users picked from the workspace (step 7 of
-// internal/slack, people.go, members.go, GET /settings/assistant/slack/members,
+// internal/slack, people.go, members.go, GET /settings/messengers/slack/members,
 // dc-slack-pick), chromium, against the fake Slack of slack.js with its 450
 // members over three pages of users.list, bots, an app user, Slackbot, a
 // deactivated user and a guest of another workspace: no picker while Slack is
@@ -106,7 +106,7 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
   const ownLog = logSince(SERVE_LOG);
   const theirs = new Set((await assistants(page)).map((a) => a.id));
   const asked = [];
-  page.on("request", (r) => { if (new URL(r.url()).pathname === "/settings/assistant/slack/members") asked.push(r.url()); });
+  page.on("request", (r) => { if (new URL(r.url()).pathname === "/settings/messengers/slack/members") asked.push(r.url()); });
   const shot = async (p, name) => { if (SHOTS) await p.screenshot({ path: path.join(SHOTS, `sl-s7-runner-${name}.png`), fullPage: false }); };
   const ownerNow = async () => (await status(page)).owner;
 
@@ -126,7 +126,7 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
         await openTab(page);
         const st = await status(page);
         assert(st.steps.owner === "later" && st.summary.owner === "Connect first." && (await page.locator(OWNER_PICK).count()) === 0, `the tab reads ${JSON.stringify(st)}`);
-        const answer = await page.evaluate(async () => (await fetch("/settings/assistant/slack/members?q=mar", { headers: { Accept: "application/json" } })).json());
+        const answer = await page.evaluate(async () => (await fetch("/settings/messengers/slack/members?q=mar", { headers: { Accept: "application/json" } })).json());
         assert(answer.members.length === 0 && answer.failure === "Slack is not connected.", `the search answered ${JSON.stringify(answer)}`);
         await shot(page, "not-connected");
       } finally {
@@ -274,8 +274,8 @@ L.runFeature("slack-people", async ({ page, run, mobilePage, browser }) => {
     });
 
     await run("the local socket reads no member and picks nobody", async () => {
-      const members = await overSocket("GET", "/settings/assistant/slack/members?q=mar");
-      const pick = await overSocket("POST", "/settings/assistant/slack", { form: "invite", user: BEN });
+      const members = await overSocket("GET", "/settings/messengers/slack/members?q=mar");
+      const pick = await overSocket("POST", "/settings/messengers/slack", { form: "invite", user: BEN });
       assert(members.status === 403 && pick.status === 403 && !members.text.includes("Markus"), `the socket answered ${members.status} and ${pick.status}`);
       assert((await page.locator(`[data-slack-member="${BEN}"]`).count()) === 0, "the socket invited Ben");
     });

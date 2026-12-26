@@ -100,7 +100,7 @@ Each area of the cockpit is described below.
     tree or newest first. A tap opens a file to read or edit it, also from a message. The whole workspace
     opens in the editor with tabs, search, upload and download.
   * **Models**: The model is set per assistant for chat, checks and triggers.
-  * **Messengers**: A Slack app or a Telegram bot, set up under Settings › Assistants. A direct message or
+  * **Messengers**: A Slack app or a Telegram bot, set up under Settings › Messengers. A direct message or
     a mention starts an assistant that answers in its Slack thread or Telegram topic. Messages of others
     wait for an approval.
 </details>

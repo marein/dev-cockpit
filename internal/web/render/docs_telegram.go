@@ -6,8 +6,8 @@ func docsTelegramTopic() DocsTopic {
 		Title:    "Telegram",
 		Icon:     "ti-brand-telegram",
 		Lead:     "Talk to the assistants from Telegram, one topic per assistant in your direct message with a bot.",
-		Intro:    `Each developer makes their own bot at BotFather and sets it up under Settings &rarr; Assistants &rarr; Telegram. The bot reaches only this cockpit.`,
-		LinkURL:  "/settings/assistant/telegram",
+		Intro:    `Each developer makes their own bot at BotFather and sets it up under Settings &rarr; Messengers &rarr; Telegram. The bot reaches only this cockpit.`,
+		LinkURL:  "/settings/messengers/telegram",
 		LinkText: "Open settings",
 		Items: []DocsItem{
 			{

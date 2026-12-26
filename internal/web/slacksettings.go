@@ -12,8 +12,8 @@ import (
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-// slackSettingsPath is the Slack tab of the assistant settings.
-const slackSettingsPath = "/settings/assistant/slack"
+// slackSettingsPath is the Slack tab of the Messengers settings.
+const slackSettingsPath = "/settings/messengers/slack"
 
 // The tokens, the owner and the invited users decide who reaches the
 // assistants from Slack, so no assistant changes them or reads the members
@@ -57,7 +57,7 @@ func (s *Server) handleSettingsAssistantSlackStatus(c *gin.Context) {
 
 func (s *Server) renderSettingsSlack(c *gin.Context, code int, data render.SettingsAssistantSlackData) {
 	data = s.slackData(c, data)
-	data.SettingsNav = s.settingsNav("assistant")
+	data.SettingsNav = s.settingsNav("messengers")
 	data.Section = "slack"
 	c.Header("Cache-Control", "no-store")
 	c.HTML(code, "settings_assistant_slack.gohtml", data)

@@ -66,10 +66,10 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     await sleep(800);
   };
   const setRestoreSetting = async (on) => {
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
-    const cb = page.locator('#settings-terminal-restore input[name="restore"]');
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
+    const cb = page.locator('#settings-terminal-restore input[type="checkbox"]');
     if (on) await cb.check(); else await cb.uncheck();
-    await page.click('#settings-general button[type="submit"]');
+    await page.click('#settings-terminals button[type="submit"]');
     await sleep(500);
   };
 
@@ -211,8 +211,8 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     await page.waitForURL(/settings\/backup(?!\?import)/, { timeout: 10000 });
     const flash = await page.textContent("#settings-backup-review");
     assert(flash.includes("Imported 1 sections") && flash.includes("resolve them below"), `flash says: ${flash.trim().slice(0, 160)}`);
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
-    assert(await page.isChecked('#settings-terminal-restore input[name="restore"]'), "setting not restored");
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
+    assert(await page.isChecked('#settings-terminal-restore input[type="checkbox"]'), "setting not restored");
   });
 
   await run("clashing file lands in review, merge view diffs, keep resolves", async () => {
@@ -220,7 +220,7 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     await page.waitForSelector("#settings-backup-review", { timeout: 8000 });
     const rows = page.locator("#settings-backup-review .list-group-item");
     assert((await rows.count()) === 1, `expected 1 review row, got ${await rows.count()}`);
-    const railCount = page.locator('.dc-rail a[href="/settings/general"] [data-backup-reviews]');
+    const railCount = page.locator('.dc-rail a[href="/settings/approvals"] [data-backup-reviews]');
     assert((await railCount.textContent()).trim() === "1" && !(await railCount.evaluate((el) => el.classList.contains("d-none"))), "rail review count missing");
     assert((await railCount.getAttribute("aria-label")) === "1 backup file to resolve", `rail review count label ${await railCount.getAttribute("aria-label")}`);
     assert((await page.locator('a[href="/settings/backup"] [data-backup-reviews]').last().textContent()).trim() === "1", "backup sub-nav badge missing the review count");
@@ -234,7 +234,7 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     await page.click('form:has(input[value="keep"]) button');
     await page.waitForURL(/settings\/backup(?!\/merge)/, { timeout: 8000 });
     assert(!(await page.isVisible("#settings-backup-review")), "review entry not resolved by keep");
-    assert(await page.locator('.dc-rail a[href="/settings/general"] [data-backup-reviews]').evaluate((el) => el.classList.contains("d-none")), "the rail still counts a resolved review");
+    assert(await page.locator('.dc-rail a[href="/settings/approvals"] [data-backup-reviews]').evaluate((el) => el.classList.contains("d-none")), "the rail still counts a resolved review");
     const flash = await page.textContent("#settings-backup-import");
     assert(flash.includes("Kept the imported file. All files are resolved."), `resolve flash missing: ${flash.trim().slice(0, 120)}`);
   });
@@ -256,14 +256,14 @@ L.runFeature("BACKUP", async ({ page, run }) => {
     let up = false;
     for (let i = 0; i < 10 && !up; i += 1) {
       try {
-        await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+        await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
         up = true;
       } catch {
         await sleep(1000);
       }
     }
     assert(up, "instance did not come back after the restore restart");
-    assert(!(await page.isChecked('#settings-terminal-restore input[name="restore"]')), "old settings not restored");
+    assert(!(await page.isChecked('#settings-terminal-restore input[type="checkbox"]')), "old settings not restored");
   });
 
   await run("encrypted export, wrong password rejected, right one inspects, discard resets", async () => {

@@ -62,7 +62,7 @@ func (s *Server) handleCtx(c *gin.Context) {
 		s.offerTerminalExamples(c, &page)
 		c.HTML(http.StatusOK, "ctx_terminals.gohtml", page)
 	case "settings":
-		c.HTML(http.StatusOK, "ctx_settings.gohtml", render.SettingsGeneralData{Page: page, SettingsNav: s.settingsNav(settingsSectionOf(cleanPath))})
+		c.HTML(http.StatusOK, "ctx_settings.gohtml", render.SettingsCtxData{Page: page, SettingsNav: s.settingsNav(settingsSectionOf(cleanPath))})
 	case "docs":
 		c.HTML(http.StatusOK, "ctx_docs.gohtml", render.DocsData{Page: page, Topics: render.DocsTopics()})
 	case "cockpit":
@@ -86,7 +86,7 @@ func (s *Server) handleCtx(c *gin.Context) {
 				section = strings.SplitN(rest, "/", 2)[0]
 			}
 		}
-		c.HTML(http.StatusOK, "ctx_cockpit.gohtml", render.SettingsGeneralData{Page: page, SettingsNav: s.coderSettingsNav(active, co, section)})
+		c.HTML(http.StatusOK, "ctx_cockpit.gohtml", render.SettingsCtxData{Page: page, SettingsNav: s.coderSettingsNav(active, co, section)})
 	case "news":
 		c.HTML(http.StatusOK, "ctx_news.gohtml", page)
 	case "assistants":

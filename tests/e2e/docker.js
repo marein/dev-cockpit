@@ -23,8 +23,7 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // splits into, the icon picked from a fixed vocabulary, add and remove, a
 // touch drag on the grip handle reordering the rows with the save keeping the
 // new order and the compose menu following it, the
-// empty list and the way back; the host field is gone from /settings/general,
-// docker is unreleased and moves without a redirect).
+// empty list and the way back; the host field is not on /settings/terminals).
 //
 // Wherever containers are listed they stand in one order, decided once on the
 // server (docker.State.ForDir): what is unwell first, then what runs, then the
@@ -972,9 +971,9 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
   });
 
   await run("docker has its own settings section with the host and the commands", async () => {
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     await dismissUpdate(page);
-    assert(await page.locator('#settings-general input[name="docker_host"]').count() === 0, "the docker host still sits in the general section");
+    assert(await page.locator('#settings-terminals input[name="docker_host"]').count() === 0, "the docker host stands on the terminals page");
     const nav = page.locator('[data-settings-nav] a[href="/settings/docker"]');
     assert(await nav.count() === 1, "the settings navigation has no docker entry");
     await Promise.all([

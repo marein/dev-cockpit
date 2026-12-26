@@ -4,23 +4,22 @@ const { assert, BASE, sleep, modalShown } = L;
 // A long paste into a coder becomes a file through its files dialog
 // (`@dc/paste-file`, `coder-file-upload` taking the `terminal-paste` offer of
 // `terminal-input`, `data-paste-file-chars` and `data-paste-file-bytes`),
-// chromium. Settings › General: the coders' field beside the assistants',
-// bounds and default named (500 to 16000, 7500), values outside refused by
-// the field and by the server (422 at the field), a save holds. Over the
-// threshold a real paste on the terminal (Ctrl+Shift+V, Ctrl+V is ^V in a
-// Linux terminal) uploads one pasted-text-<date>-<time>.txt holding exactly
-// the pasted bytes, its path goes in as one paste item and none of the text,
-// the dialog closes with a hint and the terminal has the focus. A paste at
-// the threshold (in code points) goes in as text, under it one over 16000
-// bytes becomes a file. Typed text stays text, two pastes are two files. A
-// claude coder before its first message and a text past the upload limit get
-// the upload error, nothing reaches the terminal. A file beside a long text
-// uploads alone. A split's pane and an editor tab paste into their own coder.
-// On a 390px phone the Paste button does the same, a short paste goes in as
-// text and the cursor input has the focus after. A shell keeps a long paste
-// as text, and so does switched off, where the dialog carries no threshold.
-// The run puts the setting back to its default and deletes its coders, shell
-// and project.
+// chromium. Settings › Terminals: bounds and default named (500 to 16000,
+// 7500), values outside refused by the field and by the server (422 at the
+// field), a save holds. Over the threshold a real paste on the terminal
+// (Ctrl+Shift+V, Ctrl+V is ^V in a Linux terminal) uploads one
+// pasted-text-<date>-<time>.txt holding exactly the pasted bytes, its path
+// goes in as one paste item and none of the text, the dialog closes with a
+// hint and the terminal has the focus. A paste at the threshold (in code
+// points) goes in as text, under it one over 16000 bytes becomes a file. Typed
+// text stays text, two pastes are two files. A claude coder before its first
+// message and a text past the upload limit get the upload error, nothing
+// reaches the terminal. A file beside a long text uploads alone. A split's
+// pane and an editor tab paste into their own coder. On a 390px phone the
+// Paste button does the same, a short paste goes in as text and the cursor
+// input has the focus after. A shell keeps a long paste as text, and so does
+// switched off, where the dialog carries no threshold. The run puts the
+// setting back to its default and deletes its coders, shell and project.
 //
 // Instance: like coders.js's (a coder CLI on the host, a scratch HOME).
 
@@ -100,20 +99,20 @@ L.runFeature("CODER-PASTE", async ({ browser, page, run, bag }) => {
     return name;
   };
 
-  const saveGeneral = async (p) => {
+  const saveSettings = async (p) => {
     await Promise.all([
-      p.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/general", { timeout: 10000 }),
-      p.click('#settings-general button[type="submit"]'),
+      p.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/terminals", { timeout: 10000 }),
+      p.click('#settings-terminals button[type="submit"]'),
     ]);
     await sleep(400);
   };
   const setThreshold = async (p, { on, chars }) => {
-    await p.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await p.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     await L.dismissUpdate(p);
     if ((await p.isChecked(SWITCH)) !== on) await p.click(SWITCH);
     await p.fill(FIELD, String(chars));
-    await saveGeneral(p);
-    await p.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await saveSettings(p);
+    await p.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     assert(await p.isChecked(SWITCH) === on && await p.inputValue(FIELD) === String(chars), `the setting reads ${await p.isChecked(SWITCH)} ${await p.inputValue(FIELD)}`);
   };
   const newCoder = async (name) => {
@@ -126,41 +125,38 @@ L.runFeature("CODER-PASTE", async ({ browser, page, run, bag }) => {
   try {
     await L.createProject(page, project);
 
-    await run("Settings › General: the coders' threshold stands beside the assistants', names its bounds and default, the field and the server refuse what lies outside, a save holds", async () => {
-      await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await run("Settings › Terminals: the coders' threshold names its bounds and default, the field and the server refuse what lies outside, a save holds", async () => {
+      await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
       await L.dismissUpdate(page);
       const field = await page.$eval(FIELD, (f) => ({ value: f.value, min: f.min, max: f.max, required: f.required }));
       assert(JSON.stringify(field) === JSON.stringify({ value: "7500", min: "500", max: "16000", required: true }), `the field reads ${JSON.stringify(field)}`);
       assert(await page.isChecked(SWITCH), "the switch is off by default");
-      const hint = (await page.textContent(`#settings-paste-file .col-lg-6:has(${FIELD}) .form-text`)).replace(/\s+/g, " ");
+      const hint = (await page.textContent("#settings-paste-file .form-text")).replace(/\s+/g, " ");
       assert(hint.includes("Between 500 and 16000, 7500 by default.") && hint.includes("over 16000 bytes"), `the bounds are not named: ${hint}`);
-      const boxes = await page.evaluate(() => ["#settings-paste-assistant-chars", "#settings-paste-coder-chars"].map((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { top: Math.round(r.top), left: r.left, right: r.right }; }));
-      assert(Math.abs(boxes[0].top - boxes[1].top) <= 2 && boxes[1].left > boxes[0].right, `the two thresholds do not stand side by side: ${JSON.stringify(boxes)}`);
 
       let posts = 0;
-      const count = (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/settings/general") posts += 1; };
+      const count = (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/settings/terminals") posts += 1; };
       page.on("request", count);
       for (const value of ["499", "16001"]) {
         await page.fill(FIELD, value);
-        await page.click('#settings-general button[type="submit"]');
+        await page.click('#settings-terminals button[type="submit"]');
         await sleep(400);
         assert(!(await page.$eval(FIELD, (f) => f.validity.valid)), `the field let ${value} through`);
       }
       page.off("request", count);
       assert(posts === 0, `the browser posted ${posts} refused values`);
 
-      await page.$eval("#settings-general", (f) => { f.noValidate = true; });
+      await page.$eval("#settings-terminals", (f) => { f.noValidate = true; });
       await page.fill(FIELD, "16001");
       const [res] = await Promise.all([
-        page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/general", { timeout: 10000 }),
-        page.click('#settings-general button[type="submit"]'),
+        page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/terminals", { timeout: 10000 }),
+        page.click('#settings-terminals button[type="submit"]'),
       ]);
       assert(res.status() === 422, `the server answered ${res.status()}`);
       await page.waitForSelector(`${FIELD}.is-invalid`, { timeout: 8000 });
       assert(await page.inputValue(FIELD) === "16001", "the refused value is gone from the field");
       const error = (await page.textContent(`${FIELD} ~ .invalid-feedback`)).trim();
       assert(error === "Between 500 and 16000 characters.", `the error reads ${error}`);
-      assert(!(await page.$("#settings-paste-assistant-chars.is-invalid")), "the assistants' field is marked too");
       await setThreshold(page, { on: true, chars: 600 });
     });
 
@@ -385,10 +381,10 @@ L.runFeature("CODER-PASTE", async ({ browser, page, run, bag }) => {
         } finally {
           t.stop();
         }
-        await mp.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+        await mp.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
         await L.dismissUpdate(mp);
-        const fit = await mp.evaluate(() => ["#settings-paste-assistant-chars", "#settings-paste-coder-chars"].map((s) => document.querySelector(s).getBoundingClientRect()).every((r) => r.left >= 0 && r.right <= 390) && document.documentElement.scrollWidth <= 390);
-        assert(fit, "the thresholds do not fit the phone");
+        const fit = await mp.evaluate(() => { const r = document.querySelector("#settings-paste-coder-chars").getBoundingClientRect(); return r.left >= 0 && r.right <= 390 && document.documentElement.scrollWidth <= 390; });
+        assert(fit, "the threshold does not fit the phone");
       } catch (e) {
         if (process.env.SHOTS_DIR) await mp.screenshot({ path: `${process.env.SHOTS_DIR}/coder-paste-phone.png` }).catch(() => {});
         throw e;

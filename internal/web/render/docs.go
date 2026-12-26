@@ -188,7 +188,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "Long text as a file",
 					Tag:      "Coder",
 					TagClass: "bg-secondary-lt",
-					Desc:     `A paste on the terminal or with the paste button <i class="ti ti-clipboard align-text-bottom" aria-hidden="true"></i> longer than Settings &rarr; General sets, 7500 characters by default, goes up as a file named <code>pasted-text-</code> with date and time. So does one over 16000 bytes, the most a terminal takes at once. The files dialog shows the upload, then the file's path goes in instead of the text and the dialog closes. Switched off, a paste stays text.`,
+					Desc:     `A paste on the terminal or with the paste button <i class="ti ti-clipboard align-text-bottom" aria-hidden="true"></i> longer than Settings &rarr; Terminals sets, 7500 characters by default, goes up as a file named <code>pasted-text-</code> with date and time. So does one over 16000 bytes, the most a terminal takes at once. The files dialog shows the upload, then the file's path goes in instead of the text and the dialog closes. Switched off, a paste stays text.`,
 				},
 				{
 					Title: "Refresh the stream",
@@ -659,7 +659,7 @@ func DocsTopics() []DocsTopic {
 			Title:    "Settings and data",
 			Icon:     "ti-settings",
 			Lead:     "Appearance, optional behaviors, and moving your setup between hosts.",
-			LinkURL:  "/settings/general",
+			LinkURL:  "/settings/approvals",
 			LinkText: "Open settings",
 			Items: []DocsItem{
 				{
@@ -684,19 +684,19 @@ func DocsTopics() []DocsTopic {
 					Title:    "Restore terminals at startup",
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
-					Desc:     `Off by default. When on, a host reboot brings the working set back: coders resume, shells reopen empty in their project, and the tab order is kept. Ollama coders first wait up to a minute for their server.`,
+					Desc:     `Off by default, in Settings &rarr; Terminals. When on, the next start of the cockpit after a host reboot resumes coders, reopens shells empty in their project and keeps the tab order. Ollama coders first wait up to a minute for their server.`,
 				},
 				{
 					Title:    "Separate history per shell",
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
-					Desc:     `Off by default. Gives every newly started shell its own command history instead of sharing the login shell's file; the history survives a restore.`,
+					Desc:     `Off by default, in Settings &rarr; Terminals. Gives every newly started shell its own command history instead of sharing the login shell's file. The history survives a restore.`,
 				},
 				{
 					Title:    "Paste as file",
 					Tag:      "Setting",
 					TagClass: "bg-secondary-lt",
-					Desc:     `On by default. A paste into an assistant's message box or a coder longer than the set number of characters becomes a file. Assistants: 7500 by default, 500 to 32768. Coders: 7500 by default, 500 to 16000. Each switches off on its own, a paste then stays text. Open pages take a change on their next load.`,
+					Desc:     `On by default. A paste longer than the set number of characters becomes a file, in an assistant's message box and in a coder. For assistants it is in Settings &rarr; Assistants &rarr; Thread, 7500 by default, 500 to 32768. For coders it is in Settings &rarr; Terminals, 7500 by default, 500 to 16000. Each switches off on its own, a paste then stays text. Open pages take a change on their next load.`,
 				},
 				{
 					Title:    "Daily price refresh",

@@ -9,7 +9,7 @@ const tgTab = require("./telegram-page");
 const { TOKEN, OWNER, ANNA, control, botIn, topicsOf } = tgTab;
 
 // The coder of an assistant a chat bot starts (internal/chatbot coder.go,
-// the Coder row of Settings › Assistants › Slack and › Telegram,
+// the Coder row of Settings › Messengers › Slack and › Telegram,
 // settings_bot_coder in settings_bot_steps.gohtml), chromium, against the
 // fake Slack of slack.js and the fake Telegram of telegram.js, through the
 // fake claude's RESTART_CHAT: both tabs with a folded Coder row reading

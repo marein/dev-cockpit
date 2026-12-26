@@ -1,8 +1,19 @@
+{{define "messengers_settings_start.gohtml"}}
+{{template "settings_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<nav class="nav nav-bordered dc-work-tabs" aria-label="Sections" data-messenger-sections>
+  <a class="nav-link{{if eq .Section "slack"}} active{{end}}" href="/settings/messengers/slack"><i class="ti ti-brand-slack me-1 dc-hide-xs"></i>Slack</a>
+  <a class="nav-link{{if eq .Section "telegram"}} active{{end}}" href="/settings/messengers/telegram"><i class="ti ti-brand-telegram me-1 dc-hide-xs"></i>Telegram</a>
+</nav>
+{{template "work_body.gohtml" .}}
+<div class="dc-narrow">
+{{end}}
+
 {{define "settings_bot_disabled"}}
 {{template "app_start.gohtml" .}}
-{{template "assistant_settings_start.gohtml" .}}
+{{template "messengers_settings_start.gohtml" .}}
 <div class="alert alert-info mb-0" role="alert">{{.Label}} is turned off in this distribution. Ask its maintainer to turn it on.</div>
-{{template "assistant_settings_end.gohtml"}}
+</div>
 {{template "app_end.gohtml" .}}
 {{end}}
 

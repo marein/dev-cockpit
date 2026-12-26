@@ -195,7 +195,7 @@ L.runFeature("OLLAMA", async ({ page, run, mobilePage }) => {
     projectDir = await L.projectPath(page, project);
 
     await run("settings nav: Ollama stands nested under Coder with its icon and opens its page", async () => {
-      await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
       await L.dismissUpdate(page);
       const row = '[data-settings-nav] a[href="/settings/coders/ollama"]';
       assert(await shown(page, row), "no Ollama row in the settings column");

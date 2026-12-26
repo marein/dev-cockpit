@@ -1,7 +1,8 @@
 {{/* The settings column: one row per section, the coders indented under their
      label when more than one is active, the backup with its review count. Every
      settings page renders it through settings_ctx.gohtml, which takes the page
-     and reads .SettingsNav. */}}
+     and reads .SettingsNav. The rows are sorted by name, the coders stand as one
+     group at the place of Coder. */}}
 {{define "settings_ctx.gohtml"}}
 {{template "ctx_start.gohtml" (dict "Title" "Settings")}}
 {{template "ctx_body.gohtml"}}
@@ -11,44 +12,22 @@
 
 {{define "settings_nav"}}
 <nav class="list-group list-group-flush dc-rows" data-settings-nav aria-label="Settings sections">
-  <a href="/settings/general" class="list-group-item list-group-item-action{{if eq .Active "general"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-adjustments" aria-hidden="true"></i><span class="flex-fill dc-trunc">General</span>
-  </a>
-  <a href="/settings/editor/lsp" class="list-group-item list-group-item-action{{if eq .Active "editor"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-code" aria-hidden="true"></i><span class="flex-fill dc-trunc">Editor</span>
-  </a>
-  <a href="/settings/projects/worktrees" class="list-group-item list-group-item-action{{if eq .Active "projects"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-folders" aria-hidden="true"></i><span class="flex-fill dc-trunc">Projects</span>
-  </a>
-  <a href="/settings/forges" class="list-group-item list-group-item-action{{if eq .Active "forges"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-git-pull-request" aria-hidden="true"></i><span class="flex-fill dc-trunc">Forges</span>
-  </a>
-  <a href="/settings/sharing" class="list-group-item list-group-item-action{{if eq .Active "sharing"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-share" aria-hidden="true"></i><span class="flex-fill dc-trunc">Sharing</span>
-  </a>
-  <a href="/settings/ssh-agent" class="list-group-item list-group-item-action{{if eq .Active "ssh-agent"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-key" aria-hidden="true"></i><span class="flex-fill dc-trunc">SSH agent</span>
-  </a>
-  <a href="/settings/docker" class="list-group-item list-group-item-action{{if eq .Active "docker"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-brand-docker" aria-hidden="true"></i><span class="flex-fill dc-trunc">Docker</span>
-  </a>
-  <a href="/settings/notifications" class="list-group-item list-group-item-action{{if eq .Active "notifications"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-bell" aria-hidden="true"></i><span class="flex-fill dc-trunc">Notifications</span>
+  <a href="/settings/approvals" class="list-group-item list-group-item-action{{if eq .Active "approvals"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-shield-check" aria-hidden="true"></i><span class="flex-fill dc-trunc">Approvals</span>
   </a>
   <a href="/settings/assistant" class="list-group-item list-group-item-action{{if eq .Active "assistant"}} active{{end}}" data-dc-focus="work">
     <i class="ti ti-sparkles" aria-hidden="true"></i><span class="flex-fill dc-trunc">Assistants</span>
   </a>
-  <a href="/settings/approvals" class="list-group-item list-group-item-action{{if eq .Active "approvals"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-shield-check" aria-hidden="true"></i><span class="flex-fill dc-trunc">Approvals</span>
+  <a href="/settings/backup" class="list-group-item list-group-item-action{{if eq .Active "backup"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-database-export" aria-hidden="true"></i>
+    <span class="d-flex flex-column dc-min0 flex-fill">
+      <span>Backup</span>
+      <span class="text-warning dc-row-note">Experimental</span>
+    </span>
+    {{template "backup_reviews_badge.gohtml" (dict "Count" .Reviews "Class" "badge bg-primary-lt")}}
   </a>
   <a href="/settings/browser" class="list-group-item list-group-item-action{{if eq .Active "browser"}} active{{end}}" data-dc-focus="work">
     <i class="ti ti-world" aria-hidden="true"></i><span class="flex-fill dc-trunc">Browser</span>
-  </a>
-  <a href="/settings/costs" class="list-group-item list-group-item-action{{if eq .Active "costs"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-currency-dollar" aria-hidden="true"></i><span class="flex-fill dc-trunc">Costs</span>
-  </a>
-  <a href="/settings/plugins" class="list-group-item list-group-item-action{{if eq .Active "plugins"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-puzzle" aria-hidden="true"></i><span class="flex-fill dc-trunc">Plugins</span>
   </a>
   {{if .Multi}}
   <div class="dc-section-head"><i class="ti ti-robot" aria-hidden="true"></i>Coder</div>
@@ -71,13 +50,38 @@
   </a>
   {{end}}
   {{end}}
-  <a href="/settings/backup" class="list-group-item list-group-item-action{{if eq .Active "backup"}} active{{end}}" data-dc-focus="work">
-    <i class="ti ti-database-export" aria-hidden="true"></i>
-    <span class="d-flex flex-column dc-min0 flex-fill">
-      <span>Backup</span>
-      <span class="text-warning dc-row-note">Experimental</span>
-    </span>
-    {{template "backup_reviews_badge.gohtml" (dict "Count" .Reviews "Class" "badge bg-primary-lt")}}
+  <a href="/settings/costs" class="list-group-item list-group-item-action{{if eq .Active "costs"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-currency-dollar" aria-hidden="true"></i><span class="flex-fill dc-trunc">Costs</span>
+  </a>
+  <a href="/settings/docker" class="list-group-item list-group-item-action{{if eq .Active "docker"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-brand-docker" aria-hidden="true"></i><span class="flex-fill dc-trunc">Docker</span>
+  </a>
+  <a href="/settings/editor/lsp" class="list-group-item list-group-item-action{{if eq .Active "editor"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-code" aria-hidden="true"></i><span class="flex-fill dc-trunc">Editor</span>
+  </a>
+  <a href="/settings/forges" class="list-group-item list-group-item-action{{if eq .Active "forges"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-git-pull-request" aria-hidden="true"></i><span class="flex-fill dc-trunc">Forges</span>
+  </a>
+  <a href="/settings/messengers/slack" class="list-group-item list-group-item-action{{if eq .Active "messengers"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-message-chatbot" aria-hidden="true"></i><span class="flex-fill dc-trunc">Messengers</span>
+  </a>
+  <a href="/settings/notifications" class="list-group-item list-group-item-action{{if eq .Active "notifications"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-bell" aria-hidden="true"></i><span class="flex-fill dc-trunc">Notifications</span>
+  </a>
+  <a href="/settings/plugins" class="list-group-item list-group-item-action{{if eq .Active "plugins"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-puzzle" aria-hidden="true"></i><span class="flex-fill dc-trunc">Plugins</span>
+  </a>
+  <a href="/settings/projects/worktrees" class="list-group-item list-group-item-action{{if eq .Active "projects"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-folders" aria-hidden="true"></i><span class="flex-fill dc-trunc">Projects</span>
+  </a>
+  <a href="/settings/sharing" class="list-group-item list-group-item-action{{if eq .Active "sharing"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-share" aria-hidden="true"></i><span class="flex-fill dc-trunc">Sharing</span>
+  </a>
+  <a href="/settings/ssh-agent" class="list-group-item list-group-item-action{{if eq .Active "ssh-agent"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-key" aria-hidden="true"></i><span class="flex-fill dc-trunc">SSH agent</span>
+  </a>
+  <a href="/settings/terminals" class="list-group-item list-group-item-action{{if eq .Active "terminals"}} active{{end}}" data-dc-focus="work">
+    <i class="ti ti-terminal-2" aria-hidden="true"></i><span class="flex-fill dc-trunc">Terminals</span>
   </a>
 </nav>
 {{end}}

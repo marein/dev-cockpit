@@ -19,6 +19,12 @@
     </label>
     {{end}}
   </div>
+  <div class="mb-3" id="settings-paste-file">
+    <h3 class="card-title mb-2">Paste as file</h3>
+    <div class="text-secondary small mb-2">A paste longer than set below becomes a file in the tray of the message box. Open pages take a change on their next load.</div>
+    {{template "settings_paste_threshold" (dict "Name" "paste_assistant" "ID" "settings-paste-assistant-chars" "Setting" .Paste)}}
+    <div class="form-text">Between {{.Paste.Min}} and {{.Paste.Max}}, {{.Paste.Default}} by default. A paste that would push the message over {{.Paste.Max}} bytes becomes a file too.</div>
+  </div>
   <button type="submit" class="btn btn-primary">Save</button>
 </form>
 {{template "assistant_settings_end.gohtml"}}

@@ -443,7 +443,7 @@
   </div>
   <span class="dc-rail-gap"></span>
   <div class="dc-rail-foot">
-    <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/settings/general"><i class="ti ti-settings icon" aria-hidden="true"></i><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/settings/approvals"><i class="ti ti-settings icon" aria-hidden="true"></i><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
     <a class="dc-rail-btn{{if eq .ActiveTab "docs"}} active{{end}}" href="/docs"><i class="ti ti-book icon" aria-hidden="true"></i><span>Docs</span></a>
     <span class="dc-rail-sep"></span>
     {{template "theme_cycle.gohtml" (dict "Class" "dc-rail-mini")}}

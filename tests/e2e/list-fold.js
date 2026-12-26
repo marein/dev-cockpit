@@ -172,7 +172,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
       const made = await postAs(page, "/assistants/new", { form: "new", coder: "claude" });
       assistant = (JSON.parse(made.text || "{}").id) || "";
       assert(assistant, `no assistant for the check: ${made.status} ${made.text.slice(0, 200)}`);
-      const pages = [["/projects", "projects"], [new URL(shells[0]).pathname, "terminals"], [`/assistants/${assistant}`, "assistants"], ["/triggers", "triggers"], ["/docs", "docs"], ["/settings/general", "settings"], ["/settings/projects/tags", "settings"]];
+      const pages = [["/projects", "projects"], [new URL(shells[0]).pathname, "terminals"], [`/assistants/${assistant}`, "assistants"], ["/triggers", "triggers"], ["/docs", "docs"], ["/settings/terminals", "settings"], ["/settings/projects/tags", "settings"]];
       for (const [path, area] of pages) {
         await open(page, path);
         const s = await readFold(page);
@@ -197,7 +197,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
     });
 
     await run("desktop: a click folds every column away and back, the focus stays", async () => {
-      const pages = ["/projects", new URL(shells[0]).pathname, `/assistants/${assistant}`, "/docs", "/settings/general"];
+      const pages = ["/projects", new URL(shells[0]).pathname, `/assistants/${assistant}`, "/docs", "/settings/terminals"];
       for (const path of pages) {
         await open(page, path);
         const folded = await clickFold(page, "folded", path);
@@ -224,7 +224,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
       await open(page, "/docs");
       await clickFold(page, "folded", "docs");
       await resetFrames(page);
-      await Promise.all([page.waitForURL(/\/settings\//), page.click('.dc-rail .dc-rail-btn[href="/settings/general"]')]);
+      await Promise.all([page.waitForURL(/\/settings\/approvals$/), page.click('.dc-rail .dc-rail-btn[href="/settings/approvals"]')]);
       await page.waitForFunction(() => document.querySelector(".dc-app")?.dataset.area === "settings");
       await sleep(300);
       assertOpen(await readFold(page), "settings after docs folded");
@@ -249,7 +249,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
 
     await run("desktop: unfold brings back the dragged width and the exact scroll position", async () => {
       await page.setViewportSize(SHORT);
-      await open(page, "/settings/general");
+      await open(page, "/settings/terminals");
       const handle = await page.locator(".dc-app > .dc-ctx .dc-ctx-resize").boundingBox();
       await page.mouse.move(handle.x + handle.width / 2, handle.y + 100);
       await page.mouse.down();
@@ -270,11 +270,11 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
     });
 
     await run("desktop: a reload that came back folded unfolds to the active row and the kept scroll", async () => {
-      await open(page, "/settings/backup");
-      await clickFold(page, "folded", "backup");
+      await open(page, "/settings/terminals");
+      await clickFold(page, "folded", "terminals");
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => document.querySelector("[data-fold-list]")?.title === "Show the list", null, { timeout: 15000 });
-      const s = await clickFold(page, "open", "backup after the reload");
+      const s = await clickFold(page, "open", "terminals after the reload");
       assert(s.hasActive && s.activeInView && s.scrollTop > 0, `the active row is out of view after the unfold: ${JSON.stringify(s)}`);
 
       await open(page, "/projects");
@@ -297,7 +297,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
       const a = await clickFold(page, "open", "assistant after the reload");
       assert(a.hasActive && a.activeInView, `the assistant's row is out of view: ${JSON.stringify(a)}`);
       await page.setViewportSize(WIDE);
-      return `backup row at ${s.scrollTop}, projects at ${p.scrollTop}`;
+      return `terminals row at ${s.scrollTop}, projects at ${p.scrollTop}`;
     });
 
     await run("desktop: a head that comes in by an assistant's own swap reads the fold", async () => {
@@ -368,7 +368,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
 
     await run("desktop: between lg and xl the toggle folds and unfolds", async () => {
       await page.setViewportSize({ width: 1100, height: 900 });
-      for (const path of ["/projects", new URL(shells[0]).pathname, "/settings/general"]) {
+      for (const path of ["/projects", new URL(shells[0]).pathname, "/settings/terminals"]) {
         await open(page, path);
         assertOpen(await readFold(page), `${path} at 1100`);
         await clickFold(page, "folded", `${path} at 1100`);
@@ -419,7 +419,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
     });
 
     await run("guest: a link's fold stands apart from the owner's", async () => {
-      await open(page, "/settings/general");
+      await open(page, "/settings/terminals");
       linkName = `lfold${TAG}`;
       const res = await postAs(page, "/settings/sharing/new", [["amount", "1"], ["unit", "hours"], ["name", linkName], ["project", PROJECT]]);
       const link = (res.text.match(/value="([^"]*\/share\/[^"]+)"/) || [])[1];
@@ -445,7 +445,7 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
     });
   } finally {
     await page.setViewportSize(WIDE).catch(() => {});
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" }).catch(() => {});
     await page.evaluate(() => Object.keys(localStorage).filter((k) => /^(dc-guest:)?dc-ctx-(list-fold|width|scroll):/.test(k)).forEach((k) => localStorage.removeItem(k))).catch(() => {});
     if (linkName) {
       const id = await page.goto(`${BASE}/settings/sharing`, { waitUntil: "domcontentloaded" }).then(() => page.evaluate((name) => [...document.querySelectorAll("[data-share-row]")].find((row) => row.querySelector("[data-share-name]")?.textContent.trim() === name)?.dataset.shareRow || "", linkName)).catch(() => "");

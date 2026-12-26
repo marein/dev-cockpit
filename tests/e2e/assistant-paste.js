@@ -3,9 +3,9 @@ const { assert, BASE, sleep } = L;
 
 // A long paste into an assistant's message box becomes a file
 // (`@dc/paste-file`, `@dc/assistant-attach`, `paste-file-chars` on
-// dc-assistant), chromium. Settings › General: bounds and default named (500
-// to 32768, 7500), values outside refused by the field and by the server (422
-// at the field), a save holds. Over the threshold a real paste (clipboard,
+// dc-assistant), chromium. Settings › Assistants › Thread: bounds and default
+// named (500 to 32768, 7500), values outside refused by the field and by the
+// server (422 at the field), a save holds. Over the threshold a real paste (clipboard,
 // Ctrl+V) leaves the box as it was and puts one pasted-text-<date>-<time>.txt
 // into the tray with a hint. A paste at the threshold (in code points, an
 // emoji is one) and typed text land in the box. Two pastes are two files, the
@@ -95,26 +95,26 @@ L.runFeature("ASSISTANT-PASTE", async ({ engine, browser, page, run, bag }) => {
   }), text, { timeout: 8000 });
   const box = (p) => p.inputValue(INPUT);
 
-  const saveGeneral = async (p) => {
+  const saveSettings = async (p) => {
     await Promise.all([
-      p.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/general", { timeout: 10000 }),
-      p.click('#settings-general button[type="submit"]'),
+      p.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/assistant/thread", { timeout: 10000 }),
+      p.click('#settings-assistant-thread button[type="submit"]'),
     ]);
     await sleep(400);
   };
   const setThreshold = async (p, { on, chars }) => {
-    await p.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await p.goto(`${BASE}/settings/assistant/thread`, { waitUntil: "domcontentloaded" });
     await L.dismissUpdate(p);
     if ((await p.isChecked(SWITCH)) !== on) await p.click(SWITCH);
     await p.fill(FIELD, String(chars));
-    await saveGeneral(p);
-    await p.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await saveSettings(p);
+    await p.goto(`${BASE}/settings/assistant/thread`, { waitUntil: "domcontentloaded" });
     assert(await p.isChecked(SWITCH) === on && await p.inputValue(FIELD) === String(chars), `the setting reads ${await p.isChecked(SWITCH)} ${await p.inputValue(FIELD)}`);
   };
 
   try {
-    await run("Settings › General: the threshold names its bounds and default, the field and the server refuse what lies outside, a save holds", async () => {
-      await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await run("Settings › Assistants › Thread: the threshold names its bounds and default, the field and the server refuse what lies outside, a save holds", async () => {
+      await page.goto(`${BASE}/settings/assistant/thread`, { waitUntil: "domcontentloaded" });
       await L.dismissUpdate(page);
       const field = await page.$eval(FIELD, (f) => ({ value: f.value, min: f.min, max: f.max, required: f.required }));
       assert(JSON.stringify(field) === JSON.stringify({ value: "7500", min: "500", max: "32768", required: true }), `the field reads ${JSON.stringify(field)}`);
@@ -123,22 +123,22 @@ L.runFeature("ASSISTANT-PASTE", async ({ engine, browser, page, run, bag }) => {
       assert(hint.includes("Between 500 and 32768, 7500 by default.") && hint.includes("32768 bytes"), `the bounds are not named: ${hint}`);
 
       let posts = 0;
-      const count = (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/settings/general") posts += 1; };
+      const count = (r) => { if (r.method() === "POST" && new URL(r.url()).pathname === "/settings/assistant/thread") posts += 1; };
       page.on("request", count);
       for (const value of ["499", "32769"]) {
         await page.fill(FIELD, value);
-        await page.click('#settings-general button[type="submit"]');
+        await page.click('#settings-assistant-thread button[type="submit"]');
         await sleep(400);
         assert(!(await page.$eval(FIELD, (f) => f.validity.valid)), `the field let ${value} through`);
       }
       page.off("request", count);
       assert(posts === 0, `the field posted an out of range value ${posts} times`);
 
-      await page.$eval("#settings-general", (f) => { f.noValidate = true; });
+      await page.$eval("#settings-assistant-thread", (f) => { f.noValidate = true; });
       await page.fill(FIELD, "40000");
       const [answer] = await Promise.all([
-        page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/general", { timeout: 10000 }),
-        page.click('#settings-general button[type="submit"]'),
+        page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/settings/assistant/thread", { timeout: 10000 }),
+        page.click('#settings-assistant-thread button[type="submit"]'),
       ]);
       assert(answer.status() === 422, `the server took 40000 with ${answer.status()}`);
       await page.waitForSelector("#settings-paste-assistant-chars-error", { state: "visible", timeout: 8000 });
@@ -149,7 +149,7 @@ L.runFeature("ASSISTANT-PASTE", async ({ engine, browser, page, run, bag }) => {
         return { value: f.value, invalid: f.classList.contains("is-invalid"), error: e.textContent.trim(), shown: r.width > 0 && r.height > 0 && getComputedStyle(e).display !== "none" };
       });
       assert(refused.value === "40000" && refused.invalid && refused.shown && refused.error === "Between 500 and 32768 characters.", `the refusal reads ${JSON.stringify(refused)}`);
-      await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+      await page.goto(`${BASE}/settings/assistant/thread`, { waitUntil: "domcontentloaded" });
       assert(await page.inputValue(FIELD) === "7500", "the refused value was stored");
 
       await setThreshold(page, { on: true, chars: 1000 });

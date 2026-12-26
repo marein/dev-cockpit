@@ -3,14 +3,14 @@ const { BASE } = L;
 const { until, fixCoder } = require("./slack-page");
 
 // The page side of the Telegram runners, which runs nowhere on its own: the
-// Telegram tab of Settings › Assistants, its status, saving the token,
+// Telegram tab of Settings › Messengers, its status, saving the token,
 // binding the owner through a link the tab makes, and what the fake
 // Telegram holds of the bot's messages.
 
 const TOKEN = process.env.FAKE_TELEGRAM_TOKEN || "123456789:AAHfake-e2e-token_0123456789abcdef";
 const OWNER = 1001;
 const ANNA = 1002;
-const TAB = `${BASE}/settings/assistant/telegram`;
+const TAB = `${BASE}/settings/messengers/telegram`;
 
 const control = (fake, what, body) => fetch(`${fake.base}/control/${what}`, { method: "POST", body: JSON.stringify(body || {}) }).then((r) => r.json());
 const botIn = (fake, thread, chat = OWNER) => fake.snapshot().messages.filter((m) => m.from === "bot" && m.chat === chat && m.thread === thread);

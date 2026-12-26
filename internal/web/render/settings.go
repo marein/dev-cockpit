@@ -1,13 +1,12 @@
 package render
 
 // SettingsNav feeds the settings sidebar, the one navigation every settings
-// page shares (`settings_nav.gohtml`). Active names the entry to mark
-// ("general", "editor", "ssh-agent", "docker", "notifications", "assistant",
-// "approvals", "browser", "costs", "coder", "backup", "docs" on the Cockpit
-// sheet). The coder pages are settings of one coder, so the sidebar picks the
-// coder first and the page then shows that coder's sections: with several
-// coders active the entry becomes one row per coder (Selected marks it), a
-// single coder host keeps one plain Coder row pointing at Home.
+// page shares (`settings_nav.gohtml`). Active names the entry to mark, like
+// "terminals" or "messengers", and "docs" on the Cockpit sheet. The coder
+// pages are settings of one coder, so the sidebar picks the coder first and
+// the page then shows that coder's sections: with several coders active the
+// entry becomes one row per coder (Selected marks it), a single coder host
+// keeps one plain Coder row pointing at Home.
 type SettingsNav struct {
 	Active   string
 	Coders   []SettingsCoder
@@ -58,14 +57,18 @@ type PushWebhook struct {
 	URL string
 }
 
-// SettingsGeneralData feeds the general settings page.
-type SettingsGeneralData struct {
+// SettingsCtxData feeds /ctx/settings and the Cockpit sheet.
+type SettingsCtxData struct {
+	Page
+	SettingsNav SettingsNav
+}
+
+type SettingsTerminalsData struct {
 	Page
 	SettingsNav    SettingsNav
 	RestoreEnabled bool
 	HistoryEnabled bool
-	PasteAssistant PasteSetting
-	PasteCoder     PasteSetting
+	Paste          PasteSetting
 }
 
 // Chars is a string because a refused value goes back into the field.
@@ -224,12 +227,14 @@ type ApprovalRow struct {
 }
 
 // SettingsAssistantThreadData is the Thread tab: one switch per kind of
-// message the cockpit writes into a thread unasked.
+// message the cockpit writes into a thread unasked, and when a paste into the
+// message box becomes a file.
 type SettingsAssistantThreadData struct {
 	Page
 	SettingsNav SettingsNav
 	Section     string
 	Kinds       []NoteKindRow
+	Paste       PasteSetting
 }
 
 // NoteKindRow is one kind on that tab; Unfolded is whether it arrives

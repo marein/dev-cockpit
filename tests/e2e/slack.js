@@ -5,11 +5,11 @@ const { assert, BASE, sleep } = L;
 const { startFakeSlack } = require("./fakes/slack");
 const { logSince, TAB, until, postTo, openTab, status, manifest: readManifest, unfold, saveTokens, pickIn, fixCoder, assistants, transcript, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced } = require("./slack-page");
 
-// The Slack bot of step 1 (Settings › Assistants › Slack, GET and POST
-// /settings/assistant/slack, GET .../status, dc-bot-steps, internal/slack),
+// The Slack bot of step 1 (Settings › Messengers › Slack, GET and POST
+// /settings/messengers/slack, GET .../status, dc-bot-steps, internal/slack),
 // chromium, against the fake Slack of tests/e2e/fakes, which this runner
 // starts on FAKE_SLACK_PORT (3199) and nothing else reaches slack.com: the
-// tab after Thread with its four steps, the app and its tokens open before
+// tab before Telegram with its four steps, the app and its tokens open before
 // the tokens, Create the app in Slack a new tab's link carrying the whole
 // manifest, Copy manifest copied on a 390px phone too; a token of the wrong
 // shape refused at its field and shown back nowhere; saved tokens connecting
@@ -100,10 +100,10 @@ L.runFeature("slack", async ({ page, run, mobilePage }) => {
   let first = null;
   let rootDM = null;
   try {
-    await run("the Slack tab stands after Thread, opens the app and its tokens and hands out the manifest, copied on a phone too", async () => {
+    await run("the Slack tab stands before Telegram, opens the app and its tokens and hands out the manifest, copied on a phone too", async () => {
       await openTab(page);
-      const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-      assert(tabs.join(",") === "Models,Voice,Jobs,Thread,Slack*,Telegram", `the tabs read ${tabs}`);
+      const tabs = await page.$$eval("[data-messenger-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
+      assert(tabs.join(",") === "Slack*,Telegram", `the tabs read ${tabs}`);
       const manifest = await readManifest(page);
       for (const want of ["socket_mode_enabled: true", "- message.im", "- app_mention", "- chat:write", "- reactions:write", "is_enabled: true"]) assert(manifest.includes(want), `the manifest lacks ${want}`);
       const st = await status(page);

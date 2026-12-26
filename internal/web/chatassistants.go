@@ -52,7 +52,7 @@ func (s *Server) renderDisabledBot(c *gin.Context, path, source string) {
 	c.Header("Cache-Control", "no-store")
 	c.HTML(code, "settings_bot_disabled", render.DisabledBotData{
 		Page:        s.page(c, "Settings", "settings"),
-		SettingsNav: s.settingsNav("assistant"),
+		SettingsNav: s.settingsNav("messengers"),
 		Section:     source,
 		Label:       label,
 	})

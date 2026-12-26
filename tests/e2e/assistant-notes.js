@@ -183,7 +183,7 @@ L.runFeature("assistant-notes", async ({ page, run, mobilePage, browser, bag }) 
     await openThreadTab(page);
     await save(page, defaults());
     const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-    assert(tabs.join(",") === "Models,Voice,Jobs,Thread*,Slack,Telegram", `the tabs read ${tabs}`);
+    assert(tabs.join(",") === "Models,Voice,Jobs,Thread*", `the tabs read ${tabs}`);
     const rows = await switches(page);
     assert(rows.map((r) => r.kind).join(",") === KINDS.join(","), `the kinds read ${JSON.stringify(rows)}`);
     assert(rows.map((r) => r.label).join(",") === "Done,Blocked,Stopped,Trigger answer,Compose,Approval", `the labels read ${JSON.stringify(rows)}`);

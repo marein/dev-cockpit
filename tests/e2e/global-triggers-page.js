@@ -208,7 +208,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
       const box = n.getBoundingClientRect();
       return n.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) && box.bottom <= document.querySelector(".dc-rail").getBoundingClientRect().bottom;
     });
-    for (const foot of ['a[href="/settings/general"]', ".dc-notify-bell", '[aria-label="Logout"]']) assert(await reached(`.dc-rail ${foot}`), `the rail cuts off ${foot}`);
+    for (const foot of ['a[href="/settings/approvals"]', ".dc-notify-bell", '[aria-label="Logout"]']) assert(await reached(`.dc-rail ${foot}`), `the rail cuts off ${foot}`);
     const entry = `.dc-rail a[href="${LIST}"]`;
     assert(!await reached(entry), "the window is not low enough to tell");
     await page.locator(".dc-rail-areas").hover();

@@ -480,7 +480,7 @@ L.runFeature("NOTIFICATIONS", async ({ page, run, mobilePage, bag }) => {
       await page.evaluate(() => { window.__peProbe = true; });
       await Promise.all([
         page.waitForURL(/\/settings/, { timeout: 15000 }),
-        page.locator('a[href="/settings/general"]:visible').first().click(),
+        page.locator('a[href="/settings/approvals"]:visible').first().click(),
       ]);
       await sleep(600);
       assert(await page.evaluate(() => window.__peProbe === true), "navigation was a full reload, probe lost");

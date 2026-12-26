@@ -11,6 +11,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/restore"
 	"github.com/marein/dev-cockpit/internal/settings"
 	"github.com/marein/dev-cockpit/internal/share"
+	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/tmux"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
@@ -52,105 +53,91 @@ func TestThePasteThresholdsReadTheStore(t *testing.T) {
 	}
 }
 
-func TestTheGeneralFormSavesThePasteThresholds(t *testing.T) {
-	r, s := modelSettingsServer(t)
-	r.GET("/settings/general", s.handleSettingsGeneral)
-	r.POST("/settings/general", s.handleSettingsGeneralSave)
-
-	page := getPage(t, r, "/settings/general")
-	for _, want := range []string{
-		`name="paste_assistant" value="0"`,
-		`name="paste_assistant" value="1" checked`,
-		`name="paste_assistant_chars" min="500" max="32768" step="1" required inputmode="numeric" value="7500"`,
-		`Between 500 and 32768, 7500 by default.`,
-		`name="paste_coder" value="0"`,
-		`name="paste_coder" value="1" checked`,
-		`name="paste_coder_chars" min="500" max="16000" step="1" required inputmode="numeric" value="7500"`,
-		`Between 500 and 16000, 7500 by default.`,
-	} {
-		if !strings.Contains(page, want) {
-			t.Fatalf("the page lacks %s", want)
-		}
-	}
-
-	save := func(values url.Values) int {
-		values.Set("form", "general")
-		return postForm(t, r, "/settings/general", values).Code
-	}
-	if code := save(url.Values{"paste_assistant": {"0", "1"}, "paste_assistant_chars": {" 1200 "}, "paste_coder": {"0", "1"}, "paste_coder_chars": {"900"}}); code != http.StatusSeeOther {
-		t.Fatalf("a valid save answered %d", code)
-	}
-	if a, c := assistantPaste.chars(s.settings), coderPaste.chars(s.settings); a != 1200 || c != 900 {
-		t.Fatalf("saved 1200 and 900, reads %d and %d", a, c)
-	}
-	for _, key := range []string{assistantPaste.key, coderPaste.key} {
-		if _, ok := s.settings.Lookup(key); ok {
-			t.Fatalf("switched on, %s is stored", key)
-		}
-	}
-	if code := save(url.Values{"paste_assistant": {"0", "1"}, "paste_assistant_chars": {"1200"}, "paste_coder": {"0"}, "paste_coder_chars": {"900"}}); code != http.StatusSeeOther {
-		t.Fatalf("switching the coder's off answered %d", code)
-	}
-	if a, c := assistantPaste.chars(s.settings), coderPaste.chars(s.settings); a != 1200 || c != 0 {
-		t.Fatalf("the coder's switched off, reads %d and %d", a, c)
-	}
-	if !strings.Contains(getPage(t, r, "/settings/general"), `name="paste_coder_chars" min="500" max="16000" step="1" required inputmode="numeric" value="900"`) {
-		t.Fatal("switched off, the page forgot the coder's number")
-	}
-	if code := save(url.Values{"paste_assistant": {"0", "1"}, "paste_assistant_chars": {"7500"}, "paste_coder": {"0", "1"}, "paste_coder_chars": {"7500"}}); code != http.StatusSeeOther {
-		t.Fatalf("the defaults answered %d", code)
-	}
-	for _, key := range []string{assistantPaste.charsKey, coderPaste.charsKey} {
-		if _, ok := s.settings.Lookup(key); ok {
-			t.Fatalf("the default is stored as a number under %s", key)
-		}
-	}
-
-	s.settings.Set(assistantPaste.charsKey, "2000")
-	s.settings.Set(coderPaste.charsKey, "3000")
+// Each page saves the threshold of its own kind, beside whatever else it holds.
+func TestAPasteThresholdSavesOnItsPage(t *testing.T) {
 	for _, tc := range []struct {
+		path   string
 		target pasteTarget
-		values []string
-		error  string
+		other  pasteTarget
 	}{
-		{assistantPaste, []string{"499", "32769", "-1", "", "12.5", "lots", strings.Repeat("9", 400)}, "Between 500 and 32768 characters."},
-		{coderPaste, []string{"499", "16001", "32768", "", "lots"}, "Between 500 and 16000 characters."},
+		{settingsTerminalsPath, coderPaste, assistantPaste},
+		{assistantThreadSettingsPath, assistantPaste, coderPaste},
 	} {
-		for _, sent := range tc.values {
-			form := url.Values{
-				"form": {"general"}, "restore": {"on"},
-				"paste_assistant": {"0", "1"}, "paste_assistant_chars": {"2000"},
-				"paste_coder": {"0", "1"}, "paste_coder_chars": {"3000"},
+		t.Run(tc.path, func(t *testing.T) {
+			ss := newSharingSession(t)
+			s, field, max := ss.s, tc.target.field, strconv.Itoa(tc.target.max)
+			s.settings.Set(tc.other.charsKey, "3000")
+			number := func(value string) string {
+				return `name="` + field + `_chars" min="500" max="` + max + `" step="1" required inputmode="numeric" value="` + value + `"`
 			}
-			form.Set(tc.target.field+"_chars", sent)
-			rec := postForm(t, r, "/settings/general", form)
-			body := rec.Body.String()
-			if rec.Code != http.StatusUnprocessableEntity {
-				t.Fatalf("%s %q answered %d", tc.target.field, sent, rec.Code)
-			}
-			shown := sent
-			if len(shown) > 20 {
-				shown = shown[:20]
-			}
-			for _, want := range []string{"is-invalid", tc.error, `name="` + tc.target.field + `_chars" min="500" max="` + strconv.Itoa(tc.target.max) + `" step="1" required inputmode="numeric" value="` + shown + `"`, `name="restore" value="on" checked`} {
-				if !strings.Contains(body, want) {
-					t.Fatalf("%s %q: the refusal lacks %s", tc.target.field, sent, want)
+			page := ss.get(tc.path)
+			for _, want := range []string{`name="` + field + `" value="0"`, `name="` + field + `" value="1" checked`, number("7500"), "Between 500 and " + max + ", 7500 by default."} {
+				if !strings.Contains(page, want) {
+					t.Fatalf("the page lacks %s", want)
 				}
 			}
-			if strings.Count(body, "is-invalid") != 1 {
-				t.Fatalf("%s %q: the refusal marks %d fields", tc.target.field, sent, strings.Count(body, "is-invalid"))
+			if strings.Contains(page, tc.other.field) {
+				t.Fatal("the page carries the other threshold too")
 			}
-			if s.settings.Get(restore.SettingKey) == "on" || assistantPaste.chars(s.settings) != 2000 || coderPaste.chars(s.settings) != 3000 {
-				t.Fatalf("%s %q: a refused save stored something", tc.target.field, sent)
-			}
-		}
-	}
 
-	if code := save(url.Values{"restore": {"on"}}); code != http.StatusSeeOther {
-		t.Fatalf("a form without the paste fields answered %d", code)
-	}
-	if a, c := assistantPaste.chars(s.settings), coderPaste.chars(s.settings); a != 2000 || c != 3000 {
-		t.Fatalf("a form without the paste fields moved the thresholds to %d and %d", a, c)
+			for _, save := range []struct {
+				on      []string
+				chars   string
+				reads   int
+				shows   string
+				key     bool
+				charKey bool
+			}{
+				{[]string{"0", "1"}, " 1200 ", 1200, "1200", false, true},
+				{[]string{"0"}, "900", 0, "900", true, true},
+				{[]string{"0", "1"}, "7500", 7500, "7500", false, false},
+			} {
+				rec := ss.post(tc.path, url.Values{field: save.on, field + "_chars": {save.chars}})
+				if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), tc.path) {
+					t.Fatalf("%v answered %d to %s", save, rec.Code, rec.Header().Get("Location"))
+				}
+				_, key := s.settings.Lookup(tc.target.key)
+				_, charKey := s.settings.Lookup(tc.target.charsKey)
+				if got := tc.target.chars(s.settings); got != save.reads || key != save.key || charKey != save.charKey {
+					t.Fatalf("%v reads %d, stored %v %v", save, got, key, charKey)
+				}
+				if !strings.Contains(ss.get(tc.path), number(save.shows)) {
+					t.Fatalf("%v does not show %s", save, save.shows)
+				}
+			}
+
+			s.settings.Set(tc.target.charsKey, "2000")
+			for _, sent := range []string{"499", strconv.Itoa(tc.target.max + 1), "-1", "", "12.5", "lots", strings.Repeat("9", 400)} {
+				rec := ss.post(tc.path, url.Values{
+					field: {"0", "1"}, field + "_chars": {sent},
+					"restore": {"off", "on"}, "history": {"off", "on"}, "unfold-done": {"0", "1"},
+				})
+				shown := sent[:min(len(sent), 20)]
+				body := rec.Body.String()
+				if rec.Code != http.StatusUnprocessableEntity || strings.Count(body, "is-invalid") != 1 || !strings.Contains(body, "Between 500 and "+max+" characters.") || !strings.Contains(body, number(shown)) {
+					t.Fatalf("%q answered %d: %s", sent, rec.Code, body)
+				}
+				kept := []string{`name="restore" value="on" checked>`, `name="history" value="on" checked>`}
+				if tc.path == assistantThreadSettingsPath {
+					kept = []string{`name="unfold-done" value="1" role="switch" aria-label="Done arrives unfolded" checked>`}
+				}
+				for _, want := range kept {
+					if !strings.Contains(body, want) {
+						t.Fatalf("%q: the refusal lost %s", sent, want)
+					}
+				}
+				if tc.target.chars(s.settings) != 2000 || s.settings.Get(restore.SettingKey) == "on" || s.settings.Get(shell.HistorySettingKey) == "on" || NoteUnfolded(s.settings, noteKindDone) {
+					t.Fatalf("%q: a refused save stored something", sent)
+				}
+			}
+
+			if rec := ss.post(tc.path, url.Values{}); rec.Code != http.StatusSeeOther || tc.target.chars(s.settings) != 2000 {
+				t.Fatalf("a form without the threshold answered %d and left %d", rec.Code, tc.target.chars(s.settings))
+			}
+			if got := tc.other.chars(s.settings); got != 3000 {
+				t.Fatalf("the other threshold moved to %d", got)
+			}
+		})
 	}
 }
 

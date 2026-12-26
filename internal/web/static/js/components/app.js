@@ -234,6 +234,13 @@ window.addEventListener("pe:form", (e) => {
   }
 });
 
+// After a post pe.js scrolls to the form's id, which hides the message at the
+// top of the work body.
+const showPageFlash = () => {
+  const flash = document.querySelector(".dc-work-body > .alert-dismissible:first-child");
+  if (flash) flash.parentElement.scrollTop = 0;
+};
+
 const closeOpenModals = () => {
   document.querySelectorAll(".modal.show").forEach((modal) => window.bootstrap?.Modal.getInstance(modal)?.hide());
 };
@@ -269,7 +276,7 @@ window.addEventListener("pe:form", (e) => {
   buttons.forEach((b) => { b.disabled = true; if (b.classList.contains("btn")) b.classList.add("btn-loading"); });
   let stale = false;
   closeOpenModals();
-  e.detail.succeed.push(dropModalOverlay);
+  e.detail.succeed.push(dropModalOverlay, showPageFlash);
   e.detail.parsed.push((dom) => { stale = buildChanged(dom); syncJingle(dom); if (!stale) window.app.loadElements(dom); });
   e.detail.succeed.push(() => { if (stale) location.reload(); });
   e.detail.succeed.push(() => window.dispatchEvent(new CustomEvent("dc:navigated")));

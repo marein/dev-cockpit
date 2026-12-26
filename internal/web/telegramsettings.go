@@ -11,8 +11,8 @@ import (
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
-// telegramSettingsPath is the Telegram tab of the assistant settings.
-const telegramSettingsPath = "/settings/assistant/telegram"
+// telegramSettingsPath is the Telegram tab of the Messengers settings.
+const telegramSettingsPath = "/settings/messengers/telegram"
 
 // The token and the owner decide who reaches the assistants from Telegram,
 // so no assistant changes them.
@@ -56,7 +56,7 @@ func (s *Server) handleSettingsAssistantTelegramStatus(c *gin.Context) {
 
 func (s *Server) renderSettingsTelegram(c *gin.Context, code int, data render.SettingsAssistantTelegramData) {
 	data = s.telegramData(c, data)
-	data.SettingsNav = s.settingsNav("assistant")
+	data.SettingsNav = s.settingsNav("messengers")
 	data.Section = "telegram"
 	c.Header("Cache-Control", "no-store")
 	c.HTML(code, "settings_assistant_telegram.gohtml", data)

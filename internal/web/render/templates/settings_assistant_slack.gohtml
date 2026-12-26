@@ -6,12 +6,12 @@
      one says so. */}}
 {{define "settings_assistant_slack.gohtml"}}
 {{template "app_start.gohtml" .}}
-{{template "assistant_settings_start.gohtml" .}}
+{{template "messengers_settings_start.gohtml" .}}
 <div class="text-secondary small mb-3">Talk to the assistants from Slack through your own Slack app. The cockpit connects out, so it needs no public address. <a href="/docs#slack">How it works</a>.</div>
-<dc-bot-steps class="d-block" status-url="/settings/assistant/slack/status" event="slack" prefix="slack">
+<dc-bot-steps class="d-block" status-url="/settings/messengers/slack/status" event="slack" prefix="slack">
 {{template "settings_assistant_slack_steps" .}}
 </dc-bot-steps>
-{{template "assistant_settings_end.gohtml"}}
+</div>
 {{template "app_end.gohtml" .}}
 {{end}}
 
@@ -42,7 +42,7 @@
           <div class="d-flex flex-wrap gap-2">
             {{template "settings_assistant_slack_copy" .Manifest}}
             {{if ne .Steps.App.State "done"}}
-            <form method="post" action="/settings/assistant/slack" class="d-inline-flex" data-slack-check>
+            <form method="post" action="/settings/messengers/slack" class="d-inline-flex" data-slack-check>
               <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
               <input type="hidden" name="form" value="check">
               <button type="submit" class="btn">Check again</button>
@@ -69,7 +69,7 @@
           {{with .Slack.Owner}}
           <div class="d-flex align-items-center gap-3 mb-1" data-slack-owner data-slack-live="owner">
             {{template "settings_bot_person" (dict "Prefix" "slack" "Person" .)}}
-            <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is picked again. The threads in direct messages with the bot get untied.{{if $.Slack.Invited}} The invited people lose their rights too.{{end}}" data-confirm-button="Unbind">
+            <form method="post" action="/settings/messengers/slack" class="flex-shrink-0" data-confirm="Unbind {{.Name}}?" data-confirm-warning="The bot answers nobody until an owner is picked again. The threads in direct messages with the bot get untied.{{if $.Slack.Invited}} The invited people lose their rights too.{{end}}" data-confirm-button="Unbind">
               <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
               <input type="hidden" name="form" value="unbind">
               <button type="submit" class="btn btn-sm" data-slack-bind>Unbind</button>
@@ -79,7 +79,7 @@
           {{end}}
           <div class="row">
             <div class="col-12 col-lg-8">
-              <form method="post" action="/settings/assistant/slack" autocomplete="off" data-slack-pick-form="owner"{{with .Slack.Owner}} data-slack-owner-now="{{.Name}}"{{end}}>
+              <form method="post" action="/settings/messengers/slack" autocomplete="off" data-slack-pick-form="owner"{{with .Slack.Owner}} data-slack-owner-now="{{.Name}}"{{end}}>
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <input type="hidden" name="form" value="owner">
                 {{if .Slack.Owner}}
@@ -103,7 +103,7 @@
             {{range .Slack.Invited}}
             <div class="list-group-item px-0 d-flex align-items-center gap-3" data-slack-member="{{.User}}">
               {{template "settings_bot_person" (dict "Prefix" "slack" "Person" .)}}
-              <form method="post" action="/settings/assistant/slack" class="flex-shrink-0" data-confirm="Remove {{.Name}}?" data-confirm-kind="delete" data-confirm-warning="Their messages wait for an approval again. Their clicks no longer count. The threads in their direct message with the bot get untied." data-confirm-button="Remove">
+              <form method="post" action="/settings/messengers/slack" class="flex-shrink-0" data-confirm="Remove {{.Name}}?" data-confirm-kind="delete" data-confirm-warning="Their messages wait for an approval again. Their clicks no longer count. The threads in their direct message with the bot get untied." data-confirm-button="Remove">
                 <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
                 <input type="hidden" name="form" value="uninvite">
                 <input type="hidden" name="user" value="{{.User}}">
@@ -114,7 +114,7 @@
           </div>
           <div class="row">
             <div class="col-12 col-lg-8">
-              <form method="post" action="/settings/assistant/slack" autocomplete="off" data-slack-pick-form="invite">
+              <form method="post" action="/settings/messengers/slack" autocomplete="off" data-slack-pick-form="invite">
                 <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
                 <input type="hidden" name="form" value="invite">
                 {{template "settings_assistant_slack_pick" (dict "ID" "slack-pick-invite" "Label" "Invite" "Button" "Invite" "Error" .InviteError "Hint" "They act with your rights in Slack. Each gets a direct message.")}}
@@ -129,7 +129,7 @@
       {{template "settings_bot_step_head" (dict "Prefix" "slack" "Key" "coder" "Title" "Coder" "Step" .Steps.Coder)}}
       <div class="collapse{{if .Steps.Coder.Open}} show{{end}}" id="slack-step-coder">
         <div class="pt-2 ps-0 ps-md-5">
-          {{template "settings_bot_coder" (dict "Prefix" "slack" "Path" "/settings/assistant/slack" "CSRFToken" .CSRFToken "Coder" .Coder "Error" .CoderError)}}
+          {{template "settings_bot_coder" (dict "Prefix" "slack" "Path" "/settings/messengers/slack" "CSRFToken" .CSRFToken "Coder" .Coder "Error" .CoderError)}}
         </div>
       </div>
     </div>
@@ -144,7 +144,7 @@
 <div class="small {{if and (eq .Steps.Tokens.State "failed") (not .Slack.At)}}text-danger{{else}}text-secondary{{end}}{{if .Slack.Set}} mb-2{{end}}" data-slack-live="tokens-status">
   {{- if not .Slack.Set}}{{else if eq .Steps.Tokens.State "busy"}}Reaching Slack.{{else if eq .Steps.Tokens.State "retry"}}{{.Slack.Error}}{{else if and (eq .Steps.Tokens.State "failed") (not .Slack.At)}}{{.Slack.Error}}{{else if .Slack.Bot}}The bot is @{{.Slack.Bot}} in {{.Slack.Team}}.{{end -}}
 </div>
-<form method="post" action="/settings/assistant/slack" id="settings-assistant-slack" autocomplete="off">
+<form method="post" action="/settings/messengers/slack" id="settings-assistant-slack" autocomplete="off">
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="tokens">
   <div class="row">
@@ -169,7 +169,7 @@
   </div>
 </form>
 {{if .Slack.Set}}
-<form method="post" action="/settings/assistant/slack" id="settings-assistant-slack-remove" data-confirm="Remove both tokens?" data-confirm-kind="delete" data-confirm-warning="The bot disconnects at once." data-confirm-button="Remove" hidden>
+<form method="post" action="/settings/messengers/slack" id="settings-assistant-slack-remove" data-confirm="Remove both tokens?" data-confirm-kind="delete" data-confirm-warning="The bot disconnects at once." data-confirm-button="Remove" hidden>
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <input type="hidden" name="form" value="remove">
 </form>
@@ -186,7 +186,7 @@
 {{define "settings_assistant_slack_pick"}}
 <label class="form-label" for="{{.ID}}">{{.Label}}</label>
 <div class="d-flex gap-2">
-  <dc-slack-pick class="d-block dropdown flex-fill min-w-0" members-url="/settings/assistant/slack/members">
+  <dc-slack-pick class="d-block dropdown flex-fill min-w-0" members-url="/settings/messengers/slack/members">
     <input type="hidden" name="user" data-slack-pick-value>
     <input class="form-control{{if .Error}} is-invalid{{end}}" id="{{.ID}}" maxlength="80" placeholder="Name or handle…" role="combobox" aria-expanded="false" aria-autocomplete="list" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"{{if .Error}} aria-invalid="true" aria-describedby="{{.ID}}-error"{{end}} data-slack-pick-search>
     <div class="dropdown-menu w-100" data-slack-pick-menu>

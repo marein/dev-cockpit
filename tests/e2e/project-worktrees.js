@@ -239,7 +239,7 @@ async function worktreeChecks({ page, run, mobilePage }) {
   };
 
   await run("settings: Projects in the nav leads to the Worktrees tab, empty on a fresh instance", async () => {
-    await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     await L.dismissUpdate(page);
     await page.click('[data-settings-nav] a:has-text("Projects")');
     await page.waitForURL(/\/settings\/projects\/worktrees$/, { timeout: 10000 });

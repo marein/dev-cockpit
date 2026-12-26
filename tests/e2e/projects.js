@@ -1894,7 +1894,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
         const scrolled = await page.evaluate(() => { const b = document.querySelector(".dc-app > .dc-ctx .dc-ctx-body"); b.scrollTop = 80; return b.scrollTop; });
         assert(scrolled === 80, `the list column does not scroll in a short window (${scrolled})`);
         await sleep(400);
-        await page.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+        await page.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
         await sleep(300);
         assert((await width()) === before, "the settings column took the projects width");
         await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });

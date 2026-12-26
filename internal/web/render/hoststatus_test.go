@@ -123,7 +123,7 @@ func TestHostTabNamesTheWorstReading(t *testing.T) {
 func TestTheCockpitSheetOrder(t *testing.T) {
 	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
 	var out strings.Builder
-	err := tmpl.ExecuteTemplate(&out, "ctx_cockpit.gohtml", SettingsGeneralData{Page: Page{
+	err := tmpl.ExecuteTemplate(&out, "ctx_cockpit.gohtml", SettingsCtxData{Page: Page{
 		User:      "admin",
 		CSRFToken: "t",
 		Host:      hostinfo.Stats{HasCPU: true, CPUPercent: 23, CPULabel: "Usage across 8 cores"},
@@ -140,7 +140,7 @@ func TestTheCockpitSheetOrder(t *testing.T) {
 		}
 		last = at
 	}
-	for _, want := range []string{`limit="3"`, `data-ctx-area="news"`, "data-theme-cycle", "data-cockpit-update", `action="/logout"`, `href="/settings/general"`, "Usage across 8 cores"} {
+	for _, want := range []string{`limit="3"`, `data-ctx-area="news"`, "data-theme-cycle", "data-cockpit-update", `action="/logout"`, `href="/settings/terminals"`, "Usage across 8 cores"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the Cockpit sheet misses %q", want)
 		}
@@ -158,7 +158,7 @@ func TestTheCockpitSheetOrder(t *testing.T) {
 func TestTheCockpitSheetUpdateTileStartsUpToDate(t *testing.T) {
 	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
 	var out strings.Builder
-	if err := tmpl.ExecuteTemplate(&out, "ctx_cockpit.gohtml", SettingsGeneralData{Page: Page{User: "admin"}}); err != nil {
+	if err := tmpl.ExecuteTemplate(&out, "ctx_cockpit.gohtml", SettingsCtxData{Page: Page{User: "admin"}}); err != nil {
 		t.Fatalf("render Cockpit sheet: %v", err)
 	}
 	tile := cut(t, out.String(), "data-cockpit-update", "</button>")
@@ -202,7 +202,7 @@ func TestTheCockpitDotFollowsNewsAndReviews(t *testing.T) {
 		})
 	}
 	var out strings.Builder
-	if err := tmpl.ExecuteTemplate(&out, "ctx_cockpit.gohtml", SettingsGeneralData{Page: Page{User: "admin", BackupReviewCount: 2}, SettingsNav: SettingsNav{Reviews: 2}}); err != nil {
+	if err := tmpl.ExecuteTemplate(&out, "ctx_cockpit.gohtml", SettingsCtxData{Page: Page{User: "admin", BackupReviewCount: 2}, SettingsNav: SettingsNav{Reviews: 2}}); err != nil {
 		t.Fatalf("render Cockpit sheet: %v", err)
 	}
 	head := cut(t, out.String(), `data-cockpit-section="settings"`, "</div>")

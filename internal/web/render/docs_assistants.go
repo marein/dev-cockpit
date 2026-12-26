@@ -85,7 +85,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "Long text as a file",
 				Tag:      "Files",
 				TagClass: "bg-blue-lt",
-				Desc:     `A paste into the message box longer than Settings &rarr; General sets, 7500 characters by default, lands in the tray as a file named <code>pasted-text-</code> with date and time. So does one that would push the message over its limit. The box stays as it was. Switched off, a paste stays text.`,
+				Desc:     `A paste into the message box longer than Settings &rarr; Assistants &rarr; Thread sets, 7500 characters by default, lands in the tray as a file named <code>pasted-text-</code> with date and time. So does one that would push the message over its limit. The box stays as it was. Switched off, a paste stays text.`,
 			},
 			{
 				Title:    "Point at a file",

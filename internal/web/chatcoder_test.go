@@ -50,7 +50,7 @@ func TestTheBotTabsKeepTheCoderOfNewAssistants(t *testing.T) {
 	r.GET(telegramSettingsPath+"/status", s.handleSettingsAssistantTelegramStatus)
 
 	for _, path := range []string{slackSettingsPath, telegramSettingsPath} {
-		prefix := strings.TrimPrefix(path, "/settings/assistant/")
+		prefix := strings.TrimPrefix(path, "/settings/messengers/")
 		page := getPage(t, r, path)
 		for _, want := range []string{`data-` + prefix + `-step="coder" data-` + prefix + `-state="optional"`, `<option value="">Ask every time</option>`, `<option value="codex">Codex</option>`, "The bot asks for the coder of each new assistant"} {
 			if !strings.Contains(page, want) {

@@ -90,7 +90,7 @@ const FAKE = WORDS.map(([title, detail], i) => ({
   detail,
   createdAt: new Date(Date.now() - (i + 1) * 60000).toISOString(),
   read: i >= 2,
-  url: "/settings/general",
+  url: "/settings/terminals",
 }));
 
 async function openCockpit(mp) {
@@ -112,7 +112,7 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
 
   await run("phone: the work head carries no bell, theme, update or logout", async () => {
     const bad = [];
-    for (const path of ["/projects", "/settings/general", "/docs", "/assistants"]) {
+    for (const path of ["/projects", "/settings/terminals", "/docs", "/assistants"]) {
       await mp.goto(`${BASE}${path}`, { waitUntil: "domcontentloaded" });
       await mp.waitForSelector(COCKPIT, { timeout: 8000 });
       const found = await mp.evaluate(() => {
@@ -131,7 +131,7 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
   });
 
   await run("phone: the tab bar ends in Cockpit, Settings is gone, Cockpit stands on the settings pages", async () => {
-    await mp.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await mp.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     await mp.waitForSelector(COCKPIT, { timeout: 8000 });
     const tabs = await mp.$$eval(".dc-tabbar .dc-tabbar-btn", (els) => els.map((el) => ({
       label: el.textContent.trim(),
@@ -277,7 +277,7 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
     assert(none.shown && none.tone === "tab" && !none.label, `a host that answers nothing: ${JSON.stringify(none)}`);
     // The real machine's host beat may land any moment, so the active color
     // is read with the tone classes taken off rather than after an event.
-    await mp.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+    await mp.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
     await mp.$eval(`${COCKPIT} [data-host-worst-icon]`, (icon) => icon.classList.remove("text-yellow", "text-red"));
     const active = await tabIcon(mp);
     assert(active.active, `quiet on an active tab the gauge is not the active color: ${JSON.stringify(active)}`);
@@ -356,7 +356,7 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
       assert(rendered && rendered.shown && withNews(rendered.label), `with a notification unread the server renders ${JSON.stringify(rendered)}`);
       await boosted("/docs");
       assert(await liveDot(), "the dot is gone after an in app navigation");
-      await mp.goto(`${BASE}/settings/general`, { waitUntil: "domcontentloaded" });
+      await mp.goto(`${BASE}/settings/terminals`, { waitUntil: "domcontentloaded" });
       assert(await liveDot(), "the dot is gone after a full load");
       assert(await readAll() < 400, "marking everything read failed");
       await mp.waitForFunction((sel) => getComputedStyle(document.querySelector(`${sel} [data-cockpit-dot]`)).display === "none", COCKPIT, { timeout: 6000 });
@@ -540,7 +540,7 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
     assert(sheet.tiles.length === 4 && sheet.tiles[0] === "" && sheet.tiles[1] === "" && /^Theme: (Light|Dark|Follow the OS)$/.test(sheet.themeName) && /^(Up to date|Update to \S+)$/.test(sheet.tiles[2]) && sheet.tiles[3] === "Logout", `tiles ${JSON.stringify(sheet.tiles)}`);
     assert(sheet.costs && sheet.costs.href === "/costs" && sheet.costs.label === "Costs", `costs tile ${JSON.stringify(sheet.costs)}`);
     assert(sheet.logout && sheet.logout.method === "post" && sheet.logout.token && sheet.logout.noPe, `logout form ${JSON.stringify(sheet.logout)}`);
-    assert(sheet.settings.includes("/settings/general") && sheet.settings.includes("/settings/notifications") && sheet.settings.includes("/docs"), `settings links ${sheet.settings}`);
+    assert(sheet.settings.includes("/settings/terminals") && sheet.settings.includes("/settings/notifications") && sheet.settings.includes("/docs"), `settings links ${sheet.settings}`);
     const tones = () => mp.$$eval(".dc-tabbar .dc-tabbar-btn", (els) => {
       const primary = `rgb(${getComputedStyle(document.body).getPropertyValue("--tblr-primary-rgb").trim().replace(/\s*,\s*/g, ", ")})`;
       return els.filter((el) => getComputedStyle(el).color === primary).map((el) => el.dataset.ctxArea || el.getAttribute("href"));
@@ -759,37 +759,11 @@ L.runFeature("COCKPIT", async ({ run, mobilePage }) => {
     assert(list.ids.length === 5, `the full list shows ${list.ids.length} of 5`);
     assert(list.readAll && !list.cockpit, `the list sheet is not the full list: ${JSON.stringify(list)}`);
     await mp.tap(`${SHEET} a[data-notify-id="cockpit-fake-2"]`);
-    await mp.waitForURL(/\/settings\/general$/, { timeout: 8000 });
+    await mp.waitForURL(/\/settings\/terminals$/, { timeout: 8000 });
     await mp.waitForFunction(() => document.querySelector("dc-ctx-sheet").hidden, null, { timeout: 4000 });
   });
 
-  if (process.env.SHOTS_DIR) {
-    await run("screenshots: the tab bar and the open sheet", async () => {
-      await fire(mp, "notifications", { targets: ["a", "b", "c"], terminals: [], assistants: [] });
-      await mp.emulateMedia({ colorScheme: "dark" });
-      await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      await sleep(800);
-      await fire(mp, "notifications", { targets: ["a", "b", "c"], terminals: [], assistants: [] });
-      await sleep(300);
-      const bar = await mp.screenshot();
-      await openCockpit(mp);
-      await mp.waitForSelector(`${SHEET} [data-cockpit-section=news] a[data-notify-id]`, { timeout: 8000 });
-      await sleep(500);
-      const sheet = await mp.screenshot();
-      await closeSheet(mp);
-      const img = (buf) => `<img src="data:image/png;base64,${buf.toString("base64")}" style="width:390px;border-radius:24px;border:1px solid #334">`;
-      const shot = await mp.context().newPage();
-      await shot.setViewportSize({ width: 880, height: 900 });
-      await shot.setContent(`<body style="margin:0;background:#0b0f17;display:flex;gap:40px;padding:20px 30px;font:14px sans-serif;color:#aab">
-        <div><div style="text-align:center;margin-bottom:8px">Tab bar</div>${img(bar)}</div>
-        <div><div style="text-align:center;margin-bottom:8px">Cockpit tapped</div>${img(sheet)}</div></body>`);
-      await shot.screenshot({ path: `${process.env.SHOTS_DIR}/control-center.png`, fullPage: true });
-      await shot.close();
-      fs.writeFileSync(`${process.env.SHOTS_DIR}/cockpit-tabbar.png`, bar);
-      fs.writeFileSync(`${process.env.SHOTS_DIR}/cockpit-sheet.png`, sheet);
-      await mp.emulateMedia({ colorScheme: null });
-    });
-  }
+  if (process.env.SHOTS_DIR) await require("./cockpit-shots")({ mp, run, fire, openCockpit, closeSheet });
 
   await run("the logout tile signs the phone out", async () => {
     await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });

@@ -91,30 +91,57 @@ func noteKindOf(note *assistant.Note) string {
 }
 
 func (s *Server) handleSettingsAssistantThread(c *gin.Context) {
+	s.renderSettingsAssistantThread(c, http.StatusOK, assistantPaste.form(s.settings))
+}
+
+// renderSettingsAssistantThread shows a switch as it was posted, else as it is
+// stored.
+func (s *Server) renderSettingsAssistantThread(c *gin.Context, code int, paste render.PasteSetting) {
 	data := render.SettingsAssistantThreadData{
 		Page:        s.page(c, "Settings", "settings"),
 		SettingsNav: s.settingsNav("assistant"),
 		Section:     "thread",
+		Paste:       paste,
 	}
 	for _, kind := range noteKinds {
+		unfolded, posted := postedUnfold(c, kind)
+		if !posted {
+			unfolded = NoteUnfolded(s.settings, kind.ID)
+		}
 		data.Kinds = append(data.Kinds, render.NoteKindRow{
 			ID:       kind.ID,
 			Label:    kind.Label,
 			Hint:     kind.Hint,
-			Unfolded: NoteUnfolded(s.settings, kind.ID),
+			Unfolded: unfolded,
 		})
 	}
-	c.HTML(http.StatusOK, "settings_assistant_thread.gohtml", data)
+	c.HTML(code, "settings_assistant_thread.gohtml", data)
 }
 
-// handleSettingsAssistantThreadSave moves the switches the form carried. The
-// hidden field in front of every switch makes an unticked box a posted value,
-// a kind the form did not post is left alone.
+// postedUnfold reads the switch of a kind. A hidden field makes an unticked box
+// a posted value.
+func postedUnfold(c *gin.Context, kind noteKind) (unfolded, posted bool) {
+	values := c.PostFormArray("unfold-" + kind.ID)
+	if len(values) == 0 {
+		return false, false
+	}
+	return values[len(values)-1] == "1", true
+}
+
+// handleSettingsAssistantThreadSave keeps what the form did not post.
 func (s *Server) handleSettingsAssistantThreadSave(c *gin.Context) {
+	paste, pasted := assistantPaste.posted(c, s.settings)
+	if paste.Error != "" {
+		s.renderSettingsAssistantThread(c, http.StatusUnprocessableEntity, paste)
+		return
+	}
 	for _, kind := range noteKinds {
-		if values := c.PostFormArray("unfold-" + kind.ID); len(values) > 0 {
-			setNoteUnfolded(s.settings, kind, values[len(values)-1] == "1")
+		if unfolded, posted := postedUnfold(c, kind); posted {
+			setNoteUnfolded(s.settings, kind, unfolded)
 		}
+	}
+	if pasted {
+		assistantPaste.store(s.settings, paste)
 	}
 	s.redirectWithFlash(c, assistantThreadSettingsPath, "Settings saved.", "")
 }

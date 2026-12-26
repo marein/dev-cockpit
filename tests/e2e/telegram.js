@@ -6,8 +6,8 @@ const { startFakeTelegram } = require("./fakes/telegram");
 const { logSince, until, postTo, assistants, transcript, newAssistant, SIGNS, SHOWN, sendQuotes, RAW, FILES, sendFiles, SPACED, SPACED_TEXT, sendSpaced } = require("./slack-page");
 const { TOKEN, OWNER, ANNA, TAB, control, botIn, own, topicsOf, calls, openTab, status, unfold, saveToken, bind } = require("./telegram-page");
 
-// The Telegram bot of step 2 (Settings › Assistants › Telegram, GET and POST
-// /settings/assistant/telegram, GET .../status, dc-bot-steps,
+// The Telegram bot of step 2 (Settings › Messengers › Telegram, GET and POST
+// /settings/messengers/telegram, GET .../status, dc-bot-steps,
 // internal/telegram on internal/chatbot), chromium, against the fake
 // Telegram of tests/e2e/fakes, which this runner starts on
 // FAKE_TELEGRAM_PORT (3198) and nothing else reaches api.telegram.org: no
@@ -101,8 +101,8 @@ L.runFeature("telegram", async ({ page, run, mobilePage }) => {
       await sleep(1500);
       assert(calls(fake) === 0 && fake.snapshot().polls === 0, `${calls(fake)} calls and ${fake.snapshot().polls} polls without a token`);
       await openTab(page);
-      const tabs = await page.$$eval("[data-assistant-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
-      assert(tabs.join(",") === "Models,Voice,Jobs,Thread,Slack,Telegram*", `the tabs read ${tabs}`);
+      const tabs = await page.$$eval("[data-messenger-sections] a", (as) => as.map((a) => a.textContent.trim() + (a.classList.contains("active") ? "*" : "")));
+      assert(tabs.join(",") === "Slack,Telegram*", `the tabs read ${tabs}`);
       const st = await status(page);
       assert(JSON.stringify(st.steps) === '{"bot":"todo","token":"todo","owner":"later"}' && st.open === "bot token" && st.state === "off", `the tab reads ${JSON.stringify(st)}`);
       assert(st.column && st.badges.owner === "Waiting" && st.summary.owner === "Connect first.", `the badges read ${JSON.stringify(st.badges)}, in one column: ${st.column}`);

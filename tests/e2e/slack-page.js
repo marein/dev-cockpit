@@ -3,11 +3,11 @@ const L = require("./lib");
 const { BASE, sleep } = L;
 
 // The page side of the Slack runners, which runs nowhere on its own: the
-// Slack tab of Settings › Assistants, its status, saving the tokens, picking
+// Slack tab of Settings › Messengers, its status, saving the tokens, picking
 // the owner and the invited users from the fake Slack's workspace, and the
 // assistants as the instance lists them.
 
-const TAB = `${BASE}/settings/assistant/slack`;
+const TAB = `${BASE}/settings/messengers/slack`;
 
 async function until(what, fn, timeout = 30000) {
   const deadline = Date.now() + timeout;
