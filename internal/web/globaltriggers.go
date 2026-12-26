@@ -121,6 +121,8 @@ func (s *Server) globalTriggersCtx(page render.Page, path string, all bool) rend
 }
 
 // globalTriggerRow is one global trigger with the newest answer of its history.
+// The message about a failed condition is none, the row's condition says it for
+// as long as it holds.
 func (s *Server) globalTriggerRow(trigger assistant.Trigger) render.GlobalTriggerRow {
 	row := render.GlobalTriggerRow{
 		Trigger: s.assistantTriggerView(trigger, false),
@@ -129,7 +131,7 @@ func (s *Server) globalTriggerRow(trigger assistant.Trigger) render.GlobalTrigge
 	}
 	kept := s.assistants.Events().History(trigger.ID)
 	for _, m := range slices.Backward(kept) {
-		if m.IsNote() {
+		if m.IsNote() || (m.Origin != nil && m.Origin.ConditionFailed) {
 			continue
 		}
 		row.Answer, _ = markdown.Excerpt(s.workspace.TriggerFiles(trigger.ID).LinkSpaces(m.Content), assistant.PreviewRunes)

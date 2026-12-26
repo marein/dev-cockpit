@@ -225,10 +225,15 @@ func (s *Service) killChecks(terminal string) {
 	}
 	s.mu.Unlock()
 	for _, a := range doomed {
-		a.cancelled.Store(true)
-		s.runs.Update(a.rec.ID, func(rec *RunRecord) { rec.Cancelled = true })
-		a.proc.Kill()
+		s.kill(a)
 	}
+}
+
+// kill ends a turn nobody waits for any more, the stop written down first.
+func (s *Service) kill(a *activeRun) {
+	a.cancelled.Store(true)
+	s.runs.Update(a.rec.ID, func(rec *RunRecord) { rec.Cancelled = true })
+	a.proc.Kill()
 }
 
 // recordWake writes the report of a check into the transcript of the assistant
@@ -310,8 +315,7 @@ func (s *Service) recordWake(job Job, messageID string, verdict Verdict, text st
 	// the owner's own thread. It is the event the recovery reads out of the
 	// entry, under the same time, so an end is one end whichever way it comes;
 	// only the body is the whole report here and the entry's one line there.
-	if ev, ok := jobEvent(job); ok {
-		ev.Body = text
+	if ev, ok := jobEventWith(job, text); ok {
 		s.publishEvent(ev)
 	}
 	return message.ID

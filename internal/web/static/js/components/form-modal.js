@@ -1,6 +1,6 @@
 import { postForm } from "@dc/http";
 import { closeMenu } from "@dc/contextmenu";
-import { errorText, notifySuccess } from "@dc/toast";
+import { notifySuccess, refusal } from "@dc/toast";
 
 // One dialog for the forms that make something and for the tags, so starting
 // a coder or adding a trigger never leaves the page you are on. It
@@ -252,7 +252,8 @@ class FormModal extends HTMLElement {
           return;
         }
         restore();
-        this.showError(await errorText(response, "The form could not be sent."));
+        const { text, field } = await refusal(response, "The form could not be sent.");
+        if (!this.showFieldError(form, field, text)) this.showError(text);
         return;
       }
       // A form that leads to a next view in the dialog answers it as HTML.
@@ -280,6 +281,20 @@ class FormModal extends HTMLElement {
         back.focus({ preventScroll: true });
       }
     }
+  }
+
+  // A form that holds a place for the refusal of a field (data-field-error)
+  // gets it there, in view.
+  showFieldError(form, name, text) {
+    const box = name && form.querySelector(`[data-field-error="${CSS.escape(name)}"]`);
+    const field = box && [...form.elements].find((el) => el.name === name && !el.disabled);
+    if (!field) return false;
+    box.textContent = text;
+    field.classList.add("is-invalid");
+    field.setAttribute("aria-invalid", "true");
+    if (POINTER.matches) field.focus({ preventScroll: true });
+    box.scrollIntoView({ block: "center" });
+    return true;
   }
 
   showError(text) {

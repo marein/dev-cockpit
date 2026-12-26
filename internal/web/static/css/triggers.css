@@ -8,9 +8,25 @@
   overflow: hidden;
   overflow-wrap: anywhere;
 }
+.dc-script { tab-size: 4; }
+.dc-script-editor:focus-within {
+  border-color: color-mix(in srgb, var(--tblr-primary) 50%, white);
+  box-shadow: var(--tblr-shadow-input), 0 0 0 2px var(--tblr-primary), 0 0 0 0.25rem color-mix(in srgb, var(--tblr-primary) 25%, transparent);
+}
+.is-invalid + dc-script-field > .dc-script-editor { border-color: var(--tblr-form-invalid-border-color); }
+.is-invalid + dc-script-field > .dc-script-editor:focus-within { box-shadow: var(--tblr-shadow-input), 0 0 0 0.25rem color-mix(in srgb, var(--tblr-danger) 25%, transparent); }
+.is-invalid + dc-script-field > [data-script-keys] { display: none; }
+.dc-script-editor > .cm-editor { min-height: 0; outline: none; }
+.dc-script-editor > .cm-editor:not(.cm-focused) .cm-activeLine { background: none; }
+.dc-script-editor :is(.cm-content, .cm-gutter) { min-height: calc(var(--dc-script-rows) * 1.4em + 8px); }
+@media not all and (any-pointer: fine) {
+  dc-script-field > [data-script-keys] { display: none; }
+}
+.dc-condition-cut { -webkit-line-clamp: 3; }
 .dc-app:has(> .dc-ctx [data-global-trigger-row]) [data-triggers-none],
 .dc-app:not(:has(> .dc-ctx [data-global-trigger-row])) [data-triggers-pick] { display: none; }
 @media (pointer: coarse) {
+  [data-trigger-examples] > summary { padding-block: 0.75rem !important; }
   [data-trigger-fold] { position: relative; }
   [data-trigger-fold]::after { content: ""; position: absolute; top: 50%; left: 50%; width: 2.75rem; height: 2.75rem; transform: translate(-50%, -50%); }
 }

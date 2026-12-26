@@ -84,6 +84,13 @@ func (s *Server) assistantTriggersJSON(c *gin.Context, owner string, all bool) {
 // triggerRow is one trigger as `trigger-list` and `trigger-show` print it.
 func (s *Server) triggerRow(trigger assistant.Trigger, owners bool) gin.H {
 	view := s.assistantTriggerView(trigger, owners)
+	condition := gin.H{"kind": trigger.Condition.Kind(), "says": trigger.ConditionRun.Says(), "running": trigger.Checking()}
+	if c := trigger.Condition; c != nil {
+		condition["model"], condition["effort"] = c.Model, c.Effort
+	}
+	if run := trigger.ConditionRun; run != nil {
+		condition["at"] = machineTime(run.At)
+	}
 	return gin.H{
 		"id":           trigger.ID,
 		"owner":        trigger.Owner,
@@ -114,6 +121,7 @@ func (s *Server) triggerRow(trigger assistant.Trigger, owners bool) gin.H {
 		"reacting":     trigger.Reacting(),
 		"note":         trigger.Note,
 		"answered":     trigger.Answered(),
+		"condition":    condition,
 	}
 }
 
@@ -202,12 +210,29 @@ func triggerCarries(trigger assistant.Trigger, contains string) bool {
 		trigger.Timezone,
 		trigger.Task,
 		trigger.Note,
+		trigger.ConditionRun.Says(),
 	} {
 		if strings.Contains(strings.ToLower(field), contains) {
 			return true
 		}
 	}
 	return false
+}
+
+// handleTriggerCondition answers the condition of a trigger whole, an
+// assistant's or a global one, which trigger-condition-show prints. The lists
+// name only its kind and what an AI runs on.
+func (s *Server) handleTriggerCondition(c *gin.Context) {
+	trigger, ok := s.assistants.Events().Get(strings.TrimSpace(c.Param("id")))
+	if !ok {
+		c.JSON(http.StatusNotFound, gin.H{"error": "No trigger has that id."})
+		return
+	}
+	answer := gin.H{"id": trigger.ID, "kind": trigger.Condition.Kind()}
+	if trigger.Condition != nil {
+		answer["script"], answer["question"] = trigger.Condition.Script, trigger.Condition.Question
+	}
+	c.JSON(http.StatusOK, answer)
 }
 
 // handleAssistantTriggersAction is the POST side of that path, dispatching on
@@ -241,7 +266,7 @@ func (s *Server) assistantTriggerNew(c *gin.Context) {
 	}
 	spec, err := s.assistantTriggerSpec(c, assistant.Trigger{})
 	if err != nil {
-		s.triggerRefused(c, owner, err)
+		s.triggerRefused(c, err)
 		return
 	}
 	spec.Owner, spec.By = owner, by
@@ -253,7 +278,7 @@ func (s *Server) assistantTriggerNew(c *gin.Context) {
 	}
 	trigger, err := s.assistants.Events().Add(spec)
 	if err != nil {
-		s.triggerRefused(c, owner, err)
+		s.triggerRefused(c, err)
 		return
 	}
 	s.rememberAssistantZone(c, c.PostForm("timezone"))
@@ -284,29 +309,37 @@ func (s *Server) assistantTriggerNew(c *gin.Context) {
 			without.Model = assistant.DefaultModelFor(assistant.RunReaction, inst.Summary, defaults)
 			without.Effort = assistant.EffortFor(assistant.RunReaction, inst.Summary, assistant.ModelPick{Model: trigger.Model}, defaults)
 		}
+		var condition assistant.Condition
+		if trigger.Condition != nil {
+			condition = *trigger.Condition
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"id": trigger.ID, "summary": summary, "state": string(trigger.State),
 			"timezone": trigger.Timezone, "nextAt": machineTime(trigger.NextAt),
 			"ignored": assistantTriggerIgnored(c, trigger), "model": trigger.Model, "modelDefault": without.Model,
 			"effort": trigger.Effort, "effortDefault": without.Effort, "coder": trigger.CoderID,
+			"condition": condition.Kind(), "conditionModel": condition.Model, "conditionEffort": condition.Effort,
 		})
 		return
 	}
 	s.redirectWithFlash(c, triggerPage(trigger), added, "")
 }
 
-// rememberTriggerModel puts a trigger's model into the repository of the coder
-// it runs on, the way the ring's save does, so a name typed under Other… on
+// rememberTriggerModel puts the models a trigger and its condition name into the
+// repository of the coder it runs on, the way the ring's save does, so a name typed under Other… on
 // the trigger form stands in every later list of that coder.
 func (s *Server) rememberTriggerModel(trigger assistant.Trigger) {
-	if trigger.Global() {
-		if trigger.Model != assistant.ModelCLI {
-			s.rememberModel(trigger.CoderID, trigger.Model)
-		}
-		return
+	models, coderID := []string{trigger.Model}, trigger.CoderID
+	if trigger.Condition != nil {
+		models = append(models, trigger.Condition.Model)
 	}
 	if inst, err := s.assistants.Get(trigger.Owner); err == nil {
-		s.rememberModel(inst.CoderID, trigger.Model)
+		coderID = inst.CoderID
+	}
+	for _, model := range models {
+		if !trigger.Global() || model != assistant.ModelCLI {
+			s.rememberModel(coderID, model)
+		}
 	}
 }
 
@@ -334,12 +367,12 @@ func (s *Server) assistantTriggerEdit(c *gin.Context) {
 	}
 	spec, err := s.assistantTriggerSpec(c, trigger)
 	if err != nil {
-		s.triggerRefused(c, trigger.Owner, err)
+		s.triggerRefused(c, err)
 		return
 	}
 	next, changed, err := s.assistants.Events().Edit(id, by, spec)
 	if err != nil {
-		s.triggerRefused(c, trigger.Owner, err)
+		s.triggerRefused(c, err)
 		return
 	}
 	s.rememberAssistantZone(c, c.PostForm("timezone"))

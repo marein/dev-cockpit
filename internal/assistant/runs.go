@@ -36,6 +36,9 @@ const (
 	RunCheck RunKind = "check"
 	// RunReaction is a turn an event asked for, through a trigger.
 	RunReaction RunKind = "reaction"
+	// RunCondition is a trigger's condition put to an AI. Its answer goes to
+	// the check of the trigger, see askAI.
+	RunCondition RunKind = "condition"
 	// RunCompact compacts the chat's session. It holds the chat's place like a
 	// turn, so a message sent meanwhile queues behind it.
 	RunCompact RunKind = "compact"
@@ -93,6 +96,9 @@ type RunRecord struct {
 	// answer is pushed under, so a reaction concluded after a restart pushes
 	// exactly one message.
 	Origin *Note `json:"origin,omitempty"`
+	// Condition is what the turn of a condition answers, so a process that
+	// finds it knows if its trigger still asks that.
+	Condition *Condition `json:"condition,omitempty"`
 	// Output is the provider's raw output, Errors its standard error.
 	Output string `json:"output"`
 	Errors string `json:"errors"`

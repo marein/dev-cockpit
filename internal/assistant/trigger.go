@@ -162,6 +162,12 @@ type Trigger struct {
 	ExpiresAt    time.Time `json:"expiresAt,omitempty"`
 	BatchSeconds int       `json:"batchSeconds"`
 
+	// Condition is asked before the task starts, nil starts it on every fire,
+	// see condition.go. ConditionRun is what it last answered, nil until it did
+	// and after it was replaced.
+	Condition    *Condition    `json:"condition,omitempty"`
+	ConditionRun *ConditionRun `json:"conditionRun,omitempty"`
+
 	State     TriggerState `json:"state"`
 	CreatedAt time.Time    `json:"createdAt"`
 	UpdatedAt time.Time    `json:"updatedAt"`
@@ -169,6 +175,10 @@ type Trigger struct {
 	// one was.
 	Fired       int       `json:"fired,omitempty"`
 	LastFiredAt time.Time `json:"lastFiredAt,omitempty"`
+	// LastRun is when the last turn began whose task came through, an answer of
+	// NOTHING included, zero before the first. LastFiredAt is not that time: it
+	// is later than the condition and moves whatever becomes of the task.
+	LastRun time.Time `json:"lastRun,omitzero"`
 	// NextAt is a cron trigger's next tick, on disk so a restart does not lose
 	// it: a tick that was due while the cockpit was down is due when it comes
 	// back, once.
@@ -222,6 +232,10 @@ type Trigger struct {
 	// session of its own. A restart leaves it standing; the recovery clears
 	// it where no run is left.
 	ReactingSince time.Time `json:"reactingSince,omitempty"`
+	// CheckingSince is set while the condition is asked about the turn, before
+	// a reaction runs for it. A restart leaves it standing and asks again, see
+	// Reactor.adopt.
+	CheckingSince time.Time `json:"checkingSince,omitzero"`
 	// Turn is the reaction that runs, from the fire that bought it to its
 	// conclusion: the events it reads, which left the window with that fire.
 	// On disk, so a restart finds them whatever became of the turn, see
@@ -232,11 +246,16 @@ type Trigger struct {
 // TriggerTurn is one reaction on its way. MessageID is the id its answer is
 // pushed into the thread under, so an answer lands once however often it is
 // concluded. Started says the turn got into the register of runs: before
-// that it waits for a wake slot and nothing but this entry knows of it.
+// that it waits for a wake slot and nothing but this entry knows of it. Found
+// is what the condition found that let it start. Began is the fire, before the
+// condition was asked, and stays when a restart or an edit asks it again: what
+// appeared since is newer. A turn of a release before has none.
 type TriggerTurn struct {
 	MessageID string         `json:"messageId"`
 	Events    []CockpitEvent `json:"events"`
 	Started   bool           `json:"started,omitempty"`
+	Found     string         `json:"found,omitempty"`
+	Began     time.Time      `json:"began,omitzero"`
 }
 
 // JobEnd names one end of a job: its terminal and when it closed. The time
@@ -316,6 +335,7 @@ func (s *Trigger) hold(ev CockpitEvent, now time.Time) bool {
 		// was taken.
 		return s.waits(ev) && s.mark(ev.Target, func(t *TriggerTarget) { t.Met = true })
 	}
+	ev = ev.written()
 	folded := len(s.Pending) >= maxTriggerWindowNotes
 	if folded {
 		s.Pending = foldInto(s.Pending, ev)
@@ -350,8 +370,16 @@ func (s *Trigger) hold(ev CockpitEvent, now time.Time) bool {
 	if s.BatchDue.IsZero() {
 		s.BatchDue = now.Add(s.Batch())
 	}
-	s.UpdatedAt = now
+	s.moved(now)
 	return true
+}
+
+// moved marks the trigger as changed by an event it took. With a condition an
+// event changes nothing until the task starts for it.
+func (s *Trigger) moved(now time.Time) {
+	if s.Condition == nil {
+		s.UpdatedAt = now
+	}
 }
 
 // waits reports whether an event this trigger took still waits in its window:
@@ -402,6 +430,17 @@ func (s Trigger) Held() int { return countEvents(s.Pending) }
 // trigger never took it.
 func (s Trigger) missed(ev CockpitEvent) bool {
 	return s.matches(ev) && ev.Time.After(s.since()) && !s.took(ev)
+}
+
+// lastRun is LastRun as a condition and a task read it, empty before the first:
+// whole seconds in UTC, the way GitHub writes its times, one second before the
+// one the run began in. What appeared in that very second is newer as text
+// then, also as GitLab writes it, whose 10:00:00.950Z sorts before 10:00:00Z.
+func (s Trigger) lastRun() string {
+	if s.LastRun.IsZero() {
+		return ""
+	}
+	return s.LastRun.UTC().Add(-time.Second).Format(time.RFC3339)
 }
 
 // Reacting reports whether a reaction of this trigger runs right now.

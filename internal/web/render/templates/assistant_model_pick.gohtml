@@ -9,10 +9,11 @@
      in, Kind marks the pick for the composer, Small takes the compact size,
      and Disabled renders the select disabled, so a pick standing in a block
      the form does not show (another coder's, in the New coder dialog) posts
-     nothing on a page without JS. */}}
+     nothing on a page without JS. Error marks the pick as refused, DescribedBy
+     names the line that says why. */}}
 {{define "assistant_model_pick.gohtml"}}
 <dc-model-pick class="d-block"{{if .Kind}} data-assistant-model-pick="{{.Kind}}"{{end}}>
-  <select class="form-select{{if .Small}} form-select-sm{{end}}" name="{{.Pick.Field}}" id="{{.ID}}"{{if .Form}} form="{{.Form}}"{{end}}{{if .Disabled}} disabled{{end}} data-model-select>
+  <select class="form-select{{if .Small}} form-select-sm{{end}}{{if .Error}} is-invalid{{end}}" name="{{.Pick.Field}}" id="{{.ID}}"{{if .Form}} form="{{.Form}}"{{end}}{{if .Disabled}} disabled{{end}}{{with .DescribedBy}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}} data-model-select>
     {{range .Pick.Options}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}
     <option value="{{.Pick.Current}}" data-model-other>Other…</option>
   </select>

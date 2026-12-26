@@ -99,10 +99,10 @@ func TestEveryKindIsBuiltTheSameWayRound(t *testing.T) {
 		}},
 		{"long compose", "Compose failed.", "Compose up with a rebuild", run("Compose up with a rebuild", "exit 1")},
 		{"pipeline", "Pipeline failed.", "feature in shop, merge request !4: unit, lint", func() (string, string) {
-			return pipelineNews(assistant.PipelineReport{Project: "shop", Branch: "feature", Change: &assistant.ChangeRequest{Noun: "merge request", Ref: "!4"}, Failing: []string{"unit", "lint"}})
+			return pipelineNews(assistant.PipelineReport{Project: "shop", Branch: "feature", Change: &assistant.ChangeRequest{Noun: "merge request", Ref: "!4"}, Failing: []assistant.FailedJob{{Name: "unit"}, {Name: "lint"}}})
 		}},
 		{"pipeline of jobs named like markup", "Pipeline failed.", "feature in shop: __tests__, <e2e>, *lint*", func() (string, string) {
-			return pipelineNews(assistant.PipelineReport{Project: "shop", Branch: "feature", Failing: []string{"__tests__", "<e2e>", "*lint*"}})
+			return pipelineNews(assistant.PipelineReport{Project: "shop", Branch: "feature", Failing: []assistant.FailedJob{{Name: "__tests__"}, {Name: "<e2e>"}, {Name: "*lint*"}}})
 		}},
 		{"pipeline without change request", "Pipeline failed.", "main in shop", func() (string, string) {
 			return pipelineNews(assistant.PipelineReport{Project: "shop", Branch: "main"})
@@ -439,6 +439,11 @@ func TestATitleIsTheKindAndNothingElse(t *testing.T) {
 		return assistant.Message{Role: assistant.RoleCockpit, State: assistant.StateComplete, Content: long,
 			Note: &assistant.Note{Source: assistant.NoteApproval, Name: name, Verdict: verdict}}
 	}
+	unmet := func(name, stderr string) assistant.Message {
+		m := event(assistant.StateFailed, name)
+		m.Content, m.Error, m.Origin.ConditionFailed = stderr, "The condition failed.", true
+		return m
+	}
 	cases := []struct {
 		want   string
 		first  assistant.Message
@@ -456,6 +461,7 @@ func TestATitleIsTheKindAndNothingElse(t *testing.T) {
 		{"Job expired.", check(assistant.VerdictExpired, "readme-task"), check(assistant.VerdictExpired, long)},
 		{"Trigger fired.", event(assistant.StateComplete, "nightly"), event(assistant.StateComplete, long)},
 		{"Trigger broke off.", event(assistant.StateFailed, "nightly"), event(assistant.StateInterrupted, long)},
+		{"Trigger condition failed.", unmet("nightly", ""), unmet(long, "no route")},
 	}
 	for _, c := range cases {
 		for _, who := range []string{"Bro", assistantNewsName(assistant.Summary{Title: long})} {

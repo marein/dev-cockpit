@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -255,4 +256,16 @@ func reservedSessions(stateDir string) map[string]bool {
 		out[turn.SessionID] = true
 	}
 	return out
+}
+
+// coderOf is the CLI a coder runs on, empty for a terminal none of them knows.
+func coderOf(coders []*coder.Manager, terminal string) string {
+	for _, m := range coders {
+		snap := m.Snapshot()
+		if slices.ContainsFunc(snap.Running, func(r coder.Running) bool { return r.Identifier == terminal }) ||
+			slices.ContainsFunc(snap.Resumable, func(s coder.Session) bool { return s.SessionID == terminal }) {
+			return m.ID()
+		}
+	}
+	return ""
 }

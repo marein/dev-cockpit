@@ -21,31 +21,33 @@ import (
 // is changed. Nothing fills a form in the browser, so there is one reading of
 // a stand and it is the server's.
 func (s *Server) assistantTriggerForm(c *gin.Context, edit bool) {
-	s.renderTriggerForm(c, edit, "")
+	s.renderTriggerForm(c, edit, nil)
 }
 
-// triggerRefused answers a trigger the reactor turned down. The page of a
-// global one renders its form again with what was sent, every other caller
-// hears it the way it always did: the dialog and a command as JSON, which
-// leaves what was typed where it stands.
-func (s *Server) triggerRefused(c *gin.Context, owner string, err error) {
-	if wantsJSON(c.Request) || inFormModal(c) || owner != assistant.GlobalOwner {
-		s.assistantJobError(c, err)
+// triggerRefused answers a trigger the reactor turned down. The page renders
+// its form again with what was sent. The dialog and a command hear it as JSON,
+// which leaves what was typed where it stands and names the field it is about.
+func (s *Server) triggerRefused(c *gin.Context, err error) {
+	if !wantsJSON(c.Request) && !inFormModal(c) {
+		s.renderTriggerForm(c, strings.TrimSpace(c.PostForm("form")) == "edit", err)
 		return
 	}
-	s.renderTriggerForm(c, strings.TrimSpace(c.PostForm("form")) == "edit", err.Error())
+	answer := gin.H{"error": err.Error()}
+	if field := refusedField(err); field != "" {
+		answer["field"] = field
+	}
+	c.JSON(http.StatusBadRequest, answer)
 }
 
 // renderTriggerForm renders that form, over what the request posted where the
 // post was refused.
-func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
+func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused error) {
 	ask := c.Query
-	if refused != "" {
+	if refused != nil {
 		ask = c.PostForm
 	}
 	data := render.AssistantTriggerFormData{
 		Modal:     inFormModal(c),
-		Error:     refused,
 		Owner:     strings.TrimSpace(ask("assistant")),
 		Global:    asksGlobal(c),
 		URL:       assistantTriggersPath,
@@ -68,7 +70,7 @@ func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
 	picked := map[string]string{}
 	if edit {
 		trigger, ok := s.assistants.Events().Get(strings.TrimSpace(ask("id")))
-		if !ok || !trigger.Open() || (refused == "" && trigger.Global() != data.Global) {
+		if !ok || !trigger.Open() || (refused == nil && trigger.Global() != data.Global) {
 			title, message := "Trigger not found", "That trigger is gone or has already been spent."
 			if data.Global {
 				title, message = "Global trigger not found", "That global trigger is gone or has already been spent."
@@ -84,6 +86,11 @@ func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
 		data.CoderID, data.Model.Current, data.Effort.Current = trigger.CoderID, trigger.Model, trigger.Effort
 		data.Timezone = trigger.Timezone
 		data.Mode = triggerMode(trigger.All)
+		data.Condition.Kind = trigger.Condition.Kind()
+		if trigger.Condition != nil {
+			data.Condition.Script, data.Condition.Question = trigger.Condition.Script, trigger.Condition.Question
+			data.Condition.Model.Current, data.Condition.Effort.Current = trigger.Condition.Model, trigger.Condition.Effort
+		}
 		data.Batch = trigger.BatchSeconds
 		data.Until = machineTime(trigger.ExpiresAt)
 		data.UntilCount, data.UntilUnit = triggerSpan(trigger.ExpiresAt, time.Now())
@@ -94,8 +101,14 @@ func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
 	if data.Global {
 		data.Owner, data.URL = assistant.GlobalOwner, GlobalTriggersPath
 	}
-	if refused != "" {
+	data.Condition = conditionForm(data.Condition)
+	if refused != nil {
 		postedTrigger(c, &data, picked)
+		if field := refusedField(refused); field != "" {
+			data.Condition.Errors = map[string]string{field: refused.Error()}
+		} else {
+			data.Error = refused.Error()
+		}
 	}
 	// A trigger begun on a steered coder's row: the thought is "when this one
 	// is done, then", so the form opens on that job and the task is all that
@@ -104,7 +117,7 @@ func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
 		data.Event = assistant.EventOption{Source: assistant.EventJob, Kind: string(assistant.JobDone)}.Name()
 		data.Once, picked[job] = true, ""
 	}
-	if data.Global && !edit && refused == "" {
+	if data.Global && !edit && refused == nil {
 		fillTriggerExample(&data, ask("example"))
 	}
 	// The model select offers what the owner's coder offers, with the empty
@@ -128,6 +141,7 @@ func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
 	} else {
 		data.Model = modelPick("model", data.Model.Current, assistantDefaultLabel(resolved.Model), repo)
 		data.Effort = effortPick("effort", data.Effort.Current, assistantDefaultLabel(resolved.Effort), data.Model.Current, levels, takes)
+		conditionPicks(&data.Condition, false, repo, levels, takes)
 	}
 	data.ModelNote = repo.Note()
 	data.Events = triggerEvents(data.Global)
@@ -170,7 +184,7 @@ func (s *Server) renderTriggerForm(c *gin.Context, edit bool, refused string) {
 	}
 	data.Page = s.page(c, data.Heading(), area)
 	status := http.StatusOK
-	if refused != "" {
+	if refused != nil {
 		status = http.StatusBadRequest
 	}
 	c.HTML(status, "assistant_trigger_new.gohtml", data)
@@ -211,6 +225,12 @@ func postedTrigger(c *gin.Context, data *render.AssistantTriggerFormData, picked
 	data.Project, data.Branch = c.PostForm("project"), c.PostForm("branch")
 	data.Model.Current, data.Effort.Current = c.PostForm("model"), c.PostForm("effort")
 	data.CoderID = strings.TrimSpace(c.PostForm("coder"))
+	data.Condition.Kind = strings.TrimSpace(c.PostForm("condition"))
+	if script, ok := c.GetPostForm(conditionScriptField); ok {
+		data.Condition.Script = script
+	}
+	data.Condition.Question = c.PostForm(conditionQuestionField)
+	data.Condition.Model.Current, data.Condition.Effort.Current = c.PostForm(conditionModelField), c.PostForm(conditionEffortField)
 	if zone := c.PostForm("timezone"); zone != "" {
 		data.Timezone = zone
 	}
@@ -250,6 +270,7 @@ func (s *Server) triggerJobs(owner string) []assistant.Job {
 func (s *Server) globalPicks(c *gin.Context, data *render.AssistantTriggerFormData) coder.ModelRepository {
 	if id, ok := c.GetQuery("coder"); ok && id != data.CoderID {
 		data.CoderID, data.Model.Current, data.Effort.Current = strings.TrimSpace(id), "", ""
+		data.Condition.Model.Current, data.Condition.Effort.Current = "", ""
 	}
 	coders := s.assistants.Coders()
 	if data.CoderID == "" {
@@ -271,6 +292,7 @@ func (s *Server) globalPicks(c *gin.Context, data *render.AssistantTriggerFormDa
 	levels, takes := s.coderEfforts(data.CoderID)
 	data.Model = requiredModelPick("model", data.Model.Current, repo)
 	data.Effort = effortPick("effort", data.Effort.Current, modelDefaultLabel(""), data.Model.Current, levels, takes)
+	conditionPicks(&data.Condition, true, repo, levels, takes)
 	return repo
 }
 

@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/marein/dev-cockpit/internal/clirun"
 )
 
 func TestSavePostScriptNormalizesRefusesAndDeletes(t *testing.T) {
@@ -21,7 +23,7 @@ func TestSavePostScriptNormalizesRefusesAndDeletes(t *testing.T) {
 	if info, _ := os.Stat(path); info.Mode().Perm() != 0o700 {
 		t.Fatalf("mode %v", info.Mode().Perm())
 	}
-	if err := SavePostScript(path, "echo no interpreter\n"); !errors.Is(err, ErrNoInterpreter) {
+	if err := SavePostScript(path, "echo no interpreter\n"); !errors.Is(err, clirun.ErrNoInterpreter) {
 		t.Fatalf("a script without #! answered %v", err)
 	}
 	if got := ReadPostScript(path); !strings.HasPrefix(got, "#!/bin/sh") {
@@ -71,15 +73,6 @@ func TestRunPostScriptReportsAFailure(t *testing.T) {
 	}
 	if run := RunPostScript(context.Background(), path, t.TempDir(), PostScriptVars{}); run.Err == "" {
 		t.Fatal("a missing interpreter passed")
-	}
-}
-
-func TestTailBufferKeepsTheEnd(t *testing.T) {
-	buf := &tailBuffer{max: 4}
-	buf.Write([]byte("abc"))
-	buf.Write([]byte("defg"))
-	if got := buf.String(); got != "…defg" {
-		t.Fatalf("kept %q", got)
 	}
 }
 

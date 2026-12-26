@@ -494,7 +494,7 @@ func (s *Server) setPostScriptLocal(c *gin.Context, script string) {
 		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
 		return
 	}
-	script, err = project.NormalizePostScript(script)
+	script, err = clirun.NormalizeScript(script)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "The post script was not saved, " + err.Error() + "."})
 		return

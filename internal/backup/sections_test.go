@@ -198,7 +198,7 @@ func TestTheGlobalTriggersTravelBesideTheAssistants(t *testing.T) {
 	src, dirs := testService(t)
 	seedAssistant(t, dirs)
 	files := map[string]string{
-		"assistant/triggers/triggers.json":                         `[{"id":"t1","coder":"claude","model":"cli"}]`,
+		"assistant/triggers/triggers.json":                         `[{"id":"t1","coder":"claude","model":"cli","condition":{"script":"#!/bin/sh\ntrue\n"},"conditionRun":{"at":"2026-01-02T03:04:05Z","outcome":"notMet"},"lastRun":"2026-01-02T03:04:05.6Z"}]`,
 		"assistant/triggers/t1/history.json":                       `[{"id":"m1"}]`,
 		"assistant/triggers/t1/workspace/assistant-files/seen.txt": "seen",
 		"recent-triggers.json":                                     `["t1"]`,

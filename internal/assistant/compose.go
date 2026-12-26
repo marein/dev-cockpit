@@ -23,6 +23,9 @@ type ComposeReport struct {
 	Stack   string
 	Action  string
 	URL     string
+	// CommandLine is what the command ran, Dir where.
+	CommandLine string
+	Dir         string
 	// Failed covers every way the run did not go through, Reason is the
 	// sentence that says why.
 	Failed bool
@@ -190,17 +193,16 @@ func (s *Service) RecordCompose(report ComposeReport) string {
 		log.Printf("assistant: whoever started compose run %s is gone, dropping its report", report.Run)
 		return ""
 	}
-	s.publishEvent(CockpitEvent{
-		ID:       eventID,
-		Source:   EventCompose,
-		Kind:     report.Kind(),
-		Target:   report.Run,
-		Owner:    report.Owner,
-		Time:     now,
-		Headline: note.Headline,
-		Body:     text,
-	})
+	s.publishEvent(composeEvent(report, CockpitEvent{ID: eventID, Kind: report.Kind(), Time: now, Headline: note.Headline, Body: text}))
 	return id
+}
+
+// composeEvent makes ev the event of that run, or of the question about one
+// that never ran.
+func composeEvent(report ComposeReport, ev CockpitEvent) CockpitEvent {
+	ev.Source, ev.Target, ev.Owner = EventCompose, report.Run, report.Owner
+	ev.facts = factsOfCompose(report, ev.Kind)
+	return ev
 }
 
 // recordNote appends one note of the cockpit to the owner's thread, announces

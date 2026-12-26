@@ -8,8 +8,8 @@
 <form method="post" action="/settings/projects/worktrees" id="settings-projects-worktrees">
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <label class="form-label" for="post-script">Post script</label>
-  <div class="text-secondary small mb-2">Runs in every new worktree, for up to {{.Timeout}}. The first line names the interpreter, like <code>#!/usr/bin/env bash</code>. Environment: {{range $i, $name := .Env}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}. Empty deletes it.</div>
-  <textarea class="form-control font-monospace mb-3" id="post-script" name="post_script" rows="14" placeholder="#!/usr/bin/env bash" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">{{.PostScript}}</textarea>
+  <div class="text-secondary small mb-2" id="post-script-hint">Runs in every new worktree, for up to {{.Timeout}}. The first line names the interpreter, like <code>#!/usr/bin/env bash</code>. Environment: {{range $i, $name := .Env}}{{if $i}}, {{end}}<code>{{$name}}</code>{{end}}. Empty deletes it.</div>
+  {{template "script_field.gohtml" (dict "ID" "post-script" "Name" "post_script" "Rows" 14 "Script" .PostScript "Class" "mb-3" "DescribedBy" "post-script-hint")}}
   <button type="submit" class="btn btn-primary">Save</button>
 </form>
 </div>

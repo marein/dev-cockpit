@@ -67,7 +67,7 @@ func (r *Reactor) react(trigger Trigger) {
 		}()
 	}
 	turn, origin := trigger.Turn, turnOrigin(trigger)
-	run, err := r.service.startReaction(trigger, origin, reactionPrompt(origin, eventsBody(turn.Events), trigger.Global()))
+	run, err := r.service.startReaction(trigger, origin, reactionPrompt(origin, eventsBody(turn.Events), turn.Found, trigger.lastRun(), trigger.Global()))
 	if err != nil {
 		// A turn that never started is a turn that failed, and it is concluded
 		// like any other: the run it would have been carries the record.
@@ -96,6 +96,11 @@ func (r *Reactor) react(trigger Trigger) {
 // not, and the answer is concluded exactly as it would have been without the
 // restart.
 //
+// A trigger whose condition was asked when the process died has its turn
+// checked again. A script ended with the process and is asked again, the turn of
+// an AI lives on like a reaction and is taken over. No reaction starts before a
+// check is over, so the turn is still whole.
+//
 // A trigger that says a reaction runs while no run is left holds the events of
 // that reaction on its turn, and none of them is dropped. A turn that never
 // got into the register never ran, the process died while it waited for a
@@ -105,8 +110,12 @@ func (r *Reactor) react(trigger Trigger) {
 // id that answer was to be pushed under, so one that did land is not written
 // twice.
 func (r *Reactor) adopt(runs []*activeRun) {
-	live := map[string]bool{}
+	live, asked := map[string]bool{}, map[string]*activeRun{}
 	for _, a := range runs {
+		if a.rec.Kind == RunCondition && a.rec.Origin != nil {
+			asked[a.rec.Origin.Trigger] = a
+			continue
+		}
 		if a.rec.Origin != nil {
 			live[a.rec.Origin.Trigger] = true
 		}
@@ -128,6 +137,9 @@ func (r *Reactor) adopt(runs []*activeRun) {
 	var lost []Trigger
 	for _, trigger := range r.triggers.All() {
 		switch {
+		case trigger.Checking() && trigger.Turn != nil:
+			r.startCheck(trigger, asked[trigger.ID])
+			delete(asked, trigger.ID)
 		case !trigger.Reacting() || live[trigger.ID]:
 		case trigger.Turn != nil && !trigger.Turn.Started:
 			go r.react(trigger)
@@ -136,6 +148,16 @@ func (r *Reactor) adopt(runs []*activeRun) {
 		}
 	}
 	r.mu.Unlock()
+	for id, a := range asked {
+		// No trigger waits for this answer any more.
+		go func() {
+			r.service.kill(a)
+			<-a.done
+			if a.rec.Global && r.globalGone(id) {
+				r.service.dropGlobal(id)
+			}
+		}()
+	}
 	for _, trigger := range lost {
 		origin := turnOrigin(trigger)
 		rec := RunRecord{Instance: trigger.actor(), Global: trigger.Global(), Origin: &origin}
@@ -184,15 +206,7 @@ func (r *Reactor) conclude(a *activeRun, outcome wakeOutcome, err error) {
 		line = "Fired for " + origin.Occasion() + ", nothing to do."
 	}
 	if !quiet {
-		var pushErr error
-		if rec.Global {
-			pushErr = r.keepAnswer(rec, outcome.Text, state, sentence)
-		} else {
-			_, pushErr = r.service.pushReaction(rec, outcome.Text, state, sentence)
-		}
-		if pushErr != nil {
-			log.Printf("assistant: the answer of a reaction of %s could not be pushed: %v", rec.Instance, pushErr)
-		}
+		r.push(rec, outcome.Text, state, sentence)
 	}
 	// Under the reactor's lock like every change of a trigger: an edit reads
 	// the entry and stores it whole, and would put a reaction that ended in
@@ -202,6 +216,9 @@ func (r *Reactor) conclude(a *activeRun, outcome wakeOutcome, err error) {
 	r.triggers.Of(owner).Update(origin.Trigger, func(s *Trigger) bool {
 		if s.Turn != nil && rec.MessageID != "" && s.Turn.MessageID != rec.MessageID {
 			return false
+		}
+		if state == StateComplete && s.Turn != nil && !s.Turn.Began.IsZero() {
+			s.LastRun = s.Turn.Began
 		}
 		s.ReactingSince = time.Time{}
 		s.Turn = nil
@@ -216,6 +233,20 @@ func (r *Reactor) conclude(a *activeRun, outcome wakeOutcome, err error) {
 	// this trigger runs, it is one window and one turn.
 	r.fire(owner, origin.Trigger)
 	r.retire(owner, origin.Trigger)
+}
+
+// push lands an answer where the trigger's owner reads it, in the thread or in
+// the history of a global trigger.
+func (r *Reactor) push(rec RunRecord, text string, state State, errText string) {
+	var err error
+	if rec.Global {
+		err = r.keepAnswer(rec, text, state, errText)
+	} else {
+		_, err = r.service.pushReaction(rec, text, state, errText)
+	}
+	if err != nil {
+		log.Printf("assistant: the answer of a reaction of %s could not be pushed: %v", rec.Instance, err)
+	}
 }
 
 // pushReaction writes a reaction's answer into the owner's thread: an

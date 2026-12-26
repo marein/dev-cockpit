@@ -37,7 +37,7 @@ func (c *fakeClock) advance(d time.Duration) {
 // contract, NOTHING when its task says so, and a chat turn answers as a chat
 // turn.
 func eventAnswer(req TurnRequest) []Event {
-	if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+	if eventFired(req) {
 		if strings.Contains(req.Prompt, "SAY_NOTHING") {
 			return []Event{{Kind: EventDelta, Text: "NOTHING"}}
 		}
@@ -216,7 +216,7 @@ func (f *eventFixture) reacting() int {
 func (f *eventFixture) reactionTurns() []TurnRequest {
 	var out []TurnRequest
 	for _, req := range f.runner.turns() {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			out = append(out, req)
 		}
 	}
@@ -272,7 +272,7 @@ func TestAReactionRunsInASessionOfItsOwnAndPushesItsAnswer(t *testing.T) {
 	if f.svc.Reserved("claude", req.SessionID) {
 		t.Fatal("want the reservation released with the session")
 	}
-	for _, want := range []string{"This turn was started by the cockpit", "session of your own", "Event: Job done: readme", "the job readme is finished", "Your task for this event: summarize what is done", "answer NOTHING on the first line",
+	for _, want := range []string{"An event you set a trigger on fired. You run in a session of your own and see nothing of the conversation; your answer is pushed into your thread, where the user reads it.\n\nEvent: Job done: readme", "the job readme is finished", "Your task for this event: summarize what is done", "answer NOTHING on the first line",
 		// The instruction file no longer says any of this: it is read by
 		// every turn of every kind, and only a reaction is bound by it.
 		"your answer is pushed into your thread", "then nothing is pushed and nobody is notified",
@@ -385,7 +385,7 @@ func TestAReactionThatBrokeOffIsPushedLikeAnAnswer(t *testing.T) {
 
 func TestAReactionNeverTakesTheChatSlot(t *testing.T) {
 	runner := &fakeRunner{answer: eventAnswer, hold: func(req TurnRequest) chan struct{} {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			return nil
 		}
 		return make(chan struct{})
@@ -967,7 +967,7 @@ func TestATriggerRefusesWhatCannotFire(t *testing.T) {
 func TestACoderNewsTriggerTakesEveryKind(t *testing.T) {
 	f := newEventFixture(t)
 	f.create(t)
-	f.reactor.SetCoderNamer(func(terminal string) (string, string) { return "either-way", "demo" })
+	f.reactor.SetCoderNamer(func(terminal string) (string, string, string) { return "either-way", "demo", "claude" })
 	f.trigger(t, TriggerSpec{Event: "coder-news", Task: "look at it", BatchSet: true})
 	f.reactor.Coder("term-1", CoderKindEnded, "")
 	ended := f.waitPushed(t, 1)
@@ -1441,7 +1441,7 @@ func orphanReaction(t *testing.T, f *eventFixture, trigger Trigger, ev CockpitEv
 		SessionID: "reaction-session-" + statefile.NewID(),
 		Origin:    &origin,
 	}
-	if _, err := f.svc.launch(&rec, f.runner, TurnRequest{Instance: c.ID, SessionID: rec.SessionID, Title: reactionSessionName(c.Title), Workdir: mustWorkdir(t, f.svc, c.ID), Prompt: reactionPrompt(origin, ev.Body, false)}); err != nil {
+	if _, err := f.svc.launch(&rec, f.runner, TurnRequest{Instance: c.ID, SessionID: rec.SessionID, Title: reactionSessionName(c.Title), Workdir: mustWorkdir(t, f.svc, c.ID), Prompt: reactionPrompt(origin, ev.Body, "", "", false)}); err != nil {
 		t.Fatalf("launch: %v", err)
 	}
 	return rec

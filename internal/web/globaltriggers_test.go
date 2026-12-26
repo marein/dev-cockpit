@@ -49,6 +49,7 @@ func globalTriggerServer(t *testing.T) triggerServer {
 	r.Use(func(c *gin.Context) { ginsessions.Default(c).Set(sessionUserKey, "admin") })
 	r.GET("/assistants/triggers", s.handleAssistantTriggers)
 	r.POST("/assistants/triggers", s.handleAssistantTriggersAction)
+	r.GET("/assistants/triggers/:id/condition", s.handleTriggerCondition)
 	r.GET("/triggers", s.handleGlobalTriggers)
 	r.POST("/triggers", s.handleAssistantTriggersAction)
 	r.GET("/triggers/:id", s.handleGlobalTrigger)
@@ -461,8 +462,8 @@ func TestTheFormOfAGlobalTriggerKeepsWhatARefusedPagePosted(t *testing.T) {
 	if edit := ts.page(t, triggerFormURL(GlobalTriggersPath, id)+"&modal=1").Body.String(); !strings.Contains(edit, `action="/triggers?modal=1"`) || strings.Contains(edit, `name="assistant"`) || !strings.Contains(edit, "any job.") {
 		t.Error("the form of a global trigger names an assistant")
 	}
-	if own := send(assistantTriggersPath, newForm("own", url.Values{"assistant": {assistantA}, "event": {"cron"}, "spec": {"nothing"}})); own.Code != http.StatusSeeOther {
-		t.Errorf("a refused form of an assistant answered %d, it changed", own.Code)
+	if own := send(assistantTriggersPath, newForm("own", url.Values{"assistant": {assistantA}, "event": {"cron"}, "spec": {"nothing"}})); own.Code != http.StatusBadRequest || !strings.Contains(own.Body.String(), `value="nothing"`) || !strings.Contains(own.Body.String(), `name="assistant" value="`+assistantA+`"`) {
+		t.Errorf("a refused form of an assistant answered %d", own.Code)
 	}
 }
 

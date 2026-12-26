@@ -209,6 +209,7 @@ You can hang yourself onto an event and act when it fires, without the user aski
 {{.Cockpit}} trigger-new cron --cron "0 9 * * *" --tz America/New_York --task "..."  # the same, on New York's clock
 {{.Cockpit}} trigger-new cron --cron "*/15 * * * *" --model <model> --task "..."  # on a model of its own, a cheap one for a task that mostly answers NOTHING; without --model it runs on your Triggers pick at the ring, else Same as chat, your chat model as it stands when it fires, which `assistant-models-get` shows; `--effort <level>` the same way
 {{.Cockpit}} trigger-new <event> --global --task "..."                         # belongs to no assistant, only when the user asks for a global one
+{{.Cockpit}} trigger-new <event> --condition-script <file> --task "..."        # the script's text with exit 0 starts the task, no text does not, any other exit is a failure; `--condition-ai "<question>"` asks an AI instead
 {{.Cockpit}} timezone-get                                                  # which zone new schedules are read in, and whether anybody stored it
 {{.Cockpit}} timezone-set Europe/Berlin                                    # where the user sits: the zone new schedules take
 {{.Cockpit}} trigger-list                                                  # yours, with the id an edit or a delete takes

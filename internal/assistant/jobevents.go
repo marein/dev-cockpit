@@ -12,6 +12,12 @@ const JobKindSteered = "steered"
 // is for the two passes that look at the store: the recovery after a restart,
 // and a barrier made after one of its jobs had already closed.
 func jobEvent(job Job) (CockpitEvent, bool) {
+	return jobEventWith(job, job.Note)
+}
+
+// jobEventWith is jobEvent with the report it carries, the whole one where the
+// caller holds it.
+func jobEventWith(job Job, report string) (CockpitEvent, bool) {
 	verdict, ok := jobEndVerdict(job.State)
 	if !ok {
 		return CockpitEvent{}, false
@@ -24,8 +30,9 @@ func jobEvent(job Job) (CockpitEvent, bool) {
 		Project:  job.Project,
 		Time:     job.closedAt(),
 		Headline: "Job " + strings.ToLower(string(verdict)) + ": " + noteName(job.Name, job.Terminal) + inProject(job.Project),
-		Body:     job.Note,
+		Body:     report,
 		Message:  job.ReportID,
+		facts:    factsOfJob(job, verdict, report),
 		was:      job.MovedFrom,
 	}, true
 }

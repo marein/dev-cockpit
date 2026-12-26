@@ -32,28 +32,39 @@ func pipelineReport(end forge.PipelineEnd) (assistant.PipelineReport, bool) {
 	w := end.Watch
 	k := w.Binding.Host.Kind
 	report := assistant.PipelineReport{
-		Kind:    kind,
-		Project: w.Project,
-		Branch:  w.Branch,
-		Head:    w.Head,
-		Forge:   k.Label,
-		Address: w.Binding.Address(),
-		ID:      pl.ID,
-		URL:     pl.URL,
+		Kind:       kind,
+		Project:    w.Project,
+		Branch:     w.Branch,
+		Head:       w.Head,
+		Forge:      k.Label,
+		Address:    w.Binding.Address(),
+		Repository: forgeRepository(w.Binding),
+		ID:         pl.ID,
+		URL:        pl.URL,
 	}
 	if c := end.Status.Change; c != nil {
 		change := changeRequest(k, *c)
 		report.Change = &change
 	}
 	for _, j := range pl.Failing() {
-		report.Failing = append(report.Failing, j.Name)
+		report.Failing = append(report.Failing, assistant.FailedJob{Name: j.Name, Stage: j.Stage, URL: j.URL})
 	}
 	return report, true
 }
 
+// forgeRepository is where a bound repository lives, its host with the port
+// where the server has one of its own.
+func forgeRepository(b forge.Binding) assistant.ForgeRepository {
+	host := b.Host.WebURL
+	if u, err := url.Parse(b.Host.WebURL); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	return assistant.ForgeRepository{Kind: b.Host.Kind.ID, Host: host, Path: b.Path, URL: b.WebURL()}
+}
+
 // changeRequest is a change request in the words of the forge it is on.
 func changeRequest(k forge.Kind, c forge.Change) assistant.ChangeRequest {
-	return assistant.ChangeRequest{Noun: k.ChangeNoun, Ref: k.ChangeRef(c.Number), Title: c.Title, State: string(c.State), Draft: c.Draft, Target: c.Target, URL: c.URL}
+	return assistant.ChangeRequest{Number: c.Number, Noun: k.ChangeNoun, Ref: k.ChangeRef(c.Number), Title: c.Title, State: string(c.State), Draft: c.Draft, Target: c.Target, URL: c.URL}
 }
 
 // reviewReport is a new note on a change request the way the assistants
@@ -61,20 +72,24 @@ func changeRequest(k forge.Kind, c forge.Change) assistant.ChangeRequest {
 func reviewReport(n forge.ReviewNote) assistant.ReviewReport {
 	w, t := n.Watch, n.Thread
 	report := assistant.ReviewReport{
-		Note:     n.Note.ID,
-		Project:  w.Project,
-		Branch:   w.Branch,
-		Forge:    w.Binding.Host.Kind.Label,
-		Address:  w.Binding.Address(),
-		Change:   changeRequest(w.Binding.Host.Kind, n.Change),
-		Author:   n.Note.Author,
-		Body:     n.Note.Body,
-		URL:      n.Note.URL,
-		Path:     t.Path,
-		Line:     t.Line,
-		Side:     string(t.Side),
-		Outdated: t.Outdated,
-		Resolved: t.Resolved,
+		Note:       n.Note.ID,
+		Project:    w.Project,
+		Branch:     w.Branch,
+		Forge:      w.Binding.Host.Kind.Label,
+		Address:    w.Binding.Address(),
+		Repository: forgeRepository(w.Binding),
+		Head:       w.Head,
+		Written:    n.Note.Created,
+		Quote:      t.Quote,
+		Change:     changeRequest(w.Binding.Host.Kind, n.Change),
+		Author:     n.Note.Author,
+		Body:       n.Note.Body,
+		URL:        n.Note.URL,
+		Path:       t.Path,
+		Line:       t.Line,
+		Side:       string(t.Side),
+		Outdated:   t.Outdated,
+		Resolved:   t.Resolved,
 	}
 	if len(t.Notes) > 0 && t.Notes[0].ID != n.Note.ID {
 		report.Reply, report.Opener = true, t.Notes[0].Author

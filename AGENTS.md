@@ -508,7 +508,8 @@ templates plus ES modules.
   A view that follows something the dialog already made carries
   `data-form-leave` with the page that shows it: however the dialog
   closes there, it leads to that page. A refused dialog post answers
-  JSON and the dialog keeps what was typed, one that changed what its view
+  JSON and the dialog keeps what was typed. A `field` beside the `error` puts
+  it at that field's `data-field-error`. One that changed what its view
   shows answers the view again as HTML under its 4xx.
 - **Custom Elements**: One per file in `static/js/components/`. Shared
   code lives in `static/js/dc/` and is imported as `@dc/<name>` (toast,
@@ -529,7 +530,9 @@ templates plus ES modules.
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
   (`@dc/rowdrag`), one list of form rows a user adds and removes
-  (`dc-rows`), one edit in place of a list's row that says a refusal at
+  (`dc-rows`), one field for a whole script (`script_field.gohtml`, its text
+  field stays the form's while `dc-script-field` shows the editor), one edit
+  in place of a list's row that says a refusal at
   its field (`@dc/row-edit`), one placement and hit marking of a popup over
   a message box, the @ list's, the / skill list's and the template picker's
   (`@dc/composer-popup`), one swipe (`@dc/swipe`), one token match with its row ranking (`@dc/filter`, `rankRows`),
@@ -709,6 +712,28 @@ templates plus ES modules.
   Workspace files are served sandboxed. An open approval carries the trigger's
   page (`gitPromptView.Page`), which shows it as a card (`dc-approval`)
   instead of the dialog.
+- **Trigger Conditions**: A condition (`condition.go`) stands between a fire
+  and the reaction, the same for an assistant's trigger and a global one. A
+  trigger has at most one. A new kind adds a field to `Condition`, a case to
+  `askCondition` and its place on the form (`web/triggercondition.go`): an
+  entry of `conditionKinds` and a `data-trigger-condition-box` with its
+  fields, which post while hidden. Only `decide` turns an answer into met, not
+  met or failed. Not met leaves no trace but `ConditionRun`. The input is a
+  JSON object with the facts of the events in `events` (`eventfacts.go`).
+  `lastRun` beside them, which the task's prompt names too, is just before
+  the last turn began (`TriggerTurn.Began`) whose task came through, only
+  `conclude` moves it. A new source or field of an event adds its facts there,
+  and fields are only ever added. A refusal is a `ConditionError`, it names its
+  part and stands at that field. The form's example of the input
+  (`ConditionExample`) comes from the functions that make the real events, a
+  new event gets one in `exampleEvent`. Row and page show the condition through
+  `trigger_condition_line.gohtml`. A script runs through `clirun.RunScript`,
+  the one runner of stored scripts. An AI (`conditionai.go`) is a turn like
+  the reaction, `RunCondition` in the register: a restart takes it over,
+  whatever ends the check ends it. The wording of `condition_prompt.md.tmpl`
+  is measured on a cheap model, measure cases that start the task and cases
+  that do not again after a change. Guests see nothing of a condition
+  (`Message.ForGuest`, `guestTriggersData`).
 - **Code Navigation and Voice**: `internal/editorintelligence` and
   `internal/voice` run fixed server profiles in Docker containers that
   the cockpit builds and owns, with idle timeouts and caches under the

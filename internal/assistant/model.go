@@ -253,9 +253,9 @@ func DefaultModelFor(kind RunKind, owner Summary, defaults ModelDefaults) string
 }
 
 // pickLevel is one level of the chain a turn reads its model and its effort
-// on: the trigger's own, the assistant's check or Triggers pick, its chat
-// pick, the coder's start default. chat marks the levels of the chat's own
-// chain, which a check or a reaction reads as Same as chat.
+// on: the trigger's own or its condition's, the assistant's check or Triggers
+// pick, its chat pick, the coder's start default. chat marks the levels of the
+// chat's own chain, which a check or a reaction reads as Same as chat.
 type pickLevel struct {
 	model, effort string
 	from          ModelSource
@@ -275,7 +275,7 @@ func pickLevels(kind RunKind, owner Summary, defaults ModelDefaults, own ModelPi
 	switch kind {
 	case RunCheck:
 		chain = append(pickChain{{model: owner.CheckModel, effort: owner.CheckEffort, from: ModelFromPick}}, chain...)
-	case RunReaction:
+	case RunReaction, RunCondition:
 		chain = append(pickChain{
 			{model: own.Model, effort: own.Effort, from: ModelFromPick},
 			{model: owner.TriggerModel, effort: owner.TriggerEffort, from: ModelFromPick},

@@ -26,6 +26,7 @@
                work out, not the part they would guess wrong. */}}
           <div class="{{if .Name}}text-secondary small{{else}}fw-medium{{end}} d-flex text-nowrap" title="{{.Label}}{{if .Where}}, {{.Where}}{{end}}" data-assistant-trigger-event>{{if .Timezone}}<span class="text-truncate">{{.Label}} <span{{if not .Name}} class="text-secondary fw-normal"{{end}}>· {{.Spec}}</span></span><span class="flex-shrink-0{{if not .Name}} text-secondary fw-normal{{end}}" data-assistant-trigger-zone>&nbsp;{{.Timezone}}</span>{{else}}<span class="text-truncate">{{.Label}}{{if .Where}} <span{{if not .Name}} class="text-secondary fw-normal"{{end}}>· {{.Where}}</span>{{end}}</span>{{end}}</div>
           {{if .Owner}}<div class="text-secondary small text-truncate">{{.Owner}}</div>{{end}}
+          {{template "trigger_condition_line.gohtml" (dict "Condition" .Condition "Cut" true)}}
         </div>
         <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#assistant-trigger-{{.ID}}-details" aria-expanded="false" aria-controls="assistant-trigger-{{.ID}}-details" aria-label="Details" title="Details" data-assistant-trigger-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>
       </div>
@@ -102,10 +103,24 @@
 {{- if eq .State "done"}}{{$tone = ""}}{{$word = "Done"}}
 {{- else if eq .State "expired"}}{{$word = "Expired"}}{{$tone = ""}}{{if not .Fired}}{{$tone = "text-danger"}}{{end}}{{end}}
 {{- if .Broke}}{{$tone = "text-danger"}}{{$word = "Broke off"}}{{end}}
+{{- if and .Open .Condition.Failed}}{{$tone = "text-danger"}}{{$word = "Condition failed"}}{{end}}
+{{- if .Condition.Checking}}{{$word = "Condition running"}}{{end}}
 {{- if .Reacting}}{{$tone = "steered"}}{{$word = "Reacting"}}{{if .Coder}}{{$word = "Running"}}{{end}}{{end}}
 {{- if .Pending}}{{$word = printf "%s, %d waiting" $word .Pending}}{{end -}}
-<span class="dc-term-icon{{if $tone}} {{$tone}}{{end}}{{if .Reacting}} working{{end}}{{if $o.News}} news{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}" data-assistant-trigger-state="{{if and .Open .Once}}once{{else}}{{.State}}{{end}}"{{with .Reacting}} data-assistant-working="react" data-working-since="{{.}}"{{end}}{{with $o.Target}} data-notify-target="{{.}}"{{with $o.Trigger.Reacting}} data-working-held="{{.}}"{{end}}{{end}}><i class="ti {{if eq .Source "cron"}}ti-clock-hour-4{{else}}ti-bolt{{end}}" aria-hidden="true"></i>{{if .Pending}}<span class="dc-steer-badge" data-assistant-trigger-pending aria-hidden="true">{{.Pending}}</span>{{else if $o.Target}}{{template "news_dot.gohtml"}}{{end}}</span>
+<span class="dc-term-icon{{if $tone}} {{$tone}}{{end}}{{if or .Reacting .Condition.Checking}} working{{end}}{{if $o.News}} news{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}" data-assistant-trigger-state="{{if and .Open .Once}}once{{else}}{{.State}}{{end}}"{{with .Reacting}} data-assistant-working="react" data-working-since="{{.}}"{{end}}{{with .Condition.Checking}} data-assistant-working="condition" data-working-since="{{.}}"{{end}}{{with $o.Target}} data-notify-target="{{.}}"{{with $o.Trigger.Reacting}} data-working-held="{{.}}"{{end}}{{end}}><i class="ti {{if eq .Source "cron"}}ti-clock-hour-4{{else}}ti-bolt{{end}}" aria-hidden="true"></i>{{if .Pending}}<span class="dc-steer-badge" data-assistant-trigger-pending aria-hidden="true">{{.Pending}}</span>{{else if $o.Target}}{{template "news_dot.gohtml"}}{{end}}</span>
 {{- end}}{{end}}
+
+{{/* The condition of a trigger in one line, on its row and on a global one's
+     page: that it has one, whether it runs, its last result and when. A
+     failure alone is red. The last result stays beside a run. Cut bounds a
+     failure on a row. */}}
+{{define "trigger_condition_line.gohtml"}}{{$cut := .Cut}}{{with .Condition}}{{if .Kind}}
+<span class="d-flex align-items-baseline gap-1 small min-w-0 {{if .Failed}}text-danger{{else}}text-secondary{{end}}" data-trigger-condition="{{if .Failed}}failed{{else if .Says}}answered{{else}}new{{end}}"{{if .Checking}} data-trigger-condition-running{{end}}>
+  <i class="ti {{if .Failed}}ti-alert-triangle{{else}}ti-filter{{end}} flex-shrink-0" aria-hidden="true"></i>
+  <span class="min-w-0 {{if $cut}}flex-fill {{end}}{{if not .Failed}}text-truncate{{else}}text-break{{if $cut}} dc-trigger-answer dc-condition-cut{{end}}{{end}}" title="{{.Says}}">Condition {{if .Checking}}running{{with .Says}} · last: {{.}}{{end}}{{else}}{{or .Says "not run yet"}}{{end}}</span>
+  {{with .At}}<dc-time datetime="{{.}}" relative class="flex-shrink-0 text-nowrap text-secondary ms-1"></dc-time>{{end}}
+</span>
+{{end}}{{end}}{{end}}
 
 {{/* What a trigger's row folds away, in the aside and on a global one's page. */}}
 {{define "assistant_trigger_details.gohtml"}}
@@ -119,6 +134,13 @@
   <div class="small text-break" data-assistant-trigger-note>{{.Note}}</div>
 </div>
 {{end}}
+{{with .Condition}}{{if .Kind}}
+<div class="mt-2">
+  <div class="datagrid-title mb-1">Condition</div>
+  {{with .Question}}<div class="small text-break" data-assistant-trigger-question>{{.}}</div>{{end}}
+  <div class="small text-break{{if .Failed}} text-danger{{end}}" data-assistant-trigger-condition>{{.Kind}}{{with .Model}} on {{.}}{{end}}{{with .Effort}} at {{.}} effort{{end}}{{if .Says}}, <dc-time datetime="{{.At}}"></dc-time>: {{.Says}}{{else}}, not run yet{{end}}</div>
+</div>
+{{end}}{{end}}
 {{/* The next tick is written out by the server in the schedule's own zone
      with that zone named, never handed to dc-time: dc-time answers in the
      browser's zone, and a schedule that says nine in Berlin would read as
@@ -263,6 +285,44 @@
       <datalist id="assistant-trigger-zones" data-trigger-zones></datalist>
       <div class="form-hint">The wall clock the schedule is read on. Saved as the zone the next schedule starts on.</div>
     </div>
+    {{/* One kind stands at a time, its fields in a box of its own. A box that is
+         hidden still posts, so a refusal hands back what stands in it, and the
+         kind alone says what is stored. */}}
+    {{with .Condition}}
+    {{$kind := .Kind}}
+    <div class="mb-2">
+      <label class="form-label" for="assistant-trigger-condition">Condition</label>
+      <select class="form-select" name="condition" id="assistant-trigger-condition" aria-describedby="assistant-trigger-condition-hint" data-trigger-condition-kind>
+        {{range .Kinds}}<option value="{{.Value}}"{{if eq .Value $kind}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      <div class="form-hint" id="assistant-trigger-condition-hint">Decides whether the task starts. What it writes is passed on to the task.</div>
+      {{$script := index .Errors "conditionScript"}}
+      <div class="mt-2" data-trigger-condition-box="script"{{if ne .Kind "script"}} hidden{{end}}>
+        <label class="form-label" for="assistant-trigger-script">Script</label>
+        {{template "script_field.gohtml" (dict "ID" "assistant-trigger-script" "Name" "conditionScript" "Rows" 8 "Script" .Script "Error" $script "DescribedBy" "assistant-trigger-script-error assistant-trigger-script-hint")}}
+        <div class="invalid-feedback" id="assistant-trigger-script-error" data-field-error="conditionScript">{{$script}}</div>
+        <div class="form-hint mt-2" id="assistant-trigger-script-hint">Text on stdout starts the task, no text or NOTHING does not. Any exit other than 0 is a failure. Runs at most {{.Timeout}} seconds.</div>
+        <details class="mt-1" data-trigger-examples>
+          <summary class="small text-secondary py-1">Example input on stdin</summary>
+          {{range .Examples}}<pre class="dc-picked-text mt-1 mb-0" tabindex="0" aria-label="Example input" data-trigger-example="{{.Event}}"{{if ne .Event $.Event}} hidden{{end}}>{{.Input}}</pre>{{end}}
+        </details>
+      </div>
+      {{$question := index .Errors "conditionQuestion"}}
+      <div class="mt-2" data-trigger-condition-box="ai"{{if ne .Kind "ai"}} hidden{{end}}>
+        <label class="form-label" for="assistant-trigger-question">Question</label>
+        <textarea class="form-control{{if $question}} is-invalid{{end}}" id="assistant-trigger-question" name="conditionQuestion" rows="3" placeholder="Does the comment ask for a change?" aria-describedby="assistant-trigger-question-error assistant-trigger-question-hint"{{if $question}} aria-invalid="true"{{end}}>{{.Question}}</textarea>
+        <div class="invalid-feedback" id="assistant-trigger-question-error" data-field-error="conditionQuestion">{{$question}}</div>
+        <div class="form-hint mt-2" id="assistant-trigger-question-hint">Text starts the task, NOTHING does not. The AI has the rights of the task.</div>
+        <div class="mt-2" data-trigger-picks="condition">
+          <label class="form-label" for="assistant-trigger-condition-model">Condition model</label>
+          {{template "assistant_model_pick.gohtml" (dict "Pick" .Model "ID" "assistant-trigger-condition-model" "Error" (index .Errors "conditionModel") "DescribedBy" "assistant-trigger-condition-model-error")}}
+          {{template "assistant_effort_pick.gohtml" (dict "Pick" .Effort "ID" "assistant-trigger-condition-effort" "Error" (index .Errors "conditionEffort") "DescribedBy" "assistant-trigger-condition-effort-error")}}
+          <div class="text-danger small" id="assistant-trigger-condition-model-error" data-field-error="conditionModel">{{index .Errors "conditionModel"}}</div>
+          <div class="text-danger small" id="assistant-trigger-condition-effort-error" data-field-error="conditionEffort">{{index .Errors "conditionEffort"}}</div>
+        </div>
+      </div>
+    </div>
+    {{end}}
     {{/* The hint is what makes a task that only speaks up when something is
          wrong writable at all: without it nobody knows that an answer may end
          in nothing, and every trigger has to say something on every fire. */}}
@@ -290,7 +350,7 @@
       {{if not .Coder}}<div class="form-hint">No coder is installed.</div>{{end}}
     </div>
     {{end}}
-    <div class="mb-2" data-trigger-picks>
+    <div class="mb-2" data-trigger-picks="task">
       <label class="form-label" for="assistant-trigger-model">Model</label>
       {{template "assistant_model_pick.gohtml" (dict "Pick" .Model "ID" "assistant-trigger-model")}}
       {{template "assistant_effort_pick.gohtml" (dict "Pick" .Effort "ID" "assistant-trigger-effort")}}

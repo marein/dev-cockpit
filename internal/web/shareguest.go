@@ -72,8 +72,13 @@ func (g *guest) bind(p project.Project) {
 	g.access = render.GuestAccess(g.base, g.share, share.KindProject, p.Name)
 }
 
-// bindAssistant ties the guest's request to one assistant of its link.
+// bindAssistant ties the guest's request to one assistant of its link, its
+// messages as a guest reads them.
 func (g *guest) bindAssistant(inst assistant.Instance) {
+	inst.Messages = slices.Clone(inst.Messages)
+	for i := range inst.Messages {
+		inst.Messages[i] = inst.Messages[i].ForGuest()
+	}
 	g.assistant = inst
 	g.access = render.GuestAccess(g.base, g.share, share.KindAssistant, inst.ID)
 }

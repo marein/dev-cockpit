@@ -375,6 +375,44 @@ type AssistantMemoryData struct {
 	Prefix string
 }
 
+// TriggerConditionView is what a trigger checks before its task starts: the
+// kind as a surface names it, empty without one, the question of an AI and what
+// it runs on where that is not the task's, what it last answered and when.
+// Checking says since when it is asked right now, in the shape of Page.Working,
+// zero while it is not.
+type TriggerConditionView struct {
+	Kind     string
+	Question string
+	Model    string
+	Effort   string
+	Says     string
+	At       string
+	Failed   bool
+	Checking int64
+}
+
+// TriggerConditionForm is the condition on a trigger's form: the kinds it
+// offers, what the fields of each kind hold and what the script reads for each
+// event. Errors says why a field was refused, by its name.
+type TriggerConditionForm struct {
+	Kind     string
+	Kinds    []AssistantModelOption
+	Script   string
+	Question string
+	Model    AssistantModelPick
+	Effort   AssistantModelPick
+	Errors   map[string]string
+	Timeout  int
+	Examples []TriggerConditionExample
+}
+
+// TriggerConditionExample is the input of a condition for the event of that
+// name.
+type TriggerConditionExample struct {
+	Event string
+	Input string
+}
+
 // AssistantTriggerView is one trigger on the assistant page: what fires it,
 // what it asks for, and where it stands.
 type AssistantTriggerView struct {
@@ -423,6 +461,8 @@ type AssistantTriggerView struct {
 	Until string
 	// Note is the last thing that happened to it, one line.
 	Note string
+	// Condition is the owner's alone, a guest's rows carry none.
+	Condition TriggerConditionView
 	// Model is the model its reactions run on, empty for one that follows the
 	// owner's chat model, which is what most triggers do, and Effort the
 	// level the same way.
@@ -510,7 +550,8 @@ type AssistantTriggerFormData struct {
 	// Projects are the projects bound to a forge a pipeline or review event
 	// may be about, by name. A project the stand names that the list no longer
 	// holds rides along, so saving does not drop it.
-	Projects []string
+	Projects  []string
+	Condition TriggerConditionForm
 	// What every other field stands on.
 	Event string
 	// Project and Branch are what a pipeline or review event is about, the branch

@@ -1,7 +1,6 @@
 package assistant
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -67,7 +66,7 @@ func heldReaction(t *testing.T, chat, triggerModel string) (TurnRequest, RunReco
 	t.Helper()
 	block := make(chan struct{})
 	runner := &fakeRunner{answer: eventAnswer, hold: func(req TurnRequest) chan struct{} {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			return block
 		}
 		return nil
@@ -141,7 +140,7 @@ func TestACheckFollowsTheChatMovedAfterTheSteer(t *testing.T) {
 func TestAReactionFollowsTheChatMovedAfterTheTrigger(t *testing.T) {
 	block := make(chan struct{})
 	runner := &fakeRunner{answer: eventAnswer, hold: func(req TurnRequest) chan struct{} {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			return block
 		}
 		return nil
@@ -181,7 +180,7 @@ func TestAReactionFollowsTheChatMovedAfterTheTrigger(t *testing.T) {
 func TestTheTabsDefaultsNeverChangeARunningTurn(t *testing.T) {
 	block := make(chan struct{})
 	runner := &fakeRunner{answer: eventAnswer, hold: func(req TurnRequest) chan struct{} {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			return block
 		}
 		return nil
@@ -286,7 +285,7 @@ func TestTheTabsDefaultsAreCopiedOntoANewAssistantOnly(t *testing.T) {
 func TestAReactionFollowsTheRingsTriggerPick(t *testing.T) {
 	block := make(chan struct{})
 	runner := &fakeRunner{answer: eventAnswer, hold: func(req TurnRequest) chan struct{} {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			return block
 		}
 		return nil
@@ -318,7 +317,7 @@ func TestAReactionFollowsTheRingsTriggerPick(t *testing.T) {
 	again := make(chan struct{})
 	runner.mu.Lock()
 	runner.hold = func(req TurnRequest) chan struct{} {
-		if strings.Contains(req.Prompt, "This turn was started by the cockpit") {
+		if eventFired(req) {
 			return again
 		}
 		return nil

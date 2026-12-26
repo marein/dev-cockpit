@@ -276,6 +276,10 @@ type Note struct {
 	// Run is the compose run a compose note is about, the id compose-show
 	// takes; Name then carries the command's label and Project the project.
 	Run string `json:"run,omitempty"`
+	// ConditionFailed marks the message about a trigger whose condition failed,
+	// so its task never started. What it says of the condition is the user's
+	// alone, see Message.ForGuest.
+	ConditionFailed bool `json:"conditionFailed,omitempty"`
 }
 
 // Compaction is how a compaction went: Outcome is one of the outcomes below
@@ -345,6 +349,16 @@ func (m Message) JobReport() bool {
 // disagree.
 func (m Message) Speakable() bool {
 	return m.Role != RoleUser && m.Content != "" && m.State == StateComplete
+}
+
+// ForGuest is the message as a guest of a shared link reads it: the one about a
+// failed condition says only that the task did not start. A guest never sees a
+// condition, and what a script wrote as it failed can quote it.
+func (m Message) ForGuest() Message {
+	if m.Origin != nil && m.Origin.ConditionFailed {
+		m.Content, m.Error = "", "The task did not start."
+	}
+	return m
 }
 
 // carries answers whether a message holds the word, compared case

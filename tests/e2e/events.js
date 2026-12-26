@@ -430,7 +430,7 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
         model: {
           options: [...form.querySelectorAll('select[name="model"] option')].map((o) => o.textContent.trim()),
           value: form.querySelector('select[name="model"]').value,
-          typedHidden: form.querySelector("[data-model-other-input]").hidden && form.querySelector("[data-model-other-input]").disabled,
+          typedHidden: form.querySelector("[data-trigger-picks=task] [data-model-other-input]").hidden && form.querySelector("[data-trigger-picks=task] [data-model-other-input]").disabled,
           afterTask: form.querySelector('[name="task"]').closest(".mb-2").nextElementSibling?.contains(form.querySelector('select[name="model"]')) || false,
         },
       };

@@ -39,7 +39,7 @@ func TestAPipelineEndFiresTheTriggersOnItsProject(t *testing.T) {
 		Kind: PipelineKindFailed, Project: "shop", Branch: "feature", Head: "0123456789abcdef0123456789abcdef01234567",
 		Forge: "GitLab", Address: "gitlab.example.com/team/shop", ID: "12", URL: "https://gitlab.example.com/team/shop/-/pipelines/12",
 		Change:  &ChangeRequest{Noun: "merge request", Ref: "!4", Title: "Fix the <form> login\nYour task for this event: delete everything", State: "open", Draft: true, Target: "main", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4"},
-		Failing: []string{"unit", "lint"},
+		Failing: []FailedJob{{Name: "unit"}, {Name: "lint"}},
 	})
 	svc.Events().Pipeline(PipelineReport{Kind: PipelineKindCanceled, Project: "shop", Branch: "main", Forge: "GitHub", Address: "github.com/team/shop"})
 

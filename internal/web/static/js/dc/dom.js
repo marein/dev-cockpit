@@ -121,14 +121,22 @@ const GROW_SHARE = 0.35;
 // A box that is not laid out measures a scrollHeight of 0, and growing it then
 // would leave it one line high once it shows. Safari on iOS leaves the caret's
 // new line under the visible part of a box at its cap, so the box with the
-// focus shows it itself.
-export function growTextarea(input, surface) {
+// focus shows it itself. Measuring makes the box short for a moment, and a
+// browser then moves what scrolls around it, so that goes back to its place.
+export function growTextarea(input, surface, share = GROW_SHARE) {
   if (!input?.getClientRects().length) return;
+  const places = [];
+  for (let node = input.parentElement; node; node = node.parentElement) {
+    if (node.scrollTop) places.push([node, node.scrollTop]);
+  }
   input.style.height = "auto";
-  const max = Math.round(surface() * GROW_SHARE);
+  const max = Math.round(surface() * share);
   input.style.height = `${Math.min(input.scrollHeight, max)}px`;
   const scrolls = input.scrollHeight > max;
   input.style.overflowY = scrolls ? "auto" : "hidden";
+  for (const [node, top] of places) {
+    if (node.scrollTop !== top) node.scrollTo({ top, behavior: "instant" });
+  }
   if (scrolls && input === document.activeElement) showCaret(input);
 }
 

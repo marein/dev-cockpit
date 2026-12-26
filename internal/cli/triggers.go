@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"maps"
 	"net/url"
 	"strconv"
 	"strings"
@@ -88,10 +89,14 @@ func newTriggerNewCommand(opts *inspectOptions) *cobra.Command {
 			"them. Without `--coder` it takes yours, without `--model` the model your triggers run on right now, " +
 			"from a global trigger that trigger's own. Another coder than yours needs `--model`. `--model cli` is " +
 			"the CLI's own default. Without `--effort` it runs at the CLI's level. " +
-			"The answer names the id `trigger-edit` and `trigger-delete` take.",
+			"The answer names the id `trigger-edit` and `trigger-delete` take.\n\n" + conditionHelp,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a.event = args[0]
+			var err error
+			if a.conditionForm, err = conditionFields(cmd.InOrStdin(), a, cmd.Flags().Changed); err != nil {
+				return err
+			}
 			return runTriggerNew(cmd.OutOrStdout(), *opts, a)
 		},
 	}
@@ -102,8 +107,11 @@ func newTriggerNewCommand(opts *inspectOptions) *cobra.Command {
 
 type triggerArgs struct {
 	event, name, spec, zone, task, until, batch, coder, model, effort, project, branch string
-	terminals                                                                          []string
-	once, all, global                                                                  bool
+	terminals, scripts, questions                                                      []string
+	condition, conditionModel, conditionEffort                                         string
+	// conditionForm is the condition as it is posted, see conditionFields.
+	conditionForm     url.Values
+	once, all, global bool
 }
 
 // triggerFlags are the fields of a trigger, the same set on the command that
@@ -122,6 +130,11 @@ func triggerFlags(cmd *cobra.Command, a *triggerArgs) {
 	cmd.Flags().BoolVar(&a.once, "once", false, "end the trigger after its first turn")
 	cmd.Flags().StringVar(&a.until, "until", "", "expiry as a span from now, like 8h or 2d; never for none (default: none, it stands until removed)")
 	cmd.Flags().StringVar(&a.batch, "batch", "", "how long to collect events into one turn, like 30s (default 30s; ignored for cron)")
+	cmd.Flags().StringArrayVar(&a.scripts, conditionFlag, nil, "a script that decides whether the task starts, a file or - for stdin; its content is stored, not the path")
+	cmd.Flags().StringArrayVar(&a.questions, conditionAIFlag, nil, "a question to an AI that decides whether the task starts")
+	cmd.Flags().StringVar(&a.conditionModel, conditionModelFlag, "", "the model of the AI condition, a name the coder takes (default: the task's; on an edit, default clears it back to that; on a global trigger, cli is the CLI's own default)")
+	cmd.Flags().StringVar(&a.conditionEffort, conditionEffortFlag, "", "the effort level of the AI condition, one model-list names (default: the CLI's with a --condition-model of its own, else the task's; on an edit, default clears it back to that)")
+	cmd.Flags().StringVar(&a.condition, "condition", "", "takes only none, which removes the condition")
 	cmd.Flags().StringVar(&a.coder, "coder", "", "the coder a global trigger runs on (default: the caller's; another one needs --model and clears --effort)")
 	cmd.Flags().StringVar(&a.model, "model", "", "the model the reaction runs on, a name the coder takes (default: the assistant default, evaluated when it fires, your Triggers pick at the ring, else Same as chat; on an edit, default clears it back to that; a global trigger stores the model your triggers run on now, cli is the CLI's own default)")
 	cmd.Flags().StringVar(&a.effort, "effort", "", "the effort level the reaction runs at, one model-list names (default: the CLI's with a --model of its own, else the assistant default, evaluated when it fires, your Triggers effort at the ring, else Same as chat; on an edit, default clears it back to that)")
@@ -158,6 +171,7 @@ func runTriggerNew(out io.Writer, opts inspectOptions, a triggerArgs) error {
 		"until":    {strings.TrimSpace(a.until)},
 		"batch":    {strings.TrimSpace(a.batch)},
 	}
+	maps.Copy(form, a.conditionForm)
 	if project := strings.TrimSpace(a.project); project != "" {
 		form.Set("project", project)
 	}
@@ -197,6 +211,9 @@ func runTriggerNew(out io.Writer, opts inspectOptions, a triggerArgs) error {
 		io.WriteString(out, addedLine(pick, answer))
 	}
 	io.WriteString(out, scheduleLine(answer))
+	if kind := word(answer["condition"]); kind != "" && kind != assistant.ConditionNone {
+		fmt.Fprintf(out, "condition %s decides whether the task starts\n", conditionKind(kind, word(answer["conditionModel"]), word(answer["conditionEffort"])))
+	}
 	io.WriteString(out, ignoredLine(answer))
 	return nil
 }
@@ -282,7 +299,7 @@ func newTriggerListCommand(opts *inspectOptions) *cobra.Command {
 		Long: "Show the triggers: its name where it has one with the event under it and the event " +
 			"itself where it has none, its task, whether it is standing, a one " +
 			"shot or over, how often it fired, the next tick of a schedule in the zone that schedule " +
-			"is read in and when it expires, " +
+			"is read in, when it expires and the last result of its condition, " +
 			"each with the id `trigger-edit` and `trigger-delete` take. It lists your " +
 			"own; `--assistant all` " +
 			"lists every assistant's, each line naming whose it is, and `--assistant <id>` one " +
@@ -553,6 +570,9 @@ func printTrigger(b *strings.Builder, row map[string]any, r triggerReport) {
 	if effort := word(row["effort"]); effort != "" {
 		fmt.Fprintf(b, "  effort    %s\n", effort)
 	}
+	if line := conditionLine(row); line != "" {
+		fmt.Fprintf(b, "  condition %s\n", line)
+	}
 	if whole {
 		var facts []string
 		if next := stamp(row["nextAt"]); !next.IsZero() {
@@ -662,9 +682,15 @@ func newTriggerEditCommand(opts *inspectOptions) *cobra.Command {
 			"unless its job is already closed, and a removed one takes its state with it. What the " +
 			"trigger already did is untouched: how often it fired, when it was made, the " +
 			"events waiting in its window, and a reaction that runs right now, which keeps the task " +
-			"it was given. You can change your own and the global ones. Only a global one takes `--coder`, another coder needs `--model` with it. The answer names what changed.",
+			"it was given. You can change your own and the global ones. Only a global one takes `--coder`, another coder needs `--model` with it. " +
+			"`--condition-script` or `--condition-ai` sets or replaces its condition, `--condition none` removes it, `trigger-new --help` says how one works. " +
+			"`--condition-model` and `--condition-effort` alone change what its AI runs on, another coder clears both. The answer names what changed.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			var err error
+			if a.conditionForm, err = conditionFields(cmd.InOrStdin(), a, cmd.Flags().Changed); err != nil {
+				return err
+			}
 			return runTriggerEdit(cmd.OutOrStdout(), *opts, args[0], a, cmd.Flags().Changed)
 		},
 	}
@@ -737,10 +763,11 @@ func runTriggerEdit(out io.Writer, opts inspectOptions, id string, a triggerArgs
 			}
 		}
 	}
+	maps.Copy(form, a.conditionForm)
 	// form holds the action and the id and nothing else: nothing was named, so
 	// there is nothing to change and no call to make.
 	if len(form) == 2 {
-		return fmt.Errorf("Name what to change: --name, --task, --coder, --model, --effort, --terminal, --all, --project, --branch, --cron, --tz, --once, --until or --batch.")
+		return fmt.Errorf("Name what to change: --name, --task, --coder, --model, --effort, --terminal, --all, --project, --branch, --cron, --tz, --once, --until, --batch, --condition-script, --condition-ai, --condition-model, --condition-effort or --condition none.")
 	}
 	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
 	if err != nil {
@@ -757,35 +784,5 @@ func runTriggerEdit(out io.Writer, opts inspectOptions, id string, a triggerArgs
 	fmt.Fprintf(out, "%s changed: %s\n", word(answer["id"]), changed)
 	io.WriteString(out, scheduleLine(answer))
 	io.WriteString(out, ignoredLine(answer))
-	return nil
-}
-
-func newTriggerDeleteCommand(opts *inspectOptions) *cobra.Command {
-	return &cobra.Command{
-		Use:   "trigger-delete <id>",
-		Short: "Remove a trigger",
-		Long: "Remove one trigger by the id `trigger-list` shows. You can remove your own and the global " +
-			"ones, never another assistant's. A global one takes its history and its files along, and its " +
-			"running reaction ends. To change one " +
-			"instead of taking it away, `trigger-edit`.",
-		Args: cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return runTriggerDelete(cmd.OutOrStdout(), *opts, args[0])
-		},
-	}
-}
-
-func runTriggerDelete(out io.Writer, opts inspectOptions, id string) error {
-	client, err := localapi.Dial(opts.stateDir, opts.assistantID)
-	if err != nil {
-		return err
-	}
-	if _, err := client.PostForm(assistantTriggersPath, url.Values{
-		"form": {"remove"},
-		"id":   {strings.TrimSpace(id)},
-	}, actionTimeout); err != nil {
-		return err
-	}
-	fmt.Fprintf(out, "%s is removed\n", strings.TrimSpace(id))
 	return nil
 }

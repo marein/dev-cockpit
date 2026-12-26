@@ -318,9 +318,7 @@ func (s *Service) dropGlobal(id string) {
 	}
 	s.mu.Unlock()
 	for _, a := range doomed {
-		a.cancelled.Store(true)
-		s.runs.Update(a.rec.ID, func(rec *RunRecord) { rec.Cancelled = true })
-		a.proc.Kill()
+		s.kill(a)
 		<-a.done
 	}
 	if err := os.RemoveAll(s.store.TriggerDir(id)); err != nil {

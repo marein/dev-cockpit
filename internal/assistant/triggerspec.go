@@ -63,6 +63,41 @@ type TriggerSpec struct {
 	Never    bool
 	Batch    time.Duration
 	BatchSet bool
+	// Condition is asked before the task starts. An empty one is a value, no
+	// condition, so it carries a companion. The model and the effort of an AI
+	// carry one each, so an edit moves either and leaves the question.
+	Condition          Condition
+	ConditionSet       bool
+	ConditionModelSet  bool
+	ConditionEffortSet bool
+}
+
+// conditionOver is the condition a trigger has once the spec is applied over
+// the one that stands. Another coder does not know the model and the level
+// picked for the one before, so without a new pick the AI runs on the task's.
+func (spec TriggerSpec) conditionOver(stands *Condition, otherCoder bool) (*Condition, error) {
+	var next Condition
+	if stands != nil {
+		next = *stands
+	}
+	if otherCoder {
+		next.Model, next.Effort = "", ""
+	}
+	if spec.ConditionSet {
+		next.Script, next.Question = spec.Condition.Script, spec.Condition.Question
+	}
+	if spec.ConditionModelSet {
+		next.Model = spec.Condition.Model
+	}
+	if spec.ConditionEffortSet {
+		next.Effort = spec.Condition.Effort
+	}
+	if strings.TrimSpace(next.Question) == "" {
+		if spec.ConditionModelSet && next.Model != "" || spec.ConditionEffortSet && next.Effort != "" {
+			return nil, errors.New("Only an AI condition takes a model and an effort. This trigger has no AI condition.")
+		}
+	}
+	return cleanCondition(next)
 }
 
 // newTrigger turns a spec into the entry that is stored, or refuses it. The
@@ -140,6 +175,7 @@ func applyTrigger(trigger *Trigger, spec TriggerSpec, now time.Time) error {
 	if task := strings.TrimSpace(spec.Task); task != "" {
 		trigger.Task = task
 	}
+	otherCoder := false
 	if coder := strings.TrimSpace(spec.CoderID); spec.CoderSet && coder != trigger.CoderID {
 		if !trigger.Global() {
 			return errors.New("Only a global trigger takes a coder, this one runs on its assistant's.")
@@ -148,6 +184,7 @@ func applyTrigger(trigger *Trigger, spec TriggerSpec, now time.Time) error {
 		// it unless this call names one too. Its model comes with this call,
 		// see pickGlobal.
 		trigger.CoderID, trigger.Effort = coder, ""
+		otherCoder = true
 	}
 	if spec.ModelSet {
 		model, err := CleanModel(spec.Model)
@@ -188,6 +225,17 @@ func applyTrigger(trigger *Trigger, spec TriggerSpec, now time.Time) error {
 			return errors.New("A batch window cannot be negative.")
 		}
 		trigger.BatchSeconds = int(spec.Batch / time.Second)
+	}
+	if spec.ConditionSet || spec.ConditionModelSet || spec.ConditionEffortSet || otherCoder {
+		condition, err := spec.conditionOver(trigger.Condition, otherCoder)
+		if err != nil {
+			return err
+		}
+		if !condition.same(trigger.Condition) {
+			// Another condition has answered nothing yet, so its first failure
+			// is news again.
+			trigger.Condition, trigger.ConditionRun = condition, nil
+		}
 	}
 	switch {
 	case spec.Never:

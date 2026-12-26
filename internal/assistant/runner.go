@@ -177,6 +177,10 @@ type Workdirs interface {
 	// TriggerWorkdir is the workspace of one global trigger, created the same
 	// way.
 	TriggerWorkdir(triggerID string) (string, error)
+	// Prepare writes the files a turn finds in its workspace, PrepareTrigger
+	// those of a global trigger's.
+	Prepare(instanceID string) error
+	PrepareTrigger(triggerID string) error
 }
 
 // WorkdirTruster is the optional capability of a runner whose CLI stops a

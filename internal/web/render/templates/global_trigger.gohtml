@@ -42,6 +42,7 @@
       <div class="min-w-0 flex-fill">
         <div class="text-truncate" title="{{.Label}}{{with .Where}}, {{.}}{{end}}" data-trigger-event>{{.Label}}{{with .Where}} <span class="text-secondary">· {{.}}</span>{{end}}</div>
         <div class="text-secondary small text-truncate" data-trigger-stand>{{if .Next}}Next {{.Next}}{{else}}{{.Task}}{{end}}</div>
+        {{template "trigger_condition_line.gohtml" (dict "Condition" .Condition)}}
       </div>
       <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#trigger-details" aria-expanded="false" aria-controls="trigger-details" aria-label="Details" title="Details" data-trigger-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>
     </div>

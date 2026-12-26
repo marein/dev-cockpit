@@ -3,6 +3,7 @@ package assistant
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/marein/dev-cockpit/internal/plaintext"
 )
@@ -20,20 +21,26 @@ import (
 // names, and Resolved whether the thread is. Thread is the forge's id of the
 // thread, which the writes on a thread take, "" for a note the forge keeps
 // alone, and Resolvable says the forge resolves it too. Note is the forge's
-// id of the note, which names the event.
+// id of the note, which names the event, Written when it was written, Quote the
+// text of its line where the forge hands it, and Head the commit the branch
+// stands at.
 type ReviewReport struct {
 	Note       string
 	Project    string
 	Branch     string
 	Forge      string
 	Address    string
+	Repository ForgeRepository
+	Head       string
 	Change     ChangeRequest
+	Written    time.Time
 	Author     string
 	Body       string
 	URL        string
 	Path       string
 	Line       int
 	Side       string
+	Quote      string
 	Outdated   bool
 	Reply      bool
 	Opener     string
@@ -148,7 +155,9 @@ func reviewBody(report ReviewReport) string {
 
 // ReviewComment publishes a note on a change request as an event. It is
 // everybody's, a trigger of any assistant on the project takes it.
-func (r *Reactor) ReviewComment(report ReviewReport) {
+func (r *Reactor) ReviewComment(report ReviewReport) { r.Publish(reviewEvent(report, r.now())) }
+
+func reviewEvent(report ReviewReport, now time.Time) CockpitEvent {
 	id := ""
 	if report.Note != "" {
 		// A forge numbers its notes within a change request at least, so the
@@ -156,14 +165,15 @@ func (r *Reactor) ReviewComment(report ReviewReport) {
 		// project the poller read it for.
 		id = "review " + report.Note + " " + report.Change.Ref + " " + report.Address + " " + report.Project
 	}
-	r.Publish(CockpitEvent{
+	return CockpitEvent{
 		ID:       id,
 		Source:   EventForge,
 		Kind:     ReviewKindComment,
 		Project:  report.Project,
 		Branch:   report.Branch,
-		Time:     r.now().UTC(),
+		Time:     now.UTC(),
 		Headline: reviewHeadline(report),
 		Body:     reviewBody(report),
-	})
+		facts:    factsOfReview(report),
+	}
 }

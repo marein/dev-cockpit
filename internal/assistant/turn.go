@@ -121,7 +121,7 @@ func (s *Service) follow(a *activeRun, runner Runner) {
 	switch a.rec.Kind {
 	case RunCheck:
 		s.settleCheck(a, text, turnErr)
-	case RunReaction:
+	case RunReaction, RunCondition:
 		s.settleReaction(a, text, turnErr)
 	case RunCompact:
 		s.settleCompact(a, text, compact, usage, turnErr)
@@ -167,6 +167,8 @@ func (s *Service) read(a *activeRun, runner Runner) (string, *ContextUsage, *Com
 		// its size cap, and not one the coder failed: only the coder's own
 		// failure gets its line quoted, see failureOf.
 		ownEnd bool
+		// afterTool says the turn worked with a tool since its last word.
+		afterTool bool
 	)
 	// A dead process cannot run past its limit: its output is finite, and
 	// reading it to the end is all that is left. An armed timer would race
@@ -213,6 +215,12 @@ func (s *Service) read(a *activeRun, runner Runner) (string, *ContextUsage, *Com
 			}
 			switch ev.Kind {
 			case EventDelta:
+				if afterTool && strings.TrimSpace(ev.Text) != "" {
+					// What a condition says before it looks something up is no
+					// answer, and it would stand in front of its NOTHING.
+					buf.Reset()
+					afterTool = false
+				}
 				if buf.Len()+len(ev.Text) > MaxResponseBytes {
 					if turnErr == nil {
 						turnErr = errors.New("The answer grew past the size this instance can hold. The part received so far is kept.")
@@ -227,6 +235,7 @@ func (s *Service) read(a *activeRun, runner Runner) (string, *ContextUsage, *Com
 					publishRender()
 				}
 			case EventTool:
+				afterTool = a.rec.Kind == RunCondition
 				if live {
 					s.hub.publish(a.rec.Instance, StreamEvent{Kind: FrameTool, RunID: a.rec.ID, MessageID: a.rec.MessageID, Text: ev.Text})
 				}
@@ -427,9 +436,13 @@ func (s *Service) retire(a *activeRun) {
 
 // settleReaction ends a reaction the way a check ends: it writes nothing
 // anywhere, the reactor is waiting on done and decides what the answer means
-// for the thread. The session is the reaction's own and goes with it.
+// for the thread. The session is the reaction's own and goes with it. The turn
+// of a condition ends the same way, but no words are an answer there.
 func (s *Service) settleReaction(a *activeRun, text string, turnErr error) {
 	a.outcome, a.err = reactionOutcome(text, turnErr, a.cancelled.Load())
+	if errors.Is(a.err, errSilent) && a.rec.Kind == RunCondition {
+		a.err = nil
+	}
 
 	s.mu.Lock()
 	s.dropSessionLocked(Instance{
@@ -444,6 +457,8 @@ func (s *Service) settleReaction(a *activeRun, text string, turnErr error) {
 	delete(s.running, a.rec.ID)
 	s.mu.Unlock()
 }
+
+var errSilent = errors.New("The reaction ended without saying anything.")
 
 // reactionOutcome is what a reaction answered: the text as it came, under no
 // verdict but the one word NOTHING the reactor reads for itself. An end
@@ -461,7 +476,7 @@ func reactionOutcome(text string, turnErr error, cancelled bool) (wakeOutcome, e
 	case turnErr != nil:
 		return out, turnErr
 	case out.Text == "":
-		return out, errors.New("The reaction ended without saying anything.")
+		return out, errSilent
 	}
 	return out, nil
 }
@@ -548,9 +563,9 @@ func (s *Service) Recover() []AdoptedCheck {
 			seen := rec.Context
 			seen.MessageID = rec.MessageID
 			adopted = append(adopted, AdoptedCheck{Terminal: rec.Terminal, Context: seen, run: a})
-		case RunReaction:
-			// A reaction runs in a session of its own like a check, and the
-			// reactor is the one that knows what its answer is for.
+		case RunReaction, RunCondition:
+			// Either runs in a session of its own like a check, and the reactor
+			// is the one that knows what its answer is for.
 			s.reserve(rec.CoderID, rec.SessionID)
 			reactions = append(reactions, a)
 		default:
@@ -586,7 +601,8 @@ func (s *Service) orphan(rec RunRecord, cause error) {
 	a := &activeRun{rec: rec, done: make(chan struct{}), orphaned: true}
 	close(a.done)
 	switch rec.Kind {
-	case RunCheck:
+	case RunCheck, RunCondition:
+		// The trigger of a condition still holds its turn and asks again.
 		a.err = cause
 		s.runs.Delete(rec.ID)
 	case RunReaction:

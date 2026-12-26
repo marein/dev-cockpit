@@ -2,6 +2,7 @@ const { spawn, execFileSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
+const { editorOf, writeScript } = require("./script-editor");
 const { assert, BASE, sleep } = L;
 
 // Worktree projects made by an assistant and the one worktree post script.
@@ -208,7 +209,7 @@ async function worktreeChecks({ page, run, mobilePage }) {
   const SETTINGS = `${BASE}/settings/projects/worktrees`;
   const saveScript = async (content) => {
     await page.goto(SETTINGS, { waitUntil: "domcontentloaded" });
-    await page.fill("#post-script", content);
+    await writeScript(page, "#post-script", content);
     await Promise.all([
       page.waitForResponse((r) => r.url().endsWith("/settings/projects/worktrees") && r.request().method() === "POST", { timeout: 15000 }),
       page.click('#settings-projects-worktrees button[type="submit"]'),
@@ -243,7 +244,7 @@ async function worktreeChecks({ page, run, mobilePage }) {
     await L.dismissUpdate(page);
     await page.click('[data-settings-nav] a:has-text("Projects")');
     await page.waitForURL(/\/settings\/projects\/worktrees$/, { timeout: 10000 });
-    assert(await page.isVisible("#post-script"), "the script field is not visible");
+    await page.locator(editorOf("#post-script")).waitFor();
     assert((await page.inputValue("#post-script")) === "", "a fresh instance already carries a script");
     assert(storedScript() === null, "a fresh instance already has the file");
     assert((await page.innerText("#settings-projects-worktrees")).includes("for up to 15s."), "the page does not name the 15s bound");
@@ -261,6 +262,8 @@ async function worktreeChecks({ page, run, mobilePage }) {
   await run("settings: a script without #! is refused and keeps what was typed", async () => {
     const refused = await saveScript("echo no interpreter");
     assert(refused.includes("not saved") && refused.includes("#!/bin/bash"), `the refusal reads ${refused}`);
+    await page.locator(editorOf("#post-script")).waitFor();
+    assert((await page.locator(editorOf("#post-script")).innerText()) === "echo no interpreter", "the editor lost the typed script");
     assert((await page.inputValue("#post-script")) === "echo no interpreter", "the typed script was lost");
     assert(storedScript() === BASH, "a refused script replaced the stored one");
   });

@@ -1,0 +1,10 @@
+{{/* A field for a whole script: nothing in it is corrected, capitalized or
+     turned into another quote, iOS leaves the quotes alone with spellcheck off.
+     The line break in front is the one the browser drops. dc-script-field puts
+     the code editor in its place once it shows and leaves the text in it. */}}
+{{define "script_field.gohtml"}}<textarea class="form-control font-monospace dc-script{{with .Class}} {{.}}{{end}}{{if .Error}} is-invalid{{end}}" id="{{.ID}}" name="{{.Name}}" rows="{{.Rows}}" placeholder="#!/usr/bin/env bash&#10;set -euo pipefail" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false"{{with .DescribedBy}} aria-describedby="{{.}}"{{end}}{{if .Error}} aria-invalid="true"{{end}}>
+{{.Script}}</textarea>
+<dc-script-field class="d-block{{with .Class}} {{.}}{{end}}" hidden>
+  <div class="form-control d-flex flex-column p-0 overflow-hidden dc-script-editor" style="--dc-script-rows: {{.Rows}}" data-script-editor></div>
+  <div class="form-hint" id="{{.ID}}-keys" data-script-keys>Tab indents. Escape, then Tab leaves the field.</div>
+</dc-script-field>{{end}}

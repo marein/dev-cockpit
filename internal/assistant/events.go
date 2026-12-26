@@ -31,9 +31,10 @@ type Reactor struct {
 	jobs     *Jobs
 	now      func() time.Time
 	// coderName answers what a terminal is called and which project it works
-	// in, for the headline of a coder's event. Wired in main, where the coder
-	// managers are; nil names the terminal by its id.
-	coderName func(terminal string) (name, project string)
+	// in, for the headline of a coder's event, and the CLI its coder runs on.
+	// Wired in main, where the coder managers are; nil names the terminal by
+	// its id.
+	coderName func(terminal string) (name, project, coder string)
 	// published sees every event before any trigger takes it, see
 	// OnPublish. Wired in main before the first event, nil for none.
 	published func(ev CockpitEvent, stored bool)
@@ -42,10 +43,16 @@ type Reactor struct {
 	// write it back, and two of them at once could spend two reactions for one
 	// event.
 	mu sync.Mutex
+
+	// checks are the conditions asked right now, by trigger, see startCheck.
+	// They have a lock of their own: a deleted assistant ends its checks under
+	// the service's lock.
+	checksMu sync.Mutex
+	checks   map[string]*conditionRun
 }
 
 func newReactor(service *Service, triggers *Triggers, jobs *Jobs) *Reactor {
-	r := &Reactor{service: service, triggers: triggers, history: &triggerHistory{store: triggers.store}, jobs: jobs, now: time.Now}
+	r := &Reactor{service: service, triggers: triggers, history: &triggerHistory{store: triggers.store}, jobs: jobs, now: time.Now, checks: map[string]*conditionRun{}}
 	service.events = r
 	return r
 }
@@ -72,7 +79,9 @@ func (s *Service) terminalGone(terminal, name, project string) []Trigger {
 }
 
 // SetCoderNamer installs the lookup a coder event's headline is worded with.
-func (r *Reactor) SetCoderNamer(fn func(terminal string) (name, project string)) { r.coderName = fn }
+func (r *Reactor) SetCoderNamer(fn func(terminal string) (name, project, coder string)) {
+	r.coderName = fn
+}
 
 // Add stores a new trigger for its owner. A terminal target of a job trigger
 // has to carry a job of that owner: any other job's end never reaches this
@@ -101,6 +110,9 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 		return Trigger{}, err
 	}
 	if err := r.service.checkOwnEffort(trigger); err != nil {
+		return Trigger{}, err
+	}
+	if err := r.service.checkConditionEffort(trigger); err != nil {
 		return Trigger{}, err
 	}
 	if err := r.nameJobTargets(&trigger, nil); err != nil {
@@ -182,8 +194,12 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 		}
 	}
 	next, err := editTrigger(trigger, spec, r.now().UTC())
-	if err == nil && (next.Effort != trigger.Effort || next.Model != trigger.Model || next.CoderID != trigger.CoderID) {
+	repicked := next.Effort != trigger.Effort || next.Model != trigger.Model || next.CoderID != trigger.CoderID
+	if err == nil && repicked {
 		err = r.service.checkOwnEffort(next)
+	}
+	if err == nil && (repicked || !next.Condition.same(trigger.Condition)) {
+		err = r.service.checkConditionEffort(next)
 	}
 	if err != nil {
 		return Trigger{}, "", err
@@ -195,6 +211,10 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 	// A target named for the first time is caught up the way a fresh barrier
 	// is: its job may have closed before it was ever waited for.
 	r.seedArrivedLocked(next)
+	if next.Checking() && !next.Condition.same(trigger.Condition) {
+		// The condition asked right now is not the trigger's any more.
+		r.endCheck(next.ID)
+	}
 	r.service.changed()
 	return next, triggerChanges(trigger, next), nil
 }
@@ -237,14 +257,16 @@ func (r *Reactor) seedArrivedLocked(trigger Trigger) {
 // user: the user removes any, an assistant its own and the global ones. A
 // reaction of it that runs right now runs to its end, its answer still lands.
 // A global one takes its history along, so nothing is left for an answer to
-// land in, and its reaction ends with it, see dropGlobal. Under the reactor's
-// lock like every other change of a trigger: an edit reads the entry and
-// stores it whole, and one removed in between would stand again.
+// land in, and its reaction ends with it, see dropGlobal. A condition that is
+// asked right now ends with either. Under the reactor's lock like every other
+// change of a trigger: an edit reads the entry and stores it whole, and one
+// removed in between would stand again.
 func (r *Reactor) Remove(id, by string) error {
 	trigger, err := r.remove(strings.TrimSpace(id), by)
 	if err != nil {
 		return err
 	}
+	r.endCheck(trigger.ID)()
 	if trigger.Global() {
 		r.service.dropGlobal(trigger.ID)
 	}
@@ -289,6 +311,7 @@ func (r *Reactor) Get(id string) (Trigger, bool) { return r.triggers.Find(id) }
 // of that assistant that still runs is killed, its answer would land nowhere.
 func (r *Reactor) Dropped(owner string) {
 	r.triggers.Forget(owner)
+	r.endChecksOf(owner)
 	s := r.service
 	var doomed []*activeRun
 	for _, a := range s.running {
@@ -358,6 +381,7 @@ func (r *Reactor) TerminalGone(terminal, name, project string) []Trigger {
 				Time:     now,
 				Headline: "Coder deleted: " + noteName(name, terminal) + inProject(project),
 				Body:     "The coder was deleted, so nothing will ever come from this terminal again.",
+				facts:    coderFacts{Name: name, Project: project, Signal: coderSignalDeleted, Terminal: terminal},
 			})
 		}
 		if fresh, ok = store.Get(trigger.ID); !ok || !fresh.Vanished() {
@@ -386,7 +410,7 @@ func (r *Reactor) retire(owner, id string) {
 	store := r.triggers.Of(owner)
 	trigger, ok := store.Get(id)
 	switch {
-	case !ok || !trigger.Vanished() || trigger.Reacting() || len(trigger.Pending) > 0:
+	case !ok || !trigger.Vanished() || trigger.busy() || len(trigger.Pending) > 0:
 	case !trigger.Global():
 		store.Delete(id)
 	case trigger.Open():
@@ -421,22 +445,28 @@ func (r *Reactor) Coder(terminal, kind, entry string) {
 	if entry != "" {
 		id = "coder " + entry
 	}
-	name, project := "", ""
+	name, project, coder := "", "", ""
 	if r.coderName != nil {
-		name, project = r.coderName(terminal)
+		name, project, coder = r.coderName(terminal)
 	}
+	ev := coderEvent(coderFacts{Name: name, Project: project, Signal: kind, Terminal: terminal, Coder: coder}, r.now())
+	ev.ID = id
+	r.Publish(ev)
+}
+
+func coderEvent(facts coderFacts, now time.Time) CockpitEvent {
 	what := "ended its turn"
-	if kind == CoderKindAsks {
+	if facts.Signal == CoderKindAsks {
 		what = "asks a question"
 	}
-	r.Publish(CockpitEvent{
-		ID:       id,
+	return CockpitEvent{
 		Source:   EventCoder,
-		Kind:     kind,
-		Target:   terminal,
-		Time:     r.now().UTC(),
-		Headline: "Coder " + what + ": " + noteName(name, terminal) + inProject(project),
-	})
+		Kind:     facts.Signal,
+		Target:   facts.Terminal,
+		Time:     now.UTC(),
+		Headline: "Coder " + what + ": " + noteName(facts.Name, facts.Terminal) + inProject(facts.Project),
+		facts:    facts,
+	}
 }
 
 // OnPublish installs fn to see every event before any trigger takes it,
@@ -536,6 +566,10 @@ func (r *Reactor) fireDue(trigger Trigger, now time.Time) {
 // so a held window always has an end that reaches it, and the tick is its
 // backstop.
 //
+// A trigger with a condition asks it first, about the turn as it stands here,
+// and nothing is fired yet, see startCheck and decide. That holds the window
+// open like a reaction does.
+//
 // The events a fire spends stay on the trigger, as its turn, until the
 // reaction is concluded: the turn waits for a wake slot before it starts, and
 // a restart in that wait would otherwise leave them nowhere but in the memory
@@ -545,12 +579,12 @@ func (r *Reactor) fire(owner, id string) {
 	var events []CockpitEvent
 	refused := ""
 	trigger, ok := r.triggers.Of(owner).Update(id, func(s *Trigger) bool {
-		if len(s.Pending) == 0 || s.Reacting() || s.Waiting() {
+		if len(s.Pending) == 0 || s.busy() || s.Waiting() {
 			return false
 		}
 		events = s.spend()
 		s.BatchDue = time.Time{}
-		s.UpdatedAt = now
+		s.moved(now)
 		switch {
 		case !s.Open():
 			refused = "the trigger is " + string(s.State)
@@ -560,36 +594,37 @@ func (r *Reactor) fire(owner, id string) {
 		default:
 			var rest []CockpitEvent
 			events, rest = turnOf(events, s.Once)
-			s.Fired++
-			s.LastFiredAt = now
-			s.ReactingSince = now
-			s.Turn = &TriggerTurn{MessageID: statefile.NewID(), Events: events}
-			if s.Once {
-				s.State = TriggerDone
-			} else if len(rest) > 0 {
+			s.Turn = &TriggerTurn{MessageID: statefile.NewID(), Events: events, Began: now}
+			if len(rest) > 0 {
 				s.Pending = slices.Clone(rest)
 				s.BatchDue = now
 				for _, ev := range rest {
 					s.mark(ev.Target, func(t *TriggerTarget) { t.Met = true })
 				}
 			}
+			if s.Condition != nil {
+				s.CheckingSince = now
+			} else {
+				s.begin(now)
+			}
+			return true
 		}
 		s.NoteAt = now
-		if refused != "" {
-			s.Note = "No turn for " + eventsHeadline(events) + ": " + refused + "."
-		} else {
-			s.Note = "Fired for " + eventsHeadline(events) + "."
-		}
+		s.UpdatedAt = now
+		s.Note = "No turn for " + eventsHeadline(events) + ": " + refused + "."
 		return true
 	})
 	if !ok {
 		return
 	}
 	r.service.changed()
-	if refused != "" {
-		return
+	switch {
+	case refused != "":
+	case trigger.Checking():
+		r.startCheck(trigger, nil)
+	default:
+		go r.react(trigger)
 	}
-	go r.react(trigger)
 }
 
 // turnOf splits a window into what one turn reads and what waits for the
@@ -672,16 +707,8 @@ func (r *Reactor) cronTick(trigger Trigger, now time.Time) {
 		} else {
 			s.NextAt = next
 		}
-		s.UpdatedAt = now
-		s.hold(CockpitEvent{
-			ID:       "cron " + s.ID + " " + due.UTC().Format(time.RFC3339),
-			Source:   EventCron,
-			Kind:     CronKindTick,
-			Target:   s.ID,
-			Owner:    s.Owner,
-			Time:     due.UTC(),
-			Headline: "Schedule " + s.Spec + " ticked at " + due.In(s.Zone()).Format("15:04") + " " + s.Timezone,
-		}, now)
+		s.moved(now)
+		s.hold(cronEvent(*s, due), now)
 		return true
 	})
 	if ok {
@@ -689,15 +716,31 @@ func (r *Reactor) cronTick(trigger Trigger, now time.Time) {
 	}
 }
 
+func cronEvent(s Trigger, due time.Time) CockpitEvent {
+	return CockpitEvent{
+		ID:       "cron " + s.ID + " " + due.UTC().Format(time.RFC3339),
+		Source:   EventCron,
+		Kind:     CronKindTick,
+		Target:   s.ID,
+		Owner:    s.Owner,
+		Time:     due.UTC(),
+		Headline: "Schedule " + s.Spec + " ticked at " + due.In(s.Zone()).Format("15:04") + " " + s.Timezone,
+		facts:    cronFacts{Schedule: s.Spec, Timezone: s.Timezone, LocalTime: due.In(s.Zone()).Format(time.RFC3339)},
+	}
+}
+
 // expire ends a trigger whose time is over. Its state and its line say so on
 // the page and in `trigger-list`; the thread hears nothing, an expiry is no
-// event.
+// event. A condition that is asked right now ends with it and starts nothing.
 func (r *Reactor) expire(trigger Trigger, now time.Time) {
 	if _, ok := r.triggers.Of(trigger.Owner).Update(trigger.ID, func(s *Trigger) bool {
 		if !s.Open() {
 			return false
 		}
 		s.State = TriggerExpired
+		if s.Checking() {
+			s.drop()
+		}
 		s.Pending = nil
 		s.BatchDue = time.Time{}
 		s.Note = "Expired, nothing fires it any more."
@@ -705,6 +748,7 @@ func (r *Reactor) expire(trigger Trigger, now time.Time) {
 		s.UpdatedAt = now
 		return true
 	}); ok {
+		r.endCheck(trigger.ID)
 		r.service.changed()
 	}
 }

@@ -100,6 +100,8 @@ type Service struct {
 	// slots is the one cap on the turns nobody asked for interactively, the
 	// checks and the reactions. The watcher sets its limit from the setting.
 	slots *checkSlots
+	// conditionTimeout bounds the script of a trigger's condition.
+	conditionTimeout time.Duration
 }
 
 // renderFloor is the shortest gap between two rendered prefixes while an answer
@@ -131,6 +133,8 @@ func newService(store *Store, runs *RunStore, coders Coders, workdirs Workdirs) 
 		running:  map[string]*activeRun{},
 		reserved: map[string]bool{},
 		slots:    newCheckSlots(nil),
+
+		conditionTimeout: ConditionTimeout,
 	}
 	s.reconcile()
 	newReactor(s, NewTriggers(store), NewJobs(store))

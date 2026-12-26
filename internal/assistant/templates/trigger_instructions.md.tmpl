@@ -22,7 +22,7 @@ Run each as `{{.Cockpit}} <command>`, from another directory as `{{.Wrapper}}`. 
 - Compose: `compose-list <project>` names the commands, `compose-start <project> <command>` runs one, also to stop a stack. `compose-show` and `compose-stop` take a run.
 - Forges: `forge-show`, `forge-pipeline-retry`, `forge-change-new`, `forge-comment-publish`, `forge-thread-reply`, `forge-thread-resolve`
 - Line comments: `line-comment-list`, `line-comment-add`, `line-comment-resolve`, `line-comment-remove`
-- Global triggers, this one included: `trigger-list --global`, `trigger-show`, `trigger-new --global`, `trigger-edit`, `trigger-delete`
+- Global triggers, this one included: `trigger-list --global`, `trigger-show`, `trigger-new --global`, `trigger-edit`, `trigger-delete`, `trigger-condition-show`. `--condition-script <file>`: the script's text with exit 0 starts the task, no text does not, any other exit is a failure. `--condition-ai` asks an AI instead.
 - Time zone of all new schedules, only when the task asks for it: `timezone-get`, `timezone-set`. One schedule takes `--tz`.
 {{- if .BrowserControl}}
 - The user's browser, only when the task asks for it: `extension-tab-open`, `extension-tab-read`, `extension-tab-wait`, `extension-tab-click`, `extension-tab-type`, `extension-tab-press`, `extension-tab-scroll`, `extension-tab-screenshot`, `extension-tab-console`, `extension-tab-list`, `extension-tab-close`. {{template "extension_tab_page" .}}

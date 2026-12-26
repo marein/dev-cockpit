@@ -15,7 +15,9 @@ import { notifyError } from "@dc/toast";
 // but a schedule, which has no window to fold anything into. The expiry's unit
 // switches the same way: No expiry stands among the units, and picked it
 // leaves the number nothing to measure, so the number goes out with it. A
-// global trigger's coder decides which models and levels stand under it.
+// global trigger's coder decides which models and levels stand under it. The
+// kind of the condition shows its own fields and leaves what the others hold,
+// and the example beside them is the picked event's.
 class AssistantTrigger extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -26,7 +28,13 @@ class AssistantTrigger extends HTMLElement {
     this.batch = this.querySelector("[data-trigger-batch]");
     this.task = this.querySelector("[data-trigger-task]");
     this.unit = this.querySelector("[data-trigger-unit]");
+    this.condition = this.querySelector("[data-trigger-condition-kind]");
     this.event?.addEventListener("change", () => this.syncFields(), { signal });
+    this.condition?.addEventListener("change", () => this.syncCondition(), { signal });
+    this.question = this.querySelector("[name=conditionQuestion]");
+    this.addEventListener("input", (event) => this.clearRefusal(event.target.closest("[data-trigger-condition-box]")), { signal });
+    this.question?.addEventListener("input", () => this.grow(), { signal });
+    keepGrown(this.question, () => this.grow(), signal);
     this.unit?.addEventListener("change", () => this.syncExpiry(), { signal });
     this.runsOn = this.querySelector("[data-trigger-runs-on]");
     this.runsOn?.addEventListener("change", () => void this.syncPicks(), { signal });
@@ -35,6 +43,8 @@ class AssistantTrigger extends HTMLElement {
     this.fillZones();
     this.syncFields();
     this.syncExpiry();
+    this.syncCondition();
+    [...this.querySelectorAll("[data-field-error]")].find((says) => says.textContent)?.scrollIntoView({ block: "center" });
   }
 
   disconnectedCallback() {
@@ -80,7 +90,27 @@ class AssistantTrigger extends HTMLElement {
     }
     this.showBox(this.mode, source === "job" || source === "coder");
     this.showBox(this.batch, source !== "cron");
+    for (const example of this.querySelectorAll("[data-trigger-example]")) {
+      example.hidden = example.dataset.triggerExample !== this.event?.value;
+    }
     this.grow();
+  }
+
+  syncCondition() {
+    for (const box of this.querySelectorAll("[data-trigger-condition-box]")) {
+      box.hidden = box.dataset.triggerConditionBox !== this.condition?.value;
+    }
+    this.grow();
+  }
+
+  // What a condition was refused for goes with the next change to it.
+  clearRefusal(box) {
+    if (!box) return;
+    for (const field of box.querySelectorAll(".is-invalid")) {
+      field.classList.remove("is-invalid");
+      field.removeAttribute("aria-invalid");
+    }
+    for (const says of box.querySelectorAll("[data-field-error]")) says.textContent = "";
   }
 
   // No expiry greys the number out: there is nothing left for it to count, and
@@ -93,17 +123,19 @@ class AssistantTrigger extends HTMLElement {
     if (number) number.disabled = this.unit?.value === "never";
   }
 
-  // Another coder has other models and levels. The server renders their two
-  // selects for it and the rest of the form stays as typed. Until they are here
+  // Another coder has other models and levels. The server renders their selects
+  // for it, the task's and the condition's, and the rest of the form stays as
+  // typed. Until they are here
   // the ones of the coder before are off, so they are never sent for this one.
   async syncPicks() {
     const coder = this.runsOn.value;
-    const picks = this.querySelector("[data-trigger-picks]");
-    for (const field of picks.querySelectorAll("select, input")) field.disabled = true;
+    const picks = [...this.querySelectorAll("[data-trigger-picks]")];
+    for (const field of picks.flatMap((box) => [...box.querySelectorAll("select, input")])) field.disabled = true;
     try {
       const html = await getText(`${this.runsOn.dataset.triggerRunsOn}&modal=1&coder=${encodeURIComponent(coder)}`, { signal: this.ac.signal });
-      const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-trigger-picks]");
-      if (this.runsOn.value === coder) picks.replaceChildren(...fresh.childNodes);
+      const fresh = new DOMParser().parseFromString(html, "text/html");
+      if (this.runsOn.value !== coder) return;
+      for (const box of picks) box.replaceChildren(...fresh.querySelector(`[data-trigger-picks="${box.dataset.triggerPicks}"]`).childNodes);
     } catch (err) {
       if (this.ac) notifyError(err?.message || "The models could not be read.");
     }
@@ -120,6 +152,7 @@ class AssistantTrigger extends HTMLElement {
 
   grow() {
     growTextarea(this.task, () => window.innerHeight);
+    growTextarea(this.question, () => window.innerHeight);
   }
 }
 

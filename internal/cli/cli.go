@@ -578,9 +578,9 @@ func runServe(opts serveOptions) error {
 		}
 		outbox.Add(pluginEvent(ev), ev.Names(), stored)
 	})
-	events.SetCoderNamer(func(terminal string) (string, string) {
+	events.SetCoderNamer(func(terminal string) (name, project, coderID string) {
 		info := resolveTarget(terminal)
-		return info.Name, info.Project
+		return info.Name, info.Project, coderOf(coders, terminal)
 	})
 	notifier.SetEvent(func(targetID, hook, entry string) {
 		kind := assistant.CoderKindEnded

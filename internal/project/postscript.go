@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,10 +19,6 @@ const PostScriptTimeout = 15 * time.Second
 // postScriptOutputCap keeps the end of what a script writes, which is where a
 // failure says why.
 const postScriptOutputCap = 64 << 10
-
-// postScriptWaitDelay bounds the wait for pipes a child of the script still
-// holds once the script itself is gone.
-const postScriptWaitDelay = 2 * time.Second
 
 // PostScriptFile is the name of the worktree post script in the state
 // directory, one script for every project.
@@ -55,9 +49,6 @@ func PostScriptSummary() string {
 	return fmt.Sprintf("Runs in the new worktree, max %s, env: %s.", PostScriptTimeout, strings.Join(PostScriptEnv, " "))
 }
 
-// ErrNoInterpreter refuses a script the kernel could not run directly.
-var ErrNoInterpreter = errors.New("the first line has to name the interpreter, like #!/bin/bash")
-
 // PostScriptRun is the outcome of one post script: stdout and stderr
 // interleaved as written, and why it failed, empty when it exited 0.
 type PostScriptRun struct {
@@ -71,27 +62,10 @@ func ReadPostScript(path string) string {
 	return string(data)
 }
 
-// NormalizePostScript answers content the way SavePostScript stores it, with
-// LF line endings and a final newline, empty for content that removes the
-// script, or why it is refused.
-func NormalizePostScript(content string) (string, error) {
-	content = strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\r", "\n")
-	if strings.TrimSpace(content) == "" {
-		return "", nil
-	}
-	if !strings.HasPrefix(content, "#!") {
-		return "", ErrNoInterpreter
-	}
-	if !strings.HasSuffix(content, "\n") {
-		content += "\n"
-	}
-	return content, nil
-}
-
 // SavePostScript stores content as the script at path, normalized and
 // executable by the owner alone. Empty content removes the script.
 func SavePostScript(path, content string) error {
-	content, err := NormalizePostScript(content)
+	content, err := clirun.NormalizeScript(content)
 	if err != nil {
 		return err
 	}
@@ -101,22 +75,7 @@ func SavePostScript(path, content string) error {
 		}
 		return nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), PostScriptFile+".tmp*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(content)
-	if err == nil {
-		err = tmp.Chmod(0o700)
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return clirun.SaveScript(path, content)
 }
 
 // RunPostScript executes the script at path inside dir, without a shell in
@@ -136,46 +95,18 @@ func RunPostScript(ctx context.Context, path, dir string, vars PostScriptVars) *
 		run.Err = err.Error()
 		return run
 	}
-	ctx, cancel := context.WithTimeout(ctx, PostScriptTimeout)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, path)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), vars.env()...)
-	out := &tailBuffer{max: postScriptOutputCap}
-	cmd.Stdout = out
-	cmd.Stderr = out
-	cmd.WaitDelay = postScriptWaitDelay
-	clirun.KillsWholeGroup(cmd)
-	err = cmd.Run()
+	out := &clirun.Tail{Max: postScriptOutputCap}
+	err = clirun.RunScript(ctx, clirun.Script{
+		Path:    path,
+		Dir:     dir,
+		Env:     append(os.Environ(), vars.env()...),
+		Stdout:  out,
+		Stderr:  out,
+		Timeout: PostScriptTimeout,
+	})
 	run.Output = out.String()
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		run.Err = fmt.Sprintf("stopped after %s", PostScriptTimeout)
-	case err != nil && !errors.Is(err, exec.ErrWaitDelay):
+	if err != nil {
 		run.Err = err.Error()
 	}
 	return run
-}
-
-// tailBuffer keeps the last max bytes written to it.
-type tailBuffer struct {
-	max  int
-	buf  []byte
-	lost bool
-}
-
-func (t *tailBuffer) Write(p []byte) (int, error) {
-	t.buf = append(t.buf, p...)
-	if over := len(t.buf) - t.max; over > 0 {
-		t.buf = append(t.buf[:0], t.buf[over:]...)
-		t.lost = true
-	}
-	return len(p), nil
-}
-
-func (t *tailBuffer) String() string {
-	if t.lost {
-		return "…" + string(t.buf)
-	}
-	return string(t.buf)
 }

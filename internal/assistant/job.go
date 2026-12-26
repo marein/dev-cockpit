@@ -1,6 +1,7 @@
 package assistant
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -655,6 +656,27 @@ func (s *checkSlots) take() {
 		s.free.Wait()
 	}
 	s.taken++
+}
+
+// takeUntil is take for somebody who may stop waiting: false says ctx ended
+// first and no slot was taken.
+func (s *checkSlots) takeUntil(ctx context.Context) bool {
+	stop := context.AfterFunc(ctx, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.free.Broadcast()
+	})
+	defer stop()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for ctx.Err() == nil {
+		if s.taken < s.bound() {
+			s.taken++
+			return true
+		}
+		s.free.Wait()
+	}
+	return false
 }
 
 // tryTake takes a slot without waiting, for a check that is already running:

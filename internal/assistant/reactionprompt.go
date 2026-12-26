@@ -3,6 +3,8 @@ package assistant
 import (
 	"fmt"
 	"strings"
+
+	"github.com/marein/dev-cockpit/internal/plaintext"
 )
 
 // eventsHeadline is the line a reaction of one or several events is read by.
@@ -75,12 +77,24 @@ func inProject(project string) string {
 //
 // A reaction of a global trigger reads the same with its own ground: its answer
 // lands in the trigger's history, and nobody answers it there.
-func reactionPrompt(origin Note, body string, global bool) string {
+//
+// found is what the trigger's condition found. It may quote anybody, so every
+// line of it stands behind the mark of a quote with nothing hidden in it: no
+// text in there reads as the task or as the end of the quote.
+func reactionPrompt(origin Note, body, found, lastRun string, global bool) string {
+	var lines []string
+	if found != "" {
+		for _, line := range strings.Split(strings.ReplaceAll(found, "\r\n", "\n"), "\n") {
+			lines = append(lines, strings.TrimRight("> "+plaintext.Visible(line), " "))
+		}
+	}
 	return render("reaction_prompt.md.tmpl", struct {
 		Global               bool
 		Count                int
+		LastRun              string
 		Occasion, Body, Task string
-	}{global, origin.Count, oneLine(origin.Occasion()), strings.TrimSpace(body), strings.TrimSpace(origin.Task)})
+		Found                []string
+	}{global, origin.Count, lastRun, oneLine(origin.Occasion()), strings.TrimSpace(body), strings.TrimSpace(origin.Task), lines})
 }
 
 // quietAnswer reports whether a reaction had nothing to say. The contract is

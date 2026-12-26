@@ -149,19 +149,25 @@ export function notifyInfo(message) {
 // JSON {error} or plain-text body, and ignores HTML error pages (which are
 // meant for navigations, not AJAX).
 export async function errorText(response, fallback) {
+  return (await refusal(response, fallback)).text;
+}
+
+// refusal is that message with the form field it is about, where the server
+// names one ({error, field}).
+export async function refusal(response, fallback) {
   try {
     const type = response.headers.get("content-type") || "";
     if (type.includes("application/json")) {
       const data = await response.json();
-      if (data && data.error) return String(data.error);
+      if (data && data.error) return { text: String(data.error), field: String(data.field || "") };
     } else if (type.includes("text/plain")) {
       const text = (await response.text()).trim();
-      if (text) return text;
+      if (text) return { text, field: "" };
     }
   } catch (error) {
     void error;
   }
-  return clean(fallback, "Something went wrong.");
+  return { text: clean(fallback, "Something went wrong."), field: "" };
 }
 
 let handlerInstalled = false;

@@ -366,6 +366,16 @@ func (p *fakeWorkdirs) TriggerWorkdir(triggerID string) (string, error) {
 	return dir, os.MkdirAll(dir, 0o700)
 }
 
+func (p *fakeWorkdirs) Prepare(instanceID string) error {
+	_, err := p.Workdir(instanceID)
+	return err
+}
+
+func (p *fakeWorkdirs) PrepareTrigger(triggerID string) error {
+	_, err := p.TriggerWorkdir(triggerID)
+	return err
+}
+
 func newTestService(t *testing.T, runner *fakeRunner) (*Service, *Store, *fakeWorkdirs) {
 	t.Helper()
 	svc, store, projects, _ := newTestServiceIn(t, t.TempDir(), runner)
@@ -417,7 +427,7 @@ func quiesce(t *testing.T, svc *Service, w *Watcher) {
 		}
 		reacting := 0
 		for _, trigger := range svc.events.triggers.All() {
-			if trigger.Reacting() {
+			if trigger.busy() {
 				reacting++
 			}
 		}

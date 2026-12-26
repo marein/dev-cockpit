@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
 	"github.com/marein/dev-cockpit/internal/forge"
@@ -20,7 +21,7 @@ func TestAPipelineEndIsReportedInTheForgesWords(t *testing.T) {
 		Status: forge.BranchStatus{
 			Change: &forge.Change{Number: 4, Title: "Fix the login", Draft: true, State: forge.Open, URL: "https://gitlab.example.com/team/shop/-/merge_requests/4", Target: "main"},
 			Pipeline: &forge.Pipeline{ID: "12", Status: forge.Failed, URL: "https://gitlab.example.com/team/shop/-/pipelines/12", Jobs: []forge.Job{
-				{Name: "unit", Status: forge.Failed}, {Name: "flaky", Status: forge.Failed, AllowFailure: true}, {Name: "build", Status: forge.Success},
+				{Name: "unit", Stage: "test", Status: forge.Failed, URL: "https://gitlab.example.com/team/shop/-/jobs/7"}, {Name: "flaky", Status: forge.Failed, AllowFailure: true}, {Name: "build", Status: forge.Success},
 			}},
 		},
 	}
@@ -28,8 +29,9 @@ func TestAPipelineEndIsReportedInTheForgesWords(t *testing.T) {
 	want := assistant.PipelineReport{
 		Kind: assistant.PipelineKindFailed, Project: "shop", Branch: "feature", Head: "a1", Forge: "GitLab", Address: "gitlab.example.com/team/shop",
 		ID: "12", URL: "https://gitlab.example.com/team/shop/-/pipelines/12",
-		Change:  &assistant.ChangeRequest{Noun: "merge request", Ref: "!4", Title: "Fix the login", State: "open", Draft: true, Target: "main", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4"},
-		Failing: []string{"unit"},
+		Change:     &assistant.ChangeRequest{Number: 4, Noun: "merge request", Ref: "!4", Title: "Fix the login", State: "open", Draft: true, Target: "main", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4"},
+		Failing:    []assistant.FailedJob{{Name: "unit", Stage: "test", URL: "https://gitlab.example.com/team/shop/-/jobs/7"}},
+		Repository: assistant.ForgeRepository{Kind: "gitlab", Host: "gitlab.example.com", Path: "team/shop", URL: "https://gitlab.example.com/team/shop"},
 	}
 	if !ok || !reflect.DeepEqual(got, want) {
 		t.Fatalf("reported %+v %v, want %+v", got, ok, want)
@@ -51,9 +53,10 @@ func TestAPipelineEndIsReportedInTheForgesWords(t *testing.T) {
 // id of its thread and whether the forge resolves it.
 func TestANewNoteIsReportedInTheForgesWords(t *testing.T) {
 	kind := forge.Kind{ID: "gitlab", Label: "GitLab", ChangeNoun: "merge request", ChangeMark: "!"}
-	thread := forge.Thread{ID: "d1", Path: "src/login.go", Line: 4, Side: forge.NewSide, Outdated: true, Resolvable: true, Resolved: true, Notes: []forge.Note{
+	written := time.Date(2026, 9, 18, 10, 0, 0, 0, time.UTC)
+	thread := forge.Thread{ID: "d1", Path: "src/login.go", Line: 4, Side: forge.NewSide, Quote: "bb := a", Outdated: true, Resolvable: true, Resolved: true, Notes: []forge.Note{
 		{ID: "29", Author: "root", Body: "New name?"},
-		{ID: "33", Author: "alice", Body: "Yes, bb.", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4#note_33"},
+		{ID: "33", Author: "alice", Body: "Yes, bb.", Created: written, URL: "https://gitlab.example.com/team/shop/-/merge_requests/4#note_33"},
 	}}
 	n := forge.ReviewNote{
 		Watch:  forge.Watch{Project: "shop", Binding: forge.Binding{Host: forge.BuiltIn(kind, "https://gitlab.example.com"), Path: "team/shop"}, Branch: "feature", Remote: "feature", Head: "a1"},
@@ -63,9 +66,11 @@ func TestANewNoteIsReportedInTheForgesWords(t *testing.T) {
 	}
 	want := assistant.ReviewReport{
 		Note: "33", Project: "shop", Branch: "feature", Forge: "GitLab", Address: "gitlab.example.com/team/shop",
-		Change: assistant.ChangeRequest{Noun: "merge request", Ref: "!4", Title: "Fix the login", State: "open", Draft: true, Target: "main", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4"},
+		Change: assistant.ChangeRequest{Number: 4, Noun: "merge request", Ref: "!4", Title: "Fix the login", State: "open", Draft: true, Target: "main", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4"},
 		Author: "alice", Body: "Yes, bb.", URL: "https://gitlab.example.com/team/shop/-/merge_requests/4#note_33",
 		Path: "src/login.go", Line: 4, Side: "new", Outdated: true, Reply: true, Opener: "root", Resolved: true, Thread: "d1", Resolvable: true,
+		Repository: assistant.ForgeRepository{Kind: "gitlab", Host: "gitlab.example.com", Path: "team/shop", URL: "https://gitlab.example.com/team/shop"},
+		Head:       "a1", Quote: "bb := a", Written: written,
 	}
 	if got := reviewReport(n); !reflect.DeepEqual(got, want) {
 		t.Fatalf("reported %+v, want %+v", got, want)
@@ -114,7 +119,7 @@ func TestAFailedPipelineAloneIsNews(t *testing.T) {
 		t.Fatalf("an end that did not fail is news: %+v", list)
 	}
 	end.Status.Pipeline.Status = forge.Failed
-	end.Status.Pipeline.Jobs = []forge.Job{{Name: "unit", Status: forge.Failed}, {Name: "flaky", Status: forge.Failed, AllowFailure: true}}
+	end.Status.Pipeline.Jobs = []forge.Job{{Name: "unit", Stage: "test", Status: forge.Failed, URL: "https://gitlab.example.com/team/shop/-/jobs/7"}, {Name: "flaky", Status: forge.Failed, AllowFailure: true}}
 	ended(end)
 	if list := notifier.List(0); len(list) != 0 {
 		t.Fatalf("an end the assistants took is news before the forge told it: %+v", list)

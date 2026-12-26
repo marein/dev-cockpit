@@ -185,6 +185,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// `dev-cockpit assistant trigger-new` posts to.
 	auth.GET("/assistants/triggers", s.handleAssistantTriggers)
 	auth.POST("/assistants/triggers", s.handleAssistantTriggersAction)
+	auth.GET(assistantTriggersPath+"/:id/condition", s.handleTriggerCondition)
 	auth.GET(assistantProjectsPath, s.handleAssistantProjects)
 	auth.POST(assistantProjectsWatchPath, s.handleAssistantProjectsWatch)
 	auth.GET(assistantProjectViewPath, s.handleAssistantProjectView)

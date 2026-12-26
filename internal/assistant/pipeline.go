@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"strings"
+	"time"
 
 	"github.com/marein/dev-cockpit/internal/plaintext"
 )
@@ -12,23 +13,43 @@ import (
 // for it travels in the report: Kind is one of the pipeline kinds, Forge
 // what the forge is called and Address the repository's page without its
 // scheme, ID the forge's own number of the pipeline, empty where it numbers
-// none, and Failing the names of the jobs that failed it.
+// none, and Failing the jobs that failed it.
 type PipelineReport struct {
-	Kind    string
-	Project string
-	Branch  string
-	Head    string
-	Forge   string
-	Address string
-	ID      string
-	URL     string
-	Change  *ChangeRequest
-	Failing []string
+	Kind       string
+	Project    string
+	Branch     string
+	Head       string
+	Forge      string
+	Address    string
+	Repository ForgeRepository
+	ID         string
+	URL        string
+	Change     *ChangeRequest
+	Failing    []FailedJob
+}
+
+// ForgeRepository is where a repository lives, in parts a program reads: the
+// kind of its forge, "gitlab" or "github", the server's host, the path there
+// and its page.
+type ForgeRepository struct {
+	Kind string
+	Host string
+	Path string
+	URL  string
+}
+
+// FailedJob is a job that failed its pipeline, Stage empty where the forge
+// groups none.
+type FailedJob struct {
+	Name  string
+	Stage string
+	URL   string
 }
 
 // ChangeRequest is the change request of a branch, in the forge's words:
 // what it calls one and how it writes its number, "merge request" and "!12".
 type ChangeRequest struct {
+	Number int
 	Noun   string
 	Ref    string
 	Title  string
@@ -42,6 +63,7 @@ type ChangeRequest struct {
 // visible, so none of them breaks a line of the prompt it stands in.
 func (c ChangeRequest) visible() ChangeRequest {
 	return ChangeRequest{
+		Number: c.Number,
 		Noun:   plaintext.Visible(c.Noun),
 		Ref:    plaintext.Visible(c.Ref),
 		Title:  plaintext.Visible(c.Title),
@@ -106,12 +128,12 @@ func pipelineBody(report PipelineReport) string {
 		visible := c.visible()
 		data.Change = &visible
 	}
-	for i, name := range report.Failing {
+	for i, job := range report.Failing {
 		if i == pipelineFailingShown {
 			data.More = len(report.Failing) - i
 			break
 		}
-		data.Failing = append(data.Failing, plaintext.Visible(name))
+		data.Failing = append(data.Failing, plaintext.Visible(job.Name))
 	}
 	return strings.TrimSuffix(render("pipeline_event.md.tmpl", data), "\n")
 }
@@ -133,15 +155,18 @@ func pipelineEventID(report PipelineReport) string {
 
 // Pipeline publishes the end of a pipeline as an event. It is everybody's,
 // a trigger of any assistant on the project takes it.
-func (r *Reactor) Pipeline(report PipelineReport) {
-	r.Publish(CockpitEvent{
+func (r *Reactor) Pipeline(report PipelineReport) { r.Publish(pipelineEvent(report, r.now())) }
+
+func pipelineEvent(report PipelineReport, now time.Time) CockpitEvent {
+	return CockpitEvent{
 		ID:       pipelineEventID(report),
 		Source:   EventForge,
 		Kind:     report.Kind,
 		Project:  report.Project,
 		Branch:   report.Branch,
-		Time:     r.now().UTC(),
+		Time:     now.UTC(),
 		Headline: pipelineHeadline(report),
 		Body:     pipelineBody(report),
-	})
+		facts:    factsOfPipeline(report),
+	}
 }

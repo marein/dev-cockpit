@@ -330,16 +330,18 @@ func (r *Refusal) Error() string {
 // pick was the trigger's own and for every one of a global trigger, else the
 // ring button of the assistant.
 func (r *Refusal) where(own bool) string {
-	if r.run == RunReaction && (own || r.global) {
+	if r.ofTrigger() && (own || r.global) {
 		return "on the trigger"
 	}
 	return "at the ring button of this assistant"
 }
 
+func (r *Refusal) ofTrigger() bool { return r.run == RunReaction || r.run == RunCondition }
+
 // effortWhere is where an effort was set: the trigger for its own, the coder's
 // start default under Settings, else the ring button.
 func (r *Refusal) effortWhere() string {
-	if r.effortFrom == ModelFromCoder && !(r.run == RunReaction && r.ownEffort) {
+	if r.effortFrom == ModelFromCoder && !(r.ofTrigger() && r.ownEffort) {
 		return "under Settings, Coder, Models"
 	}
 	return r.where(r.ownEffort)

@@ -36,6 +36,8 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 		Pending:  trigger.Held(),
 		Reacting: activity.Mark(trigger.ReactingSince),
 		Broke:    trigger.Broke,
+
+		Condition: conditionView(trigger),
 	}
 	if len(view.Short) > 8 {
 		view.Short = view.Short[:8]
@@ -117,9 +119,10 @@ func triggerNextText(trigger assistant.Trigger) string {
 
 // triggerNext is the next tick a trigger still fires on. The store works out a
 // tick after every one it takes, also for a trigger that ends with the one it
-// took, so a spent one and a one shot that holds its event have none.
+// took, so a spent one and a one shot that holds its event have none. A
+// condition may let that event go, so a one shot with one still has its tick.
 func triggerNext(trigger assistant.Trigger) time.Time {
-	if !trigger.Open() || (trigger.Once && trigger.Held() > 0) {
+	if !trigger.Open() || (trigger.Once && trigger.Held() > 0 && trigger.Condition == nil) {
 		return time.Time{}
 	}
 	return trigger.NextAt

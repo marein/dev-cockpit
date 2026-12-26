@@ -1,7 +1,9 @@
 package assistant
 
 import (
+	"encoding/json"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
 	"time"
@@ -45,6 +47,11 @@ type CockpitEvent struct {
 	// the id the chat names it by. It is read off the job with the event and
 	// never stored.
 	Message string `json:"-"`
+	// Facts are the event's fields for a condition, see eventfacts.go. The
+	// source sets facts, and hold writes them down with the event. An event of
+	// the release before has none.
+	Facts json.RawMessage `json:"facts,omitempty"`
+	facts any
 	// Folded makes this entry a fold: the events a full window, or the one
 	// turn of a one shot, had no room for, counted by their headline, see
 	// fold. Headline and Body then say the same in words.
@@ -56,10 +63,13 @@ type CockpitEvent struct {
 }
 
 // FoldedEvents counts the events of one headline that a fold took without
-// their text.
+// their text. Type is what the CLI calls their kind and LastAt when the last of
+// them happened, neither of which a fold of the release before carries.
 type FoldedEvents struct {
-	Headline string `json:"headline"`
-	Count    int    `json:"count"`
+	Headline string    `json:"headline"`
+	Count    int       `json:"count"`
+	Type     string    `json:"type,omitempty"`
+	LastAt   time.Time `json:"lastAt,omitzero"`
 }
 
 // folds reports whether this entry is the fold of a window.
@@ -87,6 +97,45 @@ func countEvents(events []CockpitEvent) int {
 	return n
 }
 
+// written is the event with its facts written down, as it is stored.
+func (ev CockpitEvent) written() CockpitEvent {
+	if ev.facts == nil {
+		return ev
+	}
+	facts, err := json.Marshal(ev.facts)
+	if err != nil {
+		log.Printf("assistant: the facts of %q cannot be stored: %v", ev.Headline, err)
+	}
+	ev.Facts, ev.facts = facts, nil
+	return ev
+}
+
+// lines are the counts this entry adds to a fold: its own where it is one
+// already, else the one of the event it is.
+func (ev CockpitEvent) lines() []FoldedEvents {
+	if ev.folds() {
+		return ev.Folded
+	}
+	return []FoldedEvents{{
+		Headline: truncateRunes(oneLine(ev.Headline), maxFoldedHeadlineRunes),
+		Count:    1,
+		Type:     eventTypeName(ev.Source, ev.Kind),
+		LastAt:   ev.Time,
+	}}
+}
+
+// label is what the kind of a line's events is called. A line of a fold that is
+// itself counted knows its kind by its type alone.
+func (f FoldedEvents) label(from CockpitEvent) string {
+	if !from.folds() {
+		return EventLabel(from.Source, from.Kind)
+	}
+	if option, err := ParseEventOption(f.Type); err == nil {
+		return option.Label
+	}
+	return "More events"
+}
+
 // fold counts one more event on a fold, under its headline: a coder that
 // reports forty times is one line that says so. The lines are
 // bounded like everything a trigger keeps, so past maxTriggerPendingNotes
@@ -99,17 +148,21 @@ func (ev *CockpitEvent) fold(taken CockpitEvent) {
 	line := func(name string) int {
 		return slices.IndexFunc(ev.Folded, func(f FoldedEvents) bool { return f.Headline == name })
 	}
-	name := truncateRunes(oneLine(taken.Headline), maxFoldedHeadlineRunes)
-	at := line(name)
-	if at < 0 && len(ev.Folded) >= maxTriggerPendingNotes {
-		name = EventLabel(taken.Source, taken.Kind)
-		at = line(name)
+	for _, more := range taken.lines() {
+		at := line(more.Headline)
+		if at < 0 && len(ev.Folded) >= maxTriggerPendingNotes {
+			more.Headline = more.label(taken)
+			at = line(more.Headline)
+		}
+		if at < 0 {
+			ev.Folded = append(ev.Folded, more)
+			continue
+		}
+		ev.Folded[at].Count += more.Count
+		if more.LastAt.After(ev.Folded[at].LastAt) {
+			ev.Folded[at].LastAt = more.LastAt
+		}
 	}
-	if at < 0 {
-		ev.Folded = append(ev.Folded, FoldedEvents{Headline: name})
-		at = len(ev.Folded) - 1
-	}
-	ev.Folded[at].Count++
 
 	total := ev.count()
 	ev.Headline = fmt.Sprintf("%d more event%s arrived than there was room for, counted here without their text", total, plural(total))

@@ -648,6 +648,16 @@ func transcriptWindow(c *gin.Context) (entries, budget int, ok bool) {
 	return entries, assistant.TranscriptMessageRunes, true
 }
 
+// transcriptText is a message as assistant-show prints it. What a failed
+// condition wrote does not say by itself that no task ran, so its reason stands
+// with it, the way trigger-show prints one.
+func transcriptText(m assistant.Message) string {
+	if m.Origin == nil || !m.Origin.ConditionFailed {
+		return m.Content
+	}
+	return strings.TrimSpace(m.Content + "\n\nError: " + m.Error)
+}
+
 // handleAssistantInstanceRead serves one transcript as JSON for the
 // `assistant-show` command, windowed and cut the way the activity route cuts a
 // coder's record: entries picks the window, full lifts the per message cut, and
@@ -668,7 +678,7 @@ func (s *Server) handleAssistantInstanceRead(c *gin.Context) {
 	for _, m := range instance.Messages {
 		entry := gin.H{
 			"role":      string(m.Role),
-			"content":   m.Content,
+			"content":   transcriptText(m),
 			"createdAt": m.CreatedAt,
 		}
 		// The headline is the line the thread shows over a note and over an

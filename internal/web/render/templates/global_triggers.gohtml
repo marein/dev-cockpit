@@ -75,6 +75,7 @@
     <span class="d-flex align-items-baseline gap-2 min-w-0"><span class="dc-trunc fw-medium" data-trigger-heading>{{.Trigger.Heading}}</span>{{if .Asks}}<span class="badge bg-orange-lt" data-trigger-asks>Asks</span>{{end}}{{with .AnsweredAt}}<dc-time datetime="{{.}}" relative class="text-secondary small text-nowrap flex-shrink-0 ms-auto"></dc-time>{{end}}</span>
     {{if .Trigger.Name}}<span class="text-secondary small dc-trunc" data-trigger-event>{{.Trigger.Label}}{{with .Trigger.Where}} · {{.}}{{end}}</span>{{end}}
     {{with .Trigger.Next}}<span class="text-secondary small dc-trunc" data-trigger-next>Next {{.}}</span>{{end}}
+    {{template "trigger_condition_line.gohtml" (dict "Condition" .Trigger.Condition "Cut" true)}}
     {{if .AnsweredAt}}<span class="small mt-1 dc-trigger-answer" data-trigger-answer>{{if .Failed}}<i class="ti ti-alert-triangle text-danger me-1" role="img" aria-label="Broke off" title="Broke off"></i>{{end}}{{.Answer}}</span>{{else}}<span class="text-secondary small mt-1" data-trigger-answer>No answer yet.</span>{{end}}
   </span>
   <span class="terminal-tab-menu align-self-center" role="button" tabindex="-1" aria-label="Global trigger actions" title="Actions" data-trigger-menu><i class="ti ti-dots" aria-hidden="true"></i></span>

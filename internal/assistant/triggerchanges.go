@@ -91,5 +91,36 @@ func triggerChanges(before, after Trigger) string {
 	if before.BatchSeconds != after.BatchSeconds {
 		out = append(out, fmt.Sprintf("batch %ds", after.BatchSeconds))
 	}
+	out = append(out, conditionChanges(before.Condition, after.Condition)...)
 	return strings.Join(out, ", ")
+}
+
+func conditionChanges(before, after *Condition) (out []string) {
+	if before.same(after) {
+		return nil
+	}
+	if after == nil {
+		return []string{"no condition"}
+	}
+	var was Condition
+	if before != nil {
+		was = *before
+	}
+	if was.Script != after.Script || was.Question != after.Question {
+		out = append(out, "condition "+ConditionName(after.Kind()))
+	}
+	if after.Kind() != ConditionAI {
+		return out
+	}
+	if was.Model != after.Model {
+		out = append(out, "condition model "+firstOf(after.Model, "same as task"))
+	}
+	if was.Effort != after.Effort {
+		unset := "same as task"
+		if after.Model != "" {
+			unset = "default (CLI)"
+		}
+		out = append(out, "condition effort "+firstOf(after.Effort, unset))
+	}
+	return out
 }

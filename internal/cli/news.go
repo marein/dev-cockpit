@@ -300,8 +300,8 @@ func pipelineNews(report assistant.PipelineReport) (title, detail string) {
 		ident += ", " + c.Noun + " " + c.Ref
 	}
 	names := make([]string, 0, len(report.Failing))
-	for _, name := range report.Failing {
-		names = append(names, markdown.Escape(name))
+	for _, job := range report.Failing {
+		names = append(names, markdown.Escape(job.Name))
 	}
 	excerpt, _ := markdown.Excerpt(strings.Join(names, ", "), assistant.PreviewRunes)
 	return "Pipeline failed.", newsDetail(ident, excerpt)
@@ -432,6 +432,13 @@ func threadNews(who, trigger string, m assistant.Message) (title, detail string,
 			// The word the thread and the code use for a turn that stopped
 			// before it was done.
 			title, failed = trigger+" broke off.", true
+		}
+		if m.Origin.ConditionFailed {
+			// No turn ran, so none broke off.
+			title = trigger + " condition failed."
+			if m.Content == "" {
+				return title, newsDetail(ident, m.Error), failed
+			}
 		}
 	}
 	if title == "" {

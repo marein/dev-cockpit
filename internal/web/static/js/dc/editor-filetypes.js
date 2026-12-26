@@ -57,7 +57,7 @@ export function fileIcon(name) {
   return FILE_ICONS[ext] || "ti-file";
 }
 
-// Shell, Dockerfile and TOML have no lezer grammar; the legacy stream modes are
+// Shell, Ruby, Perl, Dockerfile and TOML have no lezer grammar; the legacy stream modes are
 // the official route and ship as standalone ESM files.
 export const modeUrl = (mode) => `https://cdn.jsdelivr.net/npm/@codemirror/legacy-modes@6.5.1/mode/${mode}.js`;
 
@@ -74,6 +74,8 @@ export const STREAM_LANGS = {
   bashrc: ["shell", "shell"],
   profile: ["shell", "shell"],
   toml: ["toml", "toml"],
+  rb: ["ruby", "ruby"],
+  pl: ["perl", "perl"],
   dockerfile: ["dockerfile", "dockerFile"], // the module exports it camel cased
 };
 

@@ -98,6 +98,9 @@ func (s *Server) approvalEnded(a approval.Approval, outcome approval.Outcome) {
 			break
 		}
 	}
+	if a.Kind == approvalComposeActions {
+		report.Compose = s.approvedCompose(a)
+	}
 	s.assistants.RecordApproval(report)
 }
 

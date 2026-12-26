@@ -234,7 +234,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     const claude = await form.locator("select[name=model] option").allTextContents();
     await model.selectOption({ label: "Other…" });
     await phone.locator(`${MODAL} button[type=submit]`).tap();
-    assert(await form.locator("[data-model-other-input]").evaluate((n) => n.offsetParent && n.validity.valueMissing), "an empty model name may be sent");
+    assert(await form.locator("[data-trigger-picks=task] [data-model-other-input]").evaluate((n) => n.offsetParent && n.validity.valueMissing), "an empty model name may be sent");
     await form.locator("[data-trigger-runs-on]").selectOption("copilot");
     await waitFor("copilot's models", async () => {
       const now = await form.locator("select[name=model]:enabled option").allTextContents();

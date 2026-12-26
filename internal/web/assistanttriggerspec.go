@@ -124,7 +124,7 @@ func (s *Server) assistantTriggerSpec(c *gin.Context, stood assistant.Trigger) (
 		}
 		spec.Batch, spec.BatchSet = batch, true
 	}
-	return spec, nil
+	return spec, postedCondition(c, &spec)
 }
 
 // triggerForgeProject checks the project a forge trigger names: one the

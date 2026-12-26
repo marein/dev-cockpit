@@ -325,6 +325,16 @@ func (s *Server) composeApprovalStarted(a approval.Approval) (approval.Outcome, 
 	return approval.Outcome{Verdict: approval.Done, Text: assistant.ComposeStarted(run.ID, run.Action, run.Project, stack, s.isGlobalTrigger(a.Owner)), Quiet: true}, true
 }
 
+// approvedCompose is what the approval of a compose command was about, for the
+// event of one that never ran or could not start.
+func (s *Server) approvedCompose(a approval.Approval) *assistant.ComposeReport {
+	report := &assistant.ComposeReport{Action: a.Title, CommandLine: a.Command, Dir: a.Dir}
+	if key := strings.Split(a.Key, "\n"); len(key) == 3 {
+		report.Project, report.Stack = key[0], key[1]
+	}
+	return report
+}
+
 // composeApproval is the approval a confirm compose command of an assistant
 // waits for. The same command on the same stack waits once. Its run resolves
 // the project, the stack and the command again by name, the settings may have
@@ -713,11 +723,15 @@ func (s *Server) composeReport(run docker.ComposeRun, err error, output string) 
 		Stack:   run.Dir,
 		Action:  run.Action,
 		URL:     s.composeReportURL(run),
+		Dir:     run.Dir,
 		Failed:  run.Failed,
 		Exited:  run.Exited,
 		Exit:    run.Exit,
 		Output:  output,
 		ByUser:  run.ByUser,
+	}
+	if view, ok := s.docker.ComposeRunByID(run.ID); ok {
+		report.CommandLine = view.Command
 	}
 	if err != nil {
 		report.Reason = err.Error()

@@ -13,13 +13,14 @@ import (
 // ApprovalReport is the end of an action the assistant asked for and the user
 // was asked about, as the web layer hands it here: the approval's id, the
 // action's one line, how it ended, and the event its kind publishes for that
-// end, if any.
+// end, if any. Compose is what a compose command's approval was about.
 type ApprovalReport struct {
 	ID      string
 	Owner   string
 	What    string
 	Outcome approval.Outcome
 	Event   ApprovalEvent
+	Compose *ComposeReport
 }
 
 // ApprovalEvent is what a kind of approval publishes when one of its
@@ -83,7 +84,7 @@ func (s *Service) RecordApproval(report ApprovalReport) string {
 			// An approval ends once, so it and how it ended name the event.
 			id = "approval " + report.ID + " " + kind
 		}
-		s.publishEvent(CockpitEvent{
+		ev := CockpitEvent{
 			ID:       id,
 			Source:   report.Event.Source,
 			Kind:     kind,
@@ -91,7 +92,13 @@ func (s *Service) RecordApproval(report ApprovalReport) string {
 			Time:     now,
 			Headline: note.Headline,
 			Body:     text,
-		})
+		}
+		if report.Compose != nil {
+			about := *report.Compose
+			about.Owner, about.Reason = report.Owner, report.Outcome.Text
+			ev = composeEvent(about, ev)
+		}
+		s.publishEvent(ev)
 	}
 	return id
 }

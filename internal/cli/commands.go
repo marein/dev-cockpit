@@ -87,7 +87,7 @@ func newAssistantCommand() *cobra.Command {
 		newRenameAssistantCommand(opts), newSendPromptAssistantCommand(opts), newDeleteAssistantCommand(opts),
 		newJobsCommand(opts), newJobCommand(opts),
 		newNotificationsCommand(opts),
-		newTriggerNewCommand(opts), newTriggerListCommand(opts), newTriggerShowCommand(opts), newTriggerEditCommand(opts), newTriggerDeleteCommand(opts),
+		newTriggerNewCommand(opts), newTriggerListCommand(opts), newTriggerShowCommand(opts), newTriggerConditionShowCommand(opts), newTriggerEditCommand(opts), newTriggerDeleteCommand(opts),
 		newTimezoneGetCommand(opts), newTimezoneSetCommand(opts),
 		newCostShowCommand(opts),
 		newModelListCommand(opts), newAssistantModelsGetCommand(opts), newAssistantModelsSetCommand(opts),
