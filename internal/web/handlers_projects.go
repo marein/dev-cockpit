@@ -100,20 +100,31 @@ func (s *Server) handleProjectsList(c *gin.Context) {
 		c.Redirect(http.StatusPermanentRedirect, target)
 		return
 	}
+	s.renderProjects(c, http.StatusOK, "")
+}
+
+// renderProjects answers the projects page, refused is why an example made no
+// project.
+func (s *Server) renderProjects(c *gin.Context, status int, refused string) {
 	for i := range s.coders {
 		s.coders[i].Invalidate()
 	}
 	s.shells.Invalidate()
 	projects := s.projectsWithRunners()
 	forges := s.forgeByProject(projects)
-	c.HTML(http.StatusOK, "projects_list.gohtml", render.ProjectsListData{
-		Page:          s.page(c, "Projects", "projects"),
+	page := s.page(c, "Projects", "projects")
+	if refused != "" {
+		page.Flash = render.Flash{Message: refused, Level: "error"}
+	}
+	c.HTML(status, "projects_list.gohtml", render.ProjectsListData{
+		Page:          page,
 		Projects:      projects,
 		Docker:        s.dockerByProject(projects),
 		DockerActions: render.DockerButtons(s.composeActions()),
 		Deleting:      s.deletes.view(projects),
 		Forges:        forges,
 		ForgePolled:   s.forgePolled(projects, forges),
+		Examples:      s.projectExampleRows(c, projects),
 	})
 }
 

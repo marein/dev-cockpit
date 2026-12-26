@@ -660,6 +660,14 @@ func dockerCLILine(host, rest string) string {
 	return line
 }
 
+// ExportHost is the line that keeps the host for a whole shell.
+func ExportHost(host string) string {
+	if host == "" || host == defaultSocketHost {
+		return ""
+	}
+	return "export DOCKER_HOST=" + shellQuote(host) + "\n"
+}
+
 // shellQuote wraps a value for a POSIX shell line. Container names stay
 // plain, they carry no specials, but a host URL may.
 func shellQuote(value string) string {

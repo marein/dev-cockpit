@@ -74,10 +74,9 @@ func (s *Server) terminalTabs() []render.TerminalTab {
 // a rendered link: the terminal last looked at, else the one looked at before
 // that, else the first one in strip order, so a phone picked up later opens
 // the pane the desktop was on. Every step checks the session is still running,
-// a stopped one falls through to the next. The entry itself stands disabled
-// while nothing runs at all; whoever still gets here, because the last
-// terminal ended a moment ago, lands on the projects list with that same
-// sentence. Like the editor entry the answer is a See Other with no-store,
+// a stopped one falls through to the next. While nothing runs the area opens
+// on itself, empty, with what starts the first one, an example without any
+// project too. Like the editor entry the answer is a See Other with no-store,
 // never a permanent redirect, or the browser would keep reopening the terminal
 // of the first click.
 func (s *Server) handleTerminalsEntry(c *gin.Context) {
@@ -101,19 +100,7 @@ func (s *Server) handleTerminalsEntry(c *gin.Context) {
 	}
 	strip := foldStripTabs(tabs)
 	if len(strip) == 0 {
-		// Two empty states, and they ask for different things. Without a
-		// project there is nowhere to start a terminal, so that one hands
-		// over to the projects list with the sentence that says why. With
-		// projects, the area opens on itself: the column, the plus menu and
-		// the two create actions are all here, so the first terminal is
-		// started where it will run.
-		if len(s.projects.List()) == 0 {
-			s.redirectWithInfo(c, "/projects", "No project yet. Create one, then you can start a coder or a shell in it.")
-			return
-		}
-		page := s.page(c, "Terminals", "terminals")
-		page.HasTabStrip = true
-		c.HTML(http.StatusOK, "terminals_empty.gohtml", page)
+		s.renderEmptyTerminals(c, http.StatusOK, "")
 		return
 	}
 	c.Redirect(http.StatusSeeOther, strip[0].URL)
@@ -241,14 +228,16 @@ func (s *Server) handleTerminalTabsFragment(c *gin.Context) {
 	id, name, cleanPath, focus := quicknavContextFromPath(path)
 	qn := s.buildQuickNav(id, name, cleanPath, focus)
 	steered, prefill, steerers := s.steerMarks()
-	c.HTML(http.StatusOK, "terminal_tabs.gohtml", render.Page{
+	page := render.Page{
 		QuickNav:     qn,
 		CSRFToken:    s.csrfToken(c),
 		Steered:      steered,
 		SteerPrefill: prefill,
 		Steerers:     steerers,
 		Working:      s.activity.Working(),
-	})
+	}
+	s.offerTerminalExamples(c, &page)
+	c.HTML(http.StatusOK, "terminal_tabs.gohtml", page)
 }
 
 type tabOrderRequest struct {

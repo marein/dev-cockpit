@@ -11,16 +11,7 @@ type GlobalTriggersData struct {
 	Spent    []GlobalTriggerRow
 	Older    int
 	NewURL   string
-	Examples []GlobalTriggerExample
-}
-
-// GlobalTriggerExample is one the empty area offers: what it is called, what
-// the user gets from it and the form it fills in.
-type GlobalTriggerExample struct {
-	Name  string
-	Gives string
-	Icon  string
-	URL   string
+	Examples []Example
 }
 
 // GlobalTriggerRow is one of them: the trigger, the start of its newest answer

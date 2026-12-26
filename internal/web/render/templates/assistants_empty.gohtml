@@ -1,0 +1,23 @@
+{{/* What stands where the assistants would, on the page and in the phone's
+     sheet. The sheet has the New button in its head. The dot holds the list
+     column's data (Ctx) and whether this is the page (Page). */}}
+{{define "assistants_empty.gohtml"}}
+<div class="dc-empty dc-form-width mx-auto py-3 py-lg-5" data-assistants-empty>
+  <i class="ti ti-sparkles d-none d-lg-block" aria-hidden="true"></i>
+  <div class="dc-empty-title">No assistant yet</div>
+  <div class="mb-3">You give an assistant a task. The assistant starts a coder, steers it and reports when the work is done or stuck.{{if .Page}} You can run several assistants side by side. Each has its own thread and coders.{{end}}</div>
+  {{with .Ctx}}
+  {{if .Examples}}
+  {{template "examples.gohtml" .Examples}}
+  {{if $.Page}}
+  {{template "assistant_new_forms.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "PostURL" .PostURL "CSRFToken" .CSRFToken "Prefix" "assistant-first")}}
+  {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-primary" "Prefix" "assistant-first")}}
+  {{else}}
+  <div>The button above starts one without an example.</div>
+  {{end}}
+  {{else}}
+  <div>No installed coder can run an assistant right now.</div>
+  {{end}}
+  {{end}}
+</div>
+{{end}}

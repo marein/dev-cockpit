@@ -48,9 +48,10 @@ const pullHeader = "X-DC-Pull"
 // into, so a phone picked up later opens what the desktop was in. The list
 // column stands beside it and marks that row, here and in the phone's sheet.
 // Only with no assistant at all does the area open on itself, the empty state
-// whose one control makes the first one. Like the terminals entry the answer is
-// a See Other with no-store, never a permanent redirect, or the browser would
-// keep reopening the assistant of the first click.
+// with the examples and the control that makes the first one. Like the
+// terminals entry the answer is a See Other with no-store, never a permanent
+// redirect, or the browser would keep reopening the assistant of the first
+// click.
 func (s *Server) handleAssistantsEntry(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	if id := s.assistantEntryTarget(); id != "" {
@@ -58,12 +59,9 @@ func (s *Server) handleAssistantsEntry(c *gin.Context) {
 		return
 	}
 	data := render.AssistantData{
-		Page:       s.page(c, "Assistants", "assistants"),
-		Path:       "/assistants",
-		Coders:     s.assistantCoderOptions(),
-		NewCoderID: s.assistantLastCoderID(),
-		JobsURL:    assistantJobsPath,
-		PostURL:    "/assistants/new",
+		Page:    s.page(c, "Assistants", "assistants"),
+		Path:    "/assistants",
+		JobsURL: assistantJobsPath,
 	}
 	data.Ctx = s.assistantCtxData(c, data.Path, "assistant-ctx-new")
 	c.HTML(http.StatusOK, "assistant_page.gohtml", data)
@@ -188,7 +186,7 @@ func (s *Server) assistantCtxData(c *gin.Context, path, prefix string) *render.A
 	for i := range cards {
 		cards[i].Shared = shared[cards[i].ID]
 	}
-	return &render.AssistantCtxData{
+	data := &render.AssistantCtxData{
 		Page:       render.Page{CSRFToken: s.csrfToken(c)},
 		Path:       clean,
 		ActiveID:   activeID,
@@ -196,8 +194,12 @@ func (s *Server) assistantCtxData(c *gin.Context, path, prefix string) *render.A
 		Available:  len(s.assistants.Coders()) > 0,
 		Coders:     s.assistantCoderOptions(),
 		IDPrefix:   prefix,
-		PostURL:    "/assistants/new",
+		PostURL:    assistantNewPath,
 	}
+	if len(cards) == 0 {
+		data.Examples = s.assistantExampleRows(c)
+	}
+	return data
 }
 
 // assistantCards are the rows of that list: what each assistant is called, how
@@ -402,12 +404,14 @@ func (s *Server) handleAssistantAction(c *gin.Context) {
 }
 
 // handleAssistantNew is the POST half of /assistants/new, where the empty
-// state's create form posts. The GET half is the area's entry: the create is
-// a control on the pages of the area and no page of its own, so the address a
-// login redirect or a backlink lands on is the area itself. A page of one
-// assistant renders the same forms against its own path, see
-// handleAssistantAction.
+// state's create form and the choice of an example's coder post
+// (handleAssistantNewForm). A page of one assistant renders the same forms
+// against its own path, see handleAssistantAction.
 func (s *Server) handleAssistantNew(c *gin.Context) {
+	if id := c.PostForm("example"); id != "" && !s.localCall(c) {
+		s.handleAssistantExample(c, id)
+		return
+	}
 	s.assistantNew(c, c.PostForm("coder"))
 }
 
@@ -421,11 +425,11 @@ func (s *Server) assistantNew(c *gin.Context, coderID string) {
 	}
 	created, err := s.assistants.Create(strings.TrimSpace(coderID))
 	if err != nil {
-		if wantsJSON(c.Request) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-		s.redirectWithFlash(c, "/assistants", "", err.Error())
+		s.formRefused(c, "/assistants", err.Error())
+		return
+	}
+	if inFormModal(c) {
+		s.createLanded(c, "/assistants/"+created.ID, "", "")
 		return
 	}
 	if wantsJSON(c.Request) {

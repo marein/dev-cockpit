@@ -1208,18 +1208,14 @@ pre.dc-picked-text { max-height: 20rem; overflow: auto; }
    conversation scrolls in its own region under the head, the composer stands
    under it, and the steered coders and the memory sit in an aside that is
    inline from xl up and a sheet below. */
-/* The none state is a flex item of .dc-work-fill: it keeps its own height,
-   a scrolling flex column would squash a block taller than the area instead of
-   scrolling it. */
-[data-assistant-none] { max-width: 60rem; margin-inline: auto; flex: none; }
 .dc-assistant-body { flex: 1; display: flex; min-height: 0; min-width: 0; }
 .dc-assistant-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 @media (pointer: coarse) {
   .dc-assistant-main { overflow-x: clip; }
 }
-/* Both empty states stand at the top of the work area, under the head, and
-   centred across it: that is the form .dc-empty gives every other empty area,
-   and the text belongs to the head it stands under. The margins are sideways
+/* An empty thread stands at the top of the work area, under the head, and
+   centred across it: that is the form .dc-empty gives every empty area, and
+   the text belongs to the head it stands under. The margins are sideways
    only, a vertical auto would float the block into the middle of a tall
    window. */
 .dc-assistant-main [data-assistant-empty] { max-width: 60rem; margin-inline: auto; }

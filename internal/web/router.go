@@ -206,11 +206,8 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST(assistantExtensionTabConsolePath, s.handleAssistantExtensionTabConsole)
 	auth.POST(assistantExtensionTabScrollPath, s.handleAssistantExtensionTabScroll)
 	auth.POST("/assistants/delete", s.handleDeletes(s.assistantDeleteKind(), "assistant", nil))
-	// The create is a control on the area's pages and no page of its own, so
-	// its GET is the area's entry: that is where a login redirect or a
-	// backlink lands after the post.
-	auth.GET("/assistants/new", s.handleAssistantsEntry)
-	auth.POST("/assistants/new", s.handleAssistantNew)
+	auth.GET(assistantNewPath, s.handleAssistantNewForm)
+	auth.POST(assistantNewPath, s.handleAssistantNew)
 	auth.GET("/assistants/instances", s.handleAssistantInstances)
 	auth.GET("/assistants/instances/:id", s.handleAssistantInstanceRead)
 	auth.GET("/assistants/models", s.handleAssistantModels)
@@ -421,9 +418,12 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// a link that ages.
 	auth.GET("/editor", s.handleEditorEntry)
 	auth.GET("/terminals", s.handleTerminalsEntry)
+	auth.GET(terminalNewPath, s.handleTerminalNewForm)
+	auth.POST(terminalNewPath, s.handleTerminalNew)
 
 	auth.GET("/projects", s.handleProjectsList)
 	auth.GET("/projects/new", s.handleProjectNew)
+	auth.POST("/projects/new", s.handleProjectExample)
 	auth.GET("/projects/new/repositories", s.handleProjectRepositories)
 	auth.POST("/projects", s.handleProjectCreate)
 	auth.POST("/projects/delete", s.handleDeletes(s.projectDeleteKind(), "project", s.handleProjectDelete))

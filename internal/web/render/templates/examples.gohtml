@@ -1,0 +1,26 @@
+{{/* The examples an empty area offers. Each is a link to the form it fills in
+     or, with nothing to fill in, a form of its own. The button stands inside
+     that form, so a second tap during the post does nothing. The dot is a list
+     of render.Example. */}}
+{{define "examples.gohtml"}}
+<div class="mb-2">Start with an example:</div>
+<div class="card overflow-hidden text-start mb-3">
+  <nav class="list-group list-group-flush dc-rows" aria-label="Examples">
+    {{range .}}
+    {{if .Post}}
+    <form method="post" action="{{.URL}}" class="list-group-item p-0">
+      {{range $name, $value := .Post}}<input type="hidden" name="{{$name}}" value="{{$value}}">{{end}}
+      <button type="submit" class="list-group-item list-group-item-action border-0" data-example>{{template "example_row.gohtml" .}}</button>
+    </form>
+    {{else}}
+    <a class="list-group-item list-group-item-action" href="{{.URL}}" draggable="false" data-example>{{template "example_row.gohtml" .}}</a>
+    {{end}}
+    {{end}}
+  </nav>
+</div>
+{{end}}
+
+{{define "example_row.gohtml"}}
+<i class="ti ti-{{.Icon}}" aria-hidden="true"></i>
+<span class="min-w-0 flex-fill"><span class="d-block fw-medium">{{.Name}}</span><span class="d-block text-secondary small">{{.Gives}}</span></span>
+{{end}}

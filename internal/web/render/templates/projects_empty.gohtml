@@ -1,0 +1,16 @@
+{{/* What stands where the projects would, on the page and in the phone's
+     sheet. The plugins' slot stands on the page alone (Page), because a second
+     copy would repeat the ids of their markup. */}}
+{{define "projects_empty.gohtml"}}
+{{$examples := and (not .Guest) .Examples}}
+<div class="dc-empty dc-form-width mx-auto py-3 py-lg-5" data-projects-empty>
+  <i class="ti ti-folder d-none d-lg-block" aria-hidden="true"></i>
+  <div class="dc-empty-title">No projects yet</div>
+  <div class="mb-3">Create one, or point the cockpit at a directory that holds some.</div>
+  {{with $examples}}{{template "examples.gohtml" .}}{{end}}
+  <div class="btn-list justify-content-center">
+    <a href="/projects/new" class="btn btn-primary"><i class="ti ti-plus me-1" aria-hidden="true"></i> Create project</a>{{if .Page}}{{with pluginSlot "projects-empty-actions"}}
+    {{.}}{{end}}{{if not .Guest}}{{template "plugin_region_slot" (dict "Slot" "projects-empty-actions")}}{{end}}{{end}}
+  </div>
+</div>
+{{end}}

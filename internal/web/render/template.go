@@ -173,6 +173,9 @@ type Page struct {
 	// project who sees the owner's pages under the link's address. Only the
 	// guest's page sets it.
 	Access Access
+	// TerminalExamples are what the empty terminals area offers its owner, on
+	// the page and in the phone's sheet.
+	TerminalExamples []Example
 }
 
 // QuickNav feeds the quick nav floating button: the live sessions and shells you

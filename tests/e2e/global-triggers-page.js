@@ -158,7 +158,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     for (const [target, box] of [[phone, `${SHEET} [data-global-triggers-empty]`], [page, ".dc-work [data-global-triggers-empty]"]]) {
       const text = await target.locator(box).innerText();
       assert(text.includes("does a task for you"), `the empty page reads ${text}`);
-      const names = await target.locator(`${box} [data-global-trigger-example] .fw-medium`).allInnerTexts();
+      const names = await target.locator(`${box} [data-example] .fw-medium`).allInnerTexts();
       assert(names.join() === want.map(([name]) => name).join(), `the examples are ${names}`);
     }
     const idea = "Got your own idea? Tell an assistant what you need and when: “Make a global trigger that reminds me every evening what I forgot to push.” Say “global” so it shows up here, otherwise it belongs to that assistant. New global trigger";
@@ -171,18 +171,18 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     assert(await phone.locator(`${SHEET} .dc-ctx-title`).innerText() === "Assistants", "the link does not lead to the assistants' list");
     await closeList();
     await openList();
-    await page.locator(".dc-work [data-global-trigger-example]").last().focus();
+    await page.locator(".dc-work [data-example]").last().focus();
     await page.keyboard.press("Tab");
     assert(await page.evaluate(() => document.activeElement.innerText) === "an assistant", "the link is no stop of the keyboard");
     await page.keyboard.press("Enter");
     await page.waitForURL((url) => url.pathname === `/assistants/${owner}`);
     await page.click(`.dc-rail a[href="${LIST}"]`);
     await seen(page.locator(".dc-work [data-global-triggers-empty]"));
-    const last = await phone.locator(`${SHEET} [data-global-trigger-example]`).last().boundingBox();
+    const last = await phone.locator(`${SHEET} [data-example]`).last().boundingBox();
     assert(last.y + last.height <= (await phone.locator(".dc-tabbar").boundingBox()).y, "the last example stands under the tab bar");
     for (const [i, example] of want.entries()) {
       if (i > 0) await openList();
-      await phone.locator(`${SHEET} [data-global-trigger-example]`).nth(i).tap();
+      await phone.locator(`${SHEET} [data-example]`).nth(i).tap();
       const form = await filled(phone, example);
       await sleep(400);
       await fits(phone, `the form of ${example[0]}`);
@@ -191,7 +191,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
       await phone.locator(`${MODAL} [data-bs-dismiss=modal]`).last().tap();
       await phone.locator(MODAL).waitFor({ state: "detached" });
     }
-    await page.locator(".dc-work [data-global-trigger-example]").nth(1).focus();
+    await page.locator(".dc-work [data-example]").nth(1).focus();
     await page.keyboard.press("Enter");
     await filled(page, want[1]);
     await waitFor("the task to take the focus", () => page.evaluate(() => document.activeElement?.name === "task"));
@@ -262,7 +262,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     await seen(rows(page));
     await seen(page.locator("[data-triggers-pick]"));
     assert(await page.locator(".dc-work [data-global-triggers-empty]").isHidden(), "the page still says there is none");
-    for (const target of [phone, page]) assert(await target.locator("[data-global-trigger-example]:visible").count() === 0, "the examples stay beside a trigger");
+    for (const target of [phone, page]) assert(await target.locator("[data-example]:visible").count() === 0, "the examples stay beside a trigger");
     await page.click(`.dc-rail a[href="${LIST}"]`);
     await page.waitForURL((url) => url.pathname.startsWith(`${LIST}/`));
     const [made] = (await json(page, LIST)).triggers;

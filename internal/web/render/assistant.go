@@ -350,6 +350,9 @@ type AssistantCtxData struct {
 	NewCoderID string
 	PostURL    string
 	IDPrefix   string
+	// Examples are what the page and the phone's sheet offer while there is
+	// no assistant.
+	Examples []Example
 }
 
 // AssistantMemoryEntry is one thing the assistant knows about the user.

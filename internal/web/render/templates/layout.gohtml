@@ -434,8 +434,7 @@
   <a class="dc-rail-mark" href="/projects" title="Dev Cockpit" aria-label="Dev Cockpit"><i class="ti ti-dashboard icon" aria-hidden="true"></i></a>
   <div class="dc-rail-areas">
     <a class="dc-rail-btn{{if eq .ActiveTab "projects"}} active{{end}}" href="/projects"><i class="ti ti-folders icon" aria-hidden="true"></i><span>Projects</span></a>
-    {{/* Always a link, empty or not: the entry leads to the projects list with
-         a notice saying what is missing, which is more use than a dead row. */}}
+    {{/* Always a link, empty or not: the area opens on what starts a first one. */}}
     <a class="dc-rail-btn{{if eq $.ActiveTab "terminals"}} active{{end}}" href="/terminals"><span class="dc-news-anchor"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" true "Hidden" (not $.QuickNav.TerminalNews) "Label" "Something new in a terminal")}}</span><span>Terminals</span></a>
     <a class="dc-rail-btn{{if eq .ActiveTab "editor"}} active{{end}}" href="/editor"><i class="ti ti-code icon" aria-hidden="true"></i><span>Editor</span></a>
     <a class="dc-rail-btn{{if eq .ActiveTab "assistants"}} active{{end}}" href="/assistants" title="Assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "assistant" "Hidden" (not .AssistantNews) "Label" "Something new in an assistant")}}</span><span>Assistants</span></a>

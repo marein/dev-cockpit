@@ -132,6 +132,10 @@ type Server struct {
 	// lands somewhere sensible when the last one is gone.
 	editorRecent   *recent.Store
 	terminalRecent *recent.Store
+
+	exampleTerminals  exampleStarts
+	exampleAssistants exampleStarts
+
 	// assistantRecent is which assistants were opened last, by id. The area
 	// entry does not resolve through it, it opens the list; what reads it is
 	// the plus button, which offers the coder the assistant opened last runs

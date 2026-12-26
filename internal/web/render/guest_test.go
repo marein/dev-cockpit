@@ -67,4 +67,8 @@ func TestAGuestsAssistantColumnIsTheOwnersWithoutItsControls(t *testing.T) {
 			t.Fatalf("the guest's column carries %s: %s", part, out)
 		}
 	}
+	data.Assistants, data.Examples = nil, []Example{{Name: "Some example", URL: "/assistants/new?example=x"}}
+	if out := renderAssistantCtx(t, data); strings.Contains(out, "data-example") || !strings.Contains(out, "No assistant yet.") {
+		t.Fatalf("the guest's empty column offers an example: %s", out)
+	}
 }

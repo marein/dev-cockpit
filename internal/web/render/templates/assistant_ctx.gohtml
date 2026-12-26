@@ -40,8 +40,11 @@
       <nav class="list-group list-group-flush dc-rows" aria-label="Assistants"{{if not .Access.Guest}} data-assistant-living{{end}}>
         {{range .Assistants}}{{template "assistant_ctx_row.gohtml" (dict "Card" . "Active" (eq .ID $.ActiveID) "Guest" $.Access.Guest)}}{{end}}
       </nav>
+      {{else if .Access.Guest}}
+      <div class="p-3 text-secondary small">No assistant yet.</div>
       {{else}}
-      <div class="p-3 text-secondary small">No assistant yet.{{if not .Access.Guest}} The button above starts one.{{end}}</div>
+      <div class="d-lg-none">{{template "assistants_empty.gohtml" (dict "Ctx" .)}}</div>
+      <div class="d-none d-lg-block p-3 text-secondary small">No assistant yet. The button above starts one.</div>
       {{end}}
     </div>
     {{if not .Access.Guest}}<dc-assistant-search class="d-block" search-url="/assistants/search"></dc-assistant-search>{{end}}

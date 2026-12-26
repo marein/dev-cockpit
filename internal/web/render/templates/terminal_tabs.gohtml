@@ -94,7 +94,11 @@
     </a>
     {{end}}
     {{end}}
-    {{if not .QuickNav.Strip}}<div class="p-3 text-secondary small">Nothing is running.</div>{{end}}
+    {{if not .QuickNav.Strip}}
+    {{$start := and (not .Access.Guest) .TerminalExamples}}
+    {{if $start}}<div class="d-lg-none">{{template "terminals_start.gohtml" .}}</div>{{end}}
+    <div class="p-3 text-secondary small{{if $start}} d-none d-lg-block{{end}}">Nothing is running.</div>
+    {{end}}
   </div>
 {{end}}
 

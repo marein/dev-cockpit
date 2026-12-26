@@ -57,7 +57,10 @@
     <span class="terminal-tab-menu" data-index-menu role="button" tabindex="-1" aria-label="Options for {{.Name}}" title="Options"><i class="ti ti-dots" aria-hidden="true"></i></span>
   </a>
   {{end}}
-  {{if not .Rows}}<div class="p-3 text-secondary small">No projects yet.</div>{{end}}
 </dc-project-index>
+{{if not .Rows}}
+<div class="d-lg-none">{{template "projects_empty.gohtml" (dict "Examples" .Examples "Guest" .Access.Guest)}}</div>
+<div class="d-none d-lg-block p-3 text-secondary small">No projects yet.</div>
+{{end}}
 {{template "ctx_end.gohtml"}}
 {{end}}

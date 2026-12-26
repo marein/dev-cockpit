@@ -73,3 +73,16 @@ func jobName(job Job) string {
 func TriggerExampleTask(id string) string {
 	return strings.TrimSpace(render("trigger_example_"+id+".md.tmpl", nil))
 }
+
+// TerminalExampleTask is the first prompt of the coder an example of the empty
+// terminals area starts, by the example's id.
+func TerminalExampleTask(id string) string {
+	return strings.TrimSpace(render("terminal_example_"+id+".md.tmpl", nil))
+}
+
+// ExampleMessage is the first message of the assistant an example of the empty
+// assistants area starts, by the example's id. It says only what the user wants,
+// how the assistant works stands in its instruction file.
+func ExampleMessage(id string) string {
+	return strings.TrimSpace(render("assistant_example_"+id+".md.tmpl", nil))
+}

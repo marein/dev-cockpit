@@ -22,10 +22,10 @@ var triggerExamples = []triggerExample{
 }
 
 // triggerExampleRows are the examples as links to the form they fill in.
-func triggerExampleRows() []render.GlobalTriggerExample {
-	rows := make([]render.GlobalTriggerExample, 0, len(triggerExamples))
+func triggerExampleRows() []render.Example {
+	rows := make([]render.Example, 0, len(triggerExamples))
 	for _, e := range triggerExamples {
-		rows = append(rows, render.GlobalTriggerExample{Name: e.name, Gives: e.gives, Icon: e.icon, URL: triggerFormURL(GlobalTriggersPath, "") + "&example=" + url.QueryEscape(e.id)})
+		rows = append(rows, render.Example{Name: e.name, Gives: e.gives, Icon: e.icon, URL: triggerFormURL(GlobalTriggersPath, "") + "&example=" + url.QueryEscape(e.id)})
 	}
 	return rows
 }

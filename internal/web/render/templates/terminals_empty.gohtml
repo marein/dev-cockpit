@@ -1,22 +1,35 @@
-{{/* The terminals area with nothing in it. The column, its plus menu and the
-     two actions are all here, so the first terminal is started where it will
-     run instead of on a page that only points somewhere else. Reached only
-     with at least one project, without one the entry sends you to the
-     projects list, where the missing piece is. */}}
+{{/* The terminals area with nothing in it. The column, its plus menu and what
+     starts the first terminal are all here, so it is started where it will
+     run. */}}
 {{define "terminals_empty.gohtml"}}
 {{template "app_start.gohtml" .}}
 {{template "terminals_ctx.gohtml" .}}
 {{template "work_start.gohtml" .}}
 <h1 class="dc-work-title">Terminals</h1>
 {{template "work_body.gohtml" .}}
+{{if .Access.Guest}}
 <div class="dc-empty">
   <i class="ti ti-terminal-2" aria-hidden="true"></i>
   <div class="dc-empty-title">Nothing is running yet</div>
-  {{if .Access.Guest}}<div>{{if .Access.Projects}}No coder or shell is running in the projects on this link{{if .Access.Assistants}}, and no coder its assistants steer or steered is running{{end}}.{{else}}No coder the assistants on this link steer or steered is running.{{end}} New ones show up here.</div>{{else}}<div class="mb-3">Start a coder or a shell in one of your projects, it opens right here.</div>
+  <div>{{if .Access.Projects}}No coder or shell is running in the projects on this link{{if .Access.Assistants}}, and no coder its assistants steer or steered is running{{end}}.{{else}}No coder the assistants on this link steer or steered is running.{{end}} New ones show up here.</div>
+</div>
+{{else}}
+{{template "terminals_start.gohtml" .}}
+{{end}}
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{/* What starts the owner's first terminal, on the page and in the phone's
+     sheet. */}}
+{{define "terminals_start.gohtml"}}
+<div class="dc-empty dc-form-width mx-auto py-3 py-lg-5" data-terminals-empty>
+  <i class="ti ti-terminal-2 d-none d-lg-block" aria-hidden="true"></i>
+  <div class="dc-empty-title">Nothing is running yet</div>
+  <div class="mb-3">{{if .QuickNav.AllProjects}}Start a coder or a shell in one of your projects. It opens right here.{{else}}A coder or a shell runs in a project. <a href="/projects/new">Create a project</a> or pick an example.{{end}}</div>
+  {{with .TerminalExamples}}{{template "examples.gohtml" .}}{{end}}
   <div class="btn-list justify-content-center">
     <a href="/coders/new" class="btn btn-primary"><i class="ti ti-robot me-1" aria-hidden="true"></i> New coder</a>
     <a href="/shells/new" class="btn btn-outline-primary"><i class="ti ti-terminal-2 me-1" aria-hidden="true"></i> New shell</a>
-  </div>{{end}}
+  </div>
 </div>
-{{template "app_end.gohtml" .}}
 {{end}}

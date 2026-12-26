@@ -61,17 +61,7 @@
   <i class="ti ti-bolt d-none d-lg-block" aria-hidden="true"></i>
   <div class="dc-empty-title">No global trigger yet</div>
   <div class="mb-3">A global trigger does a task for you on a schedule or when something happens, like a failed pipeline. You get the answer as a notification.</div>
-  <div class="mb-2">Start with an example:</div>
-  <div class="card overflow-hidden text-start mb-3">
-    <nav class="list-group list-group-flush dc-rows" aria-label="Examples">
-      {{range .Examples}}
-      <a class="list-group-item list-group-item-action" href="{{.URL}}" draggable="false" data-global-trigger-example>
-        <i class="ti ti-{{.Icon}}" aria-hidden="true"></i>
-        <span class="min-w-0 flex-fill"><span class="d-block fw-medium">{{.Name}}</span><span class="d-block text-secondary small">{{.Gives}}</span></span>
-      </a>
-      {{end}}
-    </nav>
-  </div>
+  {{template "examples.gohtml" .Examples}}
   <div class="dc-empty-title">Got your own idea?</div>
   <div class="mb-3" data-global-triggers-ask>Tell <a class="d-none d-lg-inline" href="/assistants">an assistant</a><button type="button" class="bg-transparent border-0 p-0 text-primary d-lg-none" data-ctx-area="assistants">an assistant</button> what you need and when: “Make a global trigger that reminds me every evening what I forgot to push.” Say “global” so it shows up here, otherwise it belongs to that assistant.</div>
   <a class="btn btn-primary" href="{{.NewURL}}"><i class="ti ti-plus me-1" aria-hidden="true"></i>New global trigger</a>

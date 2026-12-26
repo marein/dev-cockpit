@@ -4,7 +4,8 @@
 // Fetch, the fast forward Pull, the two branch moves
 // Checkout and CreateBranch, Tag and the PushTag that sends one tag,
 // Clone into a directory that holds nothing
-// yet, and Revert, which takes one path back to HEAD. Staging, stashing,
+// yet, InitCommitted for a directory the cockpit just filled,
+// and Revert, which takes one path back to HEAD. Staging, stashing,
 // merging and everything else that rewrites a repository stays with a coder
 // or the command line, and a refused write leaves the working copy as it was.
 //
@@ -113,6 +114,7 @@ type Repo struct {
 	prompt *Prompt
 	merge  mergeTarget
 	picked map[string]string
+	env    []string
 }
 
 // Prompt is one action's line to the person in front of the browser: the
@@ -343,6 +345,7 @@ func (r *Repo) exec(ctx context.Context, name string, argv []string, stderrCap i
 		"SSH_ASKPASS_REQUIRE=force",
 		"GIT_ALLOW_PROTOCOL=http:https:ssh:git:file",
 	)
+	cmd.Env = append(cmd.Env, r.env...)
 	// A call that may ask points its helpers at the bridge instead; the
 	// last value wins, so the fail-fast defaults above stay for everything
 	// else.

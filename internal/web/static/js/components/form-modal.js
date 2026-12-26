@@ -15,7 +15,7 @@ import { errorText, notifySuccess } from "@dc/toast";
 // comment dialog: this is server rendered markup with selects, custom elements
 // and a POST target of its own, and the app's pe.js glue already closes open
 // modals and drops their backdrop on every boosted navigation.
-const PATHS = ["/coders/new", "/shells/new", "/projects/new", "/settings/plugins/new"];
+const PATHS = ["/coders/new", "/shells/new", "/projects/new", "/assistants/new", "/terminals/new", "/settings/plugins/new"];
 // The bare address is something else, form names one of its forms.
 const FORM_PATHS = ["/assistants/triggers", "/triggers"];
 const PATTERNS = [/^\/projects\/[^/]+\/(tags|forge|forge\/change)$/, /^\/settings\/(sharing|forges)\/[^/]+$/, /^\/settings\/forges\/[^/]+\/token$/];
@@ -202,8 +202,10 @@ class FormModal extends HTMLElement {
 
   // While a create runs the form gives way to a spinner and one line saying
   // what runs (data-form-wait). The form is hidden, not thrown away: a refusal
-  // brings it back with everything that was typed.
+  // brings it back with everything that was typed. A view with several forms
+  // is hidden as a whole.
   wait(form) {
+    const standing = form.closest("[data-form-view]") || form;
     const view = document.createElement("div");
     view.className = "modal-body text-center py-5";
     view.dataset.formModalWait = "";
@@ -214,14 +216,14 @@ class FormModal extends HTMLElement {
     line.className = "mt-3 text-secondary";
     line.textContent = form.dataset.formWait || "Working…";
     view.append(spinner, line);
-    form.hidden = true;
+    standing.hidden = true;
     this.content.append(view);
     // The hidden form takes the focus with it, and Bootstrap listens for Escape
     // on the dialog itself.
     this.modal.focus({ preventScroll: true });
     return () => {
       view.remove();
-      form.hidden = false;
+      standing.hidden = false;
     };
   }
 
@@ -299,9 +301,11 @@ class FormModal extends HTMLElement {
 
   // leave closes the dialog and follows the create where the form page would
   // have gone. The focus does not travel back to the trigger here, the page it
-  // sat on is being replaced.
+  // sat on is being replaced. The focus leaves the dialog at once, otherwise a
+  // page that arrives during the fade takes it for somebody typing there.
   leave(url) {
     this.leaving = true;
+    if (this.modal.contains(document.activeElement)) document.activeElement.blur();
     window.bootstrap?.Modal.getInstance(this.modal)?.hide();
     navigate(url);
   }

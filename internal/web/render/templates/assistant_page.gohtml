@@ -2,8 +2,8 @@
      column, the list column of all of them beside it, the open one marked in
      it. The area's own address never renders this without an id, it resolves
      to one (handleAssistantsEntry); with no assistant at all the work column
-     is the empty state and the only control on it is the one that makes the
-     first one. The work column
+     is the empty state with the examples and the control that makes the first
+     one. The work column
      is the dc-assistant element itself, so the head's voice menu and the
      composer are its own children, and what the assistant carries on by
      itself, the coders it steers and the triggers it waits for, stands in an
@@ -26,19 +26,9 @@
     {{template "list_fold.gohtml"}}
     <h1 class="dc-work-title flex-fill min-w-0 text-truncate">Assistants</h1>
   </div>
-  <div class="dc-work-body dc-work-fill">
+  <div class="dc-work-body dc-work-pad">
     {{template "flash.gohtml" .}}
-    <div class="text-center py-5" data-assistant-none>
-      <div class="mb-3"><span class="dc-term-icon assistant fs-1" aria-hidden="true"><i class="ti ti-sparkles"></i></span></div>
-      <p class="mb-1">No assistant yet.</p>
-      <p class="text-secondary mb-4">An assistant coordinates work: you give it a task, a coder builds it, it steers that coder and reports done or stuck. You can run several side by side, each with its own thread and its own coders.</p>
-      {{if .Coders}}
-      {{template "assistant_new_forms.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "PostURL" .PostURL "CSRFToken" .CSRFToken "Prefix" "assistant-first")}}
-      {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-primary" "Prefix" "assistant-first")}}
-      {{else}}
-      <p class="text-secondary mb-0">No installed coder can run one right now.</p>
-      {{end}}
-    </div>
+    <div data-assistant-none>{{template "assistants_empty.gohtml" (dict "Ctx" .Ctx "Page" true)}}</div>
   </div>
 </div>
 {{else}}

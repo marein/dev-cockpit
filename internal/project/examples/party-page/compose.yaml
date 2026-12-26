@@ -1,0 +1,8 @@
+services:
+  web:
+    image: nginx:1-alpine
+    stop_signal: SIGTERM # Stops at once, even while the page is open.
+    ports:
+      - "0:80" # Docker picks a free port on the host.
+    volumes:
+      - ./public:/usr/share/nginx/html

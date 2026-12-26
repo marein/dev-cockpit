@@ -480,7 +480,10 @@ templates plus ES modules.
 - **Templates**: They live in `internal/web/render/templates/*.gohtml`,
   view models in `internal/web/render`. One template serves every
   place a thing is shown (page, dialog, fragment, sheet). Do not render
-  the same markup twice in JS.
+  the same markup twice in JS. The examples of every empty area are
+  `render.Example` rows, and one that asks for its coder does so through
+  `coder_pick.gohtml`. Every example of the terminals and the assistants
+  goes through `exampleProject` for the Party page.
 - **Navigation**: `static/js/pe.js` boosts links and forms and swaps
   `[data-page-content]` without full reloads. It is copied from
   php-gaming-website, change it only with the user's permission, keep

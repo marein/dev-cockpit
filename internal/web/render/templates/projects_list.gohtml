@@ -196,15 +196,7 @@
   <button type="button" class="btn" data-project-filter-reset><i class="ti ti-filter-off me-1" aria-hidden="true"></i>Clear the filters</button>
 </div>
 {{else}}
-<div class="dc-empty">
-  <i class="ti ti-folder" aria-hidden="true"></i>
-  <div class="dc-empty-title">No projects yet</div>
-  <div class="mb-3">Create one, or point the cockpit at a directory that holds some.</div>
-  <div class="btn-list justify-content-center">
-    <a href="/projects/new" class="btn btn-primary"><i class="ti ti-plus me-1"></i> Create project</a>{{with pluginSlot "projects-empty-actions"}}
-    {{.}}{{end}}{{if not .Access.Guest}}{{template "plugin_region_slot" (dict "Slot" "projects-empty-actions")}}{{end}}
-  </div>
-</div>
+{{template "projects_empty.gohtml" (dict "Examples" .Examples "Guest" .Access.Guest "Page" true)}}
 {{end}}
   </div>
 </dc-project-list>

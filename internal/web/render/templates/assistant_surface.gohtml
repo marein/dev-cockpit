@@ -228,8 +228,7 @@
     {{else}}
     {{range .Coders}}
     <button type="submit" form="{{$.Prefix}}-{{.ID}}" class="dropdown-item d-flex align-items-center gap-2" data-assistant-new="{{.ID}}">
-      <span class="dc-term-icon" aria-hidden="true">{{template "coder_icon.gohtml" (dict "ID" .ID)}}</span>
-      <span>New with {{.Label}}</span>
+      {{template "coder_pick_row.gohtml" (dict "Verb" "New with" "ID" .ID "Label" .Label)}}
     </button>
     {{end}}
     {{end}}

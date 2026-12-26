@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Let’s party</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --night: #06202b;
+      --paper: #fff3dc;
+      --coral: #ff5d5d;
+      --gold: #ffcb47;
+      --mint: #2fe0b5;
+    }
+    * { box-sizing: border-box; margin: 0; }
+    body {
+      min-height: 100svh;
+      display: grid;
+      place-items: start center;
+      overflow-x: hidden;
+      background: radial-gradient(circle at 50% 12rem, #12506180, transparent 38rem) var(--night);
+      color: var(--paper);
+      font: 1.0625rem/1.5 system-ui, sans-serif;
+      text-align: center;
+    }
+
+    /* The spots of light turn around the ball. */
+    .lights { position: fixed; inset: 0; overflow: hidden; z-index: -1; }
+    .lights i {
+      position: absolute;
+      left: 50%;
+      top: 11rem;
+      width: var(--size);
+      height: var(--size);
+      margin: calc(var(--size) / -2);
+      border-radius: 50%;
+      background: var(--color);
+      opacity: .45;
+      filter: blur(3px);
+      animation: turn 40s linear infinite;
+    }
+    @keyframes turn {
+      from { transform: rotate(var(--from)) translate(var(--far)) scaleX(1.5); }
+      to { transform: rotate(calc(var(--from) + 360deg)) translate(var(--far)) scaleX(1.5); }
+    }
+
+    .ball { display: block; width: clamp(10rem, 22vw, 14rem); margin: 0 auto; }
+    .ball .glint { fill: #fff; animation: glint 2.4s ease-in-out infinite alternate; }
+    .ball .glint:nth-of-type(even) { animation-delay: -1.2s; }
+    @keyframes glint { from { opacity: 0; } to { opacity: .95; } }
+
+    main { width: min(100%, 64rem); padding: 0 1.25rem 3rem; }
+    h1 {
+      margin: .5rem 0 1rem;
+      color: var(--gold);
+      font-size: clamp(4rem, 29vw, 10rem);
+      font-weight: 900;
+      line-height: .86;
+      letter-spacing: -.05em;
+    }
+    .invite { margin-top: 1.5rem; color: var(--mint); font-size: 1.25rem; font-weight: 600; }
+
+    .countdown { display: grid; grid-template-columns: repeat(4, 1fr); gap: .625rem; max-width: 36rem; margin: 2rem auto; }
+    .countdown div { padding: .75rem .25rem; border-radius: 1rem; background: var(--paper); color: var(--night); font-size: .875rem; }
+    .countdown b { display: block; font-size: clamp(2rem, 9vw, 3.75rem); line-height: 1.1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+    .countdown div:last-child { background: var(--coral); }
+
+    .details { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.25rem; }
+    .details dt { color: var(--mint); font-weight: 600; }
+    .details dd { font-size: 1.25rem; }
+
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+</head>
+<body>
+  <div class="lights" aria-hidden="true">
+    <i style="--color: var(--coral); --size: 3rem; --from: 10deg; --far: 9rem"></i>
+    <i style="--color: var(--mint); --size: 2rem; --from: 75deg; --far: 13rem"></i>
+    <i style="--color: var(--gold); --size: 3.5rem; --from: 130deg; --far: 17rem"></i>
+    <i style="--color: var(--mint); --size: 4rem; --from: 200deg; --far: 21rem"></i>
+    <i style="--color: var(--coral); --size: 2.5rem; --from: 255deg; --far: 26rem"></i>
+    <i style="--color: var(--gold); --size: 2rem; --from: 310deg; --far: 11rem"></i>
+    <i style="--color: var(--coral); --size: 5rem; --from: 165deg; --far: 34rem"></i>
+    <i style="--color: var(--gold); --size: 4rem; --from: 340deg; --far: 38rem"></i>
+    <i style="--color: var(--mint); --size: 5rem; --from: 40deg; --far: 42rem"></i>
+  </div>
+
+  <main>
+    <svg class="ball" viewBox="0 0 200 230" aria-hidden="true">
+      <defs>
+        <radialGradient id="shine" cx=".34" cy=".3" r=".75">
+          <stop offset="0" stop-color="#fff"/>
+          <stop offset=".35" stop-color="#9fd3d6"/>
+          <stop offset="1" stop-color="#123f50"/>
+        </radialGradient>
+      </defs>
+      <path d="M100 0v32" stroke="#9fd3d6" stroke-width="2"/>
+      <circle cx="100" cy="130" r="96" fill="url(#shine)"/>
+      <g fill="none" stroke="#06202b" stroke-width="1.5" opacity=".6">
+        <path d="M100 34v192M48 49h104M24 72h152M10 98h180M4 130h192M10 162h180M24 188h152M48 211h104"/>
+        <ellipse cx="100" cy="130" rx="25" ry="96"/>
+        <ellipse cx="100" cy="130" rx="48" ry="96"/>
+        <ellipse cx="100" cy="130" rx="68" ry="96"/>
+        <ellipse cx="100" cy="130" rx="84" ry="96"/>
+      </g>
+      <path class="glint" d="M55 74h20l-3 23H50z"/>
+      <path class="glint" d="M101 99h23l1 30h-24z"/>
+      <path class="glint" d="M35 131h16l2 30H38z"/>
+      <path class="glint" d="M127 163h17l-7 24h-14z"/>
+      <path class="glint" d="M150 99h16l2 30h-16z"/>
+    </svg>
+
+    <p class="invite">You are invited</p>
+    <h1>Let’s party</h1>
+
+    <div class="countdown" role="timer" aria-label="Time until the party">
+      <div><b id="days">0</b> days</div>
+      <div><b id="hours">0</b> hours</div>
+      <div><b id="minutes">0</b> minutes</div>
+      <div><b id="seconds">0</b> seconds</div>
+    </div>
+
+    <dl class="details">
+      <div><dt>When</dt><dd id="when">Saturday at 8 pm</dd></div>
+      <div><dt>Where</dt><dd>My place, on the roof</dd></div>
+      <div><dt>Bring</dt><dd>A friend and a favorite song</dd></div>
+    </dl>
+  </main>
+
+  <script>
+    // The party is always on the next Saturday at 8 pm.
+    // For your own date, change the date below and remove the slashes before return.
+    function partyDate() {
+      // return new Date("2030-06-01T20:00");
+      const date = new Date();
+      date.setDate(date.getDate() + 6 - date.getDay());
+      date.setHours(20, 0, 0, 0);
+      if (date <= new Date()) date.setDate(date.getDate() + 7);
+      return date;
+    }
+
+    function update() {
+      const party = partyDate();
+      const left = Math.max(0, Math.ceil((party - new Date()) / 1000));
+      const parts = {
+        days: Math.floor(left / 86400),
+        hours: Math.floor(left / 3600) % 24,
+        minutes: Math.floor(left / 60) % 60,
+        seconds: left % 60,
+      };
+      for (const id in parts) document.getElementById(id).textContent = parts[id];
+      document.getElementById("when").textContent = party.toLocaleString("en", {
+        weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit",
+      });
+    }
+
+    update();
+    setInterval(update, 1000);
+  </script>
+</body>
+</html>

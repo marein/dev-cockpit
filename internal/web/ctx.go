@@ -56,8 +56,10 @@ func (s *Server) handleCtx(c *gin.Context) {
 			Projects:      projects,
 			Docker:        s.dockerByProject(projects),
 			DockerActions: render.DockerButtons(s.composeActions()),
+			Examples:      s.projectExampleRows(c, projects),
 		})
 	case "terminals":
+		s.offerTerminalExamples(c, &page)
 		c.HTML(http.StatusOK, "ctx_terminals.gohtml", page)
 	case "settings":
 		c.HTML(http.StatusOK, "ctx_settings.gohtml", render.SettingsGeneralData{Page: page, SettingsNav: s.settingsNav(settingsSectionOf(cleanPath))})

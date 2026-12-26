@@ -597,6 +597,9 @@ type ProjectsListData struct {
 	// branch of each project it polls.
 	Forges      map[string]forge.Binding
 	ForgePolled map[string]forge.Polled
+	// Examples are what the page and the phone's sheet offer while there is
+	// no project.
+	Examples []Example
 }
 
 // TagsInUse is every tag the projects carry, what the tag filter offers.
