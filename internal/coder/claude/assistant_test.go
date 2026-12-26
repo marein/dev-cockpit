@@ -88,79 +88,6 @@ func argvOf(t *testing.T, resume bool) string {
 	return strings.Join(append([]string{cmd.Name}, cmd.Args...), " ")
 }
 
-// runTurn feeds one output fixture through the runner's parser, line by line,
-// the way the assistant reads the file a turn writes. A parser error and a
-// missing closing record both end the turn, so both come back as the error
-// event the service would record.
-func runTurn(t *testing.T, fixture string) []assistant.Event {
-	t.Helper()
-	return runTurnStderr(t, fixture, "")
-}
-
-// runTurnStderr is the same with a standard error tail, the way the assistant
-// hands one to the parser when a turn failed.
-func runTurnStderr(t *testing.T, fixture, stderr string) []assistant.Event {
-	t.Helper()
-	r := &runner{sessions: stubSessions{}}
-	out := make(chan assistant.Event, 256)
-	parser := r.Parse(sessionID, out)
-
-	var collected []assistant.Event
-	drain := func() {
-		for {
-			select {
-			case ev := <-out:
-				collected = append(collected, ev)
-			default:
-				return
-			}
-		}
-	}
-	var err error
-	for _, line := range strings.Split(fixture, "\n") {
-		if strings.TrimSpace(line) == "" {
-			continue
-		}
-		if err = parser.Line([]byte(line)); err != nil {
-			break
-		}
-		drain()
-	}
-	drain()
-	if err == nil {
-		err = parser.Finish()
-	}
-	if err != nil {
-		// A failed turn goes through the parser once more before the user reads
-		// anything, which is where the cause of a turn that never got going is
-		// named.
-		if named := parser.Diagnose(err, stderr); named != nil {
-			err = named
-		}
-		collected = append(collected, assistant.Event{Kind: assistant.EventError, Err: err})
-	}
-	return collected
-}
-
-func textOf(events []assistant.Event) string {
-	var b strings.Builder
-	for _, ev := range events {
-		if ev.Kind == assistant.EventDelta {
-			b.WriteString(ev.Text)
-		}
-	}
-	return b.String()
-}
-
-func errorOf(events []assistant.Event) error {
-	for _, ev := range events {
-		if ev.Kind == assistant.EventError {
-			return ev.Err
-		}
-	}
-	return nil
-}
-
 func TestTurnAssemblesDeltas(t *testing.T) {
 	fixture := strings.Join([]string{
 		initLine(`"Read","Glob","Grep","WebSearch","WebFetch"`),
@@ -743,9 +670,9 @@ func TestAModelClaudeRejectsIsANamedRefusal(t *testing.T) {
 	if err := errorOf(runTurn(t, fixture)); !errors.As(err, &refusal) || refusal.Kind != assistant.RefusalUnknownModel || refusal.Model != "" {
 		t.Fatalf("want the refusal from the record alone, got %v", err)
 	}
-	// And a tag without a readable name still says what happened.
+	// A tag without a readable name leaves the refusal without a name.
 	if err := errorOf(runTurnStderr(t, fixture, "[claude-code:unrecognized_model] garbage")); !errors.As(err, &refusal) || refusal.Model != "" {
-		t.Fatalf("want the refusal read off the tag alone, got %v", err)
+		t.Fatalf("want the refusal without a name, got %v", err)
 	}
 	// The name claude echoed is read under the value rule before it reaches a
 	// sentence: one past the bound arrives cut to it.

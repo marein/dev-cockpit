@@ -465,8 +465,10 @@ func (p *claudeParser) Line(line []byte) error {
 		// claude nobody logged in on this machine sends a record marked as an API
 		// error carrying its own wording. That is not an answer, so it is noted
 		// and nothing of it is streamed, and the turn is failed on the record
-		// that closes it.
-		if rec.Error == "authentication_failed" {
+		// that closes it. A turn through Ollama does not use claude's login. There
+		// the same value means a 401 or 403 of the Ollama server (Claude Code
+		// 2.1.358), an API error like any other.
+		if rec.Error == "authentication_failed" && p.picked == "" {
 			p.authFailed = true
 			return nil
 		}
@@ -646,11 +648,11 @@ func (p *claudeParser) Finish() error {
 // a record on standard output and leaves standard error empty, measured on a CLI
 // that was never logged in, so Line already decided it. The pattern over
 // standard error stays as a fallback for a version that starts writing it there
-// after all. A model claude does not know is decided in Line the same way, and
-// standard error is where the name is: one tagged line of JSON, which is read
-// here and names the refusal Line already made. Nothing here looks at the raw
-// output or at the result text: both carry the answer on a turn that worked,
-// and a turn whose answer talks about logins is not a login failure.
+// after all. A model claude does not know is decided in Line the same way, by
+// the record alone, and standard error only adds the name to that refusal, see
+// unrecognizedModel. Nothing here looks at the raw output or at the result
+// text: both carry the answer on a turn that worked, and a turn whose answer
+// talks about logins is not a login failure.
 func (p *claudeParser) Diagnose(err error, stderr string) error {
 	if p.picked != "" && (strings.Contains(stderr, upgradeRequired) || strings.Contains(stderr, upgradeFailed)) {
 		return launcherPlanRefusal(p.picked)
@@ -661,18 +663,21 @@ func (p *claudeParser) Diagnose(err error, stderr string) error {
 	if assistant.LooksLikeLogin(stderr) {
 		return assistant.ErrNotLoggedIn
 	}
-	if name, ok := unrecognizedModel(stderr); ok {
-		return assistant.UnknownModel(name)
+	if p.modelUnknown {
+		return assistant.UnknownModel(unrecognizedModel(stderr))
 	}
 	return nil
 }
 
-// unrecognizedModel reads the line claude writes to standard error for a model
-// it does not know, `[claude-code:unrecognized_model] {"model":"no-such-model","query_source":"sdk"}`
+// unrecognizedModel reads the name out of the line claude writes to standard
+// error for a model it does not recognize,
+// `[claude-code:unrecognized_model] {"model":"no-such-model","query_source":"sdk"}`
 // (Claude Code 2.1.280): a fixed tag and JSON behind it, so the name is read
-// out of a field and not out of a sentence. A tag without a readable name
-// still says what happened.
-func unrecognizedModel(stderr string) (string, bool) {
+// out of a field and not out of a sentence. The line does not say why a turn
+// failed: claude also writes it when an Ollama model fails with a 401, 402 or
+// 403 (2.1.358). The result is empty when the line is missing or holds no
+// readable name.
+func unrecognizedModel(stderr string) string {
 	for _, line := range strings.Split(stderr, "\n") {
 		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "[claude-code:unrecognized_model]")
 		if !ok {
@@ -682,7 +687,7 @@ func unrecognizedModel(stderr string) (string, bool) {
 			Model string `json:"model"`
 		}
 		_ = json.Unmarshal([]byte(strings.TrimSpace(rest)), &rec)
-		return strings.TrimSpace(rec.Model), true
+		return strings.TrimSpace(rec.Model)
 	}
-	return "", false
+	return ""
 }

@@ -529,6 +529,19 @@ L.runFeature("OLLAMA", async ({ page, run, mobilePage }) => {
       assert(desk.text === REMOTE && desk.afterTime && desk.inside, `the desktop head's model is off: ${JSON.stringify(desk)}`);
       return `${REMOTE} inside the fold on the phone, in the head on the desktop`;
     });
+
+    await run("assistant: a turn on an ollama/ model without credit shows claude's own error and not an unknown model", async () => {
+      await page.goto(`${BASE}/assistants/${assistantID}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+      await page.fill("[data-assistant-input]", "NO_CREDIT");
+      await page.click("[data-assistant-send]");
+      const failed = page.locator('dc-assistant [data-assistant-message][data-role="assistant"][data-state="failed"]').last();
+      await failed.waitFor({ state: "visible", timeout: 30000 });
+      const text = await failed.innerText();
+      assert(text.includes("The coder said: API Error: 402 You have used all of your credits."), `the failed turn reads ${text}`);
+      assert(!text.includes("does not know the model"), `the failed turn blames the model: ${text}`);
+      return "402 in claude's words";
+    });
   } finally {
     try {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
