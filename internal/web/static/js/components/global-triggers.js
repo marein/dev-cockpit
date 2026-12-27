@@ -42,6 +42,8 @@ class GlobalTriggers extends HTMLElement {
 
   openRowMenu(row, x, y) {
     if (!row) return null;
+    // A long press on the grip is both a drag and a menu, the menu wins.
+    row.closest("dc-assistant-list").order?.cancel();
     const { globalTriggerRow: id, triggerName: name, triggerChange: change } = row.dataset;
     return openMenu({
       x,

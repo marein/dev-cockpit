@@ -1,15 +1,12 @@
 package render
 
-// GlobalTriggersData is the list column of the global triggers, the standing
-// ones and apart from them the spent ones, and the page while there is none.
-// Path is the page the column stands beside, Older how many spent ones the
-// list holds back.
+// GlobalTriggersData is the list column of the global triggers in the user's
+// order, and the page while there is none. Path is the page the column stands
+// beside.
 type GlobalTriggersData struct {
 	Page
 	Path     string
-	Standing []GlobalTriggerRow
-	Spent    []GlobalTriggerRow
-	Older    int
+	Rows     []GlobalTriggerRow
 	NewURL   string
 	Examples []Example
 }

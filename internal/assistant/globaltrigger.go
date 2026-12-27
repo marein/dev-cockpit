@@ -229,8 +229,11 @@ func (r *Reactor) StoreGlobalPicks(newCoder func([]CoderInfo) string) {
 // before. Runs outside every lock of this package.
 func (s *Service) OnTriggerAnswer(fn func(trigger, answer string)) { s.onTriggerAnswer = fn }
 
-// ListGlobal returns the global triggers, the standing ones first.
+// ListGlobal returns the global triggers in the user's order.
 func (r *Reactor) ListGlobal() []Trigger { return r.triggers.Of(GlobalOwner).List() }
+
+// ReorderGlobal puts the global triggers in the order of ids, see reordered.
+func (r *Reactor) ReorderGlobal(ids []string) { r.triggers.Of(GlobalOwner).Reorder(ids) }
 
 // Global is one global trigger by id, standing or spent. It is the one answer
 // to whether an id names a global trigger: an assistant's trigger is none.

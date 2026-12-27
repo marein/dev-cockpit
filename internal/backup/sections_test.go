@@ -191,14 +191,14 @@ func TestTheForgeTokensTravelInASectionOfTheirOwn(t *testing.T) {
 	}
 }
 
-// The global triggers travel in a section of their own, with what each keeps
-// and which were looked at last, and either section comes back without the
-// other.
+// The global triggers travel in a section of their own, in the user's order,
+// with what each keeps and which were looked at last. Either section comes back
+// without the other.
 func TestTheGlobalTriggersTravelBesideTheAssistants(t *testing.T) {
 	src, dirs := testService(t)
 	seedAssistant(t, dirs)
 	files := map[string]string{
-		"assistant/triggers/triggers.json":                         `[{"id":"t1","coder":"claude","model":"cli","condition":{"script":"#!/bin/sh\ntrue\n"},"conditionRun":{"at":"2026-01-02T03:04:05Z","outcome":"notMet"},"lastRun":"2026-01-02T03:04:05.6Z"}]`,
+		"assistant/triggers/triggers.json":                         `[{"id":"t0","createdAt":"2026-01-01T00:00:00Z"},{"id":"t1","createdAt":"2026-01-02T00:00:00Z","coder":"claude","model":"cli","condition":{"script":"#!/bin/sh\ntrue\n"},"conditionRun":{"at":"2026-01-02T03:04:05Z","outcome":"notMet"},"lastRun":"2026-01-02T03:04:05.6Z"}]`,
 		"assistant/triggers/t1/history.json":                       `[{"id":"m1"}]`,
 		"assistant/triggers/t1/workspace/assistant-files/seen.txt": "seen",
 		"recent-triggers.json":                                     `["t1"]`,

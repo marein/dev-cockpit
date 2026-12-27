@@ -2,7 +2,8 @@ import { deferred } from "@dc/deferred";
 import { flash, isModEnter, syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { heldLine } from "@dc/held-line";
-import { getText, postForm, postJSON, ensureOk } from "@dc/http";
+import { listOrder } from "@dc/list-order";
+import { getText, postForm } from "@dc/http";
 import { confirmForm } from "@dc/dialog";
 import { openMenu, wireRowMenus } from "@dc/contextmenu";
 import { typingIn } from "@dc/editor-comments";
@@ -15,7 +16,6 @@ import { changeLists } from "@dc/assistant-changes";
 import { keepEditors } from "@dc/editor-root";
 import { wireBasePicker } from "@dc/compare-base";
 import { renameAssistant } from "@dc/rename";
-import { RowDrag } from "@dc/rowdrag";
 import { notifyError } from "@dc/toast";
 import { refuseField, wireRowEdits } from "@dc/row-edit";
 
@@ -33,7 +33,8 @@ const MENUS = ".terminal-switcher, .dropdown-menu.show, [data-mention-panel]:not
 // of its rows. A dc-list-fill event opens one of its forms filled in (fill).
 // With the line attribute, the data attribute that names a row, a reader who
 // scrolled keeps the row on the screen where it stands (@dc/held-line), at the
-// top what is new shows.
+// top what is new shows. With order-url beside it the user sorts the rows by
+// hand (@dc/list-order).
 class AssistantList extends HTMLElement {
   connectedCallback() {
     if (this.ac) return;
@@ -58,6 +59,14 @@ class AssistantList extends HTMLElement {
     }
     const line = this.getAttribute("line");
     if (line) this.line = heldLine(this.scroller(), () => this.lineRows(line), { signal: this.ac.signal });
+    const orderURL = this.getAttribute("order-url");
+    this.order = line && orderURL ? listOrder(this, {
+      row: line,
+      url: orderURL,
+      scroller: () => this.scroller(),
+      settled: (refused) => { if (refused || this.dirty) void this.refresh(); },
+      signal: this.ac.signal,
+    }) : null;
     this.deferring = deferred(this, () => this.refresh());
     this.addEventListener("submit", (event) => void this.onAction(event), { signal: this.ac.signal });
     this.addEventListener("click", (event) => {
@@ -70,11 +79,6 @@ class AssistantList extends HTMLElement {
     if (this.hasAttribute("history")) {
       wireRowMenus(this, "[data-assistant-instance]", (row, x, y) => this.openRowMenu(row, x, y), { signal: this.ac.signal });
       this.addEventListener("click", (event) => {
-        if (event.target.closest("[data-assistant-grip]")) {
-          event.preventDefault();
-          event.stopPropagation();
-          return;
-        }
         const button = event.target.closest("[data-assistant-menu]");
         if (!button) return;
         event.preventDefault();
@@ -82,7 +86,6 @@ class AssistantList extends HTMLElement {
         const rect = button.getBoundingClientRect();
         this.openRowMenu(button.closest("[data-assistant-instance]"), rect.left, rect.bottom + 4);
       }, { signal: this.ac.signal });
-      this.wireDrag(this.ac.signal);
       this.confirming = false;
       document.addEventListener("keydown", (event) => this.onPageKeydown(event), { signal: this.ac.signal, capture: true });
     }
@@ -501,7 +504,7 @@ class AssistantList extends HTMLElement {
   openRowMenu(row, x, y) {
     if (!row) return null;
     // A long press on the grip is both a drag and a menu; the menu wins.
-    this.rowDrag?.cancel();
+    this.order?.cancel();
     const { url, name } = this.target(row);
     return openMenu({
       x,
@@ -597,40 +600,7 @@ class AssistantList extends HTMLElement {
     await this.refresh();
   }
 
-  // The list is sorted by hand, so the rows are dragged into place and the
-  // order is posted to the server, which is where it lives: it comes back on
-  // the next reload, on this device and on every other one. The gesture is the
-  // tab strip's own, @dc/rowdrag, and this is one list with no groups in it, so
-  // a row only ever changes seats. The one deviation is the capture, taken when
-  // the drag begins, so the carried row sits under the pointer from the press.
-  wireDrag(signal) {
-    this.rowDrag = new RowDrag(this, {
-      rowSelector: "[data-assistant-instance]",
-      gripSelector: "[data-assistant-grip]",
-      ignoreSelector: "[data-assistant-menu]",
-      capture: "drag",
-      classes: { list: "dc-rows-dragging", row: "dc-row-dragging" },
-      rows: () => this.rows(),
-      scroller: () => this.querySelector(".dc-ctx-body") || this,
-      onDrop: () => this.persistOrder(),
-      onEnd: () => { if (this.dirty) void this.refresh(); },
-    });
-    this.rowDrag.wire(signal);
-  }
-
-  rows() {
-    return Array.from(this.querySelectorAll("[data-assistant-instance]"));
-  }
-
-  persistOrder() {
-    const ids = this.rows().map((row) => row.dataset.assistantInstance).filter(Boolean);
-    postJSON("/assistants/order", { ids })
-      .then((response) => ensureOk(response, "Could not save the order."))
-      .catch((error) => notifyError(error.message));
-  }
-
   disconnectedCallback() {
-    this.rowDrag?.cancel();
     this.ac?.abort();
     this.ac = null;
   }
@@ -729,9 +699,7 @@ class AssistantList extends HTMLElement {
   // A pull asked for while one is out runs once that one is done, and both
   // answer once the list stands as its address says.
   refresh() {
-    // A swap in the middle of a drag would take the row out from under the
-    // pointer, so the pull waits for the gesture and runs when it ends.
-    if (this.rowDrag?.busy) {
+    if (this.order?.held()) {
       this.dirty = true;
       return Promise.resolve();
     }
@@ -755,11 +723,12 @@ class AssistantList extends HTMLElement {
     }
     try {
       const url = this.url;
+      const moves = this.order?.moves();
       const html = await getText(url);
-      // A drag may have sorted the rows during the wait, so it asks again.
       const waited = this.line && await this.line.rested();
       if (this.line && !this.ac) return;
-      if (waited || url !== this.url) {
+      // A drop during the read is missing in these rows, so the list reads again.
+      if (waited || url !== this.url || this.order?.held() || this.order?.moves() !== moves) {
         this.dirty = true;
         return;
       }

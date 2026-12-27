@@ -910,8 +910,8 @@ terminal-tabs[data-tabs-vertical] .terminal-tabs-strip { display: flex; flex-dir
   box-shadow: inset 0 0 0 2px var(--tblr-primary);
   transition: box-shadow 0.1s ease, background 0.1s ease;
 }
-/* The assistants' column drags with the same gesture (@dc/rowdrag) and wears
-   its own names for it. The rules name the row class as well, because Tabler's
+/* The lists of @dc/list-order drag with the same gesture (@dc/rowdrag) and wear
+   their own names for it. The rules name the row class as well, because Tabler's
    .list-group-item-action:not(.active):hover and the column's
    .dc-rows .list-group-item.active outrank a plain class and once put the
    carried row under its neighbours and the active row's bar over the frame. */

@@ -57,13 +57,26 @@ func (s *TriggerStore) write(list []Trigger) {
 	statefile.Save(s.path, 0o600, list)
 }
 
-// List returns every trigger of this assistant, newest first.
+// List returns every trigger of this owner. SortTriggers sorts an assistant's.
+// The global ones keep the order of the file, which is the user's: Save puts a
+// new one at the top and only Reorder moves the others.
 func (s *TriggerStore) List() []Trigger {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	out := s.load()
-	SortTriggers(out)
+	if s.owner != GlobalOwner {
+		SortTriggers(out)
+	}
 	return out
+}
+
+// Reorder writes the file in the order of ids, see reordered.
+func (s *TriggerStore) Reorder(ids []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if list, ok := reordered(s.load(), func(trigger Trigger) string { return trigger.ID }, ids); ok {
+		s.write(list)
+	}
 }
 
 // Get returns one trigger by id.

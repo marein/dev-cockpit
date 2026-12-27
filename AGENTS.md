@@ -530,8 +530,10 @@ templates plus ES modules.
 - **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
-  (`@dc/rowdrag`), one list of form rows a user adds and removes
-  (`dc-rows`), one field for a whole script (`script_field.gohtml`, its text
+  (`@dc/rowdrag`), one way the user sorts a `dc-assistant-list` by hand with
+  the order kept on the server (its `order-url`, `@dc/list-order`,
+  `takeOrder`), one list of form rows a user adds and
+  removes (`dc-rows`), one field for a whole script (`script_field.gohtml`, its text
   field stays the form's while `dc-script-field` shows the editor), one edit
   in place of a list's row that says a refusal at
   its field (`@dc/row-edit`), one placement and hit marking of a popup over
@@ -730,8 +732,11 @@ templates plus ES modules.
   (`globaltriggers.go`), where the CLI's `--global` posts and lists too. The
   rail has it under Assistants, on a phone the Cockpit sheet opens its list
   (`triggers_ctx.gohtml`, `/ctx/triggers`). Text a person reads calls them
-  global triggers, only the rail's label is short. The examples of the empty
-  area (`triggerexamples.go`, their tasks `trigger_example_*.md.tmpl`) run in
+  global triggers, only the rail's label is short. The user sorts their
+  list by hand. The order is the order of the entries in their file. A new one
+  goes to the top, only a sort moves the others. `trigger-list` ignores that
+  order and sorts by `SortTriggers`. The examples of the empty area
+  (`triggerexamples.go`, their tasks `trigger_example_*.md.tmpl`) run in
   any cockpit as they stand. `dc-trigger-history` pulls what
   came after its newest entry (`?after=`) and touches no entry in between.
   Workspace files are served sandboxed. An open approval carries the trigger's

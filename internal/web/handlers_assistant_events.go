@@ -140,7 +140,9 @@ func (s *Server) triggersOf(owner string) []assistant.Trigger {
 		return s.assistants.Events().List()
 	}
 	if owner == assistant.GlobalOwner {
-		return s.assistants.Events().ListGlobal()
+		list := s.assistants.Events().ListGlobal()
+		assistant.SortTriggers(list)
+		return list
 	}
 	return s.assistants.Events().ListOf(owner)
 }

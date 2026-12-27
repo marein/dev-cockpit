@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -107,40 +106,13 @@ func (s *Store) list() []Summary {
 	return out
 }
 
-// Reorder writes the index in the order the ids name. A posted order is read
-// as a permutation of the places those assistants already hold, the way the
-// tab strip reads one: the slots stay, only who sits in which changes, so an
-// assistant the post never saw keeps its exact seat instead of being pushed
-// aside. Ids the index does not carry are dropped, duplicates count once, and
-// a post that resolves to nothing writes nothing.
+// Reorder writes the index in the order of ids, see reordered.
 func (s *Store) Reorder(ids []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	index := s.list()
-	at := make(map[string]int, len(index))
-	for i, entry := range index {
-		at[entry.ID] = i
+	if index, ok := reordered(s.list(), func(entry Summary) string { return entry.ID }, ids); ok {
+		statefile.Save(s.indexPath, 0o600, index)
 	}
-	moved := make([]Summary, 0, len(ids))
-	slots := make([]int, 0, len(ids))
-	seen := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		i, ok := at[id]
-		if !ok || seen[id] {
-			continue
-		}
-		seen[id] = true
-		moved = append(moved, index[i])
-		slots = append(slots, i)
-	}
-	if len(moved) == 0 {
-		return
-	}
-	sort.Ints(slots)
-	for i, slot := range slots {
-		index[slot] = moved[i]
-	}
-	statefile.Save(s.indexPath, 0o600, index)
 }
 
 // Load reads one transcript. A missing or unreadable transcript reports false

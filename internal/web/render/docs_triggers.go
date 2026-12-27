@@ -23,7 +23,13 @@ func docsTriggersTopic() DocsTopic {
 			},
 			{
 				Title: "The list and the page of a global trigger",
-				Desc:  `A row shows what fires the trigger, the next run of a schedule, the last result of the condition, a waiting approval and the start of the last answer. A dot runs along the icon while the trigger or its condition runs. Done and expired ones stand below. On a phone the arrow <i class="ti ti-arrow-left align-text-bottom" aria-hidden="true"></i> in a trigger's head opens the list again. The menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>, a right click or a long press offers Open, Change and Delete, on a done or expired one no Change. The page of a trigger keeps the last 50 answers, each with what fired it, and the last 50 notes on approvals and compose runs, the newest on top. Long answers before the newest are folded. Pictures, clips and files from the trigger's directory open from the answer, also with spaces in their names. HTML and SVG files run no script. The chevron <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> shows the task, the last fire and the condition with its last result. An open approval stands there as a card instead of the dialog. List and page update by themselves and keep your place once you scrolled down. <em>New answer</em> leads to an answer that came in above.`,
+				Desc:  `A row shows the trigger's name and its event, without a name the event alone. A schedule shows its next run, and no event if it has a name. A row also shows the last result of the condition, a waiting approval and the start of the last answer. The row of a done or expired trigger says so. A dot runs along the icon while the trigger or its condition runs. On a phone the arrow <i class="ti ti-arrow-left align-text-bottom" aria-hidden="true"></i> in a trigger's head opens the list again. The menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>, a right click or a long press offers Open, Change and Delete, on a done or expired one no Change. The page of a trigger keeps the last 50 answers, each with what fired it, and the last 50 notes on approvals and compose runs, the newest on top. Long answers before the newest are folded. Pictures, clips and files from the trigger's directory open from the answer, also with spaces in their names. HTML and SVG files run no script. The chevron <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> shows the task, the last fire and the condition with its last result. An open approval stands there as a card instead of the dialog. List and page update by themselves and keep your place once you scrolled down. <em>New answer</em> leads to an answer that came in above.`,
+			},
+			{
+				Title:    "Put the list in your own order",
+				Tag:      "Sorting",
+				TagClass: "bg-blue-lt",
+				Desc:     `Drag a row where you want it, on a phone by its grip <i class="ti ti-grip-vertical align-text-bottom" aria-hidden="true"></i>. The order is kept on the server, so it comes back after a reload and on every other device. A new trigger goes to the top. A trigger keeps its place when it answers, when it is changed and when it is done or expired.`,
 			},
 			{
 				Title: "What it can do",
@@ -31,7 +37,7 @@ func docsTriggersTopic() DocsTopic {
 			},
 			{
 				Title: "How long it stays",
-				Desc:  `A global trigger stays until you delete it, also once it is done or expired or the assistant that made it is deleted. Deleting it deletes its answers and files, stops its run and declines its open approvals. A backup carries them in the section Global triggers.`,
+				Desc:  `A global trigger stays until you delete it, also once it is done or expired or the assistant that made it is deleted. Deleting it deletes its answers and files, stops its run and declines its open approvals. A backup carries the triggers with their order, answers and files in the section Global triggers.`,
 			},
 		},
 	}

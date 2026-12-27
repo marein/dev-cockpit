@@ -98,7 +98,7 @@ func buildSections(stateDir, projectsDir, home string) []Section {
 		// assistants' directory on disk alone. Every reaction is a session of
 		// its own, so they need no coder's sessions.
 		{ID: "triggers", Group: "Cockpit", Label: "Global triggers",
-			Description: "The global triggers with their answers and files.",
+			Description: "The global triggers with their order, answers and files.",
 			Sources: []Source{
 				{Name: "triggers", Path: st("assistant/triggers"), Skip: []string{"*/workspace/CLAUDE.md", "*/workspace/AGENTS.md", "*/workspace/cockpit"}},
 				{Name: "recent-triggers.json", Path: st("recent-triggers.json")}}},

@@ -1,7 +1,8 @@
 import { syncAnimations } from "@dc/dom";
 
 // The one drag that sorts a list of rows by hand: the terminal strip, across
-// or down, and the assistants' column. A press that travels further than
+// or down, the entries of the status line's form and the lists of
+// @dc/list-order. A press that travels further than
 // DRAG_THRESHOLD lifts its row out, the rows it passes slide out of the way by
 // the carried row's size, and the drop takes the seat the pointer is over. A
 // finger starts a drag only on a row's grip, so a list still scrolls under the
@@ -189,6 +190,9 @@ export class RowDrag {
     const start = (rect) => (drag.vertical ? rect.top : rect.left);
     const frameStart = this.frameStart(drag);
     const scrolled = this.scrolled(drag);
+    // The transform of the carried row makes the scroller longer. The edge scroll
+    // stops at the length from before the drag.
+    drag.length = drag.vertical ? drag.scroller.scrollHeight : drag.scroller.scrollWidth;
     drag.sizes = drag.units.map((rows) => rows.reduce((sum, row) => sum + size(row.getBoundingClientRect()), 0));
     drag.size = drag.sizes[drag.fromIndex];
     drag.centers = drag.units.map((rows, i) => start(rows[0].getBoundingClientRect()) + drag.sizes[i] / 2 - frameStart + scrolled);
@@ -265,9 +269,7 @@ export class RowDrag {
     if (drag.lastClient < lower + EDGE_ZONE) delta = -EDGE_STEP;
     else if (drag.lastClient > upper - EDGE_ZONE) delta = EDGE_STEP;
     if (delta) {
-      const max = drag.vertical
-        ? drag.scroller.scrollHeight - drag.scroller.clientHeight
-        : drag.scroller.scrollWidth - drag.scroller.clientWidth;
+      const max = drag.length - (drag.vertical ? drag.scroller.clientHeight : drag.scroller.clientWidth);
       const current = this.scrolled(drag);
       const next = Math.max(0, Math.min(current + delta, max));
       if (next !== current) {

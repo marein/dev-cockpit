@@ -15,7 +15,7 @@
      It also follows the shared links, a row carries the share mark while a
      link opens its assistant. */}}
 {{define "assistant_ctx.gohtml"}}
-<dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history follow="slack telegram shares"{{end}} line="data-assistant-instance" data-assistant-rows data-ctx-keep-scroll>
+<dc-assistant-list class="dc-ctx d-print-none" list-url="{{.Access.Base}}/ctx/assistants?path={{urlquery .Path}}"{{if not .Access.Guest}} history order-url="/assistants/order" follow="slack telegram shares"{{end}} line="data-assistant-instance" data-assistant-rows data-ctx-keep-scroll>
   <div class="dc-ctx-head">
     <button type="button" class="btn btn-icon btn-ghost-secondary dc-work-toggle" data-dc-focus="work" aria-label="Back"><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
     <h1 class="dc-ctx-title">Assistants</h1>

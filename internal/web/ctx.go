@@ -38,7 +38,7 @@ func (s *Server) handleCtx(c *gin.Context) {
 	// page: that would take the flash of the page a change leads to.
 	if area == "triggers" {
 		at, _, _ := strings.Cut(path, "?")
-		c.HTML(http.StatusOK, "ctx_triggers.gohtml", s.globalTriggersCtx(render.Page{}, at, listsAll(c)))
+		c.HTML(http.StatusOK, "ctx_triggers.gohtml", s.globalTriggersCtx(render.Page{}, at))
 		return
 	}
 	page := s.page(c, "", area)

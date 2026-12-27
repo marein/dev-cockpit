@@ -52,6 +52,7 @@ func globalTriggerServer(t *testing.T) triggerServer {
 	r.GET("/assistants/triggers/:id/condition", s.handleTriggerCondition)
 	r.GET("/triggers", s.handleGlobalTriggers)
 	r.POST("/triggers", s.handleAssistantTriggersAction)
+	r.POST("/triggers/order", s.handleGlobalTriggerOrder)
 	r.GET("/triggers/:id", s.handleGlobalTrigger)
 	r.GET("/triggers/:id/media/*path", s.handleGlobalTriggerMedia)
 	r.GET("/ctx/:area", s.handleCtx)
@@ -315,14 +316,21 @@ func TestTheListOfTheGlobalTriggersSaysWhereEachStands(t *testing.T) {
 	ts.s.notifier.AddResolved(notify.TriggerTarget(id), notify.TargetInfo{Title: "Global trigger fired."})
 	for _, path := range []string{GlobalTriggerURL(id, ""), "/ctx/triggers?path=/projects"} {
 		page := ts.page(t, path).Body.String()
-		for _, want := range []string{"Nightly &lt;b&gt;", "Schedule · 0 9 * * * Europe/Berlin", "Next 20", "It broke off.", "dc-term-icon steered news", GlobalTriggerURL(id, "")} {
+		for _, want := range []string{"Nightly &lt;b&gt;", "Next 20", "It broke off.", "dc-term-icon steered news", GlobalTriggerURL(id, "")} {
 			if !strings.Contains(page, want) {
 				t.Errorf("%s does not say %q", path, want)
 			}
 		}
-		if strings.Contains(page, own["id"].(string)) || strings.Contains(page, "data-global-triggers-spent") {
-			t.Errorf("%s shows an assistant's trigger or a spent one", path)
+		if strings.Contains(page, own["id"].(string)) || strings.Contains(page, "data-trigger-over") {
+			t.Errorf("%s shows an assistant's trigger or one that is over", path)
 		}
+		if strings.Contains(page, "0 9 * * *") != (path == GlobalTriggerURL(id, "")) {
+			t.Errorf("%s names the schedule in the wrong place", path)
+		}
+	}
+	ts.global(t, "Jobs", nil)
+	if column := ts.page(t, "/ctx/triggers").Body.String(); !strings.Contains(column, "Job done · any job") {
+		t.Error("the row of another event lost its line")
 	}
 	if own := ts.page(t, "/assistants/triggers?assistant="+assistantA).Body.String(); strings.Contains(own, id) || !strings.Contains(own, "data-assistant-trigger-edit") {
 		t.Error("an assistant's own list changed")

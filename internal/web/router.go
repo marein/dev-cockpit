@@ -242,6 +242,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	// its page with the files they link to.
 	auth.GET(GlobalTriggersPath, s.handleGlobalTriggers)
 	auth.POST(GlobalTriggersPath, s.handleAssistantTriggersAction)
+	auth.POST(GlobalTriggersPath+"/order", s.handleGlobalTriggerOrder)
 	auth.GET(GlobalTriggersPath+"/:id", s.handleGlobalTrigger)
 	auth.GET(GlobalTriggersPath+"/:id/media/*path", s.handleGlobalTriggerMedia)
 	// The @ of a message box: the projects as rows, then one project's files

@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/askpass"
@@ -78,7 +77,7 @@ func (s *Server) handleGlobalTriggers(c *gin.Context) {
 		c.Redirect(http.StatusSeeOther, GlobalTriggerURL(id, ""))
 		return
 	}
-	c.HTML(http.StatusOK, "global_triggers.gohtml", s.globalTriggersCtx(s.page(c, "Global triggers", "triggers"), GlobalTriggersPath, false))
+	c.HTML(http.StatusOK, "global_triggers.gohtml", s.globalTriggersCtx(s.page(c, "Global triggers", "triggers"), GlobalTriggersPath))
 }
 
 // triggerEntryTarget names the trigger the area opens: the one looked at last
@@ -98,24 +97,19 @@ func (s *Server) triggerEntryTarget() string {
 
 // globalTriggersCtx is the list column beside the page at path, on the page
 // and in the phone's sheet.
-func (s *Server) globalTriggersCtx(page render.Page, path string, all bool) render.GlobalTriggersData {
-	list, _, older := narrowTriggers(s.triggersOf(assistant.GlobalOwner), "", time.Time{}, all)
-	data := render.GlobalTriggersData{Page: page, Path: path, NewURL: triggerFormURL(GlobalTriggersPath, ""), Older: older, Examples: triggerExampleRows()}
+func (s *Server) globalTriggersCtx(page render.Page, path string) render.GlobalTriggersData {
+	data := render.GlobalTriggersData{Page: page, Path: path, NewURL: triggerFormURL(GlobalTriggersPath, ""), Examples: triggerExampleRows()}
 	unread := s.notifier.UnreadTargets()
 	asking := map[string]bool{}
 	for _, a := range s.approvals.Waiting() {
 		asking[a.Owner] = true
 	}
-	for _, trigger := range list {
+	for _, trigger := range s.assistants.Events().ListGlobal() {
 		row := s.globalTriggerRow(trigger)
 		row.News = unread[row.Target]
 		row.Asks = asking[trigger.ID]
 		row.Active = row.URL == path
-		if row.Trigger.Open {
-			data.Standing = append(data.Standing, row)
-		} else {
-			data.Spent = append(data.Spent, row)
-		}
+		data.Rows = append(data.Rows, row)
 	}
 	return data
 }
@@ -166,7 +160,7 @@ func (s *Server) handleGlobalTrigger(c *gin.Context) {
 	s.triggerRecent.Touch(trigger.ID)
 	data := s.globalTriggerData(trigger, "")
 	data.Page = s.page(c, data.Trigger.Heading+" - Global trigger", "triggers")
-	data.Ctx = s.globalTriggersCtx(data.Page, data.URL, false)
+	data.Ctx = s.globalTriggersCtx(data.Page, data.URL)
 	c.HTML(http.StatusOK, "global_trigger.gohtml", data)
 }
 

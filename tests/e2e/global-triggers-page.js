@@ -261,7 +261,8 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     await seen(rows());
     assert(await rows().count() === 1 && await rows().evaluate((n) => n.classList.contains("active")), "the list does not mark the open one");
     const text = await rows().innerText();
-    for (const word of ["Nightly check", "Schedule · 0 9 * * * Europe/Berlin", "Next 20", "No answer yet."]) assert(text.includes(word), `the row reads ${text}, not ${word}`);
+    for (const word of ["Nightly check", "Next 20", "No answer yet."]) assert(text.includes(word), `the row reads ${text}, not ${word}`);
+    assert(!text.includes("0 9 * * *"), `the row still names the schedule: ${text}`);
     await seen(rows(page));
     await seen(page.locator("[data-triggers-pick]"));
     assert(await page.locator(".dc-work [data-global-triggers-empty]").isHidden(), "the page still says there is none");
@@ -650,22 +651,22 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     await row(came).waitFor({ state: "detached", timeout: 5000 });
   });
 
-  await run("spent ones stand apart, the older ones behind a line", async () => {
+  await run("done and expired ones keep their place and all stand in the one list", async () => {
     const spent = [];
     for (let i = 0; i < 7; i += 1) spent.push(await make({ event: "cron", spec: "0 9 * * *", name: `Spent ${i}`, until: "1s", task: "x" }));
     await phone.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     await openList();
-    await waitFor("the spent ones", async () => await phone.locator("dc-ctx-sheet [data-global-triggers-spent] [data-global-trigger-row]").count() === 5, 40000);
-    assert(await phone.locator("dc-ctx-sheet [data-global-triggers-standing] [data-global-trigger-row]").count() === 2, "the standing ones changed");
-    assert(await phone.locator("dc-ctx-sheet [data-global-triggers-spent] [data-trigger-next]").count() === 0, "an expired one names a next run");
-    await phone.locator("dc-ctx-sheet [data-assistant-older]").tap();
-    await waitFor("the older ones", async () => await phone.locator("dc-ctx-sheet [data-global-triggers-spent] [data-global-trigger-row]").count() === 7);
+    const over = rows().filter({ has: phone.locator("[data-trigger-over]", { hasText: "Expired" }) });
+    await waitFor("the spent ones", async () => await over.count() === 7, 40000);
+    const order = await rows().evaluateAll((els) => els.map((n) => n.dataset.globalTriggerRow));
+    assert(order.length === 9 && order.slice(0, 7).join() === [...spent].reverse().join(), `the list holds ${order}`);
+    assert(await over.locator("[data-trigger-next]").count() === 0, "an expired one names a next run");
     await row(spent[0]).locator("[data-trigger-menu]").tap();
     await seen(phone.locator(".dc-context-menu"));
     assert(!(await phone.locator(".dc-context-menu").innerText()).includes("Change"), "a spent one can be changed");
     await phone.keyboard.press("Escape");
     for (const id of spent) await post(page, LIST, { form: "remove", id });
-    await phone.locator("dc-ctx-sheet [data-global-triggers-spent]").waitFor({ state: "detached" });
+    await waitFor("the spent ones gone", async () => await rows().count() === 2);
   });
 
   await run("an assistant's own tab holds its own ones alone", async () => {

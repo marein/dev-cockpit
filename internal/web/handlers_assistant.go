@@ -455,37 +455,6 @@ func (s *Server) assistantRename(c *gin.Context, id string) {
 	c.Redirect(http.StatusSeeOther, "/assistants/"+id)
 }
 
-// assistantOrderRequest is the list the drag posts, first id at the top.
-type assistantOrderRequest struct {
-	IDs []string `json:"ids"`
-}
-
-// maxAssistantOrderIDs bounds one reorder write, the way the tab strip's does:
-// a rogue request cannot make the index file grow by what it posts.
-const maxAssistantOrderIDs = 512
-
-// handleAssistantOrder writes the order the list was dragged into. The list is
-// the user's to sort, not the clock's, so the order lives in the index file on
-// the server and comes back on the next reload, on this device and on every
-// other one. A posted subset is folded into the order that stands rather than
-// taken as the whole of it, so an assistant created while the drag was in
-// flight keeps its place.
-func (s *Server) handleAssistantOrder(c *gin.Context) {
-	var req assistantOrderRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		c.String(http.StatusBadRequest, "Invalid order.")
-		return
-	}
-	if len(req.IDs) > maxAssistantOrderIDs {
-		c.String(http.StatusRequestEntityTooLarge, "Too many entries.")
-		return
-	}
-	s.assistants.Reorder(req.IDs)
-	// The order changed for everybody, so every open list refreshes itself.
-	s.PublishConversations()
-	c.Status(http.StatusNoContent)
-}
-
 // assistantDelete removes one assistant for good, on the user's word, by
 // another assistant or by itself. A self delete stops the turn that asked,
 // like any delete stops a running turn.

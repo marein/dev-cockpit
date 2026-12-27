@@ -1,8 +1,9 @@
 {{/* The global triggers, which belong to no assistant. triggers_ctx is their
      list column, beside a trigger's page and as the phone's sheet. Its list is
-     a dc-assistant-list, so it follows the assistant event like the aside's
-     and unfolds the older spent ones in place, a row opens the trigger's page
-     and its menu holds what else there is to do (dc-global-triggers).
+     a dc-assistant-list, so it follows the assistant event. The user sorts it
+     by hand like the list of the assistants. Done and expired ones keep their
+     place. A row opens the trigger's page, its menu holds the other actions
+     (dc-global-triggers).
      global_triggers is the area while there is no trigger, with examples that
      fill in the form. One that comes in then stands in the column, and the page
      points there. */}}
@@ -13,23 +14,12 @@
 </div>
 {{template "ctx_body.gohtml"}}
 <dc-global-triggers class="d-block">
-  <dc-assistant-list class="d-block" list-url="/ctx/triggers?path={{urlquery .Path}}" follow="gitprompt" line="data-global-trigger-row" data-global-triggers>
+  <dc-assistant-list class="d-block" list-url="/ctx/triggers?path={{urlquery .Path}}" follow="gitprompt" line="data-global-trigger-row" order-url="/triggers/order" data-global-triggers>
     <div data-assistant-body>
-      {{if or .Standing .Spent}}
-      {{if .Standing}}
-      <nav class="list-group list-group-flush dc-rows" aria-label="Standing global triggers" data-global-triggers-standing>
-        {{range .Standing}}{{template "global_trigger_row.gohtml" .}}{{end}}
+      {{if .Rows}}
+      <nav class="list-group list-group-flush dc-rows" aria-label="Global triggers">
+        {{range .Rows}}{{template "global_trigger_row.gohtml" .}}{{end}}
       </nav>
-      {{else}}
-      <div class="p-3 text-secondary small">No global trigger stands right now.</div>
-      {{end}}
-      {{if .Spent}}
-      <h2 class="dc-section-head mb-0">Done and expired</h2>
-      <nav class="list-group list-group-flush dc-rows" aria-label="Done and expired global triggers" data-global-triggers-spent>
-        {{range .Spent}}{{template "global_trigger_row.gohtml" .}}{{end}}
-      </nav>
-      {{if .Older}}<button type="button" class="btn btn-link btn-sm link-secondary px-3 dc-tap" data-assistant-older>and {{.Older}} older</button>{{end}}
-      {{end}}
       {{else}}
       <div class="d-lg-none">{{template "global_triggers_empty.gohtml" .}}</div>
       <div class="d-none d-lg-block p-3 text-secondary small">No global trigger yet. The button above makes one.</div>
@@ -73,11 +63,13 @@
   {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .Trigger "Target" .Target "News" .News)}}
   <span class="d-flex flex-column min-w-0 flex-fill">
     <span class="d-flex align-items-baseline gap-2 min-w-0"><span class="dc-trunc fw-medium" data-trigger-heading>{{.Trigger.Heading}}</span>{{if .Asks}}<span class="badge bg-orange-lt" data-trigger-asks>Asks</span>{{end}}{{with .AnsweredAt}}<dc-time datetime="{{.}}" relative class="text-secondary small text-nowrap flex-shrink-0 ms-auto"></dc-time>{{end}}</span>
-    {{if .Trigger.Name}}<span class="text-secondary small dc-trunc" data-trigger-event>{{.Trigger.Label}}{{with .Trigger.Where}} · {{.}}{{end}}</span>{{end}}
+    {{if and .Trigger.Name (ne .Trigger.Source "cron")}}<span class="text-secondary small dc-trunc" data-trigger-event>{{.Trigger.Label}}{{with .Trigger.Where}} · {{.}}{{end}}</span>{{end}}
     {{with .Trigger.Next}}<span class="text-secondary small dc-trunc" data-trigger-next>Next {{.}}</span>{{end}}
+    {{if not (or .Trigger.Open .Trigger.Reacting)}}<span class="text-secondary small" data-trigger-over>{{if eq .Trigger.State "expired"}}Expired{{else}}Done{{end}}</span>{{end}}
     {{template "trigger_condition_line.gohtml" (dict "Condition" .Trigger.Condition "Cut" true)}}
     {{if .AnsweredAt}}<span class="small mt-1 dc-trigger-answer" data-trigger-answer>{{if .Failed}}<i class="ti ti-alert-triangle text-danger me-1" role="img" aria-label="Broke off" title="Broke off"></i>{{end}}{{.Answer}}</span>{{else}}<span class="text-secondary small mt-1" data-trigger-answer>No answer yet.</span>{{end}}
   </span>
   <span class="terminal-tab-menu align-self-center" role="button" tabindex="-1" aria-label="Global trigger actions" title="Actions" data-trigger-menu><i class="ti ti-dots" aria-hidden="true"></i></span>
+  <span class="dc-row-grip d-lg-none" data-trigger-grip aria-hidden="true"><i class="ti ti-grip-vertical"></i></span>
 </a>
 {{end}}
