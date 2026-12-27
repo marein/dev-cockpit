@@ -720,6 +720,12 @@ templates plus ES modules.
   approvals belong to one assistant. The message templates
   (`assistant/templates/`) are shared like the memory but the user's
   alone: nothing of them reaches an instruction file.
+- **Trigger Pause**: `paused` is a state beside standing, done and expired
+  (`triggerpause.go`). `Standing` means an event fires the trigger, `Open`
+  means it is standing or paused. `matches` and `hold` refuse every event for
+  a paused trigger. A restart can bring a job's end after the resume, `slept`
+  refuses one from before it (`ResumedAt`). Guests see a paused trigger as
+  standing.
 - **Global Triggers**: They belong to no assistant (`GlobalOwner`,
   `globaltrigger.go`), stand in no list or count of the assistants and no
   guest reaches them. One engine fires both kinds. What one does and runs on

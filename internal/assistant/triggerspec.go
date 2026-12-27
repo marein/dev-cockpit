@@ -141,7 +141,7 @@ func newTrigger(spec TriggerSpec, now time.Time) (Trigger, error) {
 	return trigger, nil
 }
 
-// editTrigger changes a trigger that still fires: what the spec names moves,
+// editTrigger changes a trigger that is not over: what the spec names moves,
 // everything else stands. Two things it never touches, the record of what
 // happened (the count, when it was made, the events waiting in the window, a
 // reaction that runs right now) and the event: another event is another

@@ -1476,7 +1476,7 @@ L.runFeature("events", async ({ page, run, mobilePage }) => {
     assert(made.status === 200, `the trigger answered ${made.status}: ${JSON.stringify(made.body)}`);
     cronSub = made.body.id;
     const row = await waitRow(page, assistant, cronSub, (r) => /Schedule/.test(r.event));
-    assert(/\* \* \* \* \*/.test(row.event) && row.state === "once" && /next/.test(row.facts), `the schedule's row is off: ${JSON.stringify(row)}`);
+    assert(/\* \* \* \* \*/.test(row.event) && row.state === "once" && /Next 20/.test(row.facts), `the schedule's row is off: ${JSON.stringify(row)}`);
 
     const newsBefore = (await newsFor(page, assistant)).length;
     const before = await page.locator("[data-assistant-message]").count();

@@ -1,5 +1,8 @@
 package render
 
+// docsPause says what a pause does, for an assistant's trigger and a global one.
+const docsPause = `A paused trigger starts neither its condition nor its task. What happens during the pause is lost for good. Events that wait for the next run are dropped. A run that has begun finishes and delivers its answer. A paused trigger still expires, and you can still change it. It keeps its place in the list, turns grey and says Paused. After the resume it reacts to what happens from then on, a schedule at its next time. A pipeline, a review comment or a coder signal from just before the resume may still arrive. A done or expired trigger cannot be paused.`
+
 func docsTriggersTopic() DocsTopic {
 	return DocsTopic{
 		Key:      "triggers",
@@ -11,7 +14,7 @@ func docsTriggersTopic() DocsTopic {
 		Items: []DocsItem{
 			{
 				Title: "Open and make one",
-				Desc:  `<em>Triggers</em> <i class="ti ti-bolt align-text-bottom" aria-hidden="true"></i> in the rail opens the one you looked at last beside the list of them all. On a phone <em>Global triggers</em> in the Cockpit sheet opens the list. A dot on both marks unread news. While there is none, the page offers three examples: a summary every morning, a shutdown of the running Compose stacks every evening and a review of the week on Friday. A tap on one fills in the form, and nothing is saved before <em>Add global trigger</em>. For your own idea, tell an assistant what you need and when, and say “global”, otherwise it belongs to that assistant. New global trigger <i class="ti ti-plus align-text-bottom" aria-hidden="true"></i> makes one with the fields of an assistant's trigger, its coder and its model. Every assistant can change and delete a global trigger. Guests of a shared link never see one.`,
+				Desc:  `<em>Triggers</em> <i class="ti ti-bolt align-text-bottom" aria-hidden="true"></i> in the rail opens the one you looked at last beside the list of them all. On a phone <em>Global triggers</em> in the Cockpit sheet opens the list. A dot on both marks unread news. While there is none, the page offers three examples: a summary every morning, a shutdown of the running Compose stacks every evening and a review of the week on Friday. A tap on one fills in the form, and nothing is saved before <em>Add global trigger</em>. For your own idea, tell an assistant what you need and when, and say “global”, otherwise it belongs to that assistant. New global trigger <i class="ti ti-plus align-text-bottom" aria-hidden="true"></i> makes one with the fields of an assistant's trigger, its coder and its model. Every assistant can change, pause and delete a global trigger. Guests of a shared link never see one.`,
 			},
 			{
 				Title: "When it fires",
@@ -29,7 +32,11 @@ func docsTriggersTopic() DocsTopic {
 			},
 			{
 				Title: "The list and the page of a global trigger",
-				Desc:  `A row shows the trigger's name and its event, without a name the event alone. A schedule shows its next run, and no event if it has a name. A row also shows the last result of the condition, a waiting approval and the start of the last answer. The row of a done or expired trigger says so. A dot runs along the icon while the trigger or its condition runs. On a phone the arrow <i class="ti ti-arrow-left align-text-bottom" aria-hidden="true"></i> in a trigger's head opens the list again. The menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>, a right click or a long press offers Open, Files, Change and Delete, on a done or expired one no Change. The page of a trigger keeps the last 50 answers, each with what fired it, and the last 50 notes on approvals and compose runs, the newest on top. Long answers before the newest are folded. Pictures, clips and files from the trigger's directory open from the answer, also with spaces in their names. HTML and SVG files run no script. The chevron <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> shows the task, the last fire and the condition with its last result. An open approval stands there as a card instead of the dialog. List and page update by themselves and keep your place once you scrolled down. <em>New answer</em> leads to an answer that came in above.`,
+				Desc:  `A row shows the trigger's name and its event, without a name the event alone. A schedule shows its next run or No next run, and no event if it has a name. A row also shows the last result of the condition, a waiting approval and the start of the last answer. A badge beside the name says Paused, Done or Expired. A dot runs along the icon while the trigger or its condition runs. On a phone the arrow <i class="ti ti-arrow-left align-text-bottom" aria-hidden="true"></i> in a trigger's head opens the list again. The menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>, a right click or a long press offers Open, Files, Change, Pause or Resume, and Delete, on a done or expired one only Open, Files and Delete. The page of a trigger keeps the last 50 answers, each with what fired it, and the last 50 notes on approvals and compose runs, the newest on top. Long answers before the newest are folded. Pictures, clips and files from the trigger's directory open from the answer, also with spaces in their names. HTML and SVG files run no script. The chevron <i class="ti ti-chevron-down align-text-bottom" aria-hidden="true"></i> shows the task, the last fire and the condition with its last result. An open approval stands there as a card instead of the dialog. List and page update by themselves and keep your place once you scrolled down. <em>New answer</em> leads to an answer that came in above.`,
+			},
+			{
+				Title: "Pause a global trigger",
+				Desc:  `<em>Pause</em> <i class="ti ti-player-pause align-text-bottom" aria-hidden="true"></i> in the row's menu or in the head of its page pauses a global trigger, <em>Resume</em> <i class="ti ti-player-play align-text-bottom" aria-hidden="true"></i> in the same place resumes it. ` + docsPause,
 			},
 			{
 				Title:    "Put the list in your own order",

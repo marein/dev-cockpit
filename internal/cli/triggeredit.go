@@ -15,7 +15,7 @@ func newTriggerEditCommand(opts *inspectOptions) *cobra.Command {
 	var a triggerArgs
 	cmd := &cobra.Command{
 		Use:   "trigger-edit <id>",
-		Short: "Change a standing trigger instead of making it again",
+		Short: "Change a trigger instead of making it again",
 		Long: "Change one trigger by the id `trigger-list` shows, with the flags " +
 			"`trigger-new` takes: only the flags you name change anything, everything else " +
 			"stands. What can be " +

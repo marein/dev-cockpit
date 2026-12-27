@@ -1,6 +1,6 @@
 import { filesItem } from "@dc/assistant-actions";
 import { openMenu, wireRowMenus } from "@dc/contextmenu";
-import { deleteTrigger } from "@dc/trigger-actions";
+import { deleteTrigger, pauseTrigger } from "@dc/trigger-actions";
 import { openFormModal } from "dc-form-modal";
 
 const ROW = "[data-global-trigger-row]";
@@ -45,7 +45,8 @@ class GlobalTriggers extends HTMLElement {
     if (!row) return null;
     // A long press on the grip is both a drag and a menu, the menu wins.
     row.closest("dc-assistant-list").order?.cancel();
-    const { globalTriggerRow: id, triggerName: name, triggerChange: change } = row.dataset;
+    const { globalTriggerRow: id, triggerName: name, triggerChange: change, triggerPaused } = row.dataset;
+    const paused = triggerPaused !== undefined;
     return openMenu({
       x,
       y,
@@ -54,6 +55,7 @@ class GlobalTriggers extends HTMLElement {
         { label: "Open", icon: "ti-message", href: row.href, action: () => window.app.navigate(row.href) },
         filesItem(row.getAttribute("href")),
         change && { label: "Change", icon: "ti-pencil", href: change, action: () => openFormModal(change, row) },
+        change && { label: paused ? "Resume" : "Pause", icon: paused ? "ti-player-play" : "ti-player-pause", action: () => void pauseTrigger(id, !paused) },
         { label: "Delete", icon: "ti-trash", danger: true, action: () => void this.delete(id, name, row.getAttribute("href")) },
       ],
     });

@@ -81,7 +81,7 @@ func TestAStoppedCodersTriggerRowResumesIt(t *testing.T) {
 		!strings.Contains(got, "data-assistant-trigger-edit") || !strings.Contains(got, "data-assistant-trigger-remove") {
 		t.Fatalf("a stopped coder's trigger row does not resume it: %s", got)
 	}
-	if got := row(render.Access{}, running); !strings.Contains(got, `href="/coders/`+running+`" class="btn btn-sm flex-fill" data-assistant-trigger-open`) ||
+	if got := row(render.Access{}, running); !strings.Contains(got, `href="/coders/`+running+`" class="btn btn-sm w-100" data-assistant-trigger-open`) ||
 		strings.Contains(got, "/resume") {
 		t.Fatalf("a running coder's trigger row does not open it: %s", got)
 	}

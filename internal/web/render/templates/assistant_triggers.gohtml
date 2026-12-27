@@ -11,20 +11,22 @@
     {{range .Triggers}}
     <div class="list-group-item px-0" data-assistant-trigger="{{.ID}}">
       <div class="d-flex align-items-center gap-2">
-        {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .)}}
+        {{template "assistant_trigger_icon.gohtml" (dict "Trigger" . "Badge" true)}}
         {{/* A name is the heading and the event, the target or the schedule
              drops to the line under it, where a steered coder's row carries
              its project; without a name the event is the heading, which is
              what every trigger read by before names existed. It is one
              element either way, its class says which of the two lines it is,
              so a reader and a test find the event wherever it stands. */}}
-        <div class="min-w-0 flex-fill">
-          {{if .Name}}<div class="fw-medium text-truncate" title="{{.Name}}" data-assistant-trigger-name>{{.Name}}</div>{{end}}
+        <div class="min-w-0 flex-fill{{if .Paused}} text-secondary{{end}}">
+          {{if .Name}}<div class="d-flex align-items-baseline gap-2"><div class="fw-medium text-truncate" title="{{.Name}}" data-assistant-trigger-name>{{.Name}}</div>{{template "trigger_state_badge.gohtml" .}}</div>{{end}}
           {{/* A schedule's zone never takes the cut: the five fields shrink and
                it stands, the way a tab lets the directory hint yield before the
                file name. A row too narrow for both loses the part somebody can
                work out, not the part they would guess wrong. */}}
-          <div class="{{if .Name}}text-secondary small{{else}}fw-medium{{end}} d-flex text-nowrap" title="{{.Label}}{{if .Where}}, {{.Where}}{{end}}" data-assistant-trigger-event>{{if .Timezone}}<span class="text-truncate">{{.Label}} <span{{if not .Name}} class="text-secondary fw-normal"{{end}}>· {{.Spec}}</span></span><span class="flex-shrink-0{{if not .Name}} text-secondary fw-normal{{end}}" data-assistant-trigger-zone>&nbsp;{{.Timezone}}</span>{{else}}<span class="text-truncate">{{.Label}}{{if .Where}} <span{{if not .Name}} class="text-secondary fw-normal"{{end}}>· {{.Where}}</span>{{end}}</span>{{end}}</div>
+          {{if not .Name}}<div class="d-flex align-items-baseline gap-2">{{end}}
+          <div class="{{if .Name}}text-secondary small{{else}}fw-medium{{end}} d-flex min-w-0 text-nowrap" title="{{.Label}}{{if .Where}}, {{.Where}}{{end}}" data-assistant-trigger-event>{{if .Timezone}}<span class="text-truncate">{{.Label}} <span{{if not .Name}} class="text-secondary fw-normal"{{end}}>· {{.Spec}}</span></span><span class="flex-shrink-0 mw-100 text-truncate{{if not .Name}} text-secondary fw-normal{{end}}" data-assistant-trigger-zone>&nbsp;{{.Timezone}}</span>{{else}}<span class="text-truncate">{{.Label}}{{if .Where}} <span{{if not .Name}} class="text-secondary fw-normal"{{end}}>· {{.Where}}</span>{{end}}</span>{{end}}</div>
+          {{if not .Name}}{{template "trigger_state_badge.gohtml" .}}</div>{{end}}
           {{if .Owner}}<div class="text-secondary small text-truncate">{{.Owner}}</div>{{end}}
           {{template "trigger_condition_line.gohtml" (dict "Condition" .Condition "Cut" true)}}
         </div>
@@ -35,37 +37,51 @@
       </div>
       {{/* The actions stand where a steered coder's stand, under the row and
            outside its fold: the coder it waits for, the form that changes it,
-           and the one that ends it. A spent trigger cannot be changed any
-           more, so only its removal is offered. A stopped coder is resumed
-           instead of opened, as on a steered coder's row. A guest only looks. */}}
-      {{if or .TargetURL .EditURL (not $.Access.Guest)}}
-      <div class="d-flex flex-wrap gap-2 mt-2">
+           the one that pauses or resumes it and the one that removes it. A spent
+           trigger can only be removed. A stopped coder is resumed
+           instead of opened, as on a steered coder's row. The coder has a
+           line of its own, so the others keep their place and the row its
+           height when the trigger pauses, resumes or ends. A guest only looks. */}}
+      {{if or .TargetURL (not $.Access.Guest)}}
+      <div class="row g-2 mt-0 justify-content-end">
         {{if and .Stopped (not $.Access.Guest)}}
-        <form method="post" action="{{.TargetURL}}/resume" class="flex-fill d-flex">
+        <form method="post" action="{{.TargetURL}}/resume" class="col-12">
           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-          <button type="submit" class="btn btn-sm flex-fill" data-assistant-trigger-resume>
+          <button type="submit" class="btn btn-sm w-100" data-assistant-trigger-resume>
             <i class="ti ti-terminal-2 me-1"></i>Resume coder
           </button>
         </form>
         {{else if .TargetURL}}
-        <a href="{{.TargetURL}}" class="btn btn-sm flex-fill" data-assistant-trigger-open>
-          <i class="ti ti-terminal-2 me-1"></i>Open coder
-        </a>
+        <div class="col-12">
+          <a href="{{.TargetURL}}" class="btn btn-sm w-100" data-assistant-trigger-open>
+            <i class="ti ti-terminal-2 me-1"></i>Open coder
+          </a>
+        </div>
         {{end}}
         {{if .EditURL}}
-        <a href="{{.EditURL}}" class="btn btn-sm flex-fill" data-assistant-trigger-edit>
-          <i class="ti ti-pencil me-1"></i>Change
-        </a>
+        <div class="col-4">
+          <a href="{{.EditURL}}" class="btn btn-sm w-100" data-assistant-trigger-edit>
+            <i class="ti ti-pencil me-1"></i>Change
+          </a>
+        </div>
+        <form method="post" action="{{$.URL}}" class="col-4" data-ajax-refresh>
+          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
+          <input type="hidden" name="form" value="{{if .Paused}}resume{{else}}pause{{end}}">
+          <input type="hidden" name="id" value="{{.ID}}">
+          <button type="submit" class="btn btn-sm w-100" data-assistant-trigger-pause>
+            <i class="ti {{if .Paused}}ti-player-play{{else}}ti-player-pause{{end}} me-1"></i>{{if .Paused}}Resume{{else}}Pause{{end}}
+          </button>
+        </form>
         {{end}}
         {{if not $.Access.Guest}}
-        <form method="post" action="{{$.URL}}" class="flex-fill d-flex" data-ajax-refresh
+        <form method="post" action="{{$.URL}}" class="col-4" data-ajax-refresh
               data-confirm="Remove &#34;{{.Heading}}&#34;?"
               data-confirm-warning="The assistant stops reacting to it. What it already did stays in the thread."
               data-confirm-kind="delete" data-confirm-button="Remove">
           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
           <input type="hidden" name="form" value="remove">
           <input type="hidden" name="id" value="{{.ID}}">
-          <button type="submit" class="btn btn-sm btn-outline-danger flex-fill" data-assistant-trigger-remove>
+          <button type="submit" class="btn btn-sm btn-outline-danger w-100" data-assistant-trigger-remove>
             <i class="ti ti-trash me-1"></i>Remove
           </button>
         </form>
@@ -89,7 +105,7 @@
 {{/* The icon carries the state alone: purple while it stands, purple
      with the dot running along its edge while its reaction is on, red
      where it ended without arriving, which is an expiry that never
-     fired and a reaction that broke off, grey where it is done. A
+     fired and a reaction that broke off, grey where it is done or paused. A
      global one that expires without a fire is grey too. Never
      green: green says "running" on every terminal icon in the cockpit,
      and the same colour for "finished" in the same aside would give it
@@ -98,18 +114,26 @@
      itself, and the events waiting in the batch window ride the corner
      of the icon as the count the tabs above already wear. Target is a global
      trigger's news, whose dot rides there while nothing waits. A global one,
-     the one with a coder, reads Running as its page does. */}}
+     the one with a coder, reads Running as its page does. With Badge the
+     state stands in words beside the name, so the icon leaves it out and a
+     screen reader hears it once. */}}
 {{define "assistant_trigger_icon.gohtml"}}{{$o := .}}{{with .Trigger}}
 {{- $tone := "steered"}}{{$word := "Standing"}}{{if .Once}}{{$word = "Once"}}{{end}}
 {{- if eq .State "done"}}{{$tone = ""}}{{$word = "Done"}}
 {{- else if eq .State "expired"}}{{$word = "Expired"}}{{$tone = ""}}{{if not (or .Fired .Coder)}}{{$tone = "text-danger"}}{{end}}{{end}}
 {{- if .Broke}}{{$tone = "text-danger"}}{{$word = "Broke off"}}{{end}}
 {{- if and .Open .Condition.Failed}}{{$tone = "text-danger"}}{{$word = "Condition failed"}}{{end}}
+{{- if .Paused}}{{$tone = ""}}{{$word = "Paused"}}{{end}}
 {{- if .Condition.Checking}}{{$word = "Condition running"}}{{end}}
 {{- if .Reacting}}{{$tone = "steered"}}{{$word = "Reacting"}}{{if .Coder}}{{$word = "Running"}}{{end}}{{end}}
-{{- if .Pending}}{{$word = printf "%s, %d waiting" $word .Pending}}{{end -}}
-<span class="dc-term-icon{{if $tone}} {{$tone}}{{end}}{{if or .Reacting .Condition.Checking}} working{{end}}{{if $o.News}} news{{end}}" role="img" title="{{$word}}" aria-label="{{$word}}" data-assistant-trigger-state="{{if and .Open .Once}}once{{else}}{{.State}}{{end}}"{{with .Reacting}} data-assistant-working="react" data-working-since="{{.}}"{{end}}{{with .Condition.Checking}} data-assistant-working="condition" data-working-since="{{.}}"{{end}}{{with $o.Target}} data-notify-target="{{.}}"{{with $o.Trigger.Reacting}} data-working-held="{{.}}"{{end}}{{end}}><i class="ti {{if eq .Source "cron"}}ti-clock-hour-4{{else}}ti-bolt{{end}}" aria-hidden="true"></i>{{if .Pending}}<span class="dc-steer-badge" data-assistant-trigger-pending aria-hidden="true">{{.Pending}}</span>{{else if $o.Target}}{{template "news_dot.gohtml"}}{{end}}</span>
+{{- if and $o.Badge (or (eq $word "Done") (eq $word "Expired") (eq $word "Paused"))}}{{$word = ""}}{{end}}
+{{- if .Pending}}{{$word = printf "%s%s%d waiting" $word (and $word ", ") .Pending}}{{end -}}
+<span class="dc-term-icon{{if $tone}} {{$tone}}{{end}}{{if or .Reacting .Condition.Checking}} working{{end}}{{if $o.News}} news{{end}}" {{with $word}}role="img" title="{{.}}" aria-label="{{.}}" {{end}}data-assistant-trigger-state="{{if and .Open .Once (not .Paused)}}once{{else}}{{.State}}{{end}}"{{with .Reacting}} data-assistant-working="react" data-working-since="{{.}}"{{end}}{{with .Condition.Checking}} data-assistant-working="condition" data-working-since="{{.}}"{{end}}{{with $o.Target}} data-notify-target="{{.}}"{{with $o.Trigger.Reacting}} data-working-held="{{.}}"{{end}}{{end}}><i class="ti {{if eq .Source "cron"}}ti-clock-hour-4{{else}}ti-bolt{{end}}" aria-hidden="true"></i>{{if .Pending}}<span class="dc-steer-badge" data-assistant-trigger-pending aria-hidden="true">{{.Pending}}</span>{{else if $o.Target}}{{template "news_dot.gohtml"}}{{end}}</span>
 {{- end}}{{end}}
+
+{{/* The state of a trigger beside its name in a list. One that is over but
+     still runs has none yet. */}}
+{{define "trigger_state_badge.gohtml"}}{{if or .Paused (not (or .Open .Reacting))}}<span class="badge bg-secondary-lt flex-shrink-0 my-n1" data-trigger-state>{{if .Paused}}Paused{{else if eq .State "expired"}}Expired{{else}}Done{{end}}</span>{{end}}{{end}}
 
 {{/* The condition of a trigger in one line, on its row and on a global one's
      page: that it has one, whether it runs, its last result and when. A
@@ -147,7 +171,7 @@
      browser's zone, and a schedule that says nine in Berlin would read as
      eight on a laptop in London. The expiry is a moment and not a wall
      clock, so it stays dc-time's. */}}
-<div class="text-secondary small mt-2" data-assistant-trigger-facts>fired {{.Fired}}{{if .Next}} · next <span data-assistant-trigger-next>{{.Next}}</span>{{end}}{{if .Until}} · until <dc-time datetime="{{.Until}}"></dc-time>{{else}} · no expiry{{end}}{{if .Coder}} · coder <span data-assistant-trigger-coder>{{.Coder}}</span>{{end}}{{if .Model}} · model <span data-assistant-trigger-model>{{.Model}}</span>{{end}}{{if .Effort}} · effort <span data-assistant-trigger-effort>{{.Effort}}</span>{{end}}</div>
+<div class="text-secondary small mt-2" data-assistant-trigger-facts>fired {{.Fired}}{{if .Until}} · until <dc-time datetime="{{.Until}}"></dc-time>{{else}} · no expiry{{end}}{{if .Coder}} · coder <span data-assistant-trigger-coder>{{.Coder}}</span>{{end}}{{if .Model}} · model <span data-assistant-trigger-model>{{.Model}}</span>{{end}}{{if .Effort}} · effort <span data-assistant-trigger-effort>{{.Effort}}</span>{{end}}{{if .Next}}<div class="text-truncate">Next <span data-assistant-trigger-next>{{.Next}}</span></div>{{else if and (eq .Source "cron") (or .Paused (not .Open))}}<div>No next run</div>{{end}}</div>
 {{end}}
 
 {{/* The page around the form, for every way to it that is not the dialog: a

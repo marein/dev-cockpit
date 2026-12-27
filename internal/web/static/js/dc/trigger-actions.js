@@ -21,3 +21,14 @@ export async function deleteTrigger(id, name) {
   notifySuccess("The global trigger is deleted.");
   return true;
 }
+
+// pauseTrigger pauses or resumes one global trigger. The page and the list
+// change once the server's signal comes.
+export async function pauseTrigger(id, pause) {
+  const failed = `The global trigger could not be ${pause ? "paused" : "resumed"}.`;
+  try {
+    await ensureOk(await postForm("/triggers", { form: pause ? "pause" : "resume", id }), failed);
+  } catch (err) {
+    notifyError(err?.message || failed);
+  }
+}

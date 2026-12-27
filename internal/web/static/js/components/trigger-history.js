@@ -1,4 +1,4 @@
-import { deleteTrigger } from "@dc/trigger-actions";
+import { deleteTrigger, pauseTrigger } from "@dc/trigger-actions";
 import { flash, syncAnimations, takeOver } from "@dc/dom";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { heldLine } from "@dc/held-line";
@@ -35,6 +35,10 @@ class TriggerHistory extends HTMLElement {
       this.scroller.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     }, { signal });
     this.querySelector("[data-trigger-delete]").addEventListener("click", () => void this.delete(), { signal });
+    this.querySelector("[data-trigger-head]").addEventListener("click", ({ target }) => {
+      const pause = target.closest("[data-trigger-pause]");
+      if (pause) void pauseTrigger(this.dataset.globalTrigger, pause.dataset.triggerPause === "pause");
+    }, { signal });
     window.addEventListener("hashchange", () => this.land(), { signal });
     window.addEventListener("dc:navigated", () => this.land(), { signal });
     this.land();
@@ -123,6 +127,13 @@ class TriggerHistory extends HTMLElement {
       heading.title = next.title;
     }
     if (!fresh.querySelector("[data-trigger-change]")) this.querySelector("[data-trigger-change]")?.remove();
+    const pause = this.querySelector("[data-trigger-pause]");
+    const now = fresh.querySelector("[data-trigger-pause]");
+    if (!pause || pause.dataset.triggerPause === now?.dataset.triggerPause) return;
+    const focused = pause === document.activeElement;
+    if (now) pause.replaceWith(now);
+    else pause.remove();
+    if (focused) now?.focus({ preventScroll: true });
   }
 
   applyCard(fresh) {

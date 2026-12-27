@@ -137,7 +137,7 @@ func TestASpentTriggerStandsShortAndFullGivesItBack(t *testing.T) {
 }
 
 // The listing stands in the two groups `job-list` and `status` stand in: every
-// standing trigger, then the spent tail the server capped, with a line naming
+// open trigger, then the spent tail the server capped, with a line naming
 // what the cap held back and what searches past it. A word that narrowed the
 // list says so on the first line, with the count of what it left out.
 func TestTriggerListSplitsStandingFromSpentAndNamesWhatIsLeftOut(t *testing.T) {
@@ -153,7 +153,7 @@ func TestTriggerListSplitsStandingFromSpentAndNamesWhatIsLeftOut(t *testing.T) {
 	out := formatTriggers(report)
 	for _, want := range []string{
 		"Triggers at 2026-03-04 09:30\n",
-		"\nStanding (1)\naaa  Job done\n",
+		"\nOpen (1)\naaa  Job done\n",
 		"\nSpent (7)\nbbb  Schedule\n",
 		"and 6 older, --contains and --since search past this, --all lists every one",
 	} {
@@ -162,7 +162,7 @@ func TestTriggerListSplitsStandingFromSpentAndNamesWhatIsLeftOut(t *testing.T) {
 		}
 	}
 	if strings.Index(out, "aaa  Job done") > strings.Index(out, "bbb  Schedule") {
-		t.Fatalf("want the standing trigger first:\n%s", out)
+		t.Fatalf("want the open trigger first:\n%s", out)
 	}
 
 	narrowed := formatTriggers(triggerReport{Now: report.Now, Filter: triggerFilter{Contains: "morning"}, Dropped: 4})

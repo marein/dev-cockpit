@@ -226,8 +226,9 @@ func (s *Server) guestJobViews(g *guest, id string, all bool) ([]render.Assistan
 }
 
 // guestTriggersData are an assistant's triggers as its guest reads them: the
-// owner's rows without their condition and without a way to change one, the
-// coder a row waits for leading inside the share where the link shows it.
+// owner's rows without their condition and without a way to change one, a
+// paused one as standing, the coder a row waits for leading inside the share
+// where the link shows it.
 func (s *Server) guestTriggersData(g *guest, id string, all bool) render.AssistantTriggersData {
 	data := s.assistantTriggersData(render.Page{Access: g.access}, id, all)
 	data.URL = ""
@@ -235,6 +236,9 @@ func (s *Server) guestTriggersData(g *guest, id string, all bool) render.Assista
 	for i := range data.Triggers {
 		data.Triggers[i].EditURL = ""
 		data.Triggers[i].Condition = render.TriggerConditionView{}
+		if data.Triggers[i].Paused {
+			data.Triggers[i].Paused, data.Triggers[i].State = false, string(assistant.TriggerStanding)
+		}
 		data.Triggers[i].TargetURL = lead(data.Triggers[i].TargetURL)
 	}
 	return data

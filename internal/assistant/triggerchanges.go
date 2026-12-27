@@ -78,7 +78,7 @@ func triggerChanges(before, after Trigger, copied string) string {
 		if after.Once {
 			out = append(out, "once")
 		} else {
-			out = append(out, "standing")
+			out = append(out, "no longer once")
 		}
 	}
 	if !before.ExpiresAt.Equal(after.ExpiresAt) {

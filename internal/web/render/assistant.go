@@ -450,7 +450,9 @@ type AssistantTriggerView struct {
 	Once     bool
 	State    string
 	Open     bool
-	Fired    int
+	// Paused is never set for a guest.
+	Paused bool
+	Fired  int
 	// Next is the next tick of a schedule, already written out as the wall
 	// clock of the schedule's own zone with that zone named, because a
 	// schedule is a statement about wall clock time and dc-time would answer

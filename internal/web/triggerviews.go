@@ -29,6 +29,7 @@ func (s *Server) assistantTriggerView(trigger assistant.Trigger, owners bool) re
 		Once:     trigger.Once,
 		State:    string(trigger.State),
 		Open:     trigger.Open(),
+		Paused:   trigger.Paused(),
 		Fired:    trigger.Fired,
 		Next:     triggerNextText(trigger),
 		Until:    machineTime(trigger.ExpiresAt),
@@ -120,9 +121,10 @@ func triggerNextText(trigger assistant.Trigger) string {
 // triggerNext is the next tick a trigger still fires on. The store works out a
 // tick after every one it takes, also for a trigger that ends with the one it
 // took, so a spent one and a one shot that holds its event have none. A
-// condition may let that event go, so a one shot with one still has its tick.
+// condition may let that event go, so a one shot with one still has its tick. A
+// paused one has none until the resume works it out again.
 func triggerNext(trigger assistant.Trigger) time.Time {
-	if !trigger.Open() || (trigger.Once && trigger.Held() > 0 && trigger.Condition == nil) {
+	if !trigger.Standing() || (trigger.Once && trigger.Held() > 0 && trigger.Condition == nil) {
 		return time.Time{}
 	}
 	return trigger.NextAt

@@ -330,20 +330,20 @@ func newTriggerListCommand(opts *inspectOptions) *cobra.Command {
 		Use:   "trigger-list",
 		Short: "Show the events an assistant reacts to",
 		Long: "Show the triggers: its name where it has one with the event under it and the event " +
-			"itself where it has none, its task, whether it is standing, a one " +
-			"shot or over, how often it fired, the next tick of a schedule in the zone that schedule " +
+			"itself where it has none, its task, whether it is standing, paused or " +
+			"over and whether it is a one shot, how often it fired, the next tick of a schedule in the zone that schedule " +
 			"is read in, when it expires and the last result of its condition, " +
 			"each with the id `trigger-edit` and `trigger-delete` take. It lists your " +
 			"own; `--assistant all` " +
 			"lists every assistant's, each line naming whose it is, and `--assistant <id>` one " +
 			"other's. Run outside a turn it lists everybody's. `--global` lists the global ones, which " +
 			"no other list shows, and names the folder for the files of each. " +
-			"Every standing trigger is listed; the spent ones are capped at the recent ones and " +
+			"Every open trigger is listed, a paused one too; the spent ones are capped at the recent ones and " +
 			"stand as their state and their last fire alone, the way a closed job stands in `job-list`, " +
 			"and a long task is cut and says so. `--contains` and `--since` narrow the list before the " +
 			"cap, so they reach triggers the capped list never shows; `--since` is what \"what " +
 			"happened yesterday\" asks for, and a trigger counts " +
-			"as changed by every fire, every end and every edit; `--full` prints the tasks whole, " +
+			"as changed by every fire, end, edit, pause and resume; `--full` prints the tasks whole, " +
 			"gives a spent trigger its task and its bounds back and composes with them; `--all` " +
 			"lifts the cap. Changes no trigger. `--global` makes a missing folder for files.",
 		Args: cobra.NoArgs,
@@ -377,7 +377,7 @@ type triggerFilter struct {
 	Global    bool
 	Contains  string
 	// Since is the moment a trigger must have moved after, already resolved
-	// from the flag. A trigger moves on every fire, every end and every edit,
+	// from the flag. A trigger moves on every fire, end, edit, pause and resume,
 	// so this is what "what happened yesterday" asks about.
 	Since time.Time
 	All   bool
@@ -468,7 +468,7 @@ type triggerReport struct {
 
 // formatTriggers prints the two groups the way `job-list` prints the open jobs
 // and the closed ones, and `status` its running and inactive sessions: every
-// standing trigger, then the spent tail capped, with a line saying how many
+// open trigger, then the spent tail capped, with a line saying how many
 // the cap held back and what searches past it.
 func formatTriggers(r triggerReport) string {
 	var b strings.Builder
@@ -493,7 +493,7 @@ func formatTriggers(r triggerReport) string {
 		spent = append(spent, row)
 	}
 
-	fmt.Fprintf(&b, "\nStanding (%d)\n", len(standing))
+	fmt.Fprintf(&b, "\nOpen (%d)\n", len(standing))
 	if len(standing) == 0 {
 		b.WriteString("nothing is waiting for an event\n")
 	}
@@ -586,7 +586,7 @@ func printTrigger(b *strings.Builder, row map[string]any, r triggerReport) {
 		fmt.Fprintf(b, "  task      %s\n", task)
 	}
 	state := word(row["state"])
-	if once, _ := row["once"].(bool); once && state == "standing" {
+	if once, _ := row["once"].(bool); once && open {
 		state += ", once"
 	}
 	if reacting, _ := row["reacting"].(bool); reacting {

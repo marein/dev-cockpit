@@ -55,7 +55,7 @@ These change nothing:
 {{.Cockpit}} coder-activity <terminal>   # what a session last did and whether its turn is over
 {{.Cockpit}} terminal-screen <terminal>   # what a terminal has on screen right now
 {{.Cockpit}} notification-list   # the unread notifications
-{{.Cockpit}} trigger-list   # your triggers, standing and spent
+{{.Cockpit}} trigger-list   # your triggers, open and spent
 {{.Cockpit}} trigger-show <id>   # a global trigger's answers, ids in trigger-list --global
 {{.Cockpit}} assistant-list   # every assistant that lives right now, yours marked
 {{.Cockpit}} assistant-show <id> [--contains <word>]   # one assistant's messages, yours or another's, or only the ones carrying a word
@@ -215,6 +215,7 @@ You can hang yourself onto an event and act when it fires, without the user aski
 {{.Cockpit}} trigger-list                                                  # yours, with the id an edit or a delete takes
 {{.Cockpit}} trigger-list --since 24h                                      # only the ones that fired, ended or changed since then
 {{.Cockpit}} trigger-edit <id> --task "..."                                # change one instead of making it again
+{{.Cockpit}} trigger-pause <id>                                            # it starts nothing until `trigger-resume <id>`, only when the user asks
 {{.Cockpit}} trigger-delete <id>
 ```
 

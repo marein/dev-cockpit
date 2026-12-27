@@ -258,7 +258,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 				// "What happened yesterday" is a question about this list, so
 				// the flag that answers it says which moments it counts.
 				"`--since` is what \"what happened yesterday\" asks for",
-				"changed by every fire, every end and every edit",
+				"changed by every fire, end, edit, pause and resume", "Every open trigger is listed, a paused one too",
 				"`--full` prints the tasks whole", "`--all` lifts the cap",
 				"Changes no trigger. `--global` makes a missing folder for files."}},
 		{"trigger-show", []string{"entries", "full", "contains"},
@@ -273,6 +273,8 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 				"neither moves the stored zone, `timezone-set` is what does",
 				"`--model default` clears it back to the assistant default, evaluated when it fires",
 				"(an empty one takes it back to whichever is checked out)"}},
+		{"trigger-pause", nil, []string{"starts neither its condition nor its task", "is lost for good", "Events that wait for the next run are dropped", "A run that has begun finishes", "still expires", "own and the global ones"}},
+		{"trigger-resume", nil, []string{"from now on", "next tick, which the answer names", "own and the global ones"}},
 		{"trigger-delete", nil, []string{"your own and the global ones", "`trigger-edit`"}},
 		// The zone a schedule falls back to is moved by its own verb and by
 		// nothing else, which is the line the help has to draw: `--tz` is one

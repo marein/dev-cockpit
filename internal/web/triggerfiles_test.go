@@ -87,6 +87,24 @@ func TestTheFilesOfAGlobalTriggerOpenInTheEditor(t *testing.T) {
 	}
 }
 
+func TestAPausedTriggerTakesAFileAndOpensIt(t *testing.T) {
+	f, id := newTriggerFilesFixture(t)
+	if _, _, err := f.s.assistants.Events().SetPaused(id, "", true); err != nil {
+		t.Fatal(err)
+	}
+	input := filepath.Join(t.TempDir(), "input.txt")
+	if err := os.WriteFile(input, []byte("for later"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	trigger, changed, err := f.s.assistants.Events().Edit(id, "", assistant.TriggerSpec{Files: []string{input}})
+	if err != nil || changed != "trigger-files/input.txt" || !trigger.Paused() {
+		t.Fatalf("the edit answered %q, %v, %+v", changed, err, trigger)
+	}
+	if page, file := f.get(f.base), f.get(f.base+"/file?path=trigger-files/input.txt"); page.Code != http.StatusOK || !strings.Contains(file.Body.String(), "for later") {
+		t.Errorf("the page answered %d, the file %d %s", page.Code, file.Code, file.Body.String())
+	}
+}
+
 func TestTheListMarksTheTriggerWhoseFilesAreOpen(t *testing.T) {
 	f, id := newTriggerFilesFixture(t)
 	f.s.approvals = f.s.newApprovals(f.s.cfg.StateDir)

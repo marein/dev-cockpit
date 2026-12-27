@@ -132,10 +132,10 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 		}
 	}
 	if open >= maxTriggersPerOwner && trigger.Global() {
-		return Trigger{}, fmt.Errorf("There are already %d standing global triggers. Remove one first.", open)
+		return Trigger{}, fmt.Errorf("There are already %d open global triggers. Remove one first.", open)
 	}
 	if open >= maxTriggersPerOwner {
-		return Trigger{}, fmt.Errorf("This assistant already holds %d standing triggers. Remove one first.", open)
+		return Trigger{}, fmt.Errorf("This assistant already holds %d open triggers. Remove one first.", open)
 	}
 	if trigger.Global() {
 		if err := r.placeFiles(trigger.ID, staged); err != nil {
@@ -144,7 +144,7 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 		}
 	}
 	store.Save(trigger)
-	r.seedArrivedLocked(trigger)
+	r.seedArrivedLocked(trigger, nil)
 	r.service.changed()
 	return trigger, nil
 }
@@ -154,9 +154,9 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 // assistant or any for a global one: any other job's end never reaches it, and
 // a trigger that can never fire would stand there as a promise. Open is what
 // one target needs, because its end is still to come; a barrier takes a job
-// that already closed, see seedArrived. A terminal in stood was named before
-// and is left alone: it was checked when it was named, and its job may well
-// have closed since.
+// that already closed, see seedArrivedLocked, but not while it is paused. A
+// terminal in stood was named before and is left alone: it was checked when it
+// was named, and its job may well have closed since.
 func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error {
 	if trigger.Source != EventJob {
 		return nil
@@ -166,7 +166,7 @@ func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error 
 			continue
 		}
 		job, ok := r.jobs.Find(trigger.Targets[i].Terminal)
-		if ok = ok && trigger.hears(job.Owner) && (job.State.Open() || trigger.All); !ok && trigger.Global() {
+		if ok = ok && trigger.hears(job.Owner) && (job.State.Open() || trigger.All && !trigger.Paused()); !ok && trigger.Global() {
 			return fmt.Errorf("Terminal %s carries no open job. Steer it first, or leave the terminal out to react to any job.", trigger.Targets[i].Terminal)
 		}
 		if !ok {
@@ -179,7 +179,7 @@ func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error 
 	return nil
 }
 
-// Edit changes a trigger that still fires: its task, the terminals it waits for
+// Edit changes a trigger that is not over: its task, the terminals it waits for
 // with their mode, a schedule and the bounds. by is the assistant asking, empty
 // for the user, the rule Remove follows, and a global one takes a change from
 // any of them. What the spec does not name stands, the event never moves, and
@@ -232,7 +232,7 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 	r.triggers.Of(trigger.Owner).Save(next)
 	// A target named for the first time is caught up the way a fresh barrier
 	// is: its job may have closed before it was ever waited for.
-	r.seedArrivedLocked(next)
+	r.seedArrivedLocked(next, trigger.Targets)
 	if next.Checking() && !next.Condition.same(trigger.Condition) {
 		// The condition asked right now is not the trigger's any more.
 		r.endCheck(next.ID)
@@ -248,9 +248,10 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 // right away, with its own report in the window, so the one turn reads about
 // every target. The filter still decides: a job that closed blocked is no
 // arrival for a trigger on job-done, which is why a barrier belongs on
-// job-closed. An end the trigger already took is not taken again, see take.
-// Under the reactor's lock.
-func (r *Reactor) seedArrivedLocked(trigger Trigger) {
+// job-closed. An end the trigger already took is not taken again, see take. A
+// terminal in stood was named before and is passed over: the trigger took its
+// end already or lost it to a pause. Under the reactor's lock.
+func (r *Reactor) seedArrivedLocked(trigger Trigger, stood []TriggerTarget) {
 	if !trigger.All || trigger.Source != EventJob {
 		return
 	}
@@ -258,7 +259,7 @@ func (r *Reactor) seedArrivedLocked(trigger Trigger) {
 		// A target that arrived is not taken twice: an edit keeps what a
 		// target reached, and seeding it again would put its end into the
 		// window a second time.
-		if target.Met || target.Gone {
+		if target.Met || target.Gone || slices.ContainsFunc(stood, func(t TriggerTarget) bool { return t.Terminal == target.Terminal }) {
 			continue
 		}
 		job, ok := r.jobs.Find(target.Terminal)
@@ -310,7 +311,7 @@ func (r *Reactor) remove(id, by string) (Trigger, error) {
 	return trigger, nil
 }
 
-// List returns every assistant's triggers, the standing ones first and the
+// List returns every assistant's triggers, the open ones first and the
 // global ones left out; ListOf narrows that to one assistant. Get is one by
 // id, whoever owns it.
 func (r *Reactor) List() []Trigger {
@@ -530,7 +531,7 @@ func (r *Reactor) Publish(ev CockpitEvent) {
 	defer r.mu.Unlock()
 	for _, owner := range owners {
 		for _, trigger := range r.triggers.Of(owner).List() {
-			if trigger.matches(ev) {
+			if trigger.matches(ev) && !trigger.slept(ev) {
 				r.take(trigger, ev)
 			}
 		}
@@ -693,7 +694,7 @@ func (r *Reactor) Run(interval time.Duration) {
 }
 
 // Tick is one pass over every trigger: the cron ticks that are due become
-// events, the batch windows that closed fire, and the standing triggers whose
+// events, the batch windows that closed fire, and the open triggers whose
 // expiry passed end, which their state and their line say.
 func (r *Reactor) Tick() {
 	now := r.now().UTC()
@@ -703,7 +704,7 @@ func (r *Reactor) Tick() {
 		switch {
 		case trigger.Open() && !trigger.ExpiresAt.IsZero() && now.After(trigger.ExpiresAt):
 			r.expire(trigger, now)
-		case trigger.Open() && trigger.Source == EventCron && !trigger.NextAt.IsZero() && !now.Before(trigger.NextAt):
+		case trigger.Standing() && trigger.Source == EventCron && !trigger.NextAt.IsZero() && !now.Before(trigger.NextAt):
 			r.cronTick(trigger, now)
 		}
 		if len(trigger.Pending) > 0 && !trigger.BatchDue.IsZero() && !now.Before(trigger.BatchDue) {

@@ -431,6 +431,9 @@ func TestAGuestReadsTheJobsAndTriggersOfItsAssistantAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := sa.s.assistants.Events().SetPaused(own.ID, "", true); err != nil {
+		t.Fatal(err)
+	}
 	base := sa.link(t, []string{"shop"}, sa.id)
 	page := sa.guest(base + "/assistants/" + sa.id).Body.String()
 	list := func(what string) string {
@@ -446,7 +449,7 @@ func TestAGuestReadsTheJobsAndTriggersOfItsAssistantAlone(t *testing.T) {
 	for name, html := range map[string]string{"page": page, "jobs": jobsList, "triggers": triggersList, "form": formAsked} {
 		never := []string{
 			`data-assistant-job="theirs"`, `data-assistant-trigger="` + theirs.ID + `"`, "data-assistant-job-stop", "data-assistant-job-again",
-			"data-assistant-trigger-remove", "data-assistant-trigger-edit", "data-assistant-trigger-new", "data-assistant-job-open",
+			"data-assistant-trigger-remove", "data-assistant-trigger-edit", "data-assistant-trigger-new", "data-assistant-job-open", "data-assistant-trigger-pause", "data-trigger-state", ">Paused<", `"Paused"`,
 			"/projects/blog/editor", `href="/coders/`, `href="/projects`,
 		}
 		if name != "page" {

@@ -193,8 +193,9 @@ L.runFeature("global-trigger-actions", async ({ page, run, mobilePage }) => {
     const out = await says('./cockpit trigger-new job-done --global --name "Second one" --task x', "added ");
     const id = out.match(UUID)[0];
     await says(`./cockpit trigger-edit ${id} --task y; ./cockpit trigger-edit ${trigger} --name "${NAME}s"; ./cockpit trigger-edit ${trigger} --name "${NAME}"`, "changed: task", "changed: name");
-    await says("./cockpit trigger-list --global", id, trigger, "Second one");
-    await says(`./cockpit trigger-delete ${id}`, "is removed");
+    await says(`./cockpit trigger-pause ${id}; ./cockpit trigger-pause ${id}; ./cockpit trigger-list --global; ./cockpit trigger-resume ${id}; ./cockpit trigger-resume ${id}`,
+      id, trigger, "Second one", `${id} is paused\n${id} is already paused, nothing changed`, "state     paused, fired 0 times", `${id} is resumed\n${id} is not paused, nothing changed`);
+    await says(`./cockpit trigger-delete ${id}; ./cockpit trigger-pause ${trigger}; ./cockpit trigger-show ${trigger}; ./cockpit trigger-resume ${trigger}`, "is removed", "state     paused, reacting now", `${trigger} is resumed`);
   });
 
   await run("it works with projects and line comments", async () => {

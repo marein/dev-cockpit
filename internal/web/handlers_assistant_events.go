@@ -137,7 +137,7 @@ const spentTriggersShown = closedJobsShown
 
 // triggersOf are the triggers a reading is about: one assistant's, every
 // assistant's where no owner is named, or the global ones. All are sorted
-// standing first and then newest, so everything past the cap is the oldest
+// open first and then newest, so everything past the cap is the oldest
 // spent history.
 func (s *Server) triggersOf(owner string) []assistant.Trigger {
 	if owner == "" {
@@ -164,7 +164,7 @@ func narrowTriggers(list []assistant.Trigger, contains string, since time.Time, 
 			continue
 		}
 		// What moved since then: a trigger's UpdatedAt is written by every
-		// fire, every end and every edit, which is what "what happened
+		// fire, end, edit, pause and resume, which is what "what happened
 		// yesterday" is asking about.
 		if !since.IsZero() && trigger.UpdatedAt.Before(since) {
 			dropped++
@@ -250,6 +250,8 @@ func (s *Server) handleAssistantTriggersAction(c *gin.Context) {
 		s.assistantTriggerNew(c)
 	case "edit":
 		s.assistantTriggerEdit(c)
+	case "pause", "resume":
+		s.assistantTriggerPause(c)
 	case "remove":
 		s.assistantTriggerDelete(c)
 	case "timezone":
@@ -362,14 +364,10 @@ func (s *Server) rememberTriggerModel(trigger assistant.Trigger) {
 // has.
 func (s *Server) assistantTriggerEdit(c *gin.Context) {
 	id := strings.TrimSpace(c.PostForm("id"))
-	by := ""
-	if s.localCall(c) {
-		from, err := s.actingCaller(c)
-		if err != nil {
-			s.assistantJobError(c, err)
-			return
-		}
-		by = from
+	by, err := s.triggerChanger(c)
+	if err != nil {
+		s.assistantJobError(c, err)
+		return
 	}
 	trigger, ok := s.assistants.Events().Get(id)
 	if !ok {
@@ -394,7 +392,7 @@ func (s *Server) assistantTriggerEdit(c *gin.Context) {
 	if wantsJSON(c.Request) {
 		c.JSON(http.StatusOK, gin.H{
 			"id": next.ID, "summary": s.assistantTriggerSummary(next), "changed": changed,
-			"timezone": next.Timezone, "nextAt": machineTime(next.NextAt),
+			"timezone": next.Timezone, "nextAt": machineTime(triggerNext(next)),
 			"ignored": assistantTriggerIgnored(c, next),
 		})
 		return
@@ -430,6 +428,14 @@ func (s *Server) assistantTriggerSummary(trigger assistant.Trigger) string {
 	return s.assistantTriggerView(trigger, false).Heading
 }
 
+// triggerChanger is who changes a trigger, empty for the user.
+func (s *Server) triggerChanger(c *gin.Context) (string, error) {
+	if !s.localCall(c) {
+		return "", nil
+	}
+	return s.actingCaller(c)
+}
+
 // noTrigger is what an id nobody has is answered with.
 func noTrigger(c *gin.Context) error {
 	if asksGlobal(c) {
@@ -438,19 +444,48 @@ func noTrigger(c *gin.Context) error {
 	return errors.New("No trigger has that id.")
 }
 
+// assistantTriggerPause pauses or resumes one trigger, from the page or from
+// `trigger-pause` and `trigger-resume`. The user pauses any, an assistant its
+// own and the global ones.
+func (s *Server) assistantTriggerPause(c *gin.Context) {
+	by, err := s.triggerChanger(c)
+	if err != nil {
+		s.assistantJobError(c, err)
+		return
+	}
+	id := strings.TrimSpace(c.PostForm("id"))
+	if _, ok := s.assistants.Events().Get(id); !ok {
+		s.assistantJobError(c, noTrigger(c))
+		return
+	}
+	trigger, changed, err := s.assistants.Events().SetPaused(id, by, strings.TrimSpace(c.PostForm("form")) == "pause")
+	if err != nil {
+		s.assistantJobError(c, err)
+		return
+	}
+	if wantsJSON(c.Request) {
+		c.JSON(http.StatusOK, gin.H{
+			"id": trigger.ID, "changed": changed,
+			"timezone": trigger.Timezone, "nextAt": machineTime(triggerNext(trigger)),
+		})
+		return
+	}
+	message := "The trigger is resumed."
+	if trigger.Paused() {
+		message = "The trigger is paused."
+	}
+	s.redirectWithFlash(c, triggerPage(trigger), message, "")
+}
+
 // assistantTriggerDelete removes one trigger, from the page or from
 // `trigger-delete`. The user removes any, an assistant its own and the global
 // ones.
 func (s *Server) assistantTriggerDelete(c *gin.Context) {
 	id := strings.TrimSpace(c.PostForm("id"))
-	by := ""
-	if s.localCall(c) {
-		from, err := s.actingCaller(c)
-		if err != nil {
-			s.assistantJobError(c, err)
-			return
-		}
-		by = from
+	by, err := s.triggerChanger(c)
+	if err != nil {
+		s.assistantJobError(c, err)
+		return
 	}
 	trigger, ok := s.assistants.Events().Get(id)
 	if !ok {

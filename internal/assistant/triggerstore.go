@@ -237,7 +237,7 @@ func (r *Triggers) Find(id string) (Trigger, bool) {
 	return Trigger{}, false
 }
 
-// SortTriggers puts the ones that still fire first, then the newest.
+// SortTriggers puts the open ones first, then the newest.
 func SortTriggers(list []Trigger) {
 	sort.SliceStable(list, func(i, j int) bool {
 		if list[i].Open() != list[j].Open() {

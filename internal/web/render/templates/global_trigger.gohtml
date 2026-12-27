@@ -31,6 +31,7 @@
     <h1 class="dc-work-title flex-fill min-w-0 text-truncate" title="{{.Trigger.Heading}}" data-trigger-heading>{{.Trigger.Heading}}</h1>
     <a class="btn btn-icon btn-ghost-secondary flex-shrink-0" href="{{.URL}}/editor" aria-label="Files" title="Files" data-trigger-files><i class="ti ti-folder" aria-hidden="true"></i></a>
     {{with .Trigger.EditURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" aria-label="Change" title="Change" data-trigger-change><i class="ti ti-pencil" aria-hidden="true"></i></a>{{end}}
+    {{with .Trigger}}{{if .Open}}<button type="button" class="btn btn-icon btn-ghost-secondary" aria-label="{{if .Paused}}Resume{{else}}Pause{{end}}" title="{{if .Paused}}Resume{{else}}Pause{{end}}" data-trigger-pause="{{if .Paused}}resume{{else}}pause{{end}}"><i class="ti {{if .Paused}}ti-player-play{{else}}ti-player-pause{{end}}" aria-hidden="true"></i></button>{{end}}{{end}}
     <button type="button" class="btn btn-icon btn-ghost-secondary tone-danger" aria-label="Delete" title="Delete" data-trigger-delete><i class="ti ti-trash" aria-hidden="true"></i></button>
 {{end}}
 
@@ -41,8 +42,8 @@
     <div class="d-flex align-items-center gap-2">
       {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .)}}
       <div class="min-w-0 flex-fill">
-        <div class="text-truncate" title="{{.Label}}{{with .Where}}, {{.}}{{end}}" data-trigger-event>{{.Label}}{{with .Where}} <span class="text-secondary">· {{.}}</span>{{end}}</div>
-        <div class="text-secondary small text-truncate" data-trigger-stand>{{if .Next}}Next {{.Next}}{{else}}{{.Task}}{{end}}</div>
+        <div class="text-truncate{{if .Paused}} text-secondary{{end}}" title="{{.Label}}{{with .Where}}, {{.}}{{end}}" data-trigger-event>{{.Label}}{{with .Where}} <span class="text-secondary">· {{.}}</span>{{end}}</div>
+        <div class="text-secondary small text-truncate" data-trigger-stand>{{if .Paused}}Paused{{else if .Next}}Next {{.Next}}{{else}}{{.Task}}{{end}}</div>
         {{template "trigger_condition_line.gohtml" (dict "Condition" .Condition)}}
       </div>
       <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary flex-shrink-0" data-bs-toggle="collapse" data-bs-target="#trigger-details" aria-expanded="false" aria-controls="trigger-details" aria-label="Details" title="Details" data-trigger-fold><i class="ti ti-chevron-down" aria-hidden="true"></i></button>

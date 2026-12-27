@@ -59,7 +59,7 @@ func TestTheOrderOfTheGlobalTriggersIsPostedAndShown(t *testing.T) {
 		t.Errorf("trigger-list reads %q, before the sort %q", got, listed)
 	}
 	page := ts.page(t, "/ctx/triggers").Body.String()
-	if !strings.Contains(page, "data-trigger-over>Expired<") || strings.Contains(page, "Done and expired") || strings.Contains(page, "text-danger") {
+	if !strings.Contains(page, "data-trigger-state>Expired<") || strings.Contains(page, "Done and expired") || strings.Contains(page, "text-danger") {
 		t.Error("the row of the expired one does not say so calmly")
 	}
 

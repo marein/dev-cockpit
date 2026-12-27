@@ -59,13 +59,12 @@
 {{end}}
 
 {{define "global_trigger_row.gohtml"}}
-<a class="list-group-item list-group-item-action align-items-start{{if .Active}} active{{end}}" href="{{.URL}}" draggable="false" data-global-trigger-row="{{.Trigger.ID}}" data-trigger-name="{{.Trigger.Heading}}" data-trigger-change="{{.Trigger.EditURL}}">
-  {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .Trigger "Target" .Target "News" .News)}}
-  <span class="d-flex flex-column min-w-0 flex-fill">
-    <span class="d-flex align-items-baseline gap-2 min-w-0"><span class="dc-trunc fw-medium" data-trigger-heading>{{.Trigger.Heading}}</span>{{if .Asks}}<span class="badge bg-orange-lt" data-trigger-asks>Asks</span>{{end}}{{with .AnsweredAt}}<dc-time datetime="{{.}}" relative class="text-secondary small text-nowrap flex-shrink-0 ms-auto"></dc-time>{{end}}</span>
+<a class="list-group-item list-group-item-action align-items-start{{if .Active}} active{{end}}" href="{{.URL}}" draggable="false" data-global-trigger-row="{{.Trigger.ID}}" data-trigger-name="{{.Trigger.Heading}}" data-trigger-change="{{.Trigger.EditURL}}"{{if .Trigger.Paused}} data-trigger-paused{{end}}>
+  {{template "assistant_trigger_icon.gohtml" (dict "Trigger" .Trigger "Target" .Target "News" .News "Badge" true)}}
+  <span class="d-flex flex-column min-w-0 flex-fill{{if .Trigger.Paused}} text-secondary{{end}}">
+    <span class="d-flex align-items-baseline gap-2 min-w-0"><span class="dc-trunc fw-medium" data-trigger-heading>{{.Trigger.Heading}}</span>{{template "trigger_state_badge.gohtml" .Trigger}}{{if .Asks}}<span class="badge bg-orange-lt flex-shrink-0 my-n1" data-trigger-asks>Asks</span>{{end}}{{with .AnsweredAt}}<dc-time datetime="{{.}}" relative class="text-secondary small text-nowrap flex-shrink-0 ms-auto"></dc-time>{{end}}</span>
     {{if and .Trigger.Name (ne .Trigger.Source "cron")}}<span class="text-secondary small dc-trunc" data-trigger-event>{{.Trigger.Label}}{{with .Trigger.Where}} · {{.}}{{end}}</span>{{end}}
-    {{with .Trigger.Next}}<span class="text-secondary small dc-trunc" data-trigger-next>Next {{.}}</span>{{end}}
-    {{if not (or .Trigger.Open .Trigger.Reacting)}}<span class="text-secondary small" data-trigger-over>{{if eq .Trigger.State "expired"}}Expired{{else}}Done{{end}}</span>{{end}}
+    {{if eq .Trigger.Source "cron"}}<span class="text-secondary small dc-trunc" data-trigger-next>{{with .Trigger.Next}}Next {{.}}{{else}}No next run{{end}}</span>{{end}}
     {{template "trigger_condition_line.gohtml" (dict "Condition" .Trigger.Condition "Cut" true)}}
     {{if .AnsweredAt}}<span class="small mt-1 dc-trigger-answer" data-trigger-answer>{{if .Failed}}<i class="ti ti-alert-triangle text-danger me-1" role="img" aria-label="Broke off" title="Broke off"></i>{{end}}{{.Answer}}</span>{{else}}<span class="text-secondary small mt-1" data-trigger-answer>No answer yet.</span>{{end}}
   </span>

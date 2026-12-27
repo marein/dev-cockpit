@@ -217,7 +217,7 @@ func TestNewCoderWiresTheSequelInTheSameRequest(t *testing.T) {
 func TestNewCoderReportsASequelThatCouldNotBeWired(t *testing.T) {
 	dir := cockpit(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"id":"cid-1","project":"demo","url":"/coders/cid-1","maxWakes":50,"thenError":"This assistant already holds 50 standing triggers. Remove one first."}`))
+		_, _ = w.Write([]byte(`{"id":"cid-1","project":"demo","url":"/coders/cid-1","maxWakes":50,"thenError":"This assistant already holds 50 open triggers. Remove one first."}`))
 	})
 
 	var out strings.Builder

@@ -1957,7 +1957,7 @@ func TestAnEditMovesEveryBoundAndSaysWhich(t *testing.T) {
 	if back.Once || back.ExpiresAt.IsZero() {
 		t.Fatalf("want the one shot and the expiry back, got %+v", back)
 	}
-	if !strings.HasPrefix(changed, "standing, until ") {
+	if !strings.HasPrefix(changed, "no longer once, until ") {
 		t.Fatalf("the answer does not name what moved: %q", changed)
 	}
 	if _, nothing := f.edit(t, trigger.ID, TriggerSpec{}); nothing != "" {

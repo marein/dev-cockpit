@@ -24,6 +24,8 @@ type TriggerState string
 const (
 	// TriggerStanding still fires.
 	TriggerStanding TriggerState = "standing"
+	// TriggerPaused takes no event until it is resumed.
+	TriggerPaused TriggerState = "paused"
 	// TriggerDone is a one shot that fired.
 	TriggerDone TriggerState = "done"
 	// TriggerExpired ran past its expiry.
@@ -198,7 +200,9 @@ type Trigger struct {
 	// same time and the later end is taken first. An end whose job the store
 	// let go leaves the list, see settle.
 	Since time.Time `json:"since,omitempty"`
-	Ends  []JobEnd  `json:"ends,omitempty"`
+	// ResumedAt is when the last pause ended, zero without one, see slept.
+	ResumedAt time.Time `json:"resumedAt,omitzero"`
+	Ends      []JobEnd  `json:"ends,omitempty"`
 	// Taken is the account of every other source: the events this trigger
 	// took, the newest maxTriggerTakenKeys of them, each as the key of the
 	// identity its source gave it and written in the same write that takes the
@@ -326,7 +330,7 @@ func eventKey(id string) string {
 // everything after it is folded too, so the fold stays the last entry and the
 // events in front of it stay in the order they came.
 func (s *Trigger) hold(ev CockpitEvent, now time.Time) bool {
-	if !s.Open() {
+	if !s.Standing() {
 		return false
 	}
 	if s.took(ev) {
@@ -429,7 +433,7 @@ func (s Trigger) Held() int { return countEvents(s.Pending) }
 // still owed: it fires on it, the job closed after the account began, and the
 // trigger never took it.
 func (s Trigger) missed(ev CockpitEvent) bool {
-	return s.matches(ev) && ev.Time.After(s.since()) && !s.took(ev)
+	return s.matches(ev) && ev.Time.After(s.since()) && !s.slept(ev) && !s.took(ev)
 }
 
 // lastRun is LastRun as a condition and a task read it, empty before the first:
@@ -460,8 +464,14 @@ func (s Trigger) Zone() *time.Location {
 // Batch is the batch window as a duration.
 func (s Trigger) Batch() time.Duration { return time.Duration(s.BatchSeconds) * time.Second }
 
-// Open reports whether the trigger still fires.
-func (s Trigger) Open() bool { return s.State == TriggerStanding }
+// Standing reports whether an event fires the trigger.
+func (s Trigger) Standing() bool { return s.State == TriggerStanding }
+
+// Paused reports whether the trigger takes no event until it is resumed.
+func (s Trigger) Paused() bool { return s.State == TriggerPaused }
+
+// Open reports whether the trigger is standing or paused, so not over.
+func (s Trigger) Open() bool { return s.Standing() || s.Paused() }
 
 // Terminals are the terminals this trigger names, none for any of them.
 func (s Trigger) Terminals() []string {
@@ -531,7 +541,7 @@ func (s *Trigger) mark(terminal string, set func(*TriggerTarget)) bool {
 // global ones see it; a cron tick names the trigger it is for. A trigger on its
 // source's umbrella kind takes every kind of that source.
 func (s Trigger) matches(ev CockpitEvent) bool {
-	if !s.Open() || s.Source != ev.Source {
+	if !s.Standing() || s.Source != ev.Source {
 		return false
 	}
 	if !s.hears(ev.Owner) {

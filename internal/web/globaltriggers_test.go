@@ -176,6 +176,13 @@ func TestEveryAssistantHandlesTheGlobalTriggersAndItsOwnStayItsOwn(t *testing.T)
 		code, _ := ts.call(t, as, url.Values{"form": {"remove"}, "id": {id.(string)}}, "")
 		return code
 	}
+	pause := func(as string, id any) int {
+		code, _ := ts.call(t, as, url.Values{"form": {"pause"}, "id": {id.(string)}}, "")
+		return code
+	}
+	if pause(assistantB, own["id"]) != http.StatusBadRequest || pause("nobody-at-all", made["id"]) != http.StatusBadRequest || pause(assistantB, made["id"]) != http.StatusOK {
+		t.Error("a pause does not follow the rights of an edit")
+	}
 	if edit(assistantB, own["id"]) != http.StatusBadRequest || remove(assistantB, own["id"]) != http.StatusBadRequest {
 		t.Error("an assistant reached another one's trigger")
 	}
@@ -351,7 +358,7 @@ func TestTheListOfTheGlobalTriggersSaysWhereEachStands(t *testing.T) {
 				t.Errorf("%s does not say %q", path, want)
 			}
 		}
-		if strings.Contains(page, own["id"].(string)) || strings.Contains(page, "data-trigger-over") {
+		if strings.Contains(page, own["id"].(string)) || strings.Contains(page, "data-trigger-state") {
 			t.Errorf("%s shows an assistant's trigger or one that is over", path)
 		}
 		if strings.Contains(page, "0 9 * * *") != (path == GlobalTriggerURL(id, "")) {

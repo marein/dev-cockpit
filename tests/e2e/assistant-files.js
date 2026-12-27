@@ -474,7 +474,7 @@ async function feature({ browser, run: check, bag }) {
       await page.tap("[data-trigger-back]");
       await page.locator(`[data-global-trigger-row="${first}"]:visible [data-trigger-menu]`).tap();
       await page.waitForSelector(".dropdown-item:visible");
-      assert(JSON.stringify(await shownItems(page)) === JSON.stringify(["Open", "Files", "Change", "Delete"]), `the row's menu: ${await shownItems(page)}`);
+      assert(JSON.stringify(await shownItems(page)) === JSON.stringify(["Open", "Files", "Change", "Pause", "Delete"]), `the row's menu: ${await shownItems(page)}`);
       await page.keyboard.press("Escape");
       await page.goto(`${BASE}/triggers/${first}`, { waitUntil: "domcontentloaded" });
       await page.tap("[data-trigger-files]");
