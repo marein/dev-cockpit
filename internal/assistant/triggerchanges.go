@@ -10,7 +10,7 @@ import (
 // triggerChanges names what an edit moved, in the order the form asks for the
 // fields, empty when nothing moved. Reactor.Edit answers it, so the line
 // `trigger-edit` prints and the toast the page shows are the one wording.
-func triggerChanges(before, after Trigger) string {
+func triggerChanges(before, after Trigger, copied string) string {
 	var out []string
 	if before.Name != after.Name {
 		if after.Name == "" {
@@ -92,6 +92,9 @@ func triggerChanges(before, after Trigger) string {
 		out = append(out, fmt.Sprintf("batch %ds", after.BatchSeconds))
 	}
 	out = append(out, conditionChanges(before.Condition, after.Condition)...)
+	if copied != "" {
+		out = append(out, copied)
+	}
 	return strings.Join(out, ", ")
 }
 

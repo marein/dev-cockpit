@@ -62,7 +62,7 @@ func (s *Server) handleEditorList(c *gin.Context) {
 	// its watch: it is how the server tells whether the rows a browser shows are
 	// still the ones on the disk, without the browser hashing anything itself.
 	answer := gin.H{"path": c.Query("path"), "entries": entries, "sig": filesystem.DirSignature(entries)}
-	if root.Assistant != "" && c.Query("path") == "" {
+	if root.isWorkspace() && c.Query("path") == "" {
 		answer["bare"] = !root.holdsFiles(entries)
 	}
 	c.JSON(http.StatusOK, answer)
@@ -776,7 +776,7 @@ func (s *Server) handleEditorWatch(c *gin.Context) {
 // entryMoved takes along what goes by the path: a project's line comments, the
 // open file of a Files tab.
 func (s *Server) entryMoved(root editorRoot, from, to string) {
-	if root.Assistant != "" {
+	if root.isWorkspace() {
 		s.workspaceWritten(root, from, to)
 		return
 	}

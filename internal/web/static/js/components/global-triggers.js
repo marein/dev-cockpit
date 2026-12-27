@@ -1,3 +1,4 @@
+import { filesItem } from "@dc/assistant-actions";
 import { openMenu, wireRowMenus } from "@dc/contextmenu";
 import { deleteTrigger } from "@dc/trigger-actions";
 import { openFormModal } from "dc-form-modal";
@@ -51,10 +52,16 @@ class GlobalTriggers extends HTMLElement {
       signal: this.ac.signal,
       items: [
         { label: "Open", icon: "ti-message", href: row.href, action: () => window.app.navigate(row.href) },
+        filesItem(row.getAttribute("href")),
         change && { label: "Change", icon: "ti-pencil", href: change, action: () => openFormModal(change, row) },
-        { label: "Delete", icon: "ti-trash", danger: true, action: () => void deleteTrigger(id, name) },
+        { label: "Delete", icon: "ti-trash", danger: true, action: () => void this.delete(id, name, row.getAttribute("href")) },
       ],
     });
+  }
+
+  // The page of a deleted trigger leaves by itself, its editor does not.
+  async delete(id, name, url) {
+    if (await deleteTrigger(id, name) && window.location.pathname.startsWith(`${url}/`)) window.app.navigate("/triggers");
   }
 }
 

@@ -13,7 +13,7 @@
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></span>
           </div>
           <div class="dc-shortcuts-note">Tapping bare Shift twice opens it too.</div>
-          {{if not .Assistant}}<div class="dc-shortcuts-row">
+          {{if not .Workspace}}<div class="dc-shortcuts-row">
             <span>Go to type</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>O</kbd></span>
           </div>
@@ -22,7 +22,7 @@
             <span>File structure</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd></span>
           </div>
-          <div class="dc-shortcuts-note">{{if .Assistant}}A Markdown file lists its headings in the quick open palette.{{else}}It opens in the quick open palette on the symbol the cursor stands in. A markdown file lists its headings.{{end}}</div>
+          <div class="dc-shortcuts-note">{{if .Workspace}}A Markdown file lists its headings in the quick open palette.{{else}}It opens in the quick open palette on the symbol the cursor stands in. A markdown file lists its headings.{{end}}</div>
           <div class="dc-shortcuts-row">
             <span>Find in files</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd></span>
@@ -45,7 +45,7 @@
             <span>Find in the file</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>F</kbd></span>
           </div>
-          {{if not .Assistant}}<div class="dc-shortcuts-row">
+          {{if not .Workspace}}<div class="dc-shortcuts-row">
             <span>Switch project</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd></span>
           </div>
@@ -63,7 +63,7 @@
             <span>Save</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>S</kbd></span>
           </div>{{end}}
-          {{if not .Assistant}}<div class="dc-shortcuts-row">
+          {{if not .Workspace}}<div class="dc-shortcuts-row">
             <span>Go to definition</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>B</kbd></span>
           </div>
@@ -97,7 +97,7 @@
             <span class="dc-shortcuts-keys"><kbd>F2</kbd></span>
           </div>{{end}}
           <div class="dc-shortcuts-note">These act on the open file, the preview only where one exists.</div>
-          {{if not .Assistant}}{{if .Access.Can "git-local"}}<div class="dc-shortcuts-row">
+          {{if not .Workspace}}{{if .Access.Can "git-local"}}<div class="dc-shortcuts-row">
             <span>Commit</span>
             <span class="dc-shortcuts-keys"><kbd>Ctrl</kbd>+<kbd>K</kbd></span>
           </div>

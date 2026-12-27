@@ -189,3 +189,20 @@ func TestAPictureLandsInTheWorkspaceOfTheAssistantThatAsked(t *testing.T) {
 	controlAnswer(f, control, cmd.ID, browserextension.Result{Tab: 12})
 	refusedWith(t, awaitRecorder(t, call), http.StatusConflict, errTabPicture.Error())
 }
+
+func TestAPictureOfAGlobalTriggerLandsInItsOwnFolder(t *testing.T) {
+	f := newBrowserExtensionFixture(t)
+	trigger := addGlobalTrigger(t, f.s, "looks")
+	control := f.makeControlToken(t, "Laptop", "7")
+	polled := f.connect(t, control, []browserextension.Tab{{ID: 12, URL: "https://example.test/", Owner: trigger.ID}})
+	call := make(chan *httptest.ResponseRecorder, 1)
+	go func() { call <- f.asOne(trigger.ID, assistantExtensionTabScreenshotPath, url.Values{"tab": {"12"}}) }()
+	controlPictureAnswer(t, f, control, polledCommand(t, polled).ID, browserextension.Result{Tab: 12, URL: "https://example.test/"}, pngOf(t, 64, 40))
+	path := filepath.Join(f.s.workspace.TriggerDir(trigger.ID), "trigger-files", "browser-tab-12.png")
+	if got := tabText(t, awaitRecorder(t, call)); !strings.Contains(got, " at "+path+". ") {
+		t.Errorf("the screenshot printed %q", got)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
+	}
+}

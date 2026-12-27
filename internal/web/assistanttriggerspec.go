@@ -24,7 +24,12 @@ import (
 // waits for and a project gone is still the one it waits on.
 func (s *Server) assistantTriggerSpec(c *gin.Context, stood assistant.Trigger) (assistant.TriggerSpec, error) {
 	source := stood.Source
+	files := c.PostFormArray("file")
+	if len(files) > 0 && !s.localCall(c) {
+		return assistant.TriggerSpec{}, errors.New("Only the command line hands files to a trigger.")
+	}
 	spec := assistant.TriggerSpec{
+		Files:    files,
 		Event:    c.PostForm("event"),
 		Spec:     c.PostForm("spec"),
 		Timezone: c.PostForm("timezone"),

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"image"
 	"net/http"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -176,16 +175,15 @@ func (s *Server) handleAssistantExtensionTabScreenshot(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": errTabPicture.Error()})
 		return
 	}
-	workdir := s.workspace.Workdir
+	files, workdir := s.workspace.Files(owner), s.workspace.Workdir
 	if s.isGlobalTrigger(owner) {
-		workdir = s.workspace.TriggerWorkdir
+		files, workdir = s.workspace.TriggerFiles(owner), s.workspace.TriggerWorkdir
 	}
-	dir, err := workdir(owner)
-	if err != nil {
+	if _, err := workdir(owner); err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
 		return
 	}
-	saved, err := s.workspace.SaveUpload(filepath.Join(dir, assistant.FilesDirName), fmt.Sprintf("browser-tab-%d.png", tab.ID), bytes.NewReader(result.Picture))
+	saved, err := s.workspace.SaveUpload(files.FolderPath(), fmt.Sprintf("browser-tab-%d.png", tab.ID), bytes.NewReader(result.Picture))
 	if err != nil {
 		c.JSON(http.StatusConflict, gin.H{"error": "The picture could not be saved."})
 		return

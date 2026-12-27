@@ -46,6 +46,7 @@ func globalTriggerServer(t *testing.T) triggerServer {
 	s.approvals = s.newApprovals(s.cfg.StateDir)
 	s.docker = docker.NewService(s.cfg.StateDir, func() string { return "" })
 	s.triggerRecent = recent.New(filepath.Join(s.cfg.StateDir, "recent-triggers.json"))
+	s.searchDrafts = newSearchDrafts(s.cfg.StateDir)
 	r.Use(func(c *gin.Context) { ginsessions.Default(c).Set(sessionUserKey, "admin") })
 	r.GET("/assistants/triggers", s.handleAssistantTriggers)
 	r.POST("/assistants/triggers", s.handleAssistantTriggersAction)
@@ -82,13 +83,9 @@ func (ts triggerServer) global(t *testing.T, name string, more url.Values) strin
 // keep writes the history of a global trigger and answers its workspace.
 func (ts triggerServer) keep(t *testing.T, id string, entries ...assistant.Message) string {
 	t.Helper()
-	dir := assistant.NewStore(ts.s.cfg.StateDir).TriggerDir(id)
-	workspace := filepath.Join(dir, "workspace", assistant.FilesDirName)
-	if err := os.MkdirAll(workspace, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	statefile.Save(filepath.Join(dir, "history.json"), 0o600, entries)
-	return filepath.Dir(workspace)
+	workspace := ts.s.workspace.TriggerDir(id)
+	statefile.Save(filepath.Join(filepath.Dir(workspace), "history.json"), 0o600, entries)
+	return workspace
 }
 
 func keptAnswer(id, text string) assistant.Message {
@@ -262,6 +259,39 @@ func TestTheCommandAnswersWhatAGlobalTriggerWasStoredWith(t *testing.T) {
 	}
 }
 
+func TestTheCommandsNameTheFolderOfAGlobalTrigger(t *testing.T) {
+	ts := globalTriggerServer(t)
+	_, made := ts.call(t, assistantA, newForm("shared", nil), "/triggers")
+	id := made["id"].(string)
+	folder := filepath.Join(ts.s.workspace.TriggerDir(id), "trigger-files")
+	exists := func(when string, got any) {
+		t.Helper()
+		if info, err := os.Stat(folder); err != nil || !info.IsDir() || got != folder {
+			t.Errorf("%s names %v, want %s, %v", when, got, folder, err)
+		}
+	}
+	exists("trigger-new", made["files"])
+	forget := func() {
+		if err := os.RemoveAll(filepath.Dir(filepath.Dir(folder))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	forget()
+	_, shown := ts.call(t, assistantA, nil, "/triggers/"+id)
+	exists("trigger-show", shown["files"])
+	forget()
+	_, list := ts.call(t, assistantA, nil, "/triggers")
+	pattern, _ := list["files"].(string)
+	exists("trigger-list", strings.Replace(pattern, "<id>", id, 1))
+
+	if _, own := ts.call(t, assistantA, newForm("own", nil), ""); own["id"] == nil || own["files"] != "" {
+		t.Errorf("a trigger of an assistant answers %v", own)
+	}
+	if _, own := ts.call(t, assistantA, nil, ""); own["files"] != "" {
+		t.Errorf("the list of an assistant names %v", own["files"])
+	}
+}
+
 func TestTheFormOfAGlobalTriggerStartsOnWhatIsStored(t *testing.T) {
 	ts := globalTriggerServer(t)
 	form := func(id string) string { return ts.page(t, triggerFormURL(GlobalTriggersPath, id)).Body.String() }
@@ -380,33 +410,42 @@ func TestATriggerThatIsOverAnnouncesNoNextRun(t *testing.T) {
 func TestTheFilesOfATriggerStayItsOwnAndRunNoScript(t *testing.T) {
 	ts := globalTriggerServer(t)
 	id, other := ts.global(t, "shared", nil), ts.global(t, "other", nil)
-	home := ts.keep(t, id, keptAnswer("one", "[page](assistant-files/a.html) ![](assistant-files/a.svg) [out](assistant-files/out) [up](../history.json) [plan](assistant-files/plan.md) assistant-files/plan.md [was](assistant-files/was.md)"))
+	home := ts.keep(t, id, keptAnswer("one", "[page](trigger-files/a.html) ![](trigger-files/a.svg) [out](trigger-files/out) [up](../history.json) [plan](trigger-files/plan.md) trigger-files/plan.md [was](trigger-files/was.md) [before](assistant-files/was.md) [old](assistant-files/old.md) assistant-files/old.md"))
 	ts.keep(t, other)
-	for name, text := range map[string]string{"assistant-files/a.html": "<script>1</script>", "assistant-files/a.svg": "<svg/>", "assistant-files/plan.md": "plan", "assistant-files/index.html": "home", "CLAUDE.md": "x", "cockpit": "x"} {
+	writeFiles(t, home, "assistant-files/old.md")
+	for name, text := range map[string]string{"trigger-files/a.html": "<script>1</script>", "trigger-files/a.svg": "<svg/>", "trigger-files/plan.md": "plan", "trigger-files/index.html": "home", "CLAUDE.md": "x", "cockpit": "x"} {
 		if err := os.WriteFile(filepath.Join(home, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := os.Symlink(filepath.Join(filepath.Dir(home), "history.json"), filepath.Join(home, "assistant-files", "out")); err != nil {
+	if err := os.Symlink(filepath.Join(filepath.Dir(home), "history.json"), filepath.Join(home, "trigger-files", "out")); err != nil {
 		t.Fatal(err)
 	}
 	media := GlobalTriggerURL(id, "") + "/media/"
 	page := ts.page(t, GlobalTriggerURL(id, "")).Body.String()
-	if !strings.Contains(page, media+"assistant-files/a.html") || !strings.Contains(page, media+"assistant-files/a.svg") || strings.Contains(page, media+"assistant-files/out") || strings.Contains(page, media+"..") {
+	if !strings.Contains(page, media+"trigger-files/a.html") || !strings.Contains(page, media+"trigger-files/a.svg") || strings.Contains(page, media+"trigger-files/out") || strings.Contains(page, media+"..") {
 		t.Error("the answer links other files than its trigger's")
 	}
-	if strings.Count(page, media+"assistant-files/plan.md") != 2 || strings.Contains(page, "data-chat-file-") {
+	if strings.Count(page, media+"trigger-files/plan.md") != 2 || strings.Contains(page, "data-chat-file-open") {
 		t.Error("the answer leads into a Files tab, a trigger has none")
 	}
-	for _, name := range []string{"assistant-files/a.html", "assistant-files/a.svg", "assistant-files/index.html"} {
+	for _, name := range []string{"trigger-files/was.md", "assistant-files/was.md"} {
+		if want := `<a href="` + media + name + `" data-chat-file-gone="` + name + `">`; !strings.Contains(page, want) {
+			t.Errorf("a missing file is not known, want %s", want)
+		}
+	}
+	if strings.Count(page, media+"assistant-files/old.md") != 2 || ts.page(t, media+"assistant-files/old.md").Code != http.StatusOK {
+		t.Error("a file in the folder of before is not linked any more")
+	}
+	for _, name := range []string{"trigger-files/a.html", "trigger-files/a.svg", "trigger-files/index.html"} {
 		rec := ts.page(t, media+name)
 		if rec.Code != http.StatusOK || rec.Header().Get("Content-Security-Policy") != "sandbox" || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
 			t.Errorf("%s answered %d %v", name, rec.Code, rec.Header())
 		}
 	}
 	for _, path := range []string{
-		media + "assistant-files/out", media + "../history.json", media + "..%2fhistory.json", media + "%2e%2e/history.json", media + "CLAUDE.md", media + "cockpit", media, media + "assistant-files",
-		GlobalTriggerURL(other, "") + "/media/assistant-files/a.html", GlobalTriggerURL(assistantA, "") + "/media/assistant-files/a.html", GlobalTriggerURL("global", "") + "/media/assistant-files/a.html",
+		media + "trigger-files/out", media + "../history.json", media + "..%2fhistory.json", media + "%2e%2e/history.json", media + "CLAUDE.md", media + "cockpit", media, media + "trigger-files",
+		GlobalTriggerURL(other, "") + "/media/trigger-files/a.html", GlobalTriggerURL(assistantA, "") + "/media/trigger-files/a.html", GlobalTriggerURL("global", "") + "/media/trigger-files/a.html",
 	} {
 		if rec := ts.page(t, path); rec.Code == http.StatusOK {
 			t.Errorf("%s answered %q", path, rec.Body.String())
@@ -420,12 +459,12 @@ func TestTheFilesOfATriggerStayItsOwnAndRunNoScript(t *testing.T) {
 func TestAnAnswerOfATriggerLinksItsFilesWithSpaces(t *testing.T) {
 	ts := globalTriggerServer(t)
 	id, other := ts.global(t, "spaced", nil), ts.global(t, "other", nil)
-	home, foreign := ts.keep(t, id, keptAnswer("one", "[it](assistant-files/my plan.md) ![pic](assistant-files/a b.svg) [coded](assistant-files/my%20plan.md) [gone](assistant-files/not there.md) [theirs](assistant-files/their plan.md)")), ts.keep(t, other)
-	writeFiles(t, home, "assistant-files/my plan.md", "assistant-files/a b.svg")
-	writeFiles(t, foreign, "assistant-files/their plan.md")
-	media := GlobalTriggerURL(id, "") + "/media/assistant-files/"
+	home, foreign := ts.keep(t, id, keptAnswer("one", "[it](trigger-files/my plan.md) ![pic](trigger-files/a b.svg) [coded](trigger-files/my%20plan.md) [gone](trigger-files/not there.md) [theirs](trigger-files/their plan.md)")), ts.keep(t, other)
+	writeFiles(t, home, "trigger-files/my plan.md", "trigger-files/a b.svg")
+	writeFiles(t, foreign, "trigger-files/their plan.md")
+	media := GlobalTriggerURL(id, "") + "/media/trigger-files/"
 	page := ts.page(t, GlobalTriggerURL(id, "")).Body.String()
-	for _, want := range []string{`<a href="` + media + `my%20plan.md" download>it</a>`, `<a href="` + media + `my%20plan.md" download>coded</a>`, `<img src="` + media + `a%20b.svg"`, "[gone](assistant-files/not there.md)", "[theirs](assistant-files/their plan.md)"} {
+	for _, want := range []string{`<a href="` + media + `my%20plan.md" download>it</a>`, `<a href="` + media + `my%20plan.md" download>coded</a>`, `<img src="` + media + `a%20b.svg"`, "[gone](trigger-files/not there.md)", "[theirs](trigger-files/their plan.md)"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %s", want)
 		}
@@ -640,5 +679,46 @@ func TestOnlyTheRailCallsThemTriggersAlone(t *testing.T) {
 		if _, answer := ts.call(t, "browser", gone, path); answer["error"] != want {
 			t.Errorf("a delete of none on %q answered %v", path, answer)
 		}
+	}
+}
+
+func TestOnlyALocalCallHandsFilesToAGlobalTrigger(t *testing.T) {
+	ts := globalTriggerServer(t)
+	path := filepath.Join(t.TempDir(), "list.txt")
+	if err := os.WriteFile(path, []byte("one"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	more := url.Values{"file": {path}}
+	if code, answer := ts.call(t, "browser", globalForm("Page", more), "/triggers"); code != http.StatusBadRequest || answer["error"] != "Only the command line hands files to a trigger." || len(ts.s.assistants.Events().ListGlobal()) != 0 {
+		t.Errorf("a page that names a path got %d %v", code, answer)
+	}
+	code, made := ts.call(t, assistantA, globalForm("Nightly", more), "/triggers")
+	if code != http.StatusOK || made["copied"] != "trigger-files/list.txt" {
+		t.Fatalf("the assistant got %d %v", code, made)
+	}
+	id := made["id"].(string)
+	folder := ts.s.workspace.TriggerFiles(id).FolderPath()
+	if text, err := os.ReadFile(filepath.Join(folder, "list.txt")); err != nil || string(text) != "one" {
+		t.Errorf("the copy reads %q, %v", text, err)
+	}
+
+	if err := os.WriteFile(path, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	edit := url.Values{"form": {"edit"}, "id": {id}, "file": {path}}
+	if code, answer := ts.call(t, "browser", edit, ""); code != http.StatusBadRequest {
+		t.Errorf("an edit of a page that names a path got %d %v", code, answer)
+	}
+	if text, _ := os.ReadFile(filepath.Join(folder, "list.txt")); string(text) != "one" {
+		t.Errorf("the page changed the copy to %q", text)
+	}
+	if code, answer := ts.call(t, id, edit, ""); code != http.StatusOK || answer["changed"] != "trigger-files/list.txt" {
+		t.Errorf("a global trigger got %d %v", code, answer)
+	}
+	if text, _ := os.ReadFile(filepath.Join(folder, "list.txt")); string(text) != "two" {
+		t.Errorf("after the edit the copy reads %q", text)
+	}
+	if code, answer := ts.call(t, id, globalForm("Next", more), "/triggers"); code != http.StatusOK || answer["copied"] != "trigger-files/list.txt" {
+		t.Errorf("a new one of a global trigger got %d %v", code, answer)
 	}
 }

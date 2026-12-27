@@ -234,7 +234,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.GET("/assistants/:id/messages/:messageId/audio", s.handleAssistantMessageAudio)
 	auth.GET("/assistants/:id/media/*path", s.handleAssistantMedia)
 	auth.GET("/assistants/:id/editor", s.refuseLocalEditor, s.handleAssistantEditor)
-	auth.GET("/assistants/:id/editor/name", s.refuseLocalEditor, s.handleAssistantEditorName)
+	auth.GET("/assistants/:id/editor/name", s.refuseLocalEditor, s.handleWorkspaceEditorName)
 	s.registerEditorFiles(auth.Group("/assistants/:id/editor", s.refuseLocalEditor, s.invalidateQuickOpenAfterWrite))
 	s.registerAssistantFiles(func(method, path string, handlers ...gin.HandlerFunc) { auth.Handle(method, path, handlers...) }, s.refuseLocalEditor)
 	// The global triggers belong to no assistant and are an area of their own:
@@ -245,6 +245,9 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST(GlobalTriggersPath+"/order", s.handleGlobalTriggerOrder)
 	auth.GET(GlobalTriggersPath+"/:id", s.handleGlobalTrigger)
 	auth.GET(GlobalTriggersPath+"/:id/media/*path", s.handleGlobalTriggerMedia)
+	auth.GET(GlobalTriggersPath+"/:id/editor", s.refuseLocalEditor, s.handleTriggerEditor)
+	auth.GET(GlobalTriggersPath+"/:id/editor/name", s.refuseLocalEditor, s.handleWorkspaceEditorName)
+	s.registerEditorFiles(auth.Group(GlobalTriggersPath+"/:id/editor", s.refuseLocalEditor, s.invalidateQuickOpenAfterWrite))
 	// The @ of a message box: the projects as rows, then one project's files
 	// out of the quick open index, each with the text that names it.
 	auth.GET("/mention/projects", s.handleMentionProjects)
@@ -538,8 +541,8 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	editor.POST("/git/watch", editorPoll, s.handleEditorGitWatch)
 }
 
-// registerEditorFiles adds the routes a project and an assistant's workspace
-// share, see findEditorRoot.
+// registerEditorFiles adds the routes a project and a workspace share, see
+// findEditorRoot.
 func (s *Server) registerEditorFiles(editor *gin.RouterGroup) {
 	editor.GET("/list", s.handleEditorList)
 	editor.GET("/file", s.handleEditorReadFile)

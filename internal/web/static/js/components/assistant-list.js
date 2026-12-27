@@ -481,12 +481,15 @@ class AssistantList extends HTMLElement {
     return pulled;
   }
 
+  // An empty list may be one that could not be read, so it removes nothing.
   dropGonePlaces() {
-    const living = this.querySelector("[data-assistant-living]");
-    if (!living) return;
-    const ids = Array.from(living.querySelectorAll("[data-assistant-instance]"), (row) => row.dataset.assistantInstance);
-    keepPlaces(ids);
-    keepEditors(ids);
+    const ids = (rows, key) => Array.from(this.querySelectorAll(rows), (row) => row.dataset[key]);
+    if (this.querySelector("[data-assistant-living]")) {
+      const assistants = ids("[data-assistant-living] [data-assistant-instance]", "assistantInstance");
+      keepPlaces(assistants);
+      keepEditors("assistant", assistants);
+    }
+    if (this.querySelector("[data-trigger-living]")) keepEditors("trigger", ids("[data-global-trigger-row]", "globalTriggerRow"));
   }
 
   // While the filter lists messages under the rows, the reader owns the

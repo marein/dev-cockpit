@@ -103,11 +103,6 @@ func (l *pathLinker) projectOf(path string) *fileLinker {
 	return linker
 }
 
-func isAssistantFilesToken(s string) bool {
-	s = strings.TrimPrefix(s, "./")
-	return strings.HasPrefix(s, assistant.FilesDirName+"/")
-}
-
 func (l *pathLinker) workspaceLink(token string) (string, int, bool) {
 	trimmed := strings.TrimRight(token, ".,:;!?")
 	var (
@@ -116,7 +111,7 @@ func (l *pathLinker) workspaceLink(token string) (string, int, bool) {
 	)
 	if filepath.IsAbs(trimmed) {
 		rel, target, ok = l.media.files.Absolute(trimmed)
-	} else if isAssistantFilesToken(trimmed) {
+	} else if l.media.files.InFolder(trimmed) {
 		rel, target, ok = l.media.files.Link(trimmed)
 	}
 	if !ok {

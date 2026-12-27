@@ -378,8 +378,8 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
   });
 
   await run("the answers read like an assistant's, with their files", async () => {
-    await fire(main, runs("mkdir -p assistant-files; printf '%s' '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"><rect width=\"300\" height=\"200\" fill=\"teal\"/><script>window.top.pwned=1</script></svg>' > assistant-files/a.svg; echo '<script>document.title=1</script>' > assistant-files/a.html; echo '# Plan' > 'assistant-files/my plan.md'; ln -sf /etc/hostname assistant-files/out; echo made"));
-    await fire(main, says(`# Two projects\n\nRead **both**.\n\n\`\`\`\n${"wide ".repeat(40)}\n\`\`\`\n\n![Chart](assistant-files/a.svg)\n\nThe [report](assistant-files/a.html) and [nothing](assistant-files/out), the [plan](assistant-files/my plan.md).\n\n<img src=x onerror=alert(1)>`));
+    await fire(main, runs("mkdir assistant-files; echo '# Old' > assistant-files/old.md; printf '%s' '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"300\" height=\"200\"><rect width=\"300\" height=\"200\" fill=\"teal\"/><script>window.top.pwned=1</script></svg>' > trigger-files/a.svg; echo '<script>document.title=1</script>' > trigger-files/a.html; echo '# Plan' > 'trigger-files/my plan.md'; ln -sf /etc/hostname trigger-files/out; echo made"));
+    await fire(main, says(`# Two projects\n\nRead **both**.\n\n\`\`\`\n${"wide ".repeat(40)}\n\`\`\`\n\n![Chart](trigger-files/a.svg)\n\nThe [report](trigger-files/a.html) and [nothing](trigger-files/out), the [plan](trigger-files/my plan.md). Before: [old](assistant-files/old.md), trigger-files/a.svg. Missing: [gone](trigger-files/gone.md).\n\n<img src=x onerror=alert(1)>`));
     await phone.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     await openList();
     await waitFor("its news", async () => (await json(page, "/notifications")).notifications.some((n) => n.targetId === `trigger:${main}` && !n.read));
@@ -401,9 +401,22 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     await phone.locator(".pswp--open").waitFor({ state: "detached" });
     assert(new URL(phone.url()).pathname === `${LIST}/${main}`, "Back left the page with the viewer");
     const media = `${BASE}${LIST}/${main}/media/`;
+    for (const [text, file] of [["old", "assistant-files/old.md"], ["trigger-files/a.svg", "trigger-files/a.svg"]]) {
+      assert(await top.locator("a", { hasText: text }).evaluate((link) => link.href) === media + file, `${text} leads elsewhere`);
+    }
     const [spaced] = await Promise.all([phone.waitForEvent("download"), top.locator("a", { hasText: "plan" }).tap()]);
     assert(spaced.suggestedFilename() === "my plan.md" && fs.readFileSync(await spaced.path(), "utf8") === "# Plan\n", `a file with a space came as ${spaced.suggestedFilename()}`);
-    for (const [file, want] of [["assistant-files/a.html", 200], ["assistant-files/a.svg", 200], ["assistant-files/my%20plan.md", 200], ["assistant-files/out", 404], ["..%2fhistory.json", 404], ["%2e%2e/history.json", 404], ["CLAUDE.md", 404], ["cockpit", 404], ["%2fetc%2fhostname", 404]]) {
+    const gone = entries().filter({ hasText: "Two projects" }).locator("a", { hasText: "gone" });
+    const toast = phone.locator(".dc-toast", { hasText: "This file was moved or deleted." });
+    await gone.tap();
+    await seen(toast);
+    assert(new URL(phone.url()).pathname === `${LIST}/${main}`, `a missing file leads to ${phone.url()}`);
+    await toast.waitFor({ state: "detached" });
+    await fire(main, runs("echo back > trigger-files/gone.md; echo written"));
+    const [back] = await Promise.all([phone.waitForEvent("download"), gone.tap()]);
+    assert(back.suggestedFilename() === "gone.md" && fs.readFileSync(await back.path(), "utf8") === "back\n", `a file that is back came as ${back.suggestedFilename()}`);
+    assert(await toast.count() === 0, "a file that is back counts as missing");
+    for (const [file, want] of [["assistant-files/old.md", 200], ["trigger-files/a.html", 200], ["trigger-files/a.svg", 200], ["trigger-files/my%20plan.md", 200], ["trigger-files/out", 404], ["..%2fhistory.json", 404], ["%2e%2e/history.json", 404], ["CLAUDE.md", 404], ["cockpit", 404], ["%2fetc%2fhostname", 404]]) {
       const got = await phone.request.get(media + file);
       assert(got.status() === want, `${file} answered ${got.status()}`);
       if (want === 200) assert(got.headers()["content-security-policy"] === "sandbox" && got.headers()["x-content-type-options"] === "nosniff", `${file} may run script here`);
@@ -440,7 +453,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     await seen(entries());
     await L.waitUpgraded(phone, ["dc-trigger-history"]);
     assert(await entries().first().locator("[data-assistant-note-fold]").count() === 0, "the newest answer is folded");
-    const second = phone.locator(`#message-${await entries().nth(1).getAttribute("data-message-id")}`);
+    const second = phone.locator(`#message-${await entries().filter({ hasText: "Two projects" }).getAttribute("data-message-id")}`);
     await second.locator("[data-assistant-note-fold]").tap();
     await seen(second.locator("h1"));
     await second.locator("[data-assistant-text] p").first().scrollIntoViewIfNeeded();
@@ -696,7 +709,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     await seen(guest.locator(".dc-app"));
     assert(await guest.locator('.dc-rail .ti-bolt, .dc-tabbar .ti-bolt, a[href*="/triggers"]').count() === 0, "a guest's page leads to the triggers");
     const base = new URL(guest.url()).pathname.split("/").slice(0, 3).join("/");
-    for (const at of [LIST, "/ctx/triggers", `${LIST}?form=new`, `${LIST}/${main}`, `${LIST}/${main}?after=`, `${LIST}/${main}/media/assistant-files/a.html`]) {
+    for (const at of [LIST, "/ctx/triggers", `${LIST}?form=new`, `${LIST}/${main}`, `${LIST}/${main}?after=`, `${LIST}/${main}/media/trigger-files/a.html`]) {
       for (const headers of [{}, { Authorization: `Bearer ${made.token}` }]) {
         const res = await stranger.request.get(BASE + at, { maxRedirects: 0, headers });
         assert(res.status() === 303 && res.headers().location.startsWith("/login"), `${at} answered ${res.status()}`);

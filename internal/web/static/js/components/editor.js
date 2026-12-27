@@ -79,7 +79,7 @@ const COMMIT_GROUP_KEY = "dc-editor-commit-grouped";
 
 async function init(root) {
   const home = editorRoot(root);
-  const { name, base, assistant } = home;
+  const { name, base, workspace } = home;
   const guest = root.hasAttribute("data-editor-guest");
   const grants = new Set((root.dataset.editorGrants || "").split(" "));
   const can = (grant) => grants.has(grant);
@@ -327,7 +327,7 @@ async function init(root) {
   // folders, and the server answers with the paths that moved.
   let fileWatchTimer = 0;
   let fileWatching = false;
-  let gone = false; // the assistant was deleted
+  let gone = false; // the owner of the workspace was deleted
   let fileWatchGen = 0;
   let fileScopeTimer = 0;
   // This screen's name in the server's union. Two browsers on one project are
@@ -1528,7 +1528,7 @@ async function init(root) {
   let dockerSeq = 0;
 
   async function loadDocker() {
-    if (assistant) return;
+    if (workspace) return;
     const seq = ++dockerSeq;
     try {
       const res = await fetch(`${base}/docker`, { credentials: "same-origin", signal });
@@ -2938,7 +2938,7 @@ async function init(root) {
   }
 
   async function loadGitStatus() {
-    if (assistant) return;
+    if (workspace) return;
     const seq = ++gitSeq;
     // A fresh round replaces the pending retry of a failed one.
     clearTimeout(gitRetryTimer);
@@ -4336,7 +4336,7 @@ async function init(root) {
   }
 
   async function loadForge() {
-    if (guest || assistant) return;
+    if (guest || workspace) return;
     const seq = ++forgeSeq;
     try {
       const text = await getText(`${forgeBase}/branch`, { signal });
@@ -5789,7 +5789,7 @@ async function init(root) {
   }
 
   async function loadComments() {
-    if (assistant) return;
+    if (workspace) return;
     let data;
     try {
       data = await getJSON(`${base}/comments`, { signal });
@@ -6136,7 +6136,7 @@ async function init(root) {
   }
 
   function openCommentsSheet() {
-    if (assistant) return;
+    if (workspace) return;
     openSheet("comments", "Line comments");
     projectCommentTextEl?.classList.remove("is-invalid");
     adoptIntoSheet(projectCommentFormEl);
@@ -7759,7 +7759,7 @@ async function init(root) {
     closeSheet();
     closePalette();
     holdFocus();
-    quickOpenMode = mode === "replace" && !can("files") ? "search" : mode === "types" && assistant ? "files" : mode;
+    quickOpenMode = mode === "replace" && !can("files") ? "search" : mode === "types" && workspace ? "files" : mode;
     quickOpenView = "results";
     quickOpenEl.hidden = false;
     quickOpenInput.value = "";
@@ -8189,7 +8189,7 @@ async function init(root) {
     const tab = structureFile();
     const headings = tab && isMarkdown(tab.name);
     if (!headings && !lspUsable()) {
-      const uncovered = assistant ? "Only a Markdown file shows its structure here." : "No language server covers this file.";
+      const uncovered = workspace ? "Only a Markdown file shows its structure here." : "No language server covers this file.";
       lastStructure = { note: tab ? uncovered : "Open a file to see its structure." };
       renderStructure();
       return;
@@ -8285,7 +8285,7 @@ async function init(root) {
   // Files and types are one palette on two lists, so a switch keeps what is
   // typed and asks the other list.
   function switchQuickOpenKind(kind) {
-    if (quickOpenMode === kind || (kind === "types" && assistant)) return;
+    if (quickOpenMode === kind || (kind === "types" && workspace)) return;
     if (quickOpenView !== "results") closeQuickOpenPicker();
     quickOpenMode = kind;
     quickOpenInput.placeholder = resultsPlaceholder();
@@ -8307,7 +8307,7 @@ async function init(root) {
   // stand there.
   function syncQuickOpenSwitches() {
     const show = findsInFiles() && quickOpenView === "results";
-    quickOpenKindsEl.hidden = !!assistant || (quickOpenMode !== "files" && quickOpenMode !== "types") || quickOpenView !== "results";
+    quickOpenKindsEl.hidden = !!workspace || (quickOpenMode !== "files" && quickOpenMode !== "types") || quickOpenView !== "results";
     for (const button of quickOpenKindBtns) {
       const on = button.dataset.editorQuickopenKind === quickOpenMode;
       button.classList.toggle("active", on);
@@ -9290,7 +9290,7 @@ async function init(root) {
   // follows only when HEAD moved, see refreshDiffHead: saving a file moves the
   // working copy, which is what the status describes, so a save never costs a
   // git show.
-  if (!assistant) onServerEvent("git", (event) => {
+  if (!workspace) onServerEvent("git", (event) => {
     // A signal without a project is the snapshot after a reconnect: the moves
     // of the gap were published to nobody and never come again, so this page
     // pulls everything itself, the way it does when it comes back to the
@@ -10103,7 +10103,7 @@ async function init(root) {
   onServerEvent("projects", () => void refreshProjects(), { signal });
 
   // After a delete the page stays, its unsaved text is the last copy.
-  const followAssistant = singleFlight(async () => {
+  const followOwner = singleFlight(async () => {
     if (gone) return;
     try {
       const data = await getJSON(`${base}/name`, { signal });
@@ -10117,11 +10117,11 @@ async function init(root) {
       fileWatching = false;
       fileWatchGen += 1;
       root.parentElement.querySelector("[data-editor-gone]").hidden = false;
-      for (const link of root.querySelectorAll("[data-editor-assistant-link], [data-editor-back]")) link.href = "/assistants";
+      home.leaveOwner();
       measureAll();
     }
   });
-  if (assistant) onServerEvent("assistant", () => void followAssistant(), { signal });
+  if (workspace) onServerEvent("assistant", () => void followOwner(), { signal });
 
   const termModalsHostEl = root.querySelector("[data-editor-term-modals-host]");
   let termSeq = 0;
@@ -10131,7 +10131,7 @@ async function init(root) {
   const openTermTabs = () => tabs.filter((t) => t.terminal);
 
   async function loadTerminals() {
-    if (assistant) return;
+    if (workspace) return;
     const seq = ++termSeq;
     let text;
     try {
@@ -10570,7 +10570,7 @@ async function init(root) {
   // reads its rows and a tab its name and icon off. A guest reaches no
   // assistant in the editor, nothing of this runs for one.
   const loadAssistants = singleFlight(async () => {
-    if (guest || assistant) {
+    if (guest || workspace) {
       asstFirstDone();
       return;
     }
@@ -10888,7 +10888,7 @@ async function init(root) {
   // Ahead of xterm, which takes every key its focused terminal gets, and of
   // CodeMirror, so the pickers open from inside a terminal tab and the code
   // too. Ctrl+I is the terminal's Tab character, the Tab key still sends it.
-  const PICKER_KEYS = assistant ? {} : guest ? { j: "terminals" } : { j: "terminals", i: "assistants" };
+  const PICKER_KEYS = workspace ? {} : guest ? { j: "terminals" } : { j: "terminals", i: "assistants" };
   document.addEventListener("keydown", (e) => {
     const picker = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && PICKER_KEYS[e.key.toLowerCase()];
     if (picker) {

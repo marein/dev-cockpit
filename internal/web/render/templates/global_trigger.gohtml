@@ -29,6 +29,7 @@
     {{template "list_fold.gohtml"}}
     <button type="button" class="btn btn-icon btn-ghost-secondary d-lg-none" data-ctx-area="triggers" aria-label="All global triggers" title="All global triggers" data-trigger-back><i class="ti ti-arrow-left" aria-hidden="true"></i></button>
     <h1 class="dc-work-title flex-fill min-w-0 text-truncate" title="{{.Trigger.Heading}}" data-trigger-heading>{{.Trigger.Heading}}</h1>
+    <a class="btn btn-icon btn-ghost-secondary flex-shrink-0" href="{{.URL}}/editor" aria-label="Files" title="Files" data-trigger-files><i class="ti ti-folder" aria-hidden="true"></i></a>
     {{with .Trigger.EditURL}}<a class="btn btn-icon btn-ghost-secondary" href="{{.}}" aria-label="Change" title="Change" data-trigger-change><i class="ti ti-pencil" aria-hidden="true"></i></a>{{end}}
     <button type="button" class="btn btn-icon btn-ghost-secondary tone-danger" aria-label="Delete" title="Delete" data-trigger-delete><i class="ti ti-trash" aria-hidden="true"></i></button>
 {{end}}

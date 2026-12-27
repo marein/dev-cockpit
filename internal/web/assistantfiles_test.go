@@ -109,7 +109,7 @@ func TestAnAssistantsFilesOpenInTheEditor(t *testing.T) {
 		t.Fatalf("the page answered %d", page.Code)
 	}
 	for _, want := range []string{
-		`data-editor-assistant="` + f.assistant + `"`, `data-editor-grants="files"`, `data-editor-file="assistant-files/note.txt"`, `data-editor-line="3"`,
+		`data-editor-workspace="assistant/` + f.assistant + `"`, `data-editor-grants="files"`, `data-editor-file="assistant-files/note.txt"`, `data-editor-line="3"`,
 		`data-area="assistants"`, `href="/assistants/` + f.assistant + `"`, `data-editor-generated="CLAUDE.md AGENTS.md cockpit"`, generatedFileNote,
 	} {
 		if !strings.Contains(body, want) {
@@ -190,7 +190,10 @@ func TestAProjectNamedLikeAnAssistantStaysApart(t *testing.T) {
 }
 
 func TestTheFilesTheCockpitWritesStayAsTheyAre(t *testing.T) {
-	f := newAssistantFilesFixture(t)
+	eachWorkspace(t, checkTheFilesTheCockpitWritesStayAsTheyAre)
+}
+
+func checkTheFilesTheCockpitWritesStayAsTheyAre(t *testing.T, f *assistantFilesFixture) {
 	if err := os.Symlink(".", filepath.Join(f.workspace, "here")); err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +279,10 @@ func TestTheFilesTheCockpitWritesStayAsTheyAre(t *testing.T) {
 }
 
 func TestNoPathLeavesTheWorkspace(t *testing.T) {
-	f := newAssistantFilesFixture(t)
+	eachWorkspace(t, checkNoPathLeavesTheWorkspace)
+}
+
+func checkNoPathLeavesTheWorkspace(t *testing.T, f *assistantFilesFixture) {
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("secret"), 0o600); err != nil {
 		t.Fatal(err)
@@ -332,12 +338,20 @@ func TestAScriptInAFileOfAnAssistantNeverRunsRaw(t *testing.T) {
 	}
 }
 
-func TestOnlyTheSessionReachesTheFilesOfAnAssistant(t *testing.T) {
-	f := newAssistantFilesFixture(t)
+func TestOnlyTheSessionReachesTheFilesOfAWorkspace(t *testing.T) {
+	eachWorkspace(t, checkOnlyTheSessionReachesTheFilesOfAWorkspace)
+}
+
+func checkOnlyTheSessionReachesTheFilesOfAWorkspace(t *testing.T, f *assistantFilesFixture) {
 	token := f.makeToken(t, "Work browser")
 	anonymous := f.s.browserExtensionRouter()
-	for _, route := range assistantEditorRoutes(f.s) {
-		path := strings.Replace(route.Path, ":id", f.assistant, 1)
+	area, id, _ := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(f.base, "/"), "/editor"), "/")
+	routes := workspaceEditorRoutes(f.s, "/"+area+"/:id/editor")
+	if len(routes) < 20 {
+		t.Fatalf("%s has %d editor routes", area, len(routes))
+	}
+	for _, route := range routes {
+		path := strings.Replace(route.Path, ":id", id, 1)
 		if guestMayRead(route.Method, route.Path) {
 			t.Errorf("a guest may mirror %s %s", route.Method, route.Path)
 		}
@@ -365,17 +379,17 @@ func TestOnlyTheSessionReachesTheFilesOfAnAssistant(t *testing.T) {
 	}
 }
 
-func assistantEditorRoutes(s *Server) []gin.RouteInfo {
+func workspaceEditorRoutes(s *Server, base string) []gin.RouteInfo {
 	r := gin.New()
 	s.registerRoutes(r)
 	return slices.DeleteFunc(r.Routes(), func(route gin.RouteInfo) bool {
-		return route.Path != "/assistants/:id/editor" && !strings.HasPrefix(route.Path, "/assistants/:id/editor/")
+		return route.Path != base && !strings.HasPrefix(route.Path, base+"/")
 	})
 }
 
 func TestADeletedAssistantBringsNothingBack(t *testing.T) {
 	f := newAssistantFilesFixture(t)
-	f.s.searchDrafts.Save(assistantRootPrefix+f.assistant, searchDraft{Query: "needle"})
+	f.s.searchDrafts.Save(assistantKind.workspaceKey(f.assistant), searchDraft{Query: "needle"})
 	if err := f.s.assistants.Delete(f.assistant); err != nil {
 		t.Fatal(err)
 	}
@@ -399,7 +413,7 @@ func TestADeletedAssistantBringsNothingBack(t *testing.T) {
 	if _, err := f.s.workspace.Root(f.assistant); err == nil {
 		t.Fatal("the workspace opens")
 	}
-	if got := f.s.searchDrafts.Get(assistantRootPrefix + f.assistant); got.Query != "" {
+	if got := f.s.searchDrafts.Get(assistantKind.workspaceKey(f.assistant)); got.Query != "" {
 		t.Fatal("the search of a deleted assistant is kept")
 	}
 }

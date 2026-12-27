@@ -362,8 +362,14 @@ func (p *fakeWorkdirs) Workdir(instanceID string) (string, error) {
 }
 
 func (p *fakeWorkdirs) TriggerWorkdir(triggerID string) (string, error) {
-	dir := filepath.Join(filepath.Dir(p.root), "assistant", triggersDirName, triggerID, workspaceDirName)
-	return dir, os.MkdirAll(dir, 0o700)
+	if p.missing {
+		return "", errors.New("gone")
+	}
+	return makeWorkdir(p.TriggerFiles(triggerID))
+}
+
+func (p *fakeWorkdirs) TriggerFiles(triggerID string) Files {
+	return Files{dir: filepath.Join(filepath.Dir(p.root), "assistant", triggersDirName, triggerID, workspaceDirName), folder: triggerFilesDirName}
 }
 
 func (p *fakeWorkdirs) Prepare(instanceID string) error {

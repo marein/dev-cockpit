@@ -70,6 +70,9 @@ type TriggerSpec struct {
 	ConditionSet       bool
 	ConditionModelSet  bool
 	ConditionEffortSet bool
+	// Files are absolute paths on this machine. A global trigger gets a copy of
+	// each in its folder for files, see stageFiles.
+	Files []string
 }
 
 // conditionOver is the condition a trigger has once the spec is applied over
@@ -174,6 +177,9 @@ func applyTrigger(trigger *Trigger, spec TriggerSpec, now time.Time) error {
 	}
 	if task := strings.TrimSpace(spec.Task); task != "" {
 		trigger.Task = task
+	}
+	if len(spec.Files) > 0 && !trigger.Global() {
+		return errors.New("Only a global trigger takes --file. This trigger belongs to an assistant and reads the assistant's own files.")
 	}
 	otherCoder := false
 	if coder := strings.TrimSpace(spec.CoderID); spec.CoderSet && coder != trigger.CoderID {

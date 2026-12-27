@@ -30,7 +30,7 @@ func TestTriggerShowPrintsTheFactsAndTheHistory(t *testing.T) {
 		stamp, _ := time.Parse(time.RFC3339, "2026-03-04T"+clock+":00Z")
 		return stamp.Local().Format("2006-01-02 15:04")
 	}
-	out, asked := showTrigger(t, `{"trigger":{"id":"x","name":"Weekly review","label":"Schedule","where":"0 9 * * 5 Etc/UTC","task":"Look back.","state":"standing","open":true,"fired":9,"coder":"claude","model":"cli","note":"Answered for Schedule.","answered":true,"reacting":true},
+	out, asked := showTrigger(t, `{"trigger":{"id":"x","name":"Weekly review","label":"Schedule","where":"0 9 * * 5 Etc/UTC","task":"Look back.","state":"standing","open":true,"fired":9,"coder":"claude","model":"cli","note":"Answered for Schedule.","answered":true,"reacting":true},"files":"/s/x/trigger-files",
 		"messageCount":9,"dropped":6,"reactingFor":"Schedule: 0 9 * * 5","reactingSince":"2026-03-04T09:30:00Z","messages":[
 		{"content":"All green.","headline":"Schedule: 0 9 * * 5","state":"complete","createdAt":"2026-03-04T09:00:00Z"},
 		{"note":true,"content":"It exited with 1.","headline":"Compose failed: up","state":"complete","createdAt":"2026-03-04T09:10:00Z"},
@@ -47,6 +47,7 @@ func TestTriggerShowPrintsTheFactsAndTheHistory(t *testing.T) {
   model     cli, the CLI's own default
   bounds    no expiry
   last      Answered for Schedule.
+  files     /s/x/trigger-files
 
 9 entries.
 Showing the last 3; 6 older are not shown, --entries brings them back.

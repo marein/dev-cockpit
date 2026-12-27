@@ -184,9 +184,9 @@ func (s *Server) publishWorkspace(id, from, to string) {
 }
 
 func (s *Server) workspaceWritten(root editorRoot, from, to string) {
-	if root.Assistant == "" {
+	if root.Kind != assistantKind {
 		return
 	}
-	s.workspaceFiles.moved(root.Assistant)
-	s.publishWorkspace(root.Assistant, from, to)
+	s.workspaceFiles.moved(root.ID)
+	s.publishWorkspace(root.ID, from, to)
 }

@@ -1328,7 +1328,7 @@ func TestTheInstructionsListEveryEventKind(t *testing.T) {
 		"keep the bounds tight",
 		"runs in a session of its own",
 		"only the task, this instruction file, the memory and the files in your workspace",
-		"self contained or point to a file in",
+		"self contained or, unless the trigger is global, point to a file in",
 		"Two events inside the batch window become one turn",
 		// A task that wants a trigger to keep quiet has to say the word: the
 		// contract stood in the reaction's own prompt alone, so an assistant

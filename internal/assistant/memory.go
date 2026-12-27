@@ -221,7 +221,7 @@ func (s *Workspace) syncInstance(instanceID string) error {
 }
 
 func (s *Workspace) write(instanceID string) error {
-	return s.writeInto(s.Dir(instanceID), instanceID, assistantInstructions)
+	return s.writeInto(s.assistantFiles(instanceID), instanceID, assistantInstructions)
 }
 
 // writeInto puts the generated files of one assistant or one global trigger
@@ -233,16 +233,16 @@ func (s *Workspace) write(instanceID string) error {
 // temporary name carries the process id because a second serve process on the
 // same state directory is possible and one fixed name would have them
 // overwriting each other's half written file.
-func (s *Workspace) writeInto(dir, id, instructionsTemplate string) error {
+func (s *Workspace) writeInto(files Files, id, instructionsTemplate string) error {
 	syncMu.Lock()
 	defer syncMu.Unlock()
-	instructions := []byte(s.instructionsFrom(instructionsTemplate, dir, id))
+	instructions := []byte(s.instructionsFrom(instructionsTemplate, files, id))
 	for _, name := range instructionFiles {
-		if err := replace(filepath.Join(dir, name), instructions, 0o600); err != nil {
+		if err := replace(filepath.Join(files.dir, name), instructions, 0o600); err != nil {
 			return err
 		}
 	}
-	return replace(wrapperIn(dir), []byte(s.wrapper(id)), 0o700)
+	return replace(wrapperIn(files.dir), []byte(s.wrapper(id)), 0o700)
 }
 
 func tempOf(path string, pid int) string { return fmt.Sprintf("%s.%d.tmp", path, pid) }
@@ -306,7 +306,7 @@ type instructionsData struct {
 // `assistant-list` marks its own row, so a name would be decoration a turn
 // never acts on.
 func (s *Workspace) instructions(instanceID string) string {
-	return s.instructionsFrom(assistantInstructions, s.Dir(instanceID), instanceID)
+	return s.instructionsFrom(assistantInstructions, s.assistantFiles(instanceID), instanceID)
 }
 
 // assistantInstructions and triggerInstructions are the templates of the two
@@ -316,17 +316,17 @@ const (
 	triggerInstructions   = "trigger_instructions.md.tmpl"
 )
 
-func (s *Workspace) instructionsFrom(name, dir, id string) string {
+func (s *Workspace) instructionsFrom(name string, files Files, id string) string {
 	data := instructionsData{
 		Header:           triggerHeader,
 		ID:               id,
-		Workspace:        dir,
+		Workspace:        files.dir,
 		Instances:        s.instances,
 		WorkspaceDirName: workspaceDirName,
-		FilesDir:         FilesDirName,
+		FilesDir:         files.Folder(),
 		ProjectsDir:      strings.TrimSpace(s.cockpit.ProjectsDir),
 		Cockpit:          shortCockpit,
-		Wrapper:          wrapperIn(dir),
+		Wrapper:          wrapperIn(files.dir),
 		Version:          strings.TrimSpace(s.cockpit.Version),
 		RepoURL:          strings.TrimSpace(s.cockpit.RepoURL),
 		Commands:         strings.TrimSpace(s.cockpit.Executable) != "",

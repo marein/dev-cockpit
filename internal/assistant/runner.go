@@ -177,6 +177,8 @@ type Workdirs interface {
 	// TriggerWorkdir is the workspace of one global trigger, created the same
 	// way.
 	TriggerWorkdir(triggerID string) (string, error)
+	// TriggerFiles is that workspace with its folder for files.
+	TriggerFiles(triggerID string) Files
 	// Prepare writes the files a turn finds in its workspace, PrepareTrigger
 	// those of a global trigger's.
 	Prepare(instanceID string) error

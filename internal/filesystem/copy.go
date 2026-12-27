@@ -63,7 +63,7 @@ func CopyEntry(root, rel, dirRel string, overwrite bool) (Entry, error) {
 	case info.IsDir():
 		err = copyTree(source, dest)
 	default:
-		err = copyFile(source, dest, info.Mode().Perm())
+		err = CopyFile(source, dest, info.Mode().Perm())
 	}
 	if err != nil {
 		return Entry{}, err
@@ -99,7 +99,7 @@ func replaceWithCopy(source, dest string, info os.FileInfo) error {
 	if info.IsDir() {
 		err = copyTree(source, staged)
 	} else {
-		err = copyFile(source, staged, info.Mode().Perm())
+		err = CopyFile(source, staged, info.Mode().Perm())
 	}
 	if err != nil {
 		return err
@@ -176,9 +176,9 @@ func freeCopyName(source string) (string, error) {
 	return "", errors.New("Too many copies of that name already.")
 }
 
-// copyFile writes source to dest through a temp file in the same directory, so
+// CopyFile writes source to dest through a temp file in the same directory, so
 // a failed copy never leaves a half written file behind.
-func copyFile(source, dest string, mode os.FileMode) error {
+func CopyFile(source, dest string, mode os.FileMode) error {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
@@ -237,7 +237,7 @@ func copyTree(source, dest string) error {
 			}
 			return nil
 		case info.Mode().IsRegular():
-			return copyFile(p, target, info.Mode().Perm())
+			return CopyFile(p, target, info.Mode().Perm())
 		default:
 			return nil
 		}

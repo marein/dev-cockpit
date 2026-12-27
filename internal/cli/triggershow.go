@@ -18,13 +18,14 @@ func newTriggerShowCommand(opts *inspectOptions) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "trigger-show <id>",
 		Short: "Show the answers of one global trigger",
-		Long: "Show one global trigger as `trigger-list` does and its history, newest last: its answers and " +
-			"the notes about its approvals and compose runs, each with its time and what it is about. A failed " +
+		Long: "Show one global trigger as `trigger-list` does, the folder for its files and its " +
+			"history, newest last: its answers and the notes about its approvals and compose runs, " +
+			"each with its time and what it is about. A failed " +
 			"answer carries its error, one that still runs is named at the end. The id is from " +
 			"`trigger-list --global`. The reading is capped by default and says so: `--entries` shows more, " +
 			"`--full` lifts the cut of each text, `--contains` keeps the entries carrying a word and searches " +
 			"past the cap. " +
-			"Reads only, an unread answer stays unread.",
+			"Changes no trigger. Makes a missing folder for files. An unread answer stays unread.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runTriggerShow(cmd.OutOrStdout(), *opts, args[0], contains, entries, full)
@@ -60,6 +61,9 @@ func formatTriggerHistory(contains string, full bool, answer map[string]any) str
 
 	var b strings.Builder
 	printTrigger(&b, row, triggerReport{Filter: triggerFilter{Full: full}})
+	if files := word(answer["files"]); files != "" {
+		fmt.Fprintf(&b, "  files     %s\n", files)
+	}
 	b.WriteString("\n")
 	if open, _ := row["open"].(bool); !open {
 		b.WriteString("This trigger is spent, it fires no more.\n")

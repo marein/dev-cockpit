@@ -42,6 +42,7 @@
 //	<state-dir>/assistant/triggers/triggers.json                         the global triggers, which belong to no assistant
 //	<state-dir>/assistant/triggers/<id>/history.json                     the answers of one
 //	<state-dir>/assistant/triggers/<id>/workspace                        the working directory of its reactions
+//	<state-dir>/assistant/triggers/<id>/workspace/trigger-files          what it wrote and the files for its task
 package assistant
 
 import (
@@ -111,11 +112,13 @@ func Paths(stateDir string) (index, instances, memory string) {
 // Root is the one directory everything about the assistant sits under.
 func Root(stateDir string) string { return filepath.Join(stateDir, "assistant") }
 
-// FilesDirName is the folder inside an instance's workspace it writes its own
-// files into. Named here because three places need the same word: the
-// directory that is created, the instructions that tell an instance where to
-// write, and the store that deletes it with the instance.
-const FilesDirName = "assistant-files"
+// FilesDirName is the folder for files in the workspace of an assistant,
+// triggerFilesDirName the one in the workspace of a global trigger.
+// Files.Folder says which one a workspace has.
+const (
+	FilesDirName        = "assistant-files"
+	triggerFilesDirName = "trigger-files"
+)
 
 // UploadDirName is the folder in a workspace that holds the files a message
 // carried.
@@ -183,7 +186,7 @@ func (s *Workspace) Workdir(instanceID string) (string, error) {
 	if !ValidID(instanceID) {
 		return "", errors.New("Invalid assistant.")
 	}
-	return makeWorkdir(s.Dir(instanceID))
+	return makeWorkdir(s.assistantFiles(instanceID))
 }
 
 // TriggerWorkdir is Workdir for a global trigger.
@@ -191,28 +194,37 @@ func (s *Workspace) TriggerWorkdir(triggerID string) (string, error) {
 	if !ValidID(triggerID) {
 		return "", errors.New("Invalid trigger.")
 	}
-	return makeWorkdir(s.TriggerDir(triggerID))
+	return makeWorkdir(s.triggerFiles(triggerID))
 }
 
-func makeWorkdir(dir string) (string, error) {
-	if err := os.MkdirAll(filepath.Join(dir, FilesDirName), 0o700); err != nil {
+func makeWorkdir(files Files) (string, error) {
+	if err := os.MkdirAll(files.FolderPath(), 0o700); err != nil {
 		return "", errors.New("The workspace is not available.")
 	}
-	return dir, nil
+	return files.dir, nil
 }
 
 // Root makes the workspace if it is missing, but never the assistant's own
 // directory, so a request after the delete does not bring it back.
 func (s *Workspace) Root(instanceID string) (string, error) {
-	if !ValidID(instanceID) {
+	return openWorkspace(instanceID, s.Dir)
+}
+
+// TriggerRoot is Root for a global trigger.
+func (s *Workspace) TriggerRoot(triggerID string) (string, error) {
+	return openWorkspace(triggerID, s.TriggerDir)
+}
+
+func openWorkspace(id string, dirOf func(id string) string) (string, error) {
+	if !ValidID(id) {
 		return "", ErrNotFound
 	}
-	dir := s.Dir(instanceID)
+	dir := dirOf(id)
 	if err := os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
 		return "", ErrNotFound
 	}
 	if info, err := os.Lstat(dir); err != nil || !info.IsDir() {
-		return "", errors.New("The assistant workspace is not available.")
+		return "", errors.New("The workspace is not available.")
 	}
 	return filepath.EvalSymlinks(dir)
 }
@@ -265,11 +277,10 @@ func (s *Workspace) Prepare(instanceID string) error {
 
 // PrepareTrigger is Prepare for a global trigger.
 func (s *Workspace) PrepareTrigger(triggerID string) error {
-	dir, err := s.TriggerWorkdir(triggerID)
-	if err != nil {
+	if _, err := s.TriggerWorkdir(triggerID); err != nil {
 		return err
 	}
-	return s.writeInto(dir, triggerID, triggerInstructions)
+	return s.writeInto(s.triggerFiles(triggerID), triggerID, triggerInstructions)
 }
 
 // preparingCoders readies an instance's workspace before a turn starts in it:

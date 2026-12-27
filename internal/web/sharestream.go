@@ -177,10 +177,11 @@ func guestEvent(projects, assistants []string, worked func(string) bool, shown f
 		case map[string]string:
 			named = data["project"]
 		case map[string]any:
-			named, _ = data["project"].(string)
-			if data["assistant"] != nil {
+			project, ok := data["project"].(string)
+			if !ok {
 				return eventbus.Event{}, false
 			}
+			named = project
 		}
 		if ev.Type == "forge" {
 			if len(assistants) > 0 && (named == "" || worked(named)) {

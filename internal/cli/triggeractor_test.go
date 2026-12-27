@@ -67,6 +67,15 @@ func TestTheInstructionsOfATriggerNameWhatItCanDoAlone(t *testing.T) {
 			t.Errorf("the instructions of a trigger do not say %q", want)
 		}
 	}
+	for _, want := range []string{
+		"trigger-new <event> --global --file <path> --task \"... trigger-files/<name> ...\"",
+		"or, unless the trigger is global, point to a file in `assistant-files/`. A global trigger gets a copy of each file it needs with `--file <path>`, and its task names only the copy, `trigger-files/<name>`, never the original.",
+		"A trigger is yours and fires in this thread, a global one answers only on its page under Triggers.",
+	} {
+		if !strings.Contains(whole, want) {
+			t.Errorf("the instructions of an assistant do not say %q", want)
+		}
+	}
 	if strings.Contains(text, "```ask") {
 		t.Error("a trigger is told to ask with buttons")
 	}

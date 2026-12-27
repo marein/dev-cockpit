@@ -1,47 +1,58 @@
 import { appPath, onLink } from "@dc/http";
 import * as store from "@dc/store";
 
-const ASSISTANT = "assistant/";
 export const ASSISTANT_WRITERS = onLink() ? "the assistant, a coder, the owner or another guest" : "the assistant, a coder or a guest";
-const KEYS = ["tabs", "tree", "tree-scroll", "tree-width", "tree-folded", "view"].map((name) => `dc-editor-${name}:${ASSISTANT}`);
+const OWNERS = {
+  assistant: { label: "Assistant", list: "/assistants", writers: ASSISTANT_WRITERS },
+  trigger: { label: "Global trigger", list: "/triggers", writers: "the global trigger, an assistant or a coder" },
+};
+const KEYS = ["tabs", "tree", "tree-scroll", "tree-width", "tree-folded", "view"].map((name) => `dc-editor-${name}:`);
 
-// editorRoot describes what the editor works in, a project or an assistant's
-// workspace. key names it in the device's storage. An assistant's key holds a
-// slash, a project name cannot. A bare signal names no root, every editor catches
+// editorRoot describes what the editor works in, a project or the workspace of
+// an assistant or a global trigger. workspace is the kind and the id of the
+// owner with a slash between them, empty for a project. key names the root in
+// the device's storage. The key of a workspace never equals that of a project, a
+// project name holds no slash. A bare signal names no root, every editor catches
 // up on it.
 export function editorRoot(el) {
-  const { editorName: name, editorAssistant: assistant = "" } = el.dataset;
-  const nameEl = el.querySelector("[data-editor-assistant-name]");
+  const { editorName: name, editorWorkspace: workspace = "" } = el.dataset;
+  const [kind, id] = workspace ? workspace.split("/") : ["project", name];
+  const owner = OWNERS[kind];
+  const nameEl = el.querySelector("[data-editor-workspace-name]");
+  const links = () => el.querySelectorAll("[data-editor-workspace-link], [data-editor-back]");
   const generated = new Set((el.dataset.editorGenerated || "").toLowerCase().split(" ").filter(Boolean));
   const home = {
     name,
-    assistant,
-    key: assistant ? ASSISTANT + assistant : name,
-    base: appPath(assistant ? `/assistants/${encodeURIComponent(assistant)}/editor` : `/projects/${encodeURIComponent(name)}/editor`),
-    word: assistant ? "workspace" : "project",
-    writers: assistant ? ASSISTANT_WRITERS : "a coder or by git",
-    detail: assistant ? { as: "assistant", label: "Assistant", value: name } : { as: "project", label: "Project", value: name },
+    workspace,
+    key: workspace || name,
+    base: appPath(`${owner?.list || "/projects"}/${encodeURIComponent(id)}/editor`),
+    word: workspace ? "workspace" : "project",
+    writers: owner?.writers || "a coder or by git",
+    detail: { as: kind, label: owner?.label || "Project", value: name },
     rename(next) {
       if (!nameEl || next === home.detail.value) return;
       document.title = document.title.replace(home.detail.value, () => next);
       home.detail.value = next;
       nameEl.textContent = next;
-      for (const link of el.querySelectorAll("[data-editor-assistant-link], [data-editor-back]")) link.title = `Back to ${next}`;
+      for (const link of links()) link.title = `Back to ${next}`;
       el.querySelector("[data-editor-back]").ariaLabel = `Back to ${next}`;
     },
-    bare: (detail) => !detail || (!detail.project && !detail.assistant),
-    inEvent: (detail) => (assistant ? detail.assistant === assistant : detail.project === name),
+    leaveOwner() {
+      for (const link of links()) link.href = owner.list;
+    },
+    bare: (detail) => !detail || !["project", ...Object.keys(OWNERS)].some((field) => detail[field]),
+    inEvent: (detail) => detail[kind] === id,
     isGenerated: (path) => generated.has(path.toLowerCase()),
     generatedNote: el.dataset.editorGeneratedNote || "",
   };
   return home;
 }
 
-// keepEditors removes the stored layouts of deleted assistants. living holds the
-// ids of all others.
-export function keepEditors(living) {
+// keepEditors removes the stored layouts of deleted owners of one kind,
+// "assistant" or "trigger". living holds the ids of those that still exist.
+export function keepEditors(kind, living) {
   const ids = new Set(living);
-  for (const prefix of KEYS) {
+  for (const prefix of KEYS.map((key) => `${key}${kind}/`)) {
     for (const key of store.keys(prefix)) {
       if (!ids.has(key.slice(prefix.length))) store.remove(key);
     }

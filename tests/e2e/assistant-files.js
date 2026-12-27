@@ -3,15 +3,18 @@ const path = require("path");
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
 
-// An assistant's files in the editor (GET /assistants/:id/editor, editorRoot,
+// The files of an assistant and of a global trigger in the editor
+// (GET /assistants/:id/editor and /triggers/:id/editor, editorRoot,
 // @dc/editor-root), chromium.
 //
 // Instance of assistant.js (tests/e2e/fakes first on PATH, a scratch HOME) with
 // its state directory mounted, the runner writes there as the assistant would:
 //
 //   -v <state-dir>/assistant/instances:/instances -e INSTANCES=/instances
+//   -v <state-dir>/assistant/triggers:/triggers -e TRIGGERS=/triggers
 
 const INSTANCES = process.env.INSTANCES || "/instances";
+const TRIGGERS = process.env.TRIGGERS || "/triggers";
 const PROJECT_WORDS = /\/(git\/(?!prompt)|forge|comments|terminals|docker(?!\/links)|lsp)\b/;
 
 async function act(page, url, fields) {
@@ -27,8 +30,8 @@ const text = (page) => page.$$eval(".cm-line", (lines) => lines.map((line) => li
 const shownItems = (page) => page.$$eval(".dropdown-item", (items) => items.filter((item) => item.offsetParent).map((item) => item.innerText.trim().split("\n")[0]));
 const tabs = (page) => page.$$eval(".editor-tab", (all) => all.map((tab) => tab.dataset.path));
 
-async function openFiles(page, id, query = "") {
-  await page.goto(`${BASE}/assistants/${id}/editor${query}`, { waitUntil: "domcontentloaded" });
+async function openFiles(page, id, query = "", area = "assistants") {
+  await page.goto(`${BASE}/${area}/${id}/editor${query}`, { waitUntil: "domcontentloaded" });
   await L.dismissUpdate(page);
   await page.waitForSelector("[data-editor-tree] :is(.editor-item, [data-editor-bare-note])", { state: "attached", timeout: 15000 });
 }
@@ -83,11 +86,12 @@ async function feature({ browser, run: check, bag }) {
   const project = [];
   page.on("request", (req) => {
     const at = req.url().replace(BASE, "");
-    if (/^\/(projects|assistants)\/[^/]+\//.test(at) && PROJECT_WORDS.test(at)) project.push(at);
+    if (/^\/(projects|assistants|triggers)\/[^/]+\//.test(at) && PROJECT_WORDS.test(at)) project.push(at);
   });
   await L.login(page);
   await page.goto(`${BASE}/assistants`, { waitUntil: "domcontentloaded" });
   const made = [];
+  const triggers = [];
   const make = async () => {
     const res = await act(page, "/assistants/new", { form: "new", coder: "claude" });
     assert(res.status === 200 && res.body.id, `no assistant: ${JSON.stringify(res)}`);
@@ -113,7 +117,7 @@ async function feature({ browser, run: check, bag }) {
       await page.waitForSelector("[data-editor-tree] [data-editor-bare-note]", { state: "visible", timeout: 15000 });
       assert(page.url().endsWith(`/assistants/${id}/editor`), page.url());
       assert(await page.isVisible('.dc-tabbar-btn.active[data-ctx-area="assistants"]'), "the Assistants tab is not active");
-      assert((await page.textContent("[data-editor-assistant-name]")).trim() === "New assistant", "the head does not name it");
+      assert((await page.textContent("[data-editor-workspace-name]")).trim() === "New assistant", "the head does not name it");
       write("live.txt", "one\n");
       await row(page, "assistant-files/live.txt").waitFor({ state: "visible", timeout: 12000 });
       await until("the empty note to go", async () => (await page.locator("[data-editor-bare-note]").count()) === 0);
@@ -431,7 +435,7 @@ async function feature({ browser, run: check, bag }) {
       await openFiles(page, id, "?file=assistant-files/live.txt");
       await page.waitForSelector(".cm-content", { state: "visible" });
       await act(page, `/assistants/${id}`, { form: "rename", name: "Trip planner", title: "Trip planner" });
-      await until("the new name", async () => (await page.textContent("[data-editor-assistant-name]")).trim() === "Trip planner");
+      await until("the new name", async () => (await page.textContent("[data-editor-workspace-name]")).trim() === "Trip planner");
       const gone = await act(page, `/assistants/${id}`, { form: "delete" });
       assert(gone.status === 200, JSON.stringify(gone));
       await page.waitForSelector("[data-editor-gone]", { state: "visible", timeout: 8000 });
@@ -448,9 +452,114 @@ async function feature({ browser, run: check, bag }) {
       assert(res.status() === 404, `the address answers ${res.status()}`);
       await probe.close();
     });
+
+    await check("a global trigger's files open the same way before its first run, and only as its own", async () => {
+      const trigger = async (name) => {
+        const res = await act(page, "/triggers", { form: "new", name, event: "cron", spec: "0 5 * * *", timezone: "UTC", task: "Say hello", coder: "claude", model: "cli" });
+        assert(res.status === 200 && res.body.id, `no trigger: ${JSON.stringify(res)}`);
+        triggers.push(res.body.id);
+        return res.body.id;
+      };
+      const stored = () => page.evaluate(() => Object.keys(localStorage).filter((key) => key.startsWith("dc-editor-tabs:")).map((key) => key.slice(15)));
+      const [first, second] = [await trigger("Nightly"), await trigger("Weekly")];
+      const at = (rel) => path.join(TRIGGERS, first, "workspace", rel);
+      const holds = (rel) => fs.existsSync(at(rel)) && fs.readFileSync(at(rel), "utf8");
+
+      fs.mkdirSync(path.join(INSTANCES, other, "workspace"), { recursive: true });
+      fs.writeFileSync(path.join(INSTANCES, other, "workspace", "own.txt"), "own");
+      await openFiles(page, other, "?file=own.txt");
+      await until("the assistant's layout", async () => (await stored()).includes(`assistant/${other}`));
+      await page.goto(`${BASE}/triggers/${first}`, { waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(page);
+      await page.tap("[data-trigger-back]");
+      await page.locator(`[data-global-trigger-row="${first}"]:visible [data-trigger-menu]`).tap();
+      await page.waitForSelector(".dropdown-item:visible");
+      assert(JSON.stringify(await shownItems(page)) === JSON.stringify(["Open", "Files", "Change", "Delete"]), `the row's menu: ${await shownItems(page)}`);
+      await page.keyboard.press("Escape");
+      await page.goto(`${BASE}/triggers/${first}`, { waitUntil: "domcontentloaded" });
+      await page.tap("[data-trigger-files]");
+      await page.waitForSelector("[data-editor-tree] [data-editor-bare-note]", { state: "visible", timeout: 15000 });
+      assert(page.url().endsWith(`/triggers/${first}/editor`), page.url());
+      assert((await page.textContent("[data-editor-bare-note]")).includes("Files the global trigger writes"), "the empty note names somebody else");
+      assert((await page.textContent("[data-editor-workspace-name]")).trim() === "Nightly", "the head does not name it");
+
+      await menuOf(page, "trigger-files");
+      const chooser = page.waitForEvent("filechooser");
+      await pick(page, "Upload files");
+      await (await chooser).setFiles({ name: "input.txt", mimeType: "text/plain", buffer: Buffer.from("one\n") });
+      await L.confirmSwal(page);
+      await until("the upload", () => holds("trigger-files/input.txt") === "one\n");
+      await row(page, "trigger-files/input.txt").tap();
+      await page.waitForSelector(".cm-content", { state: "visible" });
+      fs.writeFileSync(at("trigger-files/input.txt"), "one\nby the trigger\n");
+      await until("the tab to follow", async () => (await text(page)).includes("by the trigger"));
+      await page.locator(".cm-line").first().tap();
+      await page.keyboard.press("End");
+      await page.keyboard.type(" MINE");
+      fs.writeFileSync(at("trigger-files/input.txt"), "theirs\n");
+      await page.waitForSelector('.editor-tab.active[data-disk-state="stale"]', { timeout: 12000 });
+      await page.tap("[data-editor-save]");
+      await page.waitForSelector(".swal2-popup", { state: "visible" });
+      assert((await page.textContent(".swal2-popup")).includes("by the global trigger, an assistant or a coder"), "the question names the wrong writers");
+      assert(holds("trigger-files/input.txt") === "theirs\n", "the save went over the trigger's text");
+      await L.confirmSwal(page);
+      await until("the disk's text", async () => (await text(page)).startsWith("theirs"));
+
+      fs.writeFileSync(path.join(TRIGGERS, second, "workspace/trigger-files/own.txt"), "own");
+      await openFiles(page, second, "?file=trigger-files/own.txt", "triggers");
+      await until("the other's layout", async () => (await stored()).includes(`trigger/${second}`));
+      assert((await tabs(page)).join() === "trigger-files/own.txt", `the other trigger shows ${await tabs(page)}`);
+      for (const wrong of [`/triggers/${other}`, `/assistants/${first}`, `/projects/${first}`]) {
+        const status = await page.evaluate(async (url) => (await fetch(url)).status, `${wrong}/editor/list`);
+        assert(status === 404, `${wrong} answers ${status}`);
+      }
+
+      await openFiles(page, first, "", "triggers");
+      await page.waitForSelector('.editor-tab.active[data-path="trigger-files/input.txt"]');
+      await act(page, "/triggers", { form: "edit", id: first, name: "Every night" });
+      await until("the new name", async () => (await page.textContent("[data-editor-workspace-name]")).trim() === "Every night" && (await page.title()).includes("Every night"));
+      await page.tap("[data-editor-back]");
+      await page.waitForURL(`${BASE}/triggers/${first}`);
+      await openFiles(page, first, "", "triggers");
+      await page.waitForSelector(".cm-content", { state: "visible" });
+      await act(page, "/triggers", { form: "remove", id: first });
+      await page.waitForSelector("[data-editor-gone]", { state: "visible", timeout: 8000 });
+      assert((await page.textContent("[data-editor-gone]")).includes("This global trigger and its files were deleted."), "the notice names somebody else");
+      await page.locator(".cm-line").first().tap();
+      await page.keyboard.type("LAST ");
+      await page.tap("[data-editor-save]");
+      await page.waitForSelector(".toast.show", { hasText: "There is no such global trigger." });
+      assert((await text(page)).includes("LAST") && !fs.existsSync(path.join(TRIGGERS, first)), "the text is gone or the directory is back");
+
+      const leave = (dialog) => void dialog.accept().catch(() => {});
+      page.on("dialog", leave);
+      await page.goto(`${BASE}/triggers/${second}`, { waitUntil: "domcontentloaded" });
+      page.off("dialog", leave);
+      await until("the deleted trigger's layout to go", async () => !(await stored()).includes(`trigger/${first}`));
+      assert((await stored()).includes(`trigger/${second}`) && (await stored()).includes(`assistant/${other}`), `kept ${await stored()}`);
+      await page.goto(`${BASE}/assistants/${other}`, { waitUntil: "domcontentloaded" });
+      await page.waitForSelector("dc-assistant[ready]");
+      await until("the deleted assistant's layout to go", async () => !(await stored()).includes(`assistant/${id}`));
+      assert((await stored()).includes(`trigger/${second}`), "the assistants' list took the trigger's layout");
+
+      const third = await trigger("Monthly");
+      await openFiles(page, third, "", "triggers");
+      await page.tap('.dc-tabbar button[data-ctx-area="cockpit"]');
+      await page.locator('dc-ctx-sheet button[data-ctx-area="triggers"]').tap();
+      await page.waitForSelector(`[data-global-trigger-row="${third}"].active`, { state: "visible", timeout: 8000 });
+      assert((await page.locator("[data-global-trigger-row].active:visible").count()) === 1, "the sheet marks another trigger too");
+      await page.locator(`[data-global-trigger-row="${third}"]:visible [data-trigger-menu]`).tap();
+      await pick(page, "Delete");
+      await L.confirmSwal(page);
+      await page.waitForURL(`${BASE}/triggers/${second}`, { timeout: 8000 });
+      await page.waitForSelector("dc-ctx-sheet", { state: "hidden" });
+      assert((await page.locator("[data-editor-tree]").count()) === 0, "the editor of the deleted trigger stands");
+      assert(project.length === 0, `asked for ${project}`);
+    });
   } finally {
     page.on("dialog", (dialog) => void dialog.accept().catch(() => {}));
     await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" }).catch(() => {});
+    for (const one of triggers) await act(page, "/triggers", { form: "remove", id: one }).catch(() => {});
     for (const one of made) await act(page, `/assistants/${one}`, { form: "delete" }).catch(() => {});
     await ctx.close();
   }

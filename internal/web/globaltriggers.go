@@ -108,7 +108,7 @@ func (s *Server) globalTriggersCtx(page render.Page, path string) render.GlobalT
 		row := s.globalTriggerRow(trigger)
 		row.News = unread[row.Target]
 		row.Asks = asking[trigger.ID]
-		row.Active = row.URL == path
+		row.Active = path == row.URL || strings.HasPrefix(path, row.URL+"/")
 		data.Rows = append(data.Rows, row)
 	}
 	return data
@@ -164,6 +164,26 @@ func (s *Server) handleGlobalTrigger(c *gin.Context) {
 	c.HTML(http.StatusOK, "global_trigger.gohtml", data)
 }
 
+// triggerFolder is the path of the folder for the files of a global trigger. It
+// makes a missing folder and is empty if that fails, so a path it returns exists.
+func (s *Server) triggerFolder(id string) string {
+	if err := s.assistants.Events().EnsureWorkdir(id); err != nil {
+		return ""
+	}
+	return s.workspace.TriggerFiles(id).FolderPath()
+}
+
+// triggerFolderPattern is one path for all of list, with <id> in place of the
+// id. It is empty if one of the folders cannot be made.
+func (s *Server) triggerFolderPattern(list []assistant.Trigger) string {
+	for _, trigger := range list {
+		if s.triggerFolder(trigger.ID) == "" {
+			return ""
+		}
+	}
+	return s.workspace.TriggerFolderPattern()
+}
+
 // globalTriggerJSON is what `trigger-show` reads: the row `trigger-list` prints
 // and the history, windowed and cut the way `assistant-show` reads a thread.
 func (s *Server) globalTriggerJSON(c *gin.Context) {
@@ -194,6 +214,7 @@ func (s *Server) globalTriggerJSON(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"trigger":       s.triggerRow(trigger, false),
+		"files":         s.triggerFolder(trigger.ID),
 		"messages":      messages,
 		"messageCount":  total,
 		"dropped":       dropped,

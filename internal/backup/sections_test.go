@@ -201,6 +201,7 @@ func TestTheGlobalTriggersTravelBesideTheAssistants(t *testing.T) {
 		"assistant/triggers/triggers.json":                         `[{"id":"t0","createdAt":"2026-01-01T00:00:00Z"},{"id":"t1","createdAt":"2026-01-02T00:00:00Z","coder":"claude","model":"cli","condition":{"script":"#!/bin/sh\ntrue\n"},"conditionRun":{"at":"2026-01-02T03:04:05Z","outcome":"notMet"},"lastRun":"2026-01-02T03:04:05.6Z"}]`,
 		"assistant/triggers/t1/history.json":                       `[{"id":"m1"}]`,
 		"assistant/triggers/t1/workspace/assistant-files/seen.txt": "seen",
+		"assistant/triggers/t1/workspace/trigger-files/list.txt":   "list",
 		"recent-triggers.json":                                     `["t1"]`,
 	}
 	write := func(rel, data string) {

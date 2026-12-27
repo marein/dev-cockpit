@@ -179,6 +179,58 @@ L.runFeature("global-triggers", async ({ browser, page, run, mobilePage }) => {
     if (SHOTS_DIR) await phone.screenshot({ path: path.join(SHOTS_DIR, "global-trigger-phone.png") });
   });
 
+  await run("a file put into its folder before the first run is there for it", async () => {
+    const out = await cockpit(a, './cockpit trigger-new coder-news --global --name "Reads a file" --batch 0s --once --task x');
+    const id = out.match(UUID)[0];
+    const [, folder] = out.match(/files for its task go into (\S+)/) || [];
+    assert(folder && folder.endsWith(`/assistant/triggers/${id}/workspace/trigger-files`), `trigger-new printed ${out}`);
+    const show = await cockpit(b, `echo "from an assistant" > ${folder}/list.md; ./cockpit trigger-show ${id}; ./cockpit trigger-list --global`);
+    assert(show.includes(`files     ${folder}`), `trigger-show printed ${show}`);
+    assert(show.split(`Files of each trigger: ${folder.replace(id, "<id>")}`).length === 2, `trigger-list --global printed ${show}`);
+    await cockpit(a, `./cockpit trigger-edit ${id} --task COCKPIT64:${Buffer.from("cat trigger-files/list.md; ls").toString("base64")}`);
+    ring(jobs[0]);
+    const [answer] = await waitAnswers(page, id, 1);
+    assert(answer.text.includes("from an assistant") && !answer.text.includes("assistant-files"), `it answered ${answer.text}`);
+  });
+
+  await run("--file hands copies to a global trigger, an edit replaces one", async () => {
+    const task = `COCKPIT64:${Buffer.from("cat trigger-files/one.md trigger-files/two.md").toString("base64")}`;
+    const out = await cockpit(a, `echo first > assistant-files/one.md; echo second > assistant-files/two.md; cd assistant-files; ../cockpit trigger-new coder-news --global --name "Gets files" --batch 0s --file one.md --file ./two.md --task ${task}`);
+    const id = (out.match(UUID) || [])[0];
+    assert(id && out.includes("copied trigger-files/one.md, trigger-files/two.md"), `trigger-new printed ${out}`);
+    ring(jobs[0]);
+    let got = await waitAnswers(page, id, 1);
+    assert(got[0].text.includes("first") && got[0].text.includes("second"), `the first run answered ${got[0].text}`);
+
+    const edit = await cockpit(b, `mkdir -p x; echo third > x/two.md; ./cockpit trigger-edit ${id} --file x/two.md`);
+    assert(edit.includes(`${id} changed: trigger-files/two.md`), `trigger-edit printed ${edit}`);
+    ring(jobs[0]);
+    got = await waitAnswers(page, id, 2);
+    assert(got[0].text.includes("first") && got[0].text.includes("third") && !got[0].text.includes("second"), `after the edit it answered ${got[0].text}`);
+
+    const next = await cockpit(a, `./cockpit trigger-edit ${id} --task COCKPIT64:${Buffer.from("./cockpit trigger-new coder-news --global --once --name Passed --file trigger-files/one.md --task x").toString("base64")}`);
+    assert(next.includes("changed: task"), `trigger-edit printed ${next}`);
+    ring(jobs[0]);
+    got = await waitAnswers(page, id, 3);
+    assert(got[0].text.includes("copied trigger-files/one.md"), `a global trigger that makes one answered ${got[0].text}`);
+    await post(page, "/triggers", { form: "remove", id });
+
+    const count = async () => (await json(page, "/triggers?all=1")).triggers.length;
+    const before = await count();
+    for (const [flags, want] of [
+      ["--global --file assistant-files/one.md --file gone.md", "gone.md does not exist."],
+      ["--global --file assistant-files", "/assistant-files is a folder, --file takes a file."],
+      ["--global --file assistant-files/one.md --file ./assistant-files/one.md", "Two files are called one.md."],
+      ["--file assistant-files/one.md", "reads the assistant's own files."],
+    ]) {
+      const refused = await cockpit(a, `./cockpit trigger-new coder-news --task x ${flags}`);
+      assert(refused.includes(want), `${flags} printed ${refused}`);
+    }
+    const paged = await post(page, "/triggers", { form: "new", event: "coder-news", task: "x", coder: "claude", model: "cli", file: "/etc/hostname" });
+    assert(paged.status === 400 && paged.body.error.includes("Only the command line"), `a page that names a path got ${paged.status} ${JSON.stringify(paged.body)}`);
+    assert(await count() === before, `the refused ones left ${await count()} triggers, before ${before}`);
+  });
+
   await run("NOTHING keeps and rings nothing", async () => {
     const id = await make(a, 'coder-news --global --name "Quiet one" --batch 0s --once --task EVENT_NOTHING');
     ring(jobs[0]);

@@ -151,14 +151,14 @@ func TestATriggerCarriesItsOwnModel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("edit: %v", err)
 	}
-	if moved.Model != "sonnet" || triggerChanges(trigger, moved) != "model sonnet" {
-		t.Fatalf("want the change named, got %q and %q", moved.Model, triggerChanges(trigger, moved))
+	if moved.Model != "sonnet" || triggerChanges(trigger, moved, "") != "model sonnet" {
+		t.Fatalf("want the change named, got %q and %q", moved.Model, triggerChanges(trigger, moved, ""))
 	}
 	cleared, err := editTrigger(trigger, TriggerSpec{Model: "", ModelSet: true}, now.Add(time.Minute))
 	if err != nil {
 		t.Fatalf("edit: %v", err)
 	}
-	if cleared.Model != "" || triggerChanges(trigger, cleared) != "the assistant default" {
-		t.Fatalf("want the model cleared back to the assistant default, got %q and %q", cleared.Model, triggerChanges(trigger, cleared))
+	if cleared.Model != "" || triggerChanges(trigger, cleared, "") != "the assistant default" {
+		t.Fatalf("want the model cleared back to the assistant default, got %q and %q", cleared.Model, triggerChanges(trigger, cleared, ""))
 	}
 }

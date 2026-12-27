@@ -7,13 +7,13 @@ import (
 	"github.com/marein/dev-cockpit/internal/share"
 )
 
-// EditorData is the model for the code editor page of a project or of an
-// assistant's workspace.
+// EditorData is the model for the code editor page of a project or a workspace.
 type EditorData struct {
 	Page
 	Project project.Project
-	// Assistant is set for an assistant's workspace, Project is empty then.
-	Assistant  *EditorAssistant
+	// Workspace is set for the workspace of an assistant or a global trigger,
+	// Project is empty then.
+	Workspace  *EditorWorkspace
 	MaxEditKiB int64
 	// MaxEditSize is the same limit as the file tree writes its sizes, so the
 	// sentence in the empty editor reads like the rows next to it rather than
@@ -63,11 +63,17 @@ type EditorData struct {
 	To   string
 }
 
-type EditorAssistant struct {
-	ID   string
+type EditorWorkspace struct {
+	// Key is the kind and the id of the owner with a slash between them.
+	Key string
+	// Name is the owner's name. Noun is "assistant" or "global trigger".
 	Name string
-	// URL is the conversation, Path the workspace on this host.
-	URL  string
+	Noun string
+	// URL is the owner's page, ListURL and ListName the area it belongs to.
+	URL      string
+	ListURL  string
+	ListName string
+	// Path is the workspace on this host.
 	Path string
 	// FilesDir is the folder the tree unfolds on the first visit.
 	FilesDir string
@@ -75,25 +81,27 @@ type EditorAssistant struct {
 	// why they are read only.
 	Generated string
 	Note      string
+	// Bare says which files will show here, while there are none.
+	Bare string
 }
 
 func (d EditorData) RootName() string {
-	if d.Assistant != nil {
-		return d.Assistant.Name
+	if d.Workspace != nil {
+		return d.Workspace.Name
 	}
 	return d.Project.Name
 }
 
 func (d EditorData) RootPath() string {
-	if d.Assistant != nil {
-		return d.Assistant.Path
+	if d.Workspace != nil {
+		return d.Workspace.Path
 	}
 	return d.Project.Path
 }
 
-// Grants is the files grant alone for an assistant's workspace.
+// Grants is the files grant alone for a workspace.
 func (d EditorData) Grants() string {
-	if d.Assistant != nil {
+	if d.Workspace != nil {
 		return string(share.Files)
 	}
 	return d.Access.Grants()

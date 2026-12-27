@@ -45,9 +45,9 @@ func (s *Server) assistantMessageViews(current assistant.Instance, blocked bool,
 // under, the owner's media route, a guest's shared link or a global trigger's
 // page. linked, when set, collects those files as paths inside the workspace.
 // lazy loads them only once they are needed, so a long thread pulls only what
-// is read. open returns what the control after a file opens in a new tab,
-// without it, like a global trigger that has no Files tab, no such control
-// renders and a link to a missing file stays as written.
+// is read. open returns what the control after a file opens in a new tab. A
+// global trigger has no Files tab, so open is nil there and the control does
+// not render.
 type chatMedia struct {
 	files  assistant.Files
 	base   string
@@ -82,13 +82,6 @@ func (m chatMedia) fileOpen(rel, target string) markdown.FileOpen {
 		return markdown.FileOpen{}
 	}
 	return markdown.FileOpen{Path: rel, URL: m.open(rel)}
-}
-
-func (m chatMedia) gone(destination string) (string, bool) {
-	if m.open == nil {
-		return "", false
-	}
-	return m.files.Gone(destination)
 }
 
 // assistantMessageView is a message of the owner's chat. Only it carries the
@@ -158,7 +151,7 @@ func (s *Server) messageView(instanceID string, m assistant.Message, retryable, 
 			if rel, target, ok := media.files.Link(path); ok {
 				attached.Open = media.fileOpen(rel, target)
 			}
-			if rel, gone := media.gone(path); gone {
+			if rel, gone := media.files.Gone(path); gone {
 				attached.Gone = rel
 			}
 		}
@@ -261,7 +254,7 @@ func markdownWithMedia(src string, media chatMedia, cut int) (template.HTML, tem
 	before, after, err := markdown.RenderGFMWithMediaAround(src, func(destination string) (markdown.Media, bool) {
 		rel, absolute, ok := media.files.Link(destination)
 		if !ok {
-			gone, ok := media.gone(destination)
+			gone, ok := media.files.Gone(destination)
 			return markdown.Media{URL: media.base + escapeMediaPath(gone), Kind: markdown.KindGone, Open: markdown.FileOpen{Path: gone}}, ok
 		}
 		kind := assistant.MediaKind(rel)

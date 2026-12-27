@@ -254,6 +254,19 @@ func (r *Reactor) ReadHistory(id, contains string, entries, budget int) (shown [
 	return shown, dropped, len(kept)
 }
 
+// EnsureWorkdir makes the workspace of a global trigger if it is missing. An
+// older version made it only for the first run. The reactor's lock keeps it
+// apart from Remove, so it never brings back the directory of a deleted trigger.
+func (r *Reactor) EnsureWorkdir(id string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if _, ok := r.Global(id); !ok {
+		return errors.New("No global trigger has that id.")
+	}
+	_, err := r.service.workdirs.TriggerWorkdir(id)
+	return err
+}
+
 // globalGone reports a global trigger that is deleted for certain, which is
 // what its directory goes on.
 func (r *Reactor) globalGone(id string) bool { return r.triggers.Of(GlobalOwner).gone(id) }

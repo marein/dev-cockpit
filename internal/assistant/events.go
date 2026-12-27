@@ -3,6 +3,7 @@ package assistant
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -97,6 +98,11 @@ func (r *Reactor) SetCoderNamer(fn func(terminal string) (name, project, coder s
 // that closes after that date finds the trigger stored when its report gets
 // here, so no end falls between the two.
 func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
+	staged, err := r.service.store.stageFiles(spec)
+	if err != nil {
+		return Trigger{}, err
+	}
+	defer staged.drop()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if spec.Owner == GlobalOwner {
@@ -130,6 +136,12 @@ func (r *Reactor) Add(spec TriggerSpec) (Trigger, error) {
 	}
 	if open >= maxTriggersPerOwner {
 		return Trigger{}, fmt.Errorf("This assistant already holds %d standing triggers. Remove one first.", open)
+	}
+	if trigger.Global() {
+		if err := r.placeFiles(trigger.ID, staged); err != nil {
+			_ = os.RemoveAll(r.service.store.TriggerDir(trigger.ID))
+			return Trigger{}, err
+		}
 	}
 	store.Save(trigger)
 	r.seedArrivedLocked(trigger)
@@ -179,6 +191,11 @@ func (r *Reactor) nameJobTargets(trigger *Trigger, stood []TriggerTarget) error 
 // moved, which is what both surfaces say afterwards: neither works that line
 // out for itself.
 func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error) {
+	staged, err := r.service.store.stageFiles(spec)
+	if err != nil {
+		return Trigger{}, "", err
+	}
+	defer staged.drop()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	trigger, ok := r.triggers.Find(strings.TrimSpace(id))
@@ -207,6 +224,11 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 	if err := r.nameJobTargets(&next, trigger.Targets); err != nil {
 		return Trigger{}, "", err
 	}
+	if len(spec.Files) > 0 {
+		if err := r.placeFiles(next.ID, staged); err != nil {
+			return Trigger{}, "", err
+		}
+	}
 	r.triggers.Of(trigger.Owner).Save(next)
 	// A target named for the first time is caught up the way a fresh barrier
 	// is: its job may have closed before it was ever waited for.
@@ -216,7 +238,7 @@ func (r *Reactor) Edit(id, by string, spec TriggerSpec) (Trigger, string, error)
 		r.endCheck(next.ID)
 	}
 	r.service.changed()
-	return next, triggerChanges(trigger, next), nil
+	return next, triggerChanges(trigger, next, CopiedFiles(spec.Files)), nil
 }
 
 // seedArrivedLocked takes the ends a barrier already missed. Three coders are

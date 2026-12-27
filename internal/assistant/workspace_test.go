@@ -380,4 +380,17 @@ func TestAGoneFileIsKnownFromItsLink(t *testing.T) {
 			t.Errorf("%q is taken for a gone file %q", dest, rel)
 		}
 	}
+	if rel, ok := w.Files(id).Gone("trigger-files/was.md"); ok {
+		t.Errorf("an assistant keeps files in trigger-files, %q", rel)
+	}
+	for _, dest := range []string{"trigger-files/was.md", "./trigger-files/sub/was.md", w.TriggerDir(id) + "/trigger-files/was.md", "assistant-files/was.md", "user-upload/was.pdf"} {
+		if _, ok := w.TriggerFiles(id).Gone(dest); !ok {
+			t.Errorf("%q is not known as gone in a global trigger", dest)
+		}
+	}
+	for _, dest := range []string{"trigger-files", "trigger-files/", "was.md"} {
+		if rel, ok := w.TriggerFiles(id).Gone(dest); ok {
+			t.Errorf("%q is taken for a gone file %q of a global trigger", dest, rel)
+		}
+	}
 }

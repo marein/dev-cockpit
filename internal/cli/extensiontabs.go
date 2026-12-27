@@ -224,8 +224,8 @@ func newExtensionTabScreenshotCommand(opts *inspectOptions) *cobra.Command {
 		Use:   "extension-tab-screenshot",
 		Short: "Save a picture of a tab you opened in the user's browser",
 		Long: "Save a picture of what a tab `extension-tab-open` opened for you shows, as PNG at the " +
-			"screen's pixel ratio, into your workspace's assistant-files folder, and print its path " +
-			"and size. The browser pictures only the tab in front: a tab in the background comes to " +
+			"screen's pixel ratio, into the folder for files in your workspace, " +
+			"and print its path and size. The browser pictures only the tab in front: a tab in the background comes to " +
 			"the front of its window for a moment. A minimized window takes no picture. " +
 			"`extension-tab-scroll` brings what lies below into the picture." +
 			extensionTabWhich + extensionTabHelp + " Waits up to 45 seconds.",

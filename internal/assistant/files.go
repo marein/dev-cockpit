@@ -16,14 +16,14 @@ import (
 // written there links into it: a link is read in the workspace of whoever wrote
 // the answer, which is where its instructions tell it to write. The zero value
 // resolves nothing.
-type Files struct{ dir string }
+type Files struct{ dir, folder string }
 
 // Files is the workspace of one assistant.
 func (s *Workspace) Files(instanceID string) Files {
 	if s == nil || !ValidID(instanceID) {
 		return Files{}
 	}
-	return Files{dir: s.Dir(instanceID)}
+	return s.assistantFiles(instanceID)
 }
 
 // TriggerFiles is the workspace of one global trigger.
@@ -31,7 +31,33 @@ func (s *Workspace) TriggerFiles(triggerID string) Files {
 	if s == nil || !ValidID(triggerID) {
 		return Files{}
 	}
-	return Files{dir: s.TriggerDir(triggerID)}
+	return s.triggerFiles(triggerID)
+}
+
+func (s *Workspace) assistantFiles(id string) Files {
+	return Files{dir: s.Dir(id), folder: FilesDirName}
+}
+
+func (s *Workspace) triggerFiles(id string) Files {
+	return Files{dir: s.TriggerDir(id), folder: triggerFilesDirName}
+}
+
+// TriggerFolderPattern is the FolderPath of every global trigger, with <id> in
+// place of the id.
+func (s *Workspace) TriggerFolderPattern() string { return s.triggerFiles("<id>").FolderPath() }
+
+// Folder is the name of the folder for files in the workspace.
+func (f Files) Folder() string { return f.folder }
+
+// FolderPath is the path of that folder.
+func (f Files) FolderPath() string { return filepath.Join(f.dir, f.folder) }
+
+// InFolder reports whether a relative path in an answer leads into that folder.
+func (f Files) InFolder(rel string) bool {
+	top, _, below := strings.Cut(strings.TrimPrefix(rel, "./"), "/")
+	// TODO(v2.0.0): Global triggers used to write into assistant-files. Old
+	// answers and tasks still name it.
+	return below && (top == f.folder || top == FilesDirName)
 }
 
 // GeneratedFiles are the files the cockpit writes at the top of every
@@ -174,8 +200,8 @@ func (f Files) link(destination string) (rel, real string, ok bool) {
 	return rel, real, true
 }
 
-// Gone returns the path of a link whose file is missing. It covers
-// assistant-files and user-upload alone, any other path may never have named a
+// Gone returns the path of a link whose file is missing. It covers the paths
+// InFolder takes and user-upload alone, any other path may never have named a
 // file. It skips a destination with #, ?, % or :, its path is unclear.
 func (f Files) Gone(destination string) (string, bool) {
 	raw := strings.TrimSpace(destination)
@@ -186,8 +212,7 @@ func (f Files) Gone(destination string) (string, bool) {
 	if strings.HasPrefix(raw, "/") {
 		rel, ok = f.absToRel(raw)
 	}
-	top, _, below := strings.Cut(rel, "/")
-	if !ok || !below || (top != FilesDirName && top != UploadDirName) {
+	if !ok || (!f.InFolder(rel) && !strings.HasPrefix(rel, UploadDirName+"/")) {
 		return "", false
 	}
 	_, err := os.Lstat(filepath.Join(f.dir, filepath.FromSlash(rel)))

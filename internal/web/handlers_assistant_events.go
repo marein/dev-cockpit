@@ -71,13 +71,17 @@ func (s *Server) assistantTriggersJSON(c *gin.Context, owner string, all bool) {
 	for _, trigger := range list {
 		rows = append(rows, s.triggerRow(trigger, owner == ""))
 	}
+	files := ""
+	if owner == assistant.GlobalOwner {
+		files = s.triggerFolderPattern(list)
+	}
 	zone, stored := AssistantTimezone(s.settings)
 	c.JSON(http.StatusOK, gin.H{
 		"triggers": rows, "owners": owner == "", "dropped": dropped, "older": older,
 		// What a schedule made now would be read in, and whether anybody said
 		// so: a reader that has to pick a zone needs to know the difference
 		// between a stored answer and this host's own setting.
-		"timezone": zone, "timezoneStored": stored,
+		"timezone": zone, "timezoneStored": stored, "files": files,
 	})
 }
 
@@ -315,12 +319,17 @@ func (s *Server) assistantTriggerNew(c *gin.Context) {
 		if trigger.Condition != nil {
 			condition = *trigger.Condition
 		}
+		files := ""
+		if trigger.Global() {
+			files = s.workspace.TriggerFiles(trigger.ID).FolderPath()
+		}
 		c.JSON(http.StatusOK, gin.H{
 			"id": trigger.ID, "summary": summary, "state": string(trigger.State),
 			"timezone": trigger.Timezone, "nextAt": machineTime(trigger.NextAt),
 			"ignored": assistantTriggerIgnored(c, trigger), "model": trigger.Model, "modelDefault": without.Model,
 			"effort": trigger.Effort, "effortDefault": without.Effort, "coder": trigger.CoderID,
-			"condition": condition.Kind(), "conditionModel": condition.Model, "conditionEffort": condition.Effort,
+			"condition": condition.Kind(), "conditionModel": condition.Model, "conditionEffort": condition.Effort, "files": files,
+			"copied": assistant.CopiedFiles(spec.Files),
 		})
 		return
 	}
@@ -458,6 +467,7 @@ func (s *Server) assistantTriggerDelete(c *gin.Context) {
 		s.approvals.DeclineOwner(trigger.ID)
 		s.docker.Disown(trigger.ID)
 		s.notifier.MarkTargetRead(notify.TriggerTarget(trigger.ID))
+		s.searchDrafts.Delete(triggerKind.workspaceKey(trigger.ID))
 		back, message = GlobalTriggersPath, "The global trigger is deleted."
 	}
 	if wantsJSON(c.Request) {

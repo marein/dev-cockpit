@@ -2,6 +2,7 @@ import { FILE_GONE } from "@dc/assistant-files";
 import { endSpot } from "@dc/chat-quote-spot";
 import { toggleAsideFold } from "@dc/ctx";
 import { moveFocus } from "@dc/dom";
+import { ensureOk } from "@dc/http";
 import { notifyError } from "@dc/toast";
 
 const WAIT_MS = 300;
@@ -20,7 +21,8 @@ export async function openChatFile(link) {
   const mine = {};
   last = mine;
   const host = link.closest("dc-assistant, dc-share-chat");
-  const aside = host?.querySelector("[data-assistant-aside]");
+  if (!host) return downloadGone(link);
+  const aside = host.querySelector("[data-assistant-aside]");
   if (!aside) {
     notifyError(FILE_GONE);
     return;
@@ -45,6 +47,24 @@ export async function openChatFile(link) {
   if (!aside.contains(document.activeElement) || document.activeElement === aside) moveFocus(opened ? aside.querySelector("[data-file-back]") : tab);
   const text = card?.querySelector("[data-quote-body], [data-quote-tray-body]").textContent;
   if (opened && text) await list.querySelector("dc-file-view")?.toPassage(text, card.dataset.quoteBefore);
+}
+
+// A global trigger has no Files tab, so a file that is back downloads like every
+// other file in its answers. Only the status counts, so the request is aborted.
+async function downloadGone(link) {
+  const request = new AbortController();
+  try {
+    await ensureOk(await fetch(link.href, { headers: { Accept: "application/json" }, cache: "no-store", signal: request.signal }), FILE_GONE);
+  } catch (err) {
+    if (err.status !== 404) throw err;
+    notifyError(FILE_GONE);
+    return;
+  } finally {
+    request.abort();
+  }
+  link.removeAttribute("data-chat-file-gone");
+  link.download = "";
+  link.click();
 }
 
 async function lookFor(list, path) {

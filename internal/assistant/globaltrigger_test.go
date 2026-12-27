@@ -499,6 +499,10 @@ func TestTheDirectoryOfAGlobalTriggerCarriesItsFilesAndItsWrapper(t *testing.T) 
 		t.Fatal(err)
 	}
 	home := workspace.TriggerDir(trigger.ID)
+	folder := workspace.TriggerFiles(trigger.ID).FolderPath()
+	if entries, err := os.ReadDir(home); err != nil || len(entries) != 1 || folder != filepath.Join(home, "trigger-files") {
+		t.Fatalf("before the first run the workspace holds %v, %v, its folder is %s", entries, err, folder)
+	}
 	fire := func(n int) {
 		svc.Events().Publish(coderNews("a"))
 		waitFor(t, "the answer", func() bool { return len(svc.Events().History(trigger.ID)) == n })
@@ -518,7 +522,7 @@ func TestTheDirectoryOfAGlobalTriggerCarriesItsFilesAndItsWrapper(t *testing.T) 
 	}
 	for _, name := range instructionFiles {
 		text, _ := os.ReadFile(filepath.Join(home, name))
-		if strings.Contains(string(text), "The user likes tea.") || strings.Contains(strings.ToLower(string(text)), "memory") || !strings.Contains(string(text), home) || strings.Contains(string(text), "coder-steer") {
+		if strings.Contains(string(text), "The user likes tea.") || strings.Contains(strings.ToLower(string(text)), "memory") || !strings.Contains(string(text), home) || strings.Contains(string(text), "coder-steer") || !strings.Contains(string(text), "The files for your task are in `trigger-files/`. Write your own files there too.") || strings.Contains(string(text), "assistant-files") {
 			t.Errorf("%s reads:\n%s", name, text)
 		}
 	}
@@ -538,6 +542,35 @@ func TestTheDirectoryOfAGlobalTriggerCarriesItsFilesAndItsWrapper(t *testing.T) 
 	}
 	if _, err := os.Stat(kept); err != nil {
 		t.Errorf("the start took the files of a standing trigger: %v", err)
+	}
+}
+
+func TestAGlobalTriggerNeedsItsWorkspace(t *testing.T) {
+	f := newEventFixture(t)
+	trigger := f.global(t, TriggerSpec{Event: "coder-news"})
+	home := f.store.TriggerDir(trigger.ID)
+	if err := os.RemoveAll(home); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reactor.EnsureWorkdir(trigger.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(home, workspaceDirName)); err != nil {
+		t.Errorf("a trigger from before got no workspace: %v", err)
+	}
+	if err := f.reactor.Remove(trigger.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.reactor.EnsureWorkdir(trigger.ID); err == nil {
+		t.Error("a deleted trigger got a workspace")
+	}
+	if _, err := os.Stat(home); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the directory of a deleted trigger is back: %v", err)
+	}
+
+	f.svc.workdirs.(*fakeWorkdirs).missing = true
+	if _, err := f.reactor.Add(TriggerSpec{Owner: GlobalOwner, Event: "coder-news", Task: "x", CoderID: "claude", CoderSet: true, Model: ModelCLI, ModelSet: true}); err == nil || len(f.reactor.ListGlobal()) != 0 {
+		t.Errorf("without a workspace %d triggers stand, %v", len(f.reactor.ListGlobal()), err)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,7 +25,7 @@ func TestTheGlobalFlagsTravel(t *testing.T) {
 		}
 		asked = r.URL.Path
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"id": "x", "summary": "s", "coder": "codex", "model": "cli", "effort": "low", "triggers": []any{
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "x", "summary": "s", "coder": "codex", "model": "cli", "effort": "low", "files": "/s/<id>/trigger-files", "triggers": []any{
 			map[string]any{"id": "x", "name": "n", "label": "Job done", "open": true, "coder": "codex", "model": "cli", "state": "standing"},
 		}})
 	})
@@ -38,7 +39,7 @@ func TestTheGlobalFlagsTravel(t *testing.T) {
 		return out.String(), err
 	}
 
-	if out, err := run("trigger-new", "job-done", "--task", "x", "--global", "--coder", "codex", "--model", "cli"); err != nil || out != "added x: s on codex, the CLI's default model at low effort\n" {
+	if out, err := run("trigger-new", "job-done", "--task", "x", "--global", "--coder", "codex", "--model", "cli"); err != nil || out != "added x: s on codex, the CLI's default model at low effort\nfiles for its task go into /s/<id>/trigger-files\n" {
 		t.Fatalf("trigger-new printed %q, %v", out, err)
 	}
 	if asked != "/triggers" || form.Get("coder") != "codex" || form.Get("model") != "cli" {
@@ -57,7 +58,7 @@ func TestTheGlobalFlagsTravel(t *testing.T) {
 		t.Errorf("trigger-edit --coder default posted %v", form)
 	}
 	out, err := run("trigger-list", "--global")
-	if err != nil || asked != "/triggers" || !strings.HasPrefix(out, "Global triggers at ") || !strings.Contains(out, "coder     codex\n  model     cli, the CLI's own default\n") {
+	if err != nil || asked != "/triggers" || !strings.HasPrefix(out, "Global triggers at ") || strings.Count(out, "Files of each trigger: /s/<id>/trigger-files\n") != 1 || !strings.Contains(out, "coder     codex\n  model     cli, the CLI's own default\n") {
 		t.Errorf("trigger-list --global asked %s and printed %v\n%s", asked, err, out)
 	}
 	if _, err := run("trigger-list"); err != nil || asked != "/assistants/triggers" {
@@ -101,5 +102,40 @@ func TestTheNewsOfAGlobalTriggerNamesIt(t *testing.T) {
 	}
 	if conversations.TriggerGone(id) || !conversations.TriggerGone("5c1d2a9e-0b7f-4e65-8a11-0123456789ab") {
 		t.Error("the prune would drop the news of the wrong trigger")
+	}
+}
+
+func TestAFileTravelsAsTheAbsolutePath(t *testing.T) {
+	var form url.Values
+	dir := cockpit(t, func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		form = r.PostForm
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "x", "summary": "s", "coder": "claude", "model": "haiku", "files": "/s/trigger-files", "copied": "trigger-files/a.txt, trigger-files/b.txt", "changed": "trigger-files/a.txt"})
+	})
+	here := t.TempDir()
+	t.Chdir(here)
+	run := func(args ...string) (string, error) {
+		var out strings.Builder
+		cmd := newAssistantCommand()
+		cmd.SetArgs(append([]string{"--state-dir", dir, "--as", "a"}, args...))
+		cmd.SetOut(&out)
+		cmd.SetErr(&out)
+		err := cmd.Execute()
+		return out.String(), err
+	}
+	out, err := run("trigger-new", "job-done", "--global", "--task", "x", "--file", "sub/../a.txt", "--file", "/b, c.txt")
+	if err != nil || !strings.HasSuffix(out, "files for its task go into /s/trigger-files\ncopied trigger-files/a.txt, trigger-files/b.txt\n") {
+		t.Errorf("trigger-new printed %q, %v", out, err)
+	}
+	if want := []string{here + "/a.txt", "/b, c.txt"}; !slices.Equal(form["file"], want) {
+		t.Errorf("trigger-new posted %q, want %q", form["file"], want)
+	}
+	if out, err = run("trigger-edit", "x", "--file", "a.txt"); err != nil || out != "x changed: trigger-files/a.txt\n" || !slices.Equal(form["file"], []string{here + "/a.txt"}) || form.Has("task") {
+		t.Errorf("trigger-edit printed %q, %v and posted %v", out, err, form)
+	}
+	for _, args := range [][]string{{"trigger-new", "job-done", "--global", "--task", "x", "--file", ""}, {"trigger-edit", "x", "--file", ""}} {
+		if _, err := run(args...); err == nil || err.Error() != "--file needs the path of a file." {
+			t.Errorf("%v with an empty path: %v", args, err)
+		}
 	}
 }

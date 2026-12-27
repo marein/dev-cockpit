@@ -11,46 +11,91 @@ import (
 	"github.com/marein/dev-cockpit/internal/eventbus"
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/project"
+	"github.com/marein/dev-cockpit/internal/recent"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
+// editorKind says what an editorRoot belongs to. An event names the root in the
+// field of this name.
+type editorKind string
+
+const (
+	projectKind   editorKind = "project"
+	assistantKind editorKind = "assistant"
+	triggerKind   editorKind = "trigger"
+)
+
+// workspaceKey never equals the key of a project, a project name holds no slash.
+func (k editorKind) workspaceKey(id string) string { return string(k) + "/" + id }
+
 // editorRoot is the folder an editor works in, a project or the workspace of an
-// assistant.
+// assistant or a global trigger.
 type editorRoot struct {
-	// Key names the root in everything kept per editor. An assistant's key holds
-	// a slash, a project name cannot.
+	Kind editorKind
+	// ID is the id of the assistant or the global trigger, or the project's name.
+	ID string
+	// Key names the root in everything kept per editor.
 	Key string
 	// Name is the name of the archive that downloads the root.
 	Name string
-	Path string
-	// Assistant is the assistant's id, empty for a project.
-	Assistant string
+	// Title is the name the page shows for the owner of a workspace.
+	Title string
+	Path  string
 }
-
-const assistantRootPrefix = "assistant/"
 
 func projectRoot(p project.Project) editorRoot {
-	return editorRoot{Key: p.Name, Name: p.Name, Path: p.Path}
+	return editorRoot{Kind: projectKind, ID: p.Name, Key: p.Name, Name: p.Name, Path: p.Path}
 }
 
-// findEditorRoot takes an assistant from :id and a project from :name, so an
-// assistant's id never opens a project and the other way round.
+// isWorkspace is false for a project. In a workspace the cockpit writes files of
+// its own.
+func (r editorRoot) isWorkspace() bool { return r.Kind != projectKind }
+
+// findEditorRoot takes the owner of a workspace from :id and a project from
+// :name, so an id never opens a project and a name never opens a workspace.
 func (s *Server) findEditorRoot(c *gin.Context) (editorRoot, string) {
-	if id := c.Param("id"); id != "" {
-		if _, ok := s.assistantSummary(id); !ok {
-			return editorRoot{}, noAssistant
+	if c.Param("id") != "" {
+		root, missing := s.findWorkspace(c)
+		if missing != "" {
+			return editorRoot{}, missing
 		}
-		dir, err := s.workspace.Root(id)
+		open, missing := s.workspace.Root, noAssistant
+		if root.Kind == triggerKind {
+			open, missing = s.workspace.TriggerRoot, noGlobalTrigger
+		}
+		dir, err := open(root.ID)
 		if err != nil {
-			return editorRoot{}, noAssistant
+			return editorRoot{}, missing
 		}
-		return editorRoot{Key: assistantRootPrefix + id, Name: "workspace", Path: dir, Assistant: id}, ""
+		root.Path = dir
+		return root, ""
 	}
 	p, err := s.projects.FindByName(c.Param("name"))
 	if err != nil {
 		return editorRoot{}, "Project not found."
 	}
 	return projectRoot(p), ""
+}
+
+// findWorkspace leaves Path empty, so it makes no directory. The route alone
+// says whether :id is an assistant or a global trigger.
+func (s *Server) findWorkspace(c *gin.Context) (editorRoot, string) {
+	root := editorRoot{Kind: assistantKind, ID: c.Param("id"), Name: "workspace"}
+	if strings.HasPrefix(c.FullPath(), GlobalTriggersPath+"/") {
+		trigger, ok := s.assistants.Events().Global(root.ID)
+		if !ok {
+			return editorRoot{}, noGlobalTrigger
+		}
+		root.Kind, root.Title = triggerKind, s.assistantTriggerSummary(trigger)
+	} else {
+		entry, ok := s.assistantSummary(root.ID)
+		if !ok {
+			return editorRoot{}, noAssistant
+		}
+		root.Title = assistantEditorName(entry)
+	}
+	root.Key = root.Kind.workspaceKey(root.ID)
+	return root, ""
 }
 
 func (s *Server) editorRoot(c *gin.Context) (editorRoot, bool) {
@@ -62,13 +107,10 @@ func (s *Server) editorRoot(c *gin.Context) (editorRoot, bool) {
 	return root, true
 }
 
-// event names an assistant in its own field, so a listener for projects never
-// takes it for one.
+// event names the root in the field of its kind, so a listener for projects
+// never takes a workspace for a project.
 func (r editorRoot) event(kind string, more map[string]any) eventbus.Event {
-	data := map[string]any{"project": r.Key}
-	if r.Assistant != "" {
-		data = map[string]any{"assistant": r.Assistant}
-	}
+	data := map[string]any{string(r.Kind): r.ID}
 	for key, value := range more {
 		data[key] = value
 	}
@@ -143,7 +185,7 @@ func placeExtracted(rel string) editorPlace {
 // mayWrite refuses a write to a generated file and answers the request then.
 // Every write route has to call it with each entry it changes or makes.
 func (r editorRoot) mayWrite(c *gin.Context, places ...editorPlace) bool {
-	if r.Assistant == "" {
+	if !r.isWorkspace() {
 		return true
 	}
 	for _, place := range places {
@@ -164,7 +206,7 @@ const generatedFileNote = "The cockpit writes CLAUDE.md, AGENTS.md and cockpit i
 
 // keeps tells a replacement which files to leave out, nil for a project.
 func (r editorRoot) keeps() func(rel string) bool {
-	if r.Assistant == "" {
+	if !r.isWorkspace() {
 		return nil
 	}
 	return func(rel string) bool {
@@ -197,34 +239,52 @@ func (s *Server) assistantSummary(id string) (assistant.Summary, bool) {
 	return assistant.Summary{}, false
 }
 
-// refuseLocalEditor refuses the local socket. An assistant works in its
-// workspace with its own tools, so no local process needs these routes.
+// refuseLocalEditor refuses the local socket. An assistant and a global trigger
+// work in their workspace with their own tools, so no local process needs these
+// routes.
 func (s *Server) refuseLocalEditor(c *gin.Context) {
 	if s.localCall(c) {
 		c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "Read and write the files in the workspace directly."})
 	}
 }
 
-// handleAssistantEditor counts as a visit to the assistant, never to a project.
 func (s *Server) handleAssistantEditor(c *gin.Context) {
-	entry, ok := s.assistantSummary(c.Param("id"))
+	s.workspaceEditor(c, "assistants", "Assistant not found", s.assistantRecent, render.EditorWorkspace{
+		Noun:     "assistant",
+		ListName: "Assistants",
+		ListURL:  "/assistants",
+		FilesDir: s.workspace.Files(c.Param("id")).Folder(),
+		Bare:     "Files the assistant writes and files you send it show here.",
+	})
+}
+
+// handleTriggerEditor makes the workspace of an older trigger that has none. If
+// that fails, workspaceEditor answers 404.
+func (s *Server) handleTriggerEditor(c *gin.Context) {
+	_ = s.assistants.Events().EnsureWorkdir(c.Param("id"))
+	s.workspaceEditor(c, "triggers", "Global trigger not found", s.triggerRecent, render.EditorWorkspace{
+		Noun:     "global trigger",
+		ListName: "Global triggers",
+		ListURL:  GlobalTriggersPath,
+		FilesDir: s.workspace.TriggerFiles(c.Param("id")).Folder(),
+		Bare:     "Files the global trigger writes and files you upload show here.",
+	})
+}
+
+// workspaceEditor counts as a visit to the owner of the workspace, never to a
+// project.
+func (s *Server) workspaceEditor(c *gin.Context, area, notFound string, visits *recent.Store, view render.EditorWorkspace) {
 	root, missing := s.findEditorRoot(c)
-	if !ok || missing != "" {
-		s.renderError(c, http.StatusNotFound, "Assistant not found", noAssistant)
+	if missing != "" {
+		s.renderError(c, http.StatusNotFound, notFound, missing)
 		return
 	}
-	s.assistantRecent.Touch(entry.ID)
-	name := assistantEditorName(entry)
-	data := s.editorData(c, "Files - "+name, "assistants")
-	data.Assistant = &render.EditorAssistant{
-		ID:        entry.ID,
-		Name:      name,
-		URL:       "/assistants/" + entry.ID,
-		Path:      root.Path,
-		FilesDir:  assistant.FilesDirName,
-		Generated: strings.Join(assistant.GeneratedFiles(), " "),
-		Note:      generatedFileNote,
-	}
+	visits.Touch(root.ID)
+	view.Key, view.Name, view.Path = root.Key, root.Title, root.Path
+	view.URL = view.ListURL + "/" + root.ID
+	view.Generated, view.Note = strings.Join(assistant.GeneratedFiles(), " "), generatedFileNote
+	data := s.editorData(c, "Files - "+root.Title, area)
+	data.Workspace = &view
 	c.HTML(http.StatusOK, "project_editor.gohtml", data)
 }
 
@@ -235,19 +295,19 @@ func assistantEditorName(entry assistant.Summary) string {
 	return "New assistant"
 }
 
-// handleAssistantEditorName is how an open editor learns of a new name and of a
+// handleWorkspaceEditorName is how an open editor learns of a new name and of a
 // delete.
-func (s *Server) handleAssistantEditorName(c *gin.Context) {
-	entry, ok := s.assistantSummary(c.Param("id"))
-	if !ok {
-		c.JSON(http.StatusNotFound, gin.H{"error": noAssistant})
+func (s *Server) handleWorkspaceEditorName(c *gin.Context) {
+	root, missing := s.findWorkspace(c)
+	if missing != "" {
+		c.JSON(http.StatusNotFound, gin.H{"error": missing})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"name": assistantEditorName(entry)})
+	c.JSON(http.StatusOK, gin.H{"name": root.Title})
 }
 
 func (s *Server) forgetAssistantEditor(id string) {
-	s.searchDrafts.Delete(assistantRootPrefix + id)
+	s.searchDrafts.Delete(assistantKind.workspaceKey(id))
 	s.workspaceFiles.forget(id)
 	s.shownFiles.forget(id)
 }

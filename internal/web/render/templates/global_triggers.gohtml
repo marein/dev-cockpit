@@ -17,7 +17,7 @@
   <dc-assistant-list class="d-block" list-url="/ctx/triggers?path={{urlquery .Path}}" follow="gitprompt" line="data-global-trigger-row" order-url="/triggers/order" data-global-triggers>
     <div data-assistant-body>
       {{if .Rows}}
-      <nav class="list-group list-group-flush dc-rows" aria-label="Global triggers">
+      <nav class="list-group list-group-flush dc-rows" aria-label="Global triggers" data-trigger-living>
         {{range .Rows}}{{template "global_trigger_row.gohtml" .}}{{end}}
       </nav>
       {{else}}

@@ -116,6 +116,8 @@ Each area of the cockpit is described below.
     that fill in the form.
   * **Events**: They react to the events an assistant's trigger takes and belong to no assistant.
   * **Runs**: Each runs on its own coder and model in its own directory and keeps its answers on its own page.
+  * **Files**: Each has a folder for the files it writes and the files for its task. Its workspace opens in the
+    editor.
   * **Actions**: They start assistants and coders and use projects, Compose and forges, with the same approvals.
 </details>
 

@@ -107,8 +107,9 @@ cannot show stays at that function, within the comment rule below.
   command goes there or into `trigger_instructions.md.tmpl`. Routes that
   change security or host settings (approvals, compose actions, backup
   restore, sharing, browser extension tokens, the Slack and Telegram bots)
-  refuse the local socket. So do the editor and the Files tab of an
-  assistant's workspace, an assistant works on its files with its own tools.
+  refuse the local socket. So do the editor of a workspace and the Files
+  tab. An assistant and a global trigger work on their files with their own
+  tools.
 - A shared link (`internal/share`) is the one way into the cockpit's pages
   without a session. Its routes (`/share/<token>/...`) stand outside the
   browser group, mirror the owner's routes from one table that refuses every
@@ -682,14 +683,18 @@ templates plus ES modules.
   stash or merge UI. A save carries the version it was loaded from and
   never overwrites a file that changed on disk. Diffs are computed in the
   browser. Per screen settings live in localStorage, per install settings
-  in the settings store (`editor-*` keys). Its root is a project or, under
-  `/assistants/:id/editor`, an assistant's workspace. Only `editorRoot`
-  (`internal/web/editorroot.go`) and `@dc/editor-root` decide which. Both
-  roots share the file routes (`registerEditorFiles`), everything else of a
-  project is off for an assistant. What is kept per editor goes by the root's
-  key, a signal both roots send is built by `editorRoot.event`. A write route
-  calls `editorRoot.mayWrite` with every entry it changes or makes, which
-  refuses the files the cockpit writes (`assistant.GeneratedFiles`). The
+  in the settings store (`editor-*` keys). Its root is a project or a
+  workspace. The workspace of an assistant opens under
+  `/assistants/:id/editor`, that of a global trigger under
+  `/triggers/:id/editor`. Only `editorRoot` (`internal/web/editorroot.go`)
+  and `@dc/editor-root` decide which. Code asks for a workspace
+  (`isWorkspace`, `home.workspace`). It asks for the kind of owner only where
+  the two differ. All roots share the file routes (`registerEditorFiles`).
+  Everything else of a project is off in a workspace. What is kept per editor
+  goes by the root's key. `editorRoot.event` builds every signal that all
+  roots send. A write route calls `editorRoot.mayWrite` with every entry it
+  changes or makes, which refuses the files the cockpit writes
+  (`assistant.GeneratedFiles`). The
   Files tab (`handlers_assistant_files.go`, `@dc/assistant-files`,
   `dc-file-view`) reads the workspace through one set of handlers for the
   owner and a guest, and writes only through the editor's routes.
@@ -721,13 +726,15 @@ templates plus ES modules.
   stands on it alone: a coder and a model always, `ModelCLI` for the CLI's own
   default, stored when it is made (`pickGlobal`) and moved by no default or
   ring. The memory never reaches it. A reaction runs under the trigger's id in
-  `assistant/triggers/<id>/workspace`. Its answers and the notes of its
-  approvals and compose runs (`keepNote`) land in the history beside it and
-  ring as `trigger:<id>`. Its spend counts in an area of its own beside the
-  projects and the assistants (`cost.AreaTriggers`), what it starts counts on
-  its own. Its instruction file lists its commands, `--help` says the rest,
-  text an assistant's file needs too stands in
-  `shared.md.tmpl`. A coder it starts is the user's, with no job and no
+  `assistant/triggers/<id>/workspace`. `Reactor.Add` makes it before it stores
+  the trigger. The files are in `trigger-files` there, those of an assistant in
+  `assistant-files`. Code asks `assistant.Files` for the folder. `--file` puts
+  copies there (`TriggerSpec.Files`), only a local call may name their paths.
+  Its answers and the notes of its approvals and compose runs (`keepNote`) land
+  in the history beside it and ring as `trigger:<id>`. Its spend counts in an
+  area of its own beside the projects and the assistants (`cost.AreaTriggers`),
+  what it starts counts on its own. Its instruction file lists its commands, `--help` says the
+  rest, text an assistant's file needs too stands in `shared.md.tmpl`. A coder it starts is the user's, with no job and no
   owner, only what needs an assistant's thread is refused. They are an area of their own, `/triggers`
   (`globaltriggers.go`), where the CLI's `--global` posts and lists too. The
   rail has it under Assistants, on a phone the Cockpit sheet opens its list
