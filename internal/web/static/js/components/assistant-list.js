@@ -105,7 +105,7 @@ class AssistantList extends HTMLElement {
     if (this.hasAttribute("view-url")) this.wireProjects(this.ac.signal);
     if (this.files) this.wireWatch(this.ac.signal, () => void this.refresh());
 
-    this.revealActive(true);
+    this.revealActive();
     this.dropGonePlaces();
     if (this.hasAttribute("pane")) {
       this.place = assistantPlace(this, {
@@ -250,14 +250,15 @@ class AssistantList extends HTMLElement {
 
   // A row that moved to another list of the page is another row to a reader.
   lineRows(line) {
-    return Array.from(this.querySelectorAll(`[${line}]`), (row) => [`${row.parentElement.getAttribute("aria-label")} ${row.getAttribute(line)}`, row]);
+    return Array.from(this.querySelectorAll(`[${line}]:not(.d-none)`), (row) => [`${row.parentElement.getAttribute("aria-label")} ${row.getAttribute(line)}`, row]);
   }
 
-  // The nearest box that scrolls the tab: the aside's body, beside the
-  // thread and in the sheet alike, or the box of an open file.
+  // The box that scrolls the list: the body of a list column, else the nearest
+  // around the tab, the aside's body, beside the thread and in the sheet
+  // alike, or the box of an open file.
   scroller() {
-    const file = this.files?.scroller();
-    if (file) return file;
+    const own = this.files?.scroller() || this.querySelector(":scope > .dc-ctx-body");
+    if (own) return own;
     for (let node = this.parentElement; node; node = node.parentElement) {
       const overflow = getComputedStyle(node).overflowY;
       if (overflow === "auto" || overflow === "scroll") return node;
@@ -486,11 +487,11 @@ class AssistantList extends HTMLElement {
   }
 
   // While the filter lists messages under the rows, the reader owns the
-  // column's scroll position, a new page or an event never moves it.
-  revealActive(center = false) {
+  // column's scroll position, a new page never moves it.
+  revealActive() {
     const row = this.querySelector("[data-assistant-instance].active");
     if (!row || this.querySelector("[data-assistant-hit]")) return;
-    row.scrollIntoView({ block: center ? "center" : "nearest" });
+    row.scrollIntoView({ block: "nearest" });
   }
 
   // An assistant's row menu: open it, give it a name of its own, share it, or
@@ -755,11 +756,10 @@ class AssistantList extends HTMLElement {
     try {
       const url = this.url;
       const html = await getText(url);
-      if (this.line) {
-        await this.line.rested();
-        if (!this.ac) return;
-      }
-      if (url !== this.url) {
+      // A drag may have sorted the rows during the wait, so it asks again.
+      const waited = this.line && await this.line.rested();
+      if (this.line && !this.ac) return;
+      if (waited || url !== this.url) {
         this.dirty = true;
         return;
       }
@@ -772,9 +772,9 @@ class AssistantList extends HTMLElement {
         fresh.hidden = current.hidden;
         const back = this.line && this.scroller().scrollTop > 0 && this.line.hold();
         takeOver(current, fresh);
-        if (back) back();
         syncAnimations(current);
-        this.revealActive();
+        // The filter hides fresh rows in a microtask, the rows are placed after it.
+        if (back) queueMicrotask(back);
         this.dropGonePlaces();
         document.dispatchEvent(new CustomEvent("dc:assistant-counts"));
       }

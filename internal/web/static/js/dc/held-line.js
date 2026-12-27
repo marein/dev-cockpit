@@ -18,11 +18,12 @@ export function heldLine(scroller, rows, { signal }) {
     window.addEventListener(type, (event) => { touched &&= Array.from(event.touches).some((touch) => scroller.contains(touch.target)); }, { ...passive, capture: true });
   }
 
-  // rested answers once no finger lies on the scroller and it moves no more.
+  // rested answers once no finger lies on the scroller and it moves no more,
+  // with whether that took a wait.
   async function rested() {
-    for (;;) {
+    for (let waited = false; ; waited = true) {
       const wait = touched ? REST_MS : movedAt + REST_MS - performance.now();
-      if (signal.aborted || wait <= 0) return;
+      if (signal.aborted || wait <= 0) return waited;
       await new Promise((resolve) => setTimeout(resolve, wait));
     }
   }

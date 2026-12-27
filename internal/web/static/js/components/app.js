@@ -214,6 +214,8 @@ if (document.querySelector(".dc-app")) {
   void watchCtx();
   initCtxLayout();
   showActiveWorkTab();
+  // Chromium does not scroll to the fragment again on a reload.
+  if (window.location.pathname === "/docs") document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
   void measureServerClock().then(() => syncAnimations(document));
 }
 window.addEventListener("dc:navigated", initCtxLayout);

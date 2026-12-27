@@ -158,12 +158,9 @@ class CtxSheet extends HTMLElement {
     }
     this.decorate();
     if (fresh || !current) {
-      this.panel.querySelector("terminal-tabs")?.revealActive?.(true);
-      this.panel.querySelector("dc-assistant-list")?.revealActive?.(true);
-      const row = this.panel.querySelector("[data-cockpit-section=settings] .list-group-item.active");
-      if (row) void upgraded.then(() => row.scrollIntoView({ block: "center" }));
-      const body = column.hasAttribute("data-ctx-keep-scroll") ? column.querySelector(".dc-ctx-body") : null;
-      if (body) keepCtxScroll(body, area);
+      // The rows of a list that came with the column stand once its element does.
+      if (column.querySelector("[data-ctx-sheet-wait]")) void upgraded.then(() => keepCtxScroll(column, area));
+      else keepCtxScroll(column, area);
     }
     if (fresh && !this.panel.contains(document.activeElement)) this.panel.focus({ preventScroll: true });
     document.dispatchEvent(new CustomEvent("dc:rendered", { detail: { root: this.panel } }));

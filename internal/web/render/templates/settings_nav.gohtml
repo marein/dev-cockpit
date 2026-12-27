@@ -4,7 +4,7 @@
      and reads .SettingsNav and .SetupOpen. Setup stands first, the other rows are
      sorted by name, the coders stand as one group at the place of Coder. */}}
 {{define "settings_ctx.gohtml"}}
-{{template "ctx_start.gohtml" (dict "Title" "Settings")}}
+{{template "ctx_start.gohtml" (dict "Title" "Settings" "KeepScroll" true)}}
 {{template "ctx_body.gohtml"}}
 {{template "settings_nav" (dict "Nav" .SettingsNav "SetupOpen" .SetupOpen)}}
 {{template "ctx_end.gohtml"}}

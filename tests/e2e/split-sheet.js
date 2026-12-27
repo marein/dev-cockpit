@@ -3,8 +3,8 @@ const { assert, sleep, confirmSwal } = L;
 
 // The phone's sheet as the strip of split.js, run by it on its split and
 // shells with its helpers: a split carried over the list lies above every
-// row with all its member rows, and the sheet opens centered on the focused
-// pane, drags a split as one with the list scrolling under a finger held at
+// row with all its member rows, and the sheet opens with the focused pane
+// in view, drags a split as one with the list scrolling under a finger held at
 // its edge, lands the tap that follows the drag and stops a member from its
 // own menu. Both drags are touch through CDP, so WebKit skips them.
 
@@ -75,7 +75,7 @@ module.exports = async function splitSheet({ run, engine, mobilePage, page, proj
   // The sheet is the phone's strip: it opens on the focused pane, a split
   // travels with its member rows, a finger held at the edge scrolls the list,
   // the tap after a drag is a tap, and a member's own menu ends it.
-  await run("mobile: the sheet centers the focused pane, drags a split as one, the next tap lands, a member stops from its menu", async () => {
+  await run("mobile: the sheet shows the focused pane, drags a split as one, the next tap lands, a member stops from its menu", async () => {
     if (engine !== "chromium") return "skipped, the touch drag goes through CDP, which is chromium only";
     const mp = await mobilePage();
     const extraUrls = [];
@@ -98,15 +98,15 @@ module.exports = async function splitSheet({ run, engine, mobilePage, page, proj
       const memberSel = `dc-ctx-sheet .terminal-tab-member[data-tab-id="${pair[1]}"]`;
       await mp.waitForSelector(`${memberSel}.active`, { state: "visible", timeout: 8000 });
       await sleep(600);
-      const centered = await mp.evaluate((sel) => {
+      const shown = await mp.evaluate((sel) => {
         const row = document.querySelector(sel);
         const body = row.closest(".dc-ctx-body");
         const r = row.getBoundingClientRect();
         const b = body.getBoundingClientRect();
-        return { off: Math.round(Math.abs((r.top + r.height / 2) - (b.top + b.height / 2))), bodyH: Math.round(b.height), scroll: body.scrollTop, max: body.scrollHeight - body.clientHeight };
+        return { above: Math.round(r.top - b.top), below: Math.round(b.bottom - r.bottom), scroll: body.scrollTop, max: body.scrollHeight - body.clientHeight };
       }, memberSel);
-      assert(centered.max > 0, `the list does not scroll: ${JSON.stringify(centered)}`);
-      assert(centered.off < centered.bodyH * 0.25, `the focused pane is not centered in the sheet: ${JSON.stringify(centered)}`);
+      assert(shown.max > 0, `the list does not scroll: ${JSON.stringify(shown)}`);
+      assert(shown.above >= 0 && shown.below >= -1, `the focused pane is out of view in the sheet: ${JSON.stringify(shown)}`);
 
       const cdp = await mp.context().newCDPSession(mp);
       const grip = await steadyBox(mp, `dc-ctx-sheet .terminal-tab-split[data-tab-id="${group.id}"] [data-tab-grip]`);

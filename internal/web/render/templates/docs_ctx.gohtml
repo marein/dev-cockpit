@@ -1,5 +1,5 @@
 {{define "docs_ctx.gohtml"}}
-{{template "ctx_start.gohtml" (dict "Title" "Docs")}}
+{{template "ctx_start.gohtml" (dict "Title" "Docs" "KeepScroll" true)}}
 {{template "ctx_body.gohtml"}}
 <nav class="list-group list-group-flush dc-rows" aria-label="Topics">
   {{range .Topics}}

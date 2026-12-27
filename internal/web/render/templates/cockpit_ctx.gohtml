@@ -6,7 +6,7 @@
      and the docs. It is pulled fresh on every open, so the server
      rows and the settings count start from the moment it opened. */}}
 {{define "cockpit_ctx.gohtml"}}
-{{template "ctx_start.gohtml" (dict "Title" "Cockpit")}}
+{{template "ctx_start.gohtml" (dict "Title" "Cockpit" "KeepScroll" true)}}
 {{template "ctx_body.gohtml"}}
 <div class="dc-cockpit" data-cockpit>
   {{template "host_status_sheet.gohtml" .Page}}

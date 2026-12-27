@@ -169,7 +169,7 @@ L.runFeature("COCKPIT", async ({ page, run, mobilePage }) => {
     assert(got.join(",") === "cockpit", `on /docs through the sheet the active tabs are ${JSON.stringify(got)}`);
   });
 
-  await run("phone: the Cockpit sheet marks and centers the entry of the page on screen, the tab stands active with it", async () => {
+  await run("phone: the Cockpit sheet marks the entry of the page on screen and shows it, keeps its scroll, the tab stands active with it", async () => {
     const state = () => mp.$eval(SHEET, (sheet) => {
       const rows = [...sheet.querySelectorAll("[data-cockpit-section=settings] .list-group-item.active")];
       const body = sheet.querySelector(".dc-ctx-body");
@@ -178,8 +178,7 @@ L.runFeature("COCKPIT", async ({ page, run, mobilePage }) => {
       return {
         active: rows.map((row) => row.dataset.settingsCoder || row.getAttribute("href")),
         top: body.scrollTop,
-        centered: !r || Math.abs((r.top + r.bottom) / 2 - (b.top + b.bottom) / 2) <= 3
-          || (body.scrollTop >= body.scrollHeight - body.clientHeight - 1 && r.top >= b.top - 1 && r.bottom <= b.bottom + 1),
+        shown: !r || (r.top >= b.top - 1 && r.bottom <= b.bottom + 1),
         room: body.scrollHeight - body.scrollTop - (sheet.querySelector("[data-cockpit]").getBoundingClientRect().bottom - b.top) + parseFloat(getComputedStyle(body).paddingBottom),
         tab: document.querySelector('.dc-tabbar button[data-ctx-area="cockpit"]').classList.contains("active"),
         rowTop: r ? Math.round(r.top) : null,
@@ -220,17 +219,28 @@ L.runFeature("COCKPIT", async ({ page, run, mobilePage }) => {
       await closeSheet(mp);
       return { ...got, news, moved: later.rowTop !== got.rowTop || later.top !== got.top };
     };
+    await mp.evaluate(() => localStorage.removeItem("dc-ctx-scroll:cockpit"));
     const none = await openOn("/projects");
     assert(none.news === 3 && !none.moved, `on /projects the news was not in place at the open or the sheet moved: ${JSON.stringify(none)}`);
     assert(none.active.length === 0 && none.top === 0, `on /projects the sheet marks ${JSON.stringify(none.active)} at scroll ${none.top}`);
     const docs = await openOn("/docs");
-    assert(docs.active.join(",") === "/docs" && docs.news === 3 && !docs.moved && docs.centered && docs.room <= 1 && docs.tab, `on /docs: ${JSON.stringify(docs)}`);
+    assert(docs.active.join(",") === "/docs" && docs.news === 3 && !docs.moved && docs.shown && docs.room <= 1 && docs.tab, `on /docs: ${JSON.stringify(docs)}`);
     await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     await openCockpit(mp);
     const coder = await mp.$eval(`${SHEET} a[data-settings-coder]`, (a) => ({ id: a.dataset.settingsCoder, href: a.getAttribute("href") }));
     await closeSheet(mp);
     const onCoder = await openOn(coder.href);
-    assert(onCoder.active.join(",") === coder.id && onCoder.news === 3 && !onCoder.moved && onCoder.centered && onCoder.room <= 1 && onCoder.tab, `on ${coder.href}: ${JSON.stringify(onCoder)}`);
+    assert(onCoder.active.join(",") === coder.id && onCoder.news === 3 && !onCoder.moved && onCoder.shown && onCoder.room <= 1 && onCoder.tab, `on ${coder.href}: ${JSON.stringify(onCoder)}`);
+    await openCockpit(mp);
+    const top = await mp.$eval(`${SHEET} .dc-ctx-body`, (body) => {
+      const row = body.querySelector("[data-cockpit-section=settings] .list-group-item.active");
+      body.scrollTop += row.getBoundingClientRect().top - body.getBoundingClientRect().top - 40;
+      return body.scrollTop;
+    });
+    await sleep(300);
+    await closeSheet(mp);
+    const kept = await openOn(coder.href);
+    assert(kept.top === top && top !== onCoder.top && !kept.moved, `the sheet left at ${top} came back as ${JSON.stringify(kept)}`);
     await mp.unroute("**/notifications", late);
   });
 

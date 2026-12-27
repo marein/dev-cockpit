@@ -56,11 +56,6 @@ function resizable(app, box, handle, { prop, kind, fromRight = false }) {
 
 const foldedTops = new WeakMap();
 
-function revealActive(ctx) {
-  if (typeof ctx.revealActive === "function") ctx.revealActive(true);
-  else ctx.querySelector(".dc-ctx-body .list-group-item.active")?.scrollIntoView({ block: "center" });
-}
-
 export function toggleListFold() {
   const app = document.querySelector(".dc-app");
   const ctx = app?.querySelector(":scope > .dc-ctx");
@@ -75,12 +70,8 @@ export function toggleListFold() {
   if (fold || !body) return;
   const top = foldedTops.get(body);
   foldedTops.delete(body);
-  if (top !== undefined) {
-    body.scrollTop = top;
-    return;
-  }
-  if (ctx.hasAttribute("data-ctx-keep-scroll")) keepCtxScroll(body, pageArea());
-  revealActive(ctx);
+  if (top !== undefined) body.scrollTop = top;
+  else keepCtxScroll(ctx, pageArea());
 }
 
 export function toggleAsideFold() {
@@ -100,8 +91,7 @@ export function initCtxLayout() {
   if (ctx && !ctx.dataset.ctxLayout) {
     ctx.dataset.ctxLayout = "1";
     resizable(app, ctx, ctx.querySelector("[data-ctx-resize]"), { prop: "--dc-ctx-w", kind: "width" });
-    const body = ctx.querySelector(".dc-ctx-body");
-    if (body && ctx.hasAttribute("data-ctx-keep-scroll")) keepCtxScroll(body, pageArea());
+    keepCtxScroll(ctx, pageArea());
   }
   const asideHandle = app.querySelector("[data-ctx-resize=aside]");
   const aside = asideHandle?.parentElement;
@@ -111,11 +101,14 @@ export function initCtxLayout() {
   }
 }
 
-export function keepCtxScroll(body, area) {
+export function keepCtxScroll(ctx, area) {
+  if (!ctx.hasAttribute("data-ctx-keep-scroll")) return;
+  const body = ctx.querySelector(".dc-ctx-body");
   const key = areaKey("scroll", area);
   const top = parseInt(get(key, "0"), 10) || 0;
   if (top > 0) body.scrollTop = top;
-  body.querySelector(".list-group-item.active")?.scrollIntoView({ block: "nearest" });
+  if (typeof ctx.revealActive === "function") ctx.revealActive();
+  else body.querySelector(".list-group-item.active")?.scrollIntoView({ block: "nearest" });
   if (body.dataset.ctxScroll) return;
   body.dataset.ctxScroll = "1";
   let timer = null;

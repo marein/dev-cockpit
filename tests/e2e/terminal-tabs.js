@@ -198,13 +198,14 @@ L.runFeature("TERMINAL-TABS", async ({ engine, browser, page, run, mobilePage })
       await page.waitForSelector(`${tabSel(ids[0])}.active`, { state: "attached", timeout: 8000 });
     });
 
-    await run("the column centers the active tab and stops flush at the ends", async () => {
+    await run("the column keeps its scroll after a click and a reload, a tab outside it is scrolled just into view, an event moves neither the column nor the sheet", async () => {
       const extra = [];
       for (let i = 0; i < 5; i += 1) {
         extra.push(await L.createShell(page, project));
         await sleep(1100);
       }
       const sctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1360, height: 330 } });
+      const phone = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, isMobile: true, viewport: { width: 390, height: 500 } });
       try {
         const sp = await sctx.newPage();
         await L.login(sp);
@@ -213,35 +214,79 @@ L.runFeature("TERMINAL-TABS", async ({ engine, browser, page, run, mobilePage })
         await L.dismissUpdate(sp);
         await sp.waitForSelector(`${tabSel(ids[0])}.active`, { state: "attached", timeout: 8000 });
         const order = (await sp.$$eval("terminal-tabs .terminal-tab", (els) => els.map((e) => e.dataset.tabId))).filter((id) => own.includes(id));
-        const place = (id) => sp.evaluate((sel) => {
-          const row = document.querySelector(sel);
-          const body = row.closest(".dc-ctx-body");
-          const r = row.getBoundingClientRect();
-          const b = body.getBoundingClientRect();
-          return { off: Math.round((r.top + r.height / 2) - (b.top + b.height / 2)), scroll: Math.round(body.scrollTop), max: body.scrollHeight - body.clientHeight };
-        }, tabSel(id));
-        const land = async (id) => {
-          await sp.click(tabSel(id));
-          await sp.waitForSelector(`${tabSel(id)}.active`, { state: "attached", timeout: 8000 });
+        const place = async (id, active = ".active") => {
+          await sp.waitForSelector(`${tabSel(id)}${active}`, { state: "attached", timeout: 8000 });
           await sleep(700);
-          return place(id);
+          return sp.evaluate((sel) => {
+            const r = document.querySelector(sel).getBoundingClientRect();
+            const body = document.querySelector(sel).closest(".dc-ctx-body");
+            const b = body.getBoundingClientRect();
+            return { above: Math.round(r.top - b.top), below: Math.round(b.bottom - r.bottom), scroll: Math.round(body.scrollTop) };
+          }, tabSel(id));
         };
         const middle = order[Math.floor(order.length / 2)];
-        const mid = await land(middle);
-        assert(mid.max > 40, `the column does not scroll: ${JSON.stringify(mid)}`);
-        assert(Math.abs(mid.off) <= 8, `the active tab is not centered after a navigation: ${JSON.stringify(mid)}`);
-        const last = await land(order[order.length - 1]);
-        assert(last.scroll >= last.max - 1, `the last tab does not leave the list at its end: ${JSON.stringify(last)}`);
-        const first = await land(order[0]);
-        assert(first.scroll === 0, `the first tab does not leave the list at its start: ${JSON.stringify(first)}`);
-        await sp.goto(`${L.BASE}/shells/${middle}`, { waitUntil: "domcontentloaded" });
-        await sp.waitForSelector(`${tabSel(middle)}.active`, { state: "attached", timeout: 8000 });
-        await sleep(700);
+        await sp.$eval(tabSel(middle), (row) => { const body = row.closest(".dc-ctx-body"); body.scrollTop = (body.scrollHeight - body.clientHeight) / 2; });
+        const at = await place(middle, "");
+        assert(at.scroll > 20 && at.above >= 0 && at.below >= 0, `the column does not scroll to the middle tab: ${JSON.stringify(at)}`);
+        await sp.click(tabSel(middle));
+        const clicked = await place(middle);
+        await sp.reload({ waitUntil: "domcontentloaded" });
         const loaded = await place(middle);
-        assert(Math.abs(loaded.off) <= 8, `the active tab is not centered on a plain load: ${JSON.stringify(loaded)}`);
-        return `centered at ${mid.off}px, ends at ${first.scroll}/${last.scroll} of ${last.max}`;
+        assert(clicked.scroll === at.scroll && loaded.scroll === at.scroll, `the column left ${at.scroll} for ${clicked.scroll} after a click, ${loaded.scroll} after a reload`);
+        await sp.goto(`${L.BASE}/shells/${order[0]}`, { waitUntil: "domcontentloaded" });
+        const first = await place(order[0]);
+        assert(first.scroll < at.scroll && first.above === 0, `a tab above the kept scroll is not just in view: ${JSON.stringify(first)}`);
+        await sp.goto(`${L.BASE}/shells/${order[order.length - 1]}`, { waitUntil: "domcontentloaded" });
+        const last = await place(order[order.length - 1]);
+        assert(last.scroll > first.scroll && Math.abs(last.below) <= 1, `a tab below the kept scroll is not just in view: ${JSON.stringify(last)}`);
+
+        // The open tab is the last one and out of view. A row from below goes
+        // above the ones on the screen and back, by an event alone.
+        const all = await sp.$$eval("terminal-tabs .terminal-tab", (els) => els.map((e) => e.dataset.tabId));
+        const [look, far, open] = [order[1], order[order.length - 2], order[order.length - 1]];
+        const send = (list) => page.evaluate((ids) => fetch("/terminal-tabs/order", { method: "POST", headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content, "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }), list);
+        const stands = async (p, scope) => {
+          const top = (id) => p.$eval(`${scope} .terminal-tab[data-tab-id="${id}"]`, (r) => r.getBoundingClientRect().top - r.closest(".dc-ctx-body").getBoundingClientRect().top);
+          const leads = (id) => p.waitForFunction(([sel, want]) => document.querySelector(sel).dataset.tabId === want, [`${scope} .terminal-tab`, id], { timeout: 8000 });
+          await p.$eval(`${scope} .terminal-tab[data-tab-id="${look}"]`, (r) => { const b = r.closest(".dc-ctx-body"); b.scrollTop += r.getBoundingClientRect().top - b.getBoundingClientRect().top - 20; });
+          await sleep(600);
+          const was = await top(look);
+          assert(Math.abs(was - 20) <= 1 && await p.$eval(`${scope} .terminal-tab.active`, (r) => r.getBoundingClientRect().top > r.closest(".dc-ctx-body").getBoundingClientRect().bottom), `${scope}: the open tab ${open} is not out of view, the one looked at stands at ${was}`);
+          for (const list of [[far, ...all.filter((id) => id !== far)], all]) {
+            await send(list);
+            await leads(list[0]);
+            await sleep(600);
+            assert(Math.abs(await top(look) - was) <= 1, `${scope}: an event moved the row from ${was} to ${await top(look)}`);
+          }
+          return { top, leads };
+        };
+        await stands(sp, ".dc-app > .dc-ctx");
+        const mp = await phone.newPage();
+        await L.login(mp);
+        await mp.goto(`${L.BASE}/shells/${open}`, { waitUntil: "domcontentloaded" });
+        await L.dismissUpdate(mp);
+        await mp.tap('.dc-tabbar button[data-ctx-area="terminals"]');
+        await mp.waitForSelector("dc-ctx-sheet .terminal-tab.active", { state: "visible", timeout: 8000 });
+        const { top, leads } = await stands(mp, "dc-ctx-sheet");
+        if (engine === "chromium") {
+          const cdp = await phone.newCDPSession(mp);
+          const box = await mp.locator("dc-ctx-sheet .dc-ctx-body").boundingBox();
+          const finger = (type, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: y ? [{ x: box.x + 90, y: box.y + y }] : [] });
+          await finger("touchStart", 150);
+          for (const y of [140, 130, 120]) await finger("touchMove", y);
+          await send([far, ...all.filter((id) => id !== far)]);
+          await sleep(900);
+          const held = await top(look);
+          assert(await mp.$eval("dc-ctx-sheet .terminal-tab", (r) => r.dataset.tabId) === all[0], "the list was swapped under the finger");
+          await finger("touchEnd");
+          await leads(far);
+          assert(Math.abs(await top(look) - held) <= 1, `the update after the finger moved the row from ${held} to ${await top(look)}`);
+          await send(all);
+        }
+        return `kept at ${at.scroll}, moved to ${first.scroll} and ${last.scroll}`;
       } finally {
         await sctx.close();
+        await phone.close();
         for (const u of extra) {
           await page.evaluate(async (path) => {
             const token = document.querySelector('meta[name="csrf-token"]').content;

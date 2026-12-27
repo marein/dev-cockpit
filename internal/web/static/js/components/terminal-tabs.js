@@ -3,6 +3,7 @@ import { confirm, promptText } from "@dc/dialog";
 import { el, syncAnimations } from "@dc/dom";
 import { DoubleTap } from "@dc/doubletap";
 import { onServerEvent } from "@dc/events";
+import { heldLine } from "@dc/held-line";
 import { ensureOk, getText, pagePath, postForm, postJSON } from "@dc/http";
 import { splitCreateItems } from "@dc/split";
 import { renameCoder, renameShell } from "@dc/rename";
@@ -30,7 +31,9 @@ class TerminalTabs extends HTMLElement {
     this.tap = new DoubleTap();
     const signal = this.ac.signal;
 
-    this.revealActive(this.vertical);
+    this.revealActive();
+    this.body = this.vertical ? this.strip.closest(".dc-ctx-body") : null;
+    this.line = this.body && heldLine(this.body, () => this.lineRows(), { signal });
     const menu = this.querySelector(".terminal-tabs-new-menu");
     this.newMenu = menu ? new NewMenu(menu, signal) : null;
     this.strip.addEventListener("wheel", (event) => this.onWheel(event), { signal, passive: false });
@@ -118,10 +121,10 @@ class TerminalTabs extends HTMLElement {
       .catch((error) => notifyError(error.message));
   }
 
-  revealTab(tab, center = false) {
+  revealTab(tab) {
     if (!tab) return;
     if (this.vertical) {
-      tab.scrollIntoView({ block: center ? "center" : "nearest" });
+      tab.scrollIntoView({ block: "nearest" });
       return;
     }
     const strip = this.strip;
@@ -131,10 +134,24 @@ class TerminalTabs extends HTMLElement {
     }
   }
 
-  revealActive(center = false) {
-    const member = this.strip.querySelector(".terminal-tab-member.active");
-    const tab = member && member.getClientRects().length ? member : this.strip.querySelector(".terminal-tab.active");
-    this.revealTab(tab, center);
+  revealActive() {
+    const row = this.activeRow();
+    this.revealTab(row?.getClientRects().length ? row : this.strip.querySelector(".terminal-tab.active"));
+  }
+
+  activeRow() {
+    return this.strip.querySelector(".terminal-tab-member.active") || this.strip.querySelector(".terminal-tab.active");
+  }
+
+  // Whether another row is the active one now. A coder's row changes its id
+  // with its conversation and stays the same row.
+  switchedFrom(id) {
+    return this.activeRow()?.dataset.tabId !== id && (!id || Boolean(this.strip.querySelector(`[data-tab-id="${CSS.escape(id)}"]`)));
+  }
+
+  // A row that joined or left a split view is another row to a reader.
+  lineRows() {
+    return Array.from(this.strip.querySelectorAll(":is(.terminal-tab, .terminal-tab-member):not(.d-none)"), (row) => [`${row.dataset.tabGroup || ""} ${row.dataset.tabId}`, row]);
   }
 
   unitRows(tab) {
@@ -575,10 +592,16 @@ class TerminalTabs extends HTMLElement {
         + "?focus=" + encodeURIComponent(focused.getAttribute("terminal-id") || "")
       : pagePath();
     getText(this.dataset.tabsUrl + "?path=" + encodeURIComponent(path))
-      .then((html) => {
+      .then(async (html) => {
+        const waited = await this.line?.rested();
         // A navigation may have swapped this strip away while the fragment was
         // in flight; painting a torn down element throws on its gone signal.
         if (!this.ac || !this.isConnected) return;
+        // A drag may have sorted the rows during the wait, so it asks again.
+        if (waited) {
+          this.dirty = true;
+          return;
+        }
         const template = document.createElement("template");
         template.innerHTML = html;
         const fresh = template.content.querySelector("terminal-tabs");
@@ -586,9 +609,15 @@ class TerminalTabs extends HTMLElement {
         const freshStrip = fresh.querySelector("[data-tabs-strip]");
         if (freshStrip) {
           this.rowDrag?.cancel();
+          const was = this.activeRow()?.dataset.tabId;
+          const back = this.line && this.body.scrollTop > 0 && this.line.hold();
           this.strip.innerHTML = freshStrip.innerHTML;
           syncAnimations(this.strip);
-          this.revealActive();
+          // The filter hides fresh rows in a microtask, the rows are placed after it.
+          queueMicrotask(() => {
+            if (back) back();
+            if (!this.line || this.switchedFrom(was)) this.revealActive();
+          });
         }
         this.newMenu?.swap(fresh);
         this.switcher?.rebuild();

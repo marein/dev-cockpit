@@ -17,8 +17,10 @@ const { BASE, assert, sleep } = L;
 // swapped its surface in, the shell's terminal refitting to the new width both
 // ways (its resize posts and the screen's box), the window between lg and xl
 // (1100px), a desktop window narrowed to 390px, a 390px phone with a folded
-// key where nothing changes and the list sheet opens as before, and a guest of
-// a link whose fold stands apart from the owner's in the same browser. Needs
+// key where nothing changes and the list sheet opens as before, the settings
+// and the docs column at their kept scroll after a click, Back and a reload,
+// the docs with the topic of the address on the page, a settings row outside
+// the kept scroll brought just into view, and a guest of a link whose fold stands apart from the owner's in the same browser. Needs
 // a throwaway instance; it makes a project, two shells, sibling directories
 // that fill the projects column, an assistant and a link, and removes them.
 
@@ -298,6 +300,60 @@ L.runFeature("LIST COLUMN FOLD", async ({ ctx, page, run, mobilePage }) => {
       assert(a.hasActive && a.activeInView, `the assistant's row is out of view: ${JSON.stringify(a)}`);
       await page.setViewportSize(WIDE);
       return `terminals row at ${s.scrollTop}, projects at ${p.scrollTop}`;
+    });
+
+    await run("desktop: the settings and docs columns keep their scroll after a click, Back and a reload, a row outside it is scrolled just into view", async () => {
+      await page.setViewportSize(SHORT);
+      const list = page.locator(".dc-app > .dc-ctx .dc-ctx-body");
+      const row = (href) => page.locator(`.dc-app > .dc-ctx a[href="${href}"]`);
+      const settled = async (path) => {
+        await page.waitForURL(`**${path}`);
+        await page.waitForFunction(() => document.querySelector(".dc-app > .dc-ctx")?.dataset.ctxLayout, null, { timeout: 15000 });
+        await sleep(300);
+      };
+      const active = () => list.evaluate((b) => {
+        const r = b.querySelector(".list-group-item.active").getBoundingClientRect();
+        const box = b.getBoundingClientRect();
+        return { top: Math.round(b.scrollTop), above: Math.round(r.top - box.top), below: Math.round(box.bottom - r.bottom) };
+      });
+      const walk = async (area, top, [first, second], check) => {
+        await list.evaluate((b, at) => { b.scrollTop = at; }, top);
+        await page.waitForFunction(([key, at]) => localStorage.getItem(key) === String(at), [`dc-ctx-scroll:${area}`, top], { timeout: 5000 });
+        const kept = async (href, where) => {
+          await settled(href.startsWith("#") ? `/docs${href}` : href);
+          const at = await list.evaluate((b) => Math.round(b.scrollTop));
+          assert(at === top, `${where}: the ${area} column stands at ${at}, not ${top}`);
+          await check(href, where);
+        };
+        await row(first).click();
+        await kept(first, "a click");
+        await row(second).click();
+        await kept(second, "the next click");
+        await page.goBack();
+        await kept(first, "Back");
+        await page.reload({ waitUntil: "domcontentloaded" });
+        await kept(first, "a reload");
+      };
+
+      await open(page, "/setup");
+      await walk("settings", 200, ["/settings/docker", "/settings/costs"], async (href, where) => {
+        const s = await active();
+        assert(await row(href).evaluate((a) => a.classList.contains("active")) && s.above >= 0 && s.below >= 0, `${where}: ${href} is not the active row in view: ${JSON.stringify(s)}`);
+      });
+      await open(page, "/setup");
+      const up = await active();
+      assert(up.top === 0 && up.above === 0, `the first row is not just in view: ${JSON.stringify(up)}`);
+      await open(page, "/settings/notifications");
+      const down = await active();
+      assert(down.top > 0 && Math.abs(down.below) <= 1, `a row below the kept scroll is not just in view: ${JSON.stringify(down)}`);
+
+      await open(page, "/docs");
+      await walk("docs", 120, ["#editor", "#docker"], async (href, where) => {
+        const off = await page.evaluate((id) => Math.round(document.getElementById(id).getBoundingClientRect().top - document.querySelector(".dc-work-body").getBoundingClientRect().top), href.slice(1));
+        assert(Math.abs(off) <= 30, `${where}: the page does not show ${href}, it is ${off}px off`);
+      });
+      await page.setViewportSize(WIDE);
+      return `settings at 200, docs at 120, Notifications brought in at ${down.top}`;
     });
 
     await run("desktop: a head that comes in by an assistant's own swap reads the fold", async () => {

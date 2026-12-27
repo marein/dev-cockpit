@@ -396,6 +396,32 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       assert(!(await page.$eval(`[data-terminal-footer="${ids[1]}"]`, (el) => el.hidden)), "remembered pane's footer hidden");
     });
 
+    await run("the column scrolled away from the split shows it again when another pane takes the focus, not on an event", async () => {
+      const urls = [];
+      for (let i = 0; i < 6; i += 1) urls.push(await L.createShell(page, project));
+      const size = page.viewportSize();
+      const seen = () => page.$eval(`.dc-app > .dc-ctx ${groupTabSel.split(" ").pop()}`, (r) => r.getBoundingClientRect().bottom > r.closest(".dc-ctx-body").getBoundingClientRect().top + 1);
+      try {
+        await page.setViewportSize({ width: size.width, height: 330 });
+        await page.goto(`${L.BASE}/splits/${gid}?focus=${ids[1]}`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".attach-split-pane .xterm-screen canvas", { timeout: 15000 });
+        await sleep(800);
+        await page.$eval(".dc-app > .dc-ctx .dc-ctx-body", (b) => { b.scrollTop = b.scrollHeight; });
+        assert(!(await seen()), "the split row does not leave the column");
+        await page.evaluate(() => document.querySelector("terminal-tabs").refresh());
+        await sleep(1200);
+        assert(!(await seen()), "an event brought the split row back");
+        await page.keyboard.press("Control+Shift+ArrowLeft");
+        for (let i = 0; i < 30 && !(await seen()); i += 1) await sleep(100);
+        assert(await seen(), "the split row is still out of view after the pane switch");
+      } finally {
+        await page.setViewportSize(size);
+        for (const url of urls) await L.deleteShell(page, url);
+        await page.goto(`${L.BASE}/splits/${gid}?focus=${ids[1]}`, { waitUntil: "domcontentloaded" });
+        await page.waitForSelector(".attach-split-pane .xterm-screen canvas", { timeout: 15000 });
+      }
+    });
+
     await run("the remembered pane also survives a boosted strip navigation", async () => {
       await page.click(`terminal-attach[terminal-id="${ids[0]}"]`);
       await sleep(300);

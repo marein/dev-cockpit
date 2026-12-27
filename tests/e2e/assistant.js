@@ -2967,78 +2967,81 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     return "sheet from the tab bar, page from the row, the row marked";
   });
 
-  // The row of the assistant on screen stands in the middle of the list when
-  // the list comes up, in the desktop column and in the phone's sheet alike,
-  // the way the terminals column centers its active tab: with more assistants
-  // than the column shows, the open one would otherwise stand below its edge.
-  // A swap of the rows from the fragment leaves the row where it is. The
-  // window is short so the list scrolls whatever this run has made by now.
-  await run("the list column centers the open assistant's row, on a load, after a click, in the sheet, through a rerender", async () => {
+  // The list keeps its scroll, in the desktop column and in the phone's sheet
+  // alike. The row of an assistant opened from elsewhere is scrolled just into
+  // view. The windows are short so the list scrolls whatever this run has made.
+  await run("the list column keeps its scroll, after a click, a rerender, a reload and an event, in the sheet too, and shows an open row outside it", async () => {
     await openAssistant(page, chatID);
     const rowsSel = "[data-assistant-rows] [data-assistant-instance]";
-    while ((await page.locator(rowsSel).count()) < 7) await newConversation(page);
+    while ((await page.locator(rowsSel).count()) < 9) await newConversation(page);
     const order = await page.$$eval(rowsSel, (els) => els.map((el) => el.dataset.assistantInstance));
     const middle = order[Math.floor(order.length / 2)];
-    const column = ".dc-app > .dc-ctx[data-assistant-rows]";
-    // Where the marked row stands against the middle of its scroller.
-    const place = (p, scope) => p.evaluate((sel) => {
-      const row = document.querySelector(`${sel} [data-assistant-instance].active`);
-      const body = row?.closest(".dc-ctx-body");
-      if (!row || !body) return null;
-      const r = row.getBoundingClientRect();
-      const b = body.getBoundingClientRect();
-      return { off: Math.round((r.top + r.height / 2) - (b.top + b.height / 2)), scroll: Math.round(body.scrollTop), max: body.scrollHeight - body.clientHeight };
-    }, scope);
-    const short = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1360, height: 300 } });
-    let clicked = null;
-    let swapped = null;
-    let loaded = null;
-    try {
-      const sp = await short.newPage();
-      await L.login(sp);
-      await openConversation(sp, order[1]);
-      await afterSwap(sp, () => sp.locator(`${column} [data-assistant-instance="${middle}"]`).click());
-      await sleep(700);
-      clicked = await place(sp, column);
-      assert(clicked && clicked.max > 40, `the column does not scroll in a short window: ${JSON.stringify(clicked)}`);
-      assert(Math.abs(clicked.off) <= 8, `the row is not centered after a row click: ${JSON.stringify(clicked)}`);
-      await sp.evaluate((sel) => document.querySelector(sel).refresh(), column);
-      await sleep(300);
-      swapped = await place(sp, column);
-      assert(Math.abs(swapped.off) <= 8, `the row moved when the list was rendered again: ${JSON.stringify(swapped)}`);
-      await openConversation(sp, middle);
-      await sleep(700);
-      loaded = await place(sp, column);
-      assert(Math.abs(loaded.off) <= 8, `the row is not centered on a plain load: ${JSON.stringify(loaded)}`);
-    } finally {
-      await short.close();
-    }
-    // The phone builds the same column when the sheet opens, so the row is
-    // centered once the list is on screen, and a swap keeps it there.
-    const phone = await browser.newContext({ ignoreHTTPSErrors: true, hasTouch: true, isMobile: true, viewport: { width: 390, height: 600 } });
-    let sheet = null;
-    let sheetSwapped = null;
-    try {
-      const pp = await phone.newPage();
-      await L.login(pp);
-      await openConversation(pp, middle);
-      await pp.tap('.dc-tabbar button[data-ctx-area="assistants"]');
-      await pp.waitForSelector("dc-ctx-sheet:not([hidden]) [data-assistant-rows] [data-assistant-instance].active", { state: "attached", timeout: 8000 });
-      await sleep(700);
-      sheet = await place(pp, "dc-ctx-sheet");
-      assert(sheet && sheet.max > 40, `the sheet's list does not scroll: ${JSON.stringify(sheet)}`);
-      assert(Math.abs(sheet.off) <= 8, `the row is not centered in the sheet: ${JSON.stringify(sheet)}`);
-      await pp.evaluate(() => document.querySelector("dc-ctx-sheet dc-assistant-list").refresh());
-      await sleep(300);
-      sheetSwapped = await place(pp, "dc-ctx-sheet");
-      assert(Math.abs(sheetSwapped.off) <= 8, `the row moved in the sheet when the list was rendered again: ${JSON.stringify(sheetSwapped)}`);
-    } finally {
-      await phone.close();
-    }
+    // Where a row stands in its list, moved 20px under the top edge with set.
+    const place = (p, scope, id, set = false) => p.evaluate(([sel, move]) => {
+      const row = document.querySelector(sel);
+      const body = row.closest(".dc-ctx-body");
+      const above = () => Math.round(row.getBoundingClientRect().top - body.getBoundingClientRect().top);
+      if (move) body.scrollTop += above() - 20;
+      return { scroll: Math.round(body.scrollTop), above: above(), below: body.clientHeight - above() - row.offsetHeight };
+    }, [`${scope} [data-assistant-instance="${id}"]${set ? "" : ".active"}`, set]);
+    const walk = async (options, scope, show, tap) => {
+      const context = await browser.newContext({ ignoreHTTPSErrors: true, ...options });
+      try {
+        const p = await context.newPage();
+        await L.login(p);
+        await openConversation(p, order[0]);
+        await show(p);
+        const { scroll } = await place(p, scope, middle, true);
+        assert(scroll > 20, `${scope}: the list does not scroll: ${scroll}`);
+        await sleep(300);
+        const stays = async (where) => {
+          await sleep(700);
+          const at = await place(p, scope, middle);
+          assert(at.scroll === scroll && at.above >= 0 && at.below >= 0, `${scope}, ${where}: the list stood at ${scroll}, now ${JSON.stringify(at)}`);
+        };
+        await afterSwap(p, () => p.locator(`${scope} [data-assistant-instance="${middle}"]`)[tap]());
+        await show(p);
+        await stays("a click");
+        await p.evaluate((sel) => document.querySelector(sel).refresh(), `${scope}[data-assistant-rows]`);
+        await stays("a rerender");
+        await p.reload({ waitUntil: "domcontentloaded" });
+        await p.waitForSelector(READY, { timeout: 15000 });
+        await show(p);
+        await stays("a reload");
+        await openConversation(p, order[order.length - 1]);
+        await show(p);
+        await sleep(700);
+        const last = await place(p, scope, order[order.length - 1]);
+        assert(last.scroll > scroll && Math.abs(last.below) <= 1, `${scope}: a row below the kept scroll is not just in view: ${JSON.stringify(last)}`);
+        // The open row is out of view now. A row from below goes above the ones
+        // on the screen and back, by an event alone.
+        const look = `${scope} [data-assistant-instance="${order[1]}"]`;
+        const above = () => p.$eval(look, (r) => r.getBoundingClientRect().top - r.closest(".dc-ctx-body").getBoundingClientRect().top);
+        await p.$eval(look, (r) => { const b = r.closest(".dc-ctx-body"); b.scrollTop += r.getBoundingClientRect().top - b.getBoundingClientRect().top - 20; });
+        await sleep(600);
+        const was = await above();
+        assert(Math.abs(was - 20) <= 1 && (await place(p, scope, order[order.length - 1])).below < 0, `${scope}: the open row is not out of view, the one looked at stands at ${was}`);
+        const far = order[order.length - 2];
+        for (const list of [[far, ...order.filter((id) => id !== far)], order]) {
+          await page.evaluate((ids) => fetch("/assistants/order", { method: "POST", headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content, "Content-Type": "application/json" }, body: JSON.stringify({ ids }) }), list);
+          await p.waitForFunction(([sel, want]) => document.querySelector(sel).dataset.assistantInstance === want, [`${scope} [data-assistant-instance]`, list[0]], { timeout: 8000 });
+          await sleep(600);
+          assert(Math.abs(await above() - was) <= 1, `${scope}: an event moved the row from ${was} to ${await above()}`);
+        }
+        return scroll;
+      } finally {
+        await context.close();
+      }
+    };
+    const column = await walk({ viewport: { width: 1360, height: 300 } }, ".dc-app > .dc-ctx", async () => {}, "click");
+    const sheet = await walk({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 500 } }, "dc-ctx-sheet .dc-ctx", async (p) => {
+      await p.tap('.dc-tabbar button[data-ctx-area="assistants"]');
+      await p.waitForSelector(`dc-ctx-sheet:not([hidden]) ${rowsSel}.active`, { state: "attached", timeout: 8000 });
+    }, "tap");
     // The one looked at last is this run's own again, in a second of its own.
     await sleep(1100);
     await openConversation(page, chatID);
-    return `off by ${clicked.off}/${swapped.off}/${loaded.off}px in the column, ${sheet.off}/${sheetSwapped.off}px in the sheet`;
+    return `kept at ${column}px in the column, ${sheet}px in the sheet`;
   });
 
   // The list column carries the phone's filter, the same ctx_filter.gohtml row
