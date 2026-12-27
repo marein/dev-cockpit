@@ -211,11 +211,12 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
       return n.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)) && box.bottom <= document.querySelector(".dc-rail").getBoundingClientRect().bottom;
     });
     for (const foot of ['a[href="/setup"]', ".dc-notify-bell", '[aria-label="Logout"]']) assert(await reached(`.dc-rail ${foot}`), `the rail cuts off ${foot}`);
-    const entry = `.dc-rail a[href="${LIST}"]`;
+    await waitFor("the active Triggers entry in sight", () => reached(`.dc-rail a[href="${LIST}"]`));
+    const entry = '.dc-rail-areas a[href="/projects"]';
     assert(!await reached(entry), "the window is not low enough to tell");
     await page.locator(".dc-rail-areas").hover();
-    await page.mouse.wheel(0, 400);
-    await waitFor("Triggers scrolled into sight", () => reached(entry));
+    await page.mouse.wheel(0, -400);
+    await waitFor("Projects scrolled into sight", () => reached(entry));
     await page.setViewportSize(size);
   });
 

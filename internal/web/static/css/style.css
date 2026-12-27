@@ -135,7 +135,15 @@ body.dc-body { overflow: hidden; margin: 0; }
 }
 .dc-rail-gap { flex: 1; }
 .dc-rail-areas, .dc-rail-foot { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: none; }
-.dc-rail-areas { width: 100%; flex-shrink: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+.dc-rail-areas {
+  width: 100%; flex-shrink: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; scroll-padding-block: 20px;
+  --dc-fade: linear-gradient(transparent, #000 var(--dc-fade-top, 0px), #000 calc(100% - var(--dc-fade-bottom, 0px)), transparent);
+  -webkit-mask-image: var(--dc-fade); mask-image: var(--dc-fade);
+}
+@media (max-height: 560px) {
+  .dc-rail-foot > .dc-rail-btn { height: 32px; padding: 0; }
+  .dc-rail-foot > .dc-rail-btn > span:not([class]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .dc-rail-mini, .dc-rail .dc-notify-bell {
   position: relative; display: flex; align-items: center; justify-content: center;
   width: 32px; height: 32px; min-width: 32px; min-height: 32px; padding: 0; border: 0; border-radius: var(--tblr-border-radius);

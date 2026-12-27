@@ -153,7 +153,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The list column keeps its width and place",
-					Desc:  `On a desktop the list next to the rail drags wider or narrower at its right edge, a double click puts the default back. Width and scroll position are kept per area on this device.`,
+					Desc:  `On a desktop the list next to the rail drags wider or narrower at its right edge, a double click puts the default back. Width and scroll position are kept per area on this device. The rail scrolls when its entries do not fit and keeps its position, its edge fades where more are hidden. In a low window Settings and Docs show their icons without labels.`,
 				},
 				{
 					Title:    "Fold the list column",

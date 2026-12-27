@@ -220,6 +220,7 @@
       "dc-file-view": "{{asset "/js/components/file-view.js"}}",
       "dc-lightbox": "{{asset "/js/components/lightbox.js"}}",
       "dc-theme-cycle": "{{asset "/js/components/theme-cycle.js"}}",
+      "dc-rail-areas": "{{asset "/js/components/rail-areas.js"}}",
       "dc-list-fold": "{{asset "/js/components/list-fold.js"}}",
       "dc-aside-fold": "{{asset "/js/components/aside-fold.js"}}",
       "dc-ctx-sheet": "{{asset "/js/components/ctx-sheet.js"}}",
@@ -436,7 +437,7 @@
 <nav class="dc-rail d-print-none" aria-label="Areas">
   <dc-working hidden></dc-working>
   <a class="dc-rail-mark" href="/projects" title="Dev Cockpit" aria-label="Dev Cockpit"><i class="ti ti-dashboard icon" aria-hidden="true"></i></a>
-  <div class="dc-rail-areas">
+  <dc-rail-areas class="dc-rail-areas">
     <a class="dc-rail-btn{{if eq .ActiveTab "projects"}} active{{end}}" href="/projects"><i class="ti ti-folders icon" aria-hidden="true"></i><span>Projects</span></a>
     {{/* Always a link, empty or not: the area opens on what starts a first one. */}}
     <a class="dc-rail-btn{{if eq $.ActiveTab "terminals"}} active{{end}}" href="/terminals"><span class="dc-news-anchor"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" true "Hidden" (not $.QuickNav.TerminalNews) "Label" "Something new in a terminal")}}</span><span>Terminals</span></a>
@@ -444,11 +445,11 @@
     <a class="dc-rail-btn{{if eq .ActiveTab "assistants"}} active{{end}}" href="/assistants" title="Assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "assistant" "Hidden" (not .AssistantNews) "Label" "Something new in an assistant")}}</span><span>Assistants</span></a>
     <a class="dc-rail-btn{{if eq .ActiveTab "triggers"}} active{{end}}" href="/triggers" title="Global triggers"><span class="dc-news-anchor"><i class="ti ti-bolt icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Any" "trigger" "Hidden" (not .TriggerNews) "Label" "Something new in a global trigger")}}</span><span aria-hidden="true">Triggers</span><span class="visually-hidden">Global triggers</span></a>
     {{template "plugin_region_rail" (dict "Tab" .ActiveTab)}}
-  </div>
+  </dc-rail-areas>
   <span class="dc-rail-gap"></span>
   <div class="dc-rail-foot">
-    <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/setup"><span class="dc-news-anchor"><i class="ti ti-settings icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Setup" true "Hidden" (not .SetupOpen) "Label" "Something to set up")}}</span><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
-    <a class="dc-rail-btn{{if eq .ActiveTab "docs"}} active{{end}}" href="/docs"><i class="ti ti-book icon" aria-hidden="true"></i><span>Docs</span></a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "settings"}} active{{end}}" href="/setup" title="Settings"><span class="dc-news-anchor"><i class="ti ti-settings icon" aria-hidden="true"></i>{{template "news_dot.gohtml" (dict "Setup" true "Hidden" (not .SetupOpen) "Label" "Something to set up")}}</span><span>Settings</span>{{template "backup_reviews_badge.gohtml" (dict "Count" .BackupReviewCount "Class" "dc-rail-count")}}</a>
+    <a class="dc-rail-btn{{if eq .ActiveTab "docs"}} active{{end}}" href="/docs" title="Docs"><i class="ti ti-book icon" aria-hidden="true"></i><span>Docs</span></a>
     <span class="dc-rail-sep"></span>
     {{template "theme_cycle.gohtml" (dict "Class" "dc-rail-mini")}}
     {{/* Hidden until an update exists. It is a button, not a row: an update is
