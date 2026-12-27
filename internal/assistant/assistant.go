@@ -71,10 +71,6 @@ type Cockpit struct {
 	Executable  string
 	StateDir    string
 	ProjectsDir string
-	// Version is what this build calls itself, a release tag or a dev build
-	// with its commit. Named in the instructions, so an answer about the
-	// software is about the software that is actually running.
-	Version string
 	// RepoURL is the web page of the repository this software lives in, a
 	// full URL. The instructions name it, so a question about the
 	// implementation has somewhere to go when the source is not on the

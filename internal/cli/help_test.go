@@ -31,7 +31,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		flags   []string
 		says    []string
 	}{
-		{"status", []string{"all"}, []string{"capped at the recent ones", "`--all` lists every one"}},
+		{"status", []string{"all"}, []string{"the cockpit's version", "capped at the recent ones", "`--all` lists every one"}},
 		{"job-list", []string{"contains", "state", "since", "full", "all", "assistant"},
 			[]string{"`--assistant all` lists every assistant's", "narrow the list before the cap", "`--full` prints the criteria whole", "`--all` lifts the cap",
 				// A closed job stands as its line alone, so the way back to

@@ -54,8 +54,8 @@ func newStatusCommand(opts *inspectOptions) *cobra.Command {
 	var all bool
 	cmd := &cobra.Command{
 		Use:   "status",
-		Short: "Show the coders, shells and projects of a running cockpit",
-		Long: "Show what the cockpit holds right now: running coders and shells, " +
+		Short: "Show the version, coders, shells and projects of a running cockpit",
+		Long: "Show the cockpit's version and what it holds right now: running coders and shells, " +
 			"conversations that can be resumed, which of them have unread news, and the projects. " +
 			"The inactive coders are capped at the recent ones; `--all` lists every one. " +
 			"Reads only, changes nothing.",
@@ -497,6 +497,7 @@ type terminalLine struct {
 // formatting stays testable without a host, a tmux or a state directory.
 type statusReport struct {
 	Now      time.Time
+	Version  string
 	Running  []terminalLine
 	Inactive []terminalLine
 	Projects []projectLine
@@ -583,7 +584,7 @@ func runStatus(out io.Writer, opts inspectOptions, inactiveLimit int) error {
 	unread := news.UnreadTargets()
 	steered := steeredTerminals(cfg.StateDir)
 
-	report := statusReport{Now: time.Now(), Unread: news.UnreadCount()}
+	report := statusReport{Now: time.Now(), Version: resolveVersion(), Unread: news.UnreadCount()}
 	for _, p := range projectRepo.List() {
 		branch := p.GitBranch
 		if !p.GitRepo {
@@ -662,6 +663,9 @@ func sortTerminals(lines []terminalLine) {
 func formatStatus(r statusReport, inactiveLimit int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Cockpit status at %s\n", r.Now.Format("2006-01-02 15:04"))
+	if version := strings.TrimSpace(r.Version); version != "" {
+		fmt.Fprintf(&b, "Version: %s\n", version)
+	}
 
 	fmt.Fprintf(&b, "\nRunning (%d)\n", len(r.Running))
 	if len(r.Running) == 0 {

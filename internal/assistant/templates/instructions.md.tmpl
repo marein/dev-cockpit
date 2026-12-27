@@ -42,7 +42,7 @@ Keep every question and option to one short line, at most eight questions with e
 
 ## This cockpit
 
-dev-cockpit{{if .Version}} {{.Version}}{{end}}.{{if .RepoURL}} Source at {{.RepoURL}}, at the version above. For a question about how the cockpit works, read that code instead of inferring from behavior.{{end}}
+dev-cockpit.{{if .RepoURL}} Source at {{.RepoURL}}{{if .Commands}}, at the version `{{.Cockpit}} status` prints{{end}}. For a question about how the cockpit works, read that code instead of inferring from behavior.{{end}}
 
 {{if .Commands}}## Reading the cockpit
 

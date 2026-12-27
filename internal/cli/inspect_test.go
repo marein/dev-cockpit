@@ -56,6 +56,17 @@ func TestStatusOutputCarriesWhatAnAnswerNeeds(t *testing.T) {
 	}
 }
 
+func TestStatusNamesTheVersionBelowTheFirstLine(t *testing.T) {
+	report := statusReport{Now: time.Date(2026, 3, 4, 9, 30, 0, 0, time.UTC), Version: "v1.2.3"}
+	if out := formatStatus(report, maxInactiveShown); !strings.HasPrefix(out, "Cockpit status at 2026-03-04 09:30\nVersion: v1.2.3\n\nRunning (0)\n") {
+		t.Fatalf("the version is not the second line:\n%s", out)
+	}
+	report.Version = ""
+	if out := formatStatus(report, maxInactiveShown); !strings.HasPrefix(out, "Cockpit status at 2026-03-04 09:30\n\nRunning (0)\n") {
+		t.Fatalf("a build without a version prints more than the time:\n%s", out)
+	}
+}
+
 func TestStatusCapsTheResumableTailWithoutHidingIt(t *testing.T) {
 	report := statusReport{Now: time.Now()}
 	for i := 0; i < maxInactiveShown+3; i += 1 {
@@ -733,7 +744,7 @@ func TestRunStatusReadsAnEmptyStateDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("status on an empty state dir: %v", err)
 	}
-	for _, want := range []string{"Running (0)", "Projects (0)", "Unread notifications: 0"} {
+	for _, want := range []string{"\nVersion: " + resolveVersion() + "\n", "Running (0)", "Projects (0)", "Unread notifications: 0"} {
 		if !strings.Contains(out.String(), want) {
 			t.Fatalf("status output is missing %q:\n%s", want, out.String())
 		}

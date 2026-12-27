@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/config"
 	"github.com/marein/dev-cockpit/internal/pluginhost"
 	"github.com/marein/dev-cockpit/plugin"
 )
@@ -139,5 +140,52 @@ func TestNewAssistantPutsPluginMemoryIntoExistingInstructions(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "fork a worktree per branch") {
 		t.Fatalf("CLAUDE.md of %s does not carry the plugin memory:\n%s", existing.ID, data)
+	}
+}
+
+func TestTheVersionChangesNothingInTheInstructions(t *testing.T) {
+	built := version
+	defer func() { version = built }()
+	cfg := config.Config{StateDir: t.TempDir(), ProjectsRoot: "/srv/projects"}
+	id := ""
+	start := func(v string) map[string]string {
+		t.Helper()
+		version = v
+		svc, workspace, err := newAssistant(cfg.StateDir, fixedCoders{{ID: "claude"}}, ownCockpit(cfg), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id == "" {
+			created, err := svc.Create("claude")
+			if err != nil {
+				t.Fatal(err)
+			}
+			id = created.ID
+		}
+		if err := workspace.Prepare(id); err != nil {
+			t.Fatal(err)
+		}
+		files := map[string]string{}
+		for _, name := range []string{"CLAUDE.md", "AGENTS.md", "cockpit"} {
+			data, err := os.ReadFile(filepath.Join(workspace.Dir(id), name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			files[name] = string(data)
+		}
+		return files
+	}
+
+	before, after := start("v97.1.2"), start("v98.3.4")
+	for name, text := range before {
+		if after[name] != text {
+			t.Fatalf("%s differs between two versions", name)
+		}
+		if strings.Contains(text, "v97.1.2") {
+			t.Fatalf("%s carries the version", name)
+		}
+	}
+	if want := "Source at " + repoURL + ", at the version `./cockpit status` prints."; !strings.Contains(before["CLAUDE.md"], want) {
+		t.Fatalf("CLAUDE.md is missing %q", want)
 	}
 }

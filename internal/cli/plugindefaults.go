@@ -7,8 +7,24 @@ import (
 	"time"
 
 	"github.com/marein/dev-cockpit/internal/assistant"
+	"github.com/marein/dev-cockpit/internal/browserextension"
+	"github.com/marein/dev-cockpit/internal/clirun"
+	"github.com/marein/dev-cockpit/internal/config"
 	"github.com/marein/dev-cockpit/internal/pluginhost"
 )
+
+// ownCockpit leaves the version out: claude puts the whole instruction file
+// into a running chat again whenever it changed, so a deploy alone must not
+// change it.
+func ownCockpit(cfg config.Config) assistant.Cockpit {
+	return assistant.Cockpit{
+		Executable:     clirun.Executable(),
+		StateDir:       cfg.StateDir,
+		ProjectsDir:    cfg.ProjectsRoot,
+		RepoURL:        repoURL,
+		BrowserControl: browserextension.NewStore(cfg.StateDir).HasControl,
+	}
+}
 
 // newAssistant builds the assistant, writes the plugins' memory files into its
 // memory directory and rebuilds the instruction files of every assistant.

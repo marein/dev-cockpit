@@ -287,7 +287,6 @@ type instructionsData struct {
 	// in another directory.
 	Cockpit string
 	Wrapper string
-	Version string
 	RepoURL string
 	// Commands says whether the cockpit's commands are listed at all: without
 	// a binary to name there is nothing a turn could run.
@@ -327,7 +326,6 @@ func (s *Workspace) instructionsFrom(name string, files Files, id string) string
 		ProjectsDir:      strings.TrimSpace(s.cockpit.ProjectsDir),
 		Cockpit:          shortCockpit,
 		Wrapper:          wrapperIn(files.dir),
-		Version:          strings.TrimSpace(s.cockpit.Version),
 		RepoURL:          strings.TrimSpace(s.cockpit.RepoURL),
 		Commands:         strings.TrimSpace(s.cockpit.Executable) != "",
 		BrowserControl:   s.cockpit.BrowserControl != nil && s.cockpit.BrowserControl(),
