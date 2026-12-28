@@ -505,6 +505,11 @@ class ProjectList extends HTMLElement {
     // A navigation may have swapped this list away while the pull was in
     // flight; the fold wiring listens on a torn down element's gone signal.
     if (!this.ac || !this.isConnected) return;
+    if (!doc.querySelector("[data-getting-started]")) this.querySelector("[data-getting-started]")?.remove();
+    this.querySelectorAll("[data-getting-started-mark]").forEach((mark) => {
+      const fresh = doc.querySelector(`[data-getting-started-mark="${mark.dataset.gettingStartedMark}"]`);
+      if (fresh && fresh.outerHTML !== mark.outerHTML) mark.replaceWith(fresh);
+    });
     this.querySelectorAll("[data-sessions-body]").forEach((body) => {
       const section = body.closest("[id^='project-']");
       if (!section || (wanted && !wanted.has(section.id))) return;

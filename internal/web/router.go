@@ -452,6 +452,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.GET("/projects/new/repositories", s.handleProjectRepositories)
 	auth.POST("/projects", s.handleProjectCreate)
 	auth.POST("/projects/delete", s.handleDeletes(s.projectDeleteKind(), "project", s.handleProjectDelete))
+	auth.POST("/projects/getting-started", s.handleGettingStartedHide)
 	auth.GET("/projects/:name/editor", s.handleProjectEditor)
 	// The navigation routes stay off the editor group below on purpose: its
 	// middleware drops the quick open index after every POST (a navigation

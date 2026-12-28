@@ -41,6 +41,7 @@
 {{end}}
   <div class="dc-work-body dc-work-pad">
     {{template "flash.gohtml" .}}
+{{if .GettingStarted}}{{template "projects_getting_started.gohtml" .}}{{end}}
 {{if .Projects}}
 <div class="dc-board projects-card">
   <div class="list-group">
@@ -201,4 +202,43 @@
   </div>
 </dc-project-list>
 {{template "app_close.gohtml" .}}
+{{end}}
+
+{{/* The first steps, above the board until a coder and an assistant exist
+     (see gettingStarted). Hide ends them for good. The board's refresh swaps
+     their marks and takes them off once a fresh render no longer carries
+     them. */}}
+{{define "getting_started_mark"}}<span class="badge {{if .Done}}bg-success-lt{{else}}bg-primary-lt{{end}} me-2" data-getting-started-mark="{{.Number}}">{{if .Done}}<i class="ti ti-check" aria-hidden="true"></i><span class="visually-hidden">Done: </span>{{else}}{{.Number}}{{end}}</span>{{end}}
+
+{{define "projects_getting_started.gohtml"}}
+<section class="card mb-3" data-getting-started aria-labelledby="getting-started-title">
+  <div class="card-header">
+    <h2 class="card-title" id="getting-started-title">Getting started</h2>
+    <form method="post" action="/projects/getting-started" class="card-actions">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button type="submit" class="btn btn-sm btn-ghost-secondary" data-getting-started-hide><i class="ti ti-x me-1" aria-hidden="true"></i>Hide</button>
+    </form>
+  </div>
+  <ol class="card-body row g-3 list-unstyled mb-0">
+    <li class="col-md-4">
+      <div class="fw-medium mb-1"><span class="badge bg-primary-lt me-2">1</span>Pick a project</div>
+      <div class="text-secondary">A project is a folder in the projects directory. Create an empty one or clone a repository. <a href="/docs#concepts">About projects</a></div>
+      {{if .Projects}}<a href="/projects/new" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="project"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
+    </li>
+    <li class="col-md-4">
+      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 2 "Done" .CoderStarted)}}Start a coder</div>
+      <div class="text-secondary">A coder is an AI coding CLI, like Claude Code, working in the project. {{if not .Projects}}It needs a project first. {{end}}<a href="/docs#concepts">About coders</a></div>
+      {{if .Projects}}<a href="/coders/new?return=/projects" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="coder"><i class="ti ti-robot me-1" aria-hidden="true"></i>New coder</a>{{end}}
+    </li>
+    <li class="col-md-4">
+      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 3 "Done" .AssistantStarted)}}Hand work to an assistant</div>
+      <div class="text-secondary">An assistant takes a task, starts coders for it and reports when they are done or stuck. <a href="/docs#assistants">About assistants</a></div>
+      <a href="/assistants" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="assistant"><i class="ti ti-sparkles me-1" aria-hidden="true"></i>Open Assistants</a>
+    </li>
+  </ol>
+  {{if .DefaultLogin}}<div class="card-footer d-flex align-items-start gap-2" data-default-login>
+    <i class="ti ti-alert-triangle text-warning mt-1" aria-hidden="true"></i>
+    <div>The password or the cookie key is still the public default. Anyone who reaches this address can get in. <a href="/docs#settings">Change the login</a></div>
+  </div>{{end}}
+</section>
 {{end}}

@@ -38,7 +38,7 @@ L.runFeature("DOCS", async ({ page, run }) => {
     await dismissUpdate(page);
     assert(await page.locator("section#editor").getByText("Quick open").count() >= 1, "the editor topic has no rows");
     const text = await docsText(page);
-    assert(!/\bsession\b/i.test(text), "user-facing terminology includes session");
+    assert(!/\bsession\b/i.test(text.replaceAll("--session-cookie-key", "")), "user-facing terminology includes session");
   });
 
   await run("docs describe the global switcher, shell bell, and push settings", async () => {

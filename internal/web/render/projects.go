@@ -603,6 +603,14 @@ type ProjectsListData struct {
 	// Examples are what the page and the phone's sheet offer while there is
 	// no project.
 	Examples []Example
+	// GettingStarted shows the first steps above the board.
+	GettingStarted bool
+	// CoderStarted and AssistantStarted tick their step off.
+	CoderStarted     bool
+	AssistantStarted bool
+	// DefaultLogin says the password or the cookie key is still the public
+	// default, which the first steps warn about.
+	DefaultLogin bool
 }
 
 // TagsInUse is every tag the projects carry, what the tag filter offers.

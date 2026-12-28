@@ -684,6 +684,10 @@ func DocsTopics() []DocsTopic {
 			LinkText: "Open settings",
 			Items: []DocsItem{
 				{
+					Title: "The login",
+					Desc:  `The start flags <code>--auth-user</code>, <code>--auth-password-hash</code> and <code>--session-cookie-key</code> set it. <code>dev-cockpit hash-password</code> makes the hash. The key is any long random text. Without them the login is the public default, <code>admin</code> and <code>password</code>. The log says so at the start, <em>Getting started</em> too.`,
+				},
+				{
 					Title:    "Light and dark mode",
 					Tag:      "Rail",
 					TagClass: "bg-secondary-lt",
