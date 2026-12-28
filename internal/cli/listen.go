@@ -1,10 +1,36 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
+
+	"github.com/marein/dev-cockpit/internal/config"
 )
+
+// listenError words a refused address. A port only root may open is what the
+// default address of a first start runs into.
+func listenError(addr string, err error) error {
+	if errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("failed to listen on %s: %w. Ports below 1024 usually need root, pick a higher one: --addr 0.0.0.0:3000", addr, err)
+	}
+	return fmt.Errorf("failed to listen on %s: %w", addr, err)
+}
+
+// loginNotes is what the start says about a login nobody has set yet.
+func loginNotes(cfg config.Config) []string {
+	var notes []string
+	if cfg.DefaultPassword() {
+		notes = append(notes, fmt.Sprintf("log in as %q with the default password \"password\", change it with --auth-password-hash, dev-cockpit hash-password makes the hash", cfg.AuthUsername))
+	}
+	if cfg.DefaultCookieKey() {
+		notes = append(notes, "sessions are signed with the public default key, set a random one with --session-cookie-key")
+	}
+	return notes
+}
 
 // serveHTTP names the listener's own address, never the configured one, so
 // a port of 0 shows the port the system picked.

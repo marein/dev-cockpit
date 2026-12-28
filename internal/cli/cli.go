@@ -662,7 +662,7 @@ func runServe(opts serveOptions) error {
 
 	listener, err := net.Listen("tcp", cfg.HTTPAddr)
 	if err != nil {
-		return fmt.Errorf("failed to listen on %s: %w", cfg.HTTPAddr, err)
+		return listenError(cfg.HTTPAddr, err)
 	}
 
 	// The turns of the previous process are still writing into their files.
@@ -750,5 +750,8 @@ func runServe(opts serveOptions) error {
 		watchWorkingMarks(m, tracker, onRenamed, notifier.Event)
 	}
 
+	for _, note := range loginNotes(cfg) {
+		log.Print(note)
+	}
 	return serveHTTP(&http.Server{Handler: srv.Handler()}, listener, cfg.TLSCertFile, cfg.TLSKeyFile)
 }

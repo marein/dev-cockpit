@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"math/big"
@@ -17,8 +18,13 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
+
+	"github.com/marein/dev-cockpit/internal/config"
 )
 
 func TestServeHTTPLogsThePickedPort(t *testing.T) {
@@ -125,4 +131,35 @@ func writeSelfSignedCert(t *testing.T) (certPEM []byte, certFile, keyFile string
 		t.Fatal(err)
 	}
 	return certPEM, certFile, keyFile
+}
+
+func TestTheStartNamesADefaultLoginUntilItIsChanged(t *testing.T) {
+	cfg, err := config.Load(config.Options{StateDir: t.TempDir(), ProjectsDir: t.TempDir(), MaxRequestBodySize: config.DefaultMaxRequestBody})
+	if err != nil {
+		t.Fatal(err)
+	}
+	notes := strings.Join(loginNotes(cfg), "\n")
+	for _, want := range []string{`"admin"`, "--auth-password-hash", "--session-cookie-key"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the notes %q miss %s", notes, want)
+		}
+	}
+	if err := bcrypt.CompareHashAndPassword([]byte(cfg.AuthPasswordHash), []byte("password")); err != nil {
+		t.Errorf("the notes name a password that does not log in: %v", err)
+	}
+	cfg.AuthPasswordHash, cfg.AuthCookieKey = "$2a$10$other", []byte("random")
+	if notes := loginNotes(cfg); len(notes) != 0 {
+		t.Errorf("a changed login still gets %q", notes)
+	}
+}
+
+func TestARefusedPortSaysHowToPickAnother(t *testing.T) {
+	refused := &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EACCES)}
+	if got := listenError("0.0.0.0:80", refused).Error(); !strings.Contains(got, "--addr 0.0.0.0:3000") {
+		t.Errorf("a port that needs root reads %q", got)
+	}
+	taken := &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
+	if got := listenError("0.0.0.0:3000", taken); strings.Contains(got.Error(), "root") || !errors.Is(got, syscall.EADDRINUSE) {
+		t.Errorf("a taken port reads %q", got)
+	}
 }

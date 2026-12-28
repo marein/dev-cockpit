@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/marein/dev-cockpit/internal/coder"
@@ -96,5 +97,20 @@ func TestCoderNewHelpNamesTheCodersThatTakeAnAgent(t *testing.T) {
 	usage := newCoderCommand(&inspectOptions{}).Flags().Lookup("agent").Usage
 	if usage != "agent the session starts with, for antigravity, claude, copilot and opencode" {
 		t.Fatalf("the --agent line reads %q", usage)
+	}
+}
+
+func TestAHostWithoutACoderReadsWhatToInstall(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range tmux.RequiredTools {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	_, _, err := selectProviders(coder.NewRegistry(codercopilot.New(nil), coderantigravity.New("", nil)))
+	if err == nil || !strings.Contains(err.Error(), "copilot, agy") {
+		t.Fatalf("err = %v, want the commands to install", err)
 	}
 }
