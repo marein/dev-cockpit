@@ -569,7 +569,9 @@ templates plus ES modules.
   assistant's aside at once where the device kept no place of it, and the
   one in `app_start.gohtml` that folds the list column and the aside where
   the device folded them. They hide nothing else.
-- **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one test for
+- **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one tooltip
+  (`@dc/tooltip`, installed once by `app.js`, it speaks for every `title` and
+  every icon only control's `aria-label`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
   (`@dc/rowdrag`), one way the user sorts a `dc-assistant-list` by hand with

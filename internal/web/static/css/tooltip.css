@@ -1,0 +1,17 @@
+/* The one tooltip (@dc/tooltip): fixed over everything, dialogs and menus
+   included, inverted against the theme so it reads on both. */
+.dc-tip {
+  position: fixed; z-index: 2000; max-width: min(320px, calc(100vw - 8px));
+  padding: 4px 8px; border-radius: var(--tblr-border-radius);
+  background: var(--tblr-emphasis-color); color: var(--tblr-body-bg);
+  font-size: 12px; line-height: 1.4; pointer-events: none;
+  box-shadow: var(--tblr-box-shadow-dropdown);
+}
+.dc-tip-main { display: flex; align-items: baseline; gap: 8px; }
+.dc-tip kbd {
+  margin-left: auto; padding: 0 4px; font-size: 11px; box-shadow: none;
+  background: transparent; color: inherit; border: 1px solid currentColor; opacity: 0.8;
+}
+.dc-tip-more { opacity: 0.8; }
+/* A held icon link shows its tip, not the browser's link preview. */
+a.btn-icon { -webkit-touch-callout: none; }

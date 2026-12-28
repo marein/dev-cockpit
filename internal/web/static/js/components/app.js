@@ -7,6 +7,7 @@ import { syncAnimations } from "@dc/dom";
 import { measureServerClock } from "@dc/clock";
 import { rowsOf, focusRow, focusFollowsPointer, openedByKeyboard } from "@dc/contextmenu";
 import { openFileLink } from "@dc/termlinks";
+import { installTooltips } from "@dc/tooltip";
 
 // The glue around pe.js: a lazy custom element loader, the loading bar and the
 // pe:* hooks. Every page is server rendered HTML, custom elements enhance it.
@@ -134,6 +135,7 @@ function syncJingle(dom) {
 }
 
 window.app.peInit();
+installTooltips();
 
 // The phone has no list column on the page: [data-ctx-area] (the tab bar's
 // Projects, Terminals, Assistants and Cockpit, the Cockpit sheet's Triggers and
