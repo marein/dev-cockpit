@@ -46,6 +46,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/slack"
 	"github.com/marein/dev-cockpit/internal/sshagent"
 	"github.com/marein/dev-cockpit/internal/telegram"
+	"github.com/marein/dev-cockpit/internal/trust"
 	"github.com/marein/dev-cockpit/internal/update"
 	"github.com/marein/dev-cockpit/internal/voice"
 	"github.com/marein/dev-cockpit/internal/web/render"
@@ -116,6 +117,7 @@ type Server struct {
 	// survives a jump into a hit, a reload and the walk from one device to
 	// the next.
 	searchDrafts *searchDrafts
+	trust        *trust.Store
 	// lineComments is the editor's line comments per project, one note per
 	// file line, so a pass over the code survives a reload and a device
 	// switch.
@@ -199,6 +201,8 @@ type Server struct {
 	approvals *approval.Service
 	// shares are the links a guest opens one project through.
 	shares *share.Store
+	// htmlKeys open the files beside the pages the editors' previews run.
+	htmlKeys htmlKeys
 	// browserExtensionTokens open the routes under /api/, never a session.
 	browserExtensionTokens  *browserextension.Store
 	browserExtensionControl *browserextension.Control
@@ -274,6 +278,7 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 		gitWrites:       newGitWrites(),
 		commitDrafts:    newCommitDrafts(cfg.StateDir),
 		searchDrafts:    newSearchDrafts(cfg.StateDir),
+		trust:           trust.New(cfg.StateDir),
 		lineComments:    linecomment.New(cfg.StateDir),
 		editorRecent:    recent.NewCapped(filepath.Join(cfg.StateDir, "recent-editor-projects.json"), recentEntries),
 		terminalRecent:  recent.NewCapped(filepath.Join(cfg.StateDir, "recent-terminals.json"), recentEntries),
@@ -293,6 +298,7 @@ func NewServer(cfg config.Config, coders []*coder.Manager, shells *shell.Shells,
 		browserExtensionTokens:  browserextension.NewStore(cfg.StateDir),
 		browserExtensionControl: browserextension.NewControl(),
 	}
+	s.sweepTrust()
 	s.setup = s.newSetup()
 	handler, err := s.newHandler()
 	if err != nil {

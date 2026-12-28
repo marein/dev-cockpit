@@ -29,6 +29,7 @@ import (
 
 type fileScope struct {
 	id    string
+	name  string
 	coder string
 	base  string
 	guest bool
@@ -46,7 +47,7 @@ func (s *Server) scopeMedia(f fileScope) chatMedia {
 
 func (s *Server) fileScope(c *gin.Context) (fileScope, bool) {
 	if g, ok := guestOf(c); ok {
-		return fileScope{id: g.assistant.ID, coder: g.assistant.CoderID, base: guestAssistantURL(g, g.assistant.ID), guest: true, link: g.share.ID}, true
+		return fileScope{id: g.assistant.ID, name: assistantEditorName(g.assistant.Title), coder: g.assistant.CoderID, base: guestAssistantURL(g, g.assistant.ID), guest: true, link: g.share.ID}, true
 	}
 	id := c.Param("id")
 	entry, ok := s.assistantSummary(id)
@@ -54,7 +55,7 @@ func (s *Server) fileScope(c *gin.Context) (fileScope, bool) {
 		c.String(http.StatusNotFound, noAssistant)
 		return fileScope{}, false
 	}
-	return fileScope{id: id, coder: entry.CoderID, base: "/assistants/" + id}, true
+	return fileScope{id: id, name: assistantEditorName(entry.Title), coder: entry.CoderID, base: "/assistants/" + id}, true
 }
 
 func (s *Server) registerAssistantFiles(handle func(method, path string, handlers ...gin.HandlerFunc), before gin.HandlerFunc) {
@@ -146,7 +147,7 @@ func (s *Server) handleAssistantFileView(c *gin.Context) {
 		return
 	}
 	kind := assistant.MediaKind(rel)
-	view := render.AssistantFileView{Page: render.Page{Access: access}, File: file, Shows: kind}
+	view := render.AssistantFileView{Page: render.Page{Access: access}, File: file, Shows: kind, Owner: scope.name}
 	if access.Can(share.Write) {
 		view.WriteURL = scope.base + "/editor"
 	}
@@ -157,7 +158,9 @@ func (s *Server) handleAssistantFileView(c *gin.Context) {
 		view.Width, view.Height = assistantMediaSize(kind, target)
 	}
 	vector := strings.EqualFold(path.Ext(rel), ".svg")
-	if kind == "file" || vector {
+	if isPDF(rel) {
+		view.Shows = "pdf"
+	} else if kind == "file" || vector {
 		s.showText(&view, target, info.Size(), vector)
 	}
 	if view.Shows == "markdown" && access.Can(share.Write) && s.assistantCoderInstalled(scope.coder) {
@@ -220,19 +223,20 @@ func (s *Server) guestMayName(c *gin.Context, root editorRoot, place editorPlace
 	return true
 }
 
-func mayShowText(name string, size int64) (why string, ok bool) {
-	if strings.EqualFold(path.Ext(name), ".pdf") {
-		return "", false
-	}
+func isPDF(name string) bool { return strings.EqualFold(path.Ext(name), ".pdf") }
+
+func mayShowText(size int64) (why string, ok bool) {
 	if size > render.MaxFileShown {
 		return "This file is too large to show here.", false
 	}
 	return "", true
 }
 
-// showsAsText reads only the start of the file, because a thread asks it for
-// every file it links. The open view finds a NUL that comes later.
-func showsAsText(name, target string) bool {
+// opensInTab answers whether a file linked in a thread gets a control that opens
+// it in the Files tab. A text and a PDF do. It reads only the start of the file,
+// because a thread asks it for every file it links. The open view finds a NUL
+// that comes later.
+func opensInTab(name, target string) bool {
 	file, err := os.Open(target)
 	if err != nil {
 		return false
@@ -242,7 +246,10 @@ func showsAsText(name, target string) bool {
 	if err != nil {
 		return false
 	}
-	if _, ok := mayShowText(name, info.Size()); !ok {
+	if isPDF(name) {
+		return true
+	}
+	if _, ok := mayShowText(info.Size()); !ok {
 		return false
 	}
 	head := make([]byte, 8<<10)
@@ -258,7 +265,7 @@ func (s *Server) showText(view *render.AssistantFileView, target string, size in
 	if !vector {
 		view.Shows = ""
 	}
-	why, ok := mayShowText(view.File.Path, size)
+	why, ok := mayShowText(size)
 	if !ok {
 		view.Why = why
 		return
@@ -281,6 +288,8 @@ func (s *Server) showText(view *render.AssistantFileView, target string, size in
 		if html, err := renderMarkdownPreview(text); err == nil {
 			view.Shows, view.HTML = "markdown", template.HTML(html)
 		}
+	case ".html", ".htm":
+		view.Shows = "html"
 	}
 }
 

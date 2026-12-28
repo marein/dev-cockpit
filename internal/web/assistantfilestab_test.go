@@ -105,13 +105,15 @@ func TestAFileOpensInTheTab(t *testing.T) {
 	f.write(t, "assistant-files/large.log", strings.Repeat("line\n", render.MaxFileShown/5+1))
 	f.write(t, "assistant-files/pic.svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`)
 	f.write(t, "assistant-files/doc.pdf", "%PDF-1.4")
+	f.write(t, "assistant-files/page.HTM", "<h1>Head</h1>")
+	f.write(t, "assistant-files/large.html", strings.Repeat("line\n", render.MaxFileShown/5+1))
 	view := func(rel, more string) string {
 		return f.tab("/view?path=" + url.QueryEscape("assistant-files/"+rel) + more).Body.String()
 	}
 	for _, tc := range []struct {
 		rel, shows string
 		edit       bool
-	}{{"note.txt", "text", true}, {"doc.md", "markdown", true}, {"data.bin", "", false}, {"latin.txt", "text", false}, {"large.log", "", false}, {"pic.svg", "image", true}, {"doc.pdf", "", false}} {
+	}{{"note.txt", "text", true}, {"doc.md", "markdown", true}, {"data.bin", "", false}, {"latin.txt", "text", false}, {"large.log", "", false}, {"pic.svg", "image", true}, {"doc.pdf", "pdf", false}, {"page.HTM", "html", true}, {"large.html", "", false}} {
 		body := view(tc.rel, "")
 		if !strings.Contains(body, `data-file-shows="`+tc.shows+`"`) || strings.Contains(body, "data-file-save") != tc.edit {
 			t.Errorf("%s: %s", tc.rel, body)

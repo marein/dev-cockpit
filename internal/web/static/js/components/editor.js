@@ -24,11 +24,13 @@ import { lspView as editorLSPView } from "@dc/editor-lsp-view";
 import { typeRow, typesStatusNote, typesWaitText } from "@dc/editor-types";
 import { filterStructure, structureRow, structureRows } from "@dc/editor-structure";
 import { GroupLayout, cornerLeaf, dropZone, encodeLayout, leaf, leafIds, mapLeaves, readGroups, removeAt, screenOrder, splitAt } from "@dc/editor-groups";
-import { fileIcon, hasPreview, isArchive, isAudio, isImage, isMarkdown, isSvg, isVideo } from "@dc/editor-filetypes";
+import { fileIcon, hasPreview, isArchive, isHtml, isMarkdown, viewerKind } from "@dc/editor-filetypes";
+import { fileViewer } from "@dc/editor-viewer";
 import { languageFor } from "@dc/editor-language";
 import * as fileSave from "@dc/file-save";
 import { baseName, byteLength, commitDate, countLines, externalHint, formatSize, isoDate, parentDir, shortName } from "@dc/editor-format";
-import { showPreview, wirePreview } from "@dc/editor-preview";
+import { previewPane, wirePreview } from "@dc/editor-preview";
+import { trustOf } from "@dc/trust";
 import { LAYOUT_SAVE_MS, savedEntries, savedLines, savedScroll, savedShare, savedView } from "@dc/editor-saved";
 import { collectDrop, transferEntries } from "@dc/editor-drop";
 import { editorRoot } from "@dc/editor-root";
@@ -80,6 +82,7 @@ const COMMIT_GROUP_KEY = "dc-editor-commit-grouped";
 async function init(root) {
   const home = editorRoot(root);
   const { name, base, workspace } = home;
+  const rawUrl = (path, download) => `${base}/raw?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`;
   const guest = root.hasAttribute("data-editor-guest");
   const grants = new Set((root.dataset.editorGrants || "").split(" "));
   const can = (grant) => grants.has(grant);
@@ -260,6 +263,7 @@ async function init(root) {
   let autosaveRunning = false;
   const ac = new AbortController();
   const signal = ac.signal;
+  const trust = trustOf({ home, fail: (message) => status(message, "error"), signal });
   const mobileMedia = window.matchMedia("(max-width: 767.98px), (max-height: 500px)");
   const pointerMedia = window.matchMedia("(hover: hover) and (pointer: fine)");
   const termPointerMedia = window.matchMedia("(any-pointer: fine), not all and (any-pointer: coarse)");
@@ -417,7 +421,6 @@ async function init(root) {
   const stripActive = (tab) => (mobileMedia.matches ? tab === activeTab() : inFront(tab));
   const liveText = (tab) => tab.group.editor.valueOf(tab, inFront(tab));
   const anyDirty = () => tabs.some((t) => t.dirty);
-  const rawUrl = (path, download) => `${base}/raw?path=${encodeURIComponent(path)}${download ? "&download=1" : ""}`;
 
   // ---- statusbar -------------------------------------------------------------
 
@@ -739,11 +742,9 @@ async function init(root) {
       placeholderEl: el.querySelector("[data-editor-placeholder]"),
       generatedEl: el.querySelector("[data-editor-generated-bar]"),
       previewPaneEl: el.querySelector("[data-editor-preview-pane]"),
-      viewerEl: el.querySelector("[data-editor-viewer]"),
+      viewer: fileViewer(el.querySelector("[data-editor-viewer]"), { rawUrl, extract: can("files") && ((path) => void extractArchive(path)), moved: scheduleViewSave }),
       activePath: null,
       cursor: { line: 1, col: 1 },
-      previewTimer: 0,
-      svgPreviewUrl: null,
       diffSeq: 0,
       changesSeq: 0,
       blameSeq: 0,
@@ -799,6 +800,15 @@ async function init(root) {
     }
     g.el.querySelector("[data-editor-browse]").addEventListener("click", openDrawer, opts);
     wirePreview(g.previewPaneEl, () => activeTabOf(g)?.path || "", followPreviewLink, opts);
+    g.preview = previewPane(g.previewPaneEl, {
+      home,
+      trust,
+      rawUrl: (path) => rawUrl(path),
+      follow: followPreviewLink,
+      close: () => togglePreviewFor(activeTabOf(g)),
+      fail: (message) => status(message, "error"),
+      ...opts,
+    });
     wireTabDrag(g);
     wireSurfaceSwipe(g);
   }
@@ -868,8 +878,6 @@ async function init(root) {
     layout = next;
     groupsById.delete(g.id);
     signal.removeEventListener("abort", g.close);
-    clearTimeout(g.previewTimer);
-    if (g.svgPreviewUrl) URL.revokeObjectURL(g.svgPreviewUrl);
     g.editor.destroy();
     g.ac.abort();
     g.el.remove();
@@ -1814,19 +1822,19 @@ async function init(root) {
     if (viewTab(tab)) {
       g.editor.setVisible(false);
       g.editor.exitDiff();
-      g.viewerEl.hidden = true;
+      g.viewer.hide();
       if (tab.terminal) void showTermBox(tab);
       else void showAsstBox(tab);
     } else if (tab.kind) {
       g.editor.setVisible(false);
       g.editor.exitDiff();
-      renderViewer(tab);
+      g.viewer.show(tab);
     } else if (tab.compare) {
-      g.viewerEl.hidden = true;
+      g.viewer.hide();
       // Nothing else here: the two sided view carries both documents itself,
       // showDoc would put the plain editor over it and drop it again.
     } else {
-      g.viewerEl.hidden = true;
+      g.viewer.hide();
       g.editor.showDoc(tab);
       g.editor.setVisible(true);
     }
@@ -1908,59 +1916,8 @@ async function init(root) {
     g.activePath = null;
     g.editor.exitDiff();
     g.editor.setVisible(false);
-    g.viewerEl.hidden = true;
+    g.viewer.hide();
     afterActiveChanged(g);
-  }
-
-  // renderViewer fills the surface for non text tabs: images render inline via
-  // the raw endpoint, everything else gets a file card, both with a download.
-  function renderViewer(tab) {
-    const viewerEl = tab.group.viewerEl;
-    viewerEl.replaceChildren();
-    if (tab.kind === "image") {
-      const img = document.createElement("img");
-      img.className = "editor-viewer-image";
-      img.src = rawUrl(tab.path);
-      img.alt = tab.name;
-      viewerEl.appendChild(img);
-    } else if (tab.kind === "video" || tab.kind === "audio") {
-      // The player streams from the raw endpoint, so a large file neither loads
-      // into the editor nor into memory before it starts.
-      const media = document.createElement(tab.kind);
-      media.className = tab.kind === "video" ? "editor-viewer-video" : "editor-viewer-audio";
-      media.src = rawUrl(tab.path);
-      media.controls = true;
-      media.preload = "metadata";
-      viewerEl.appendChild(media);
-    } else {
-      const icon = document.createElement("i");
-      icon.className = "ti ti-file-unknown fs-1 d-block text-secondary";
-      viewerEl.appendChild(icon);
-    }
-    const meta = document.createElement("div");
-    meta.className = "small text-secondary text-break";
-    meta.textContent = tab.size ? `${tab.name} · ${formatSize(tab.size)}` : tab.name;
-    const actions = document.createElement("div");
-    actions.className = "d-flex flex-wrap gap-2 justify-content-center";
-    const dl = document.createElement("a");
-    dl.className = "btn btn-sm btn-outline-secondary";
-    dl.href = rawUrl(tab.path, true);
-    dl.setAttribute("download", tab.name);
-    dl.setAttribute("data-no-pe", "");
-    dl.innerHTML = '<i class="ti ti-download me-1"></i>Download';
-    actions.appendChild(dl);
-    // An archive is more useful unpacked than downloaded, so it says so here too.
-    if (isArchive(tab.name) && can("files")) {
-      const extract = document.createElement("button");
-      extract.type = "button";
-      extract.className = "btn btn-sm btn-outline-primary";
-      extract.dataset.editorExtract = "";
-      extract.innerHTML = '<i class="ti ti-file-zip me-1"></i>Extract here';
-      extract.addEventListener("click", () => void extractArchive(tab.path));
-      actions.appendChild(extract);
-    }
-    viewerEl.append(meta, actions);
-    viewerEl.hidden = false;
   }
 
   async function closeTab(path, force = false) {
@@ -2193,6 +2150,7 @@ async function init(root) {
       if (t.diffShare) entry.diffShare = t.diffShare;
       return entry;
     }
+    if (t.kind) return t.place ? { type: "file", path: t.path, place: t.place } : t.path;
     const view = tabView(t);
     if (t.revision) {
       const entry = { type: "revision", path: t.revision.path, rev: t.revision.rev, label: t.revision.label };
@@ -2285,6 +2243,7 @@ async function init(root) {
         // keeps the diff and drops the preview.
         if (entries[i].type === "file" && entries[i].preview && !tab.kind && !tab.diffRev) tab.previewOn = true;
         if (entries[i].view && tab.handle && !tab.kind) tab.group.editor.restoreView(tab, entries[i].view);
+        if (tab.kind && entries[i].place) tab.place = entries[i].place;
         const share = savedShare(entries[i].diffShare);
         if (share) tab.diffShare = share;
         const scroll = savedScroll(entries[i].scroll);
@@ -2313,12 +2272,11 @@ async function init(root) {
   }
 
   // tabFor builds a tab from the /file response: a CodeMirror doc for text, a
-  // viewer tab (image or plain binary) for everything the editor cannot edit.
+  // viewer tab (@dc/editor-viewer) for everything the editor cannot edit.
   async function tabFor(path, data, g = group) {
     const name = baseName(path);
     if (data.binary) {
-      const kind = isImage(name) ? "image" : isVideo(name) ? "video" : isAudio(name) ? "audio" : "binary";
-      return { path, name, kind, size: data.size || 0, dirty: false, group: g };
+      return { path, name, kind: viewerKind(name), size: data.size || 0, dirty: false, group: g };
     }
     return {
       path,
@@ -6369,7 +6327,7 @@ async function init(root) {
       return;
     }
     const g = tab.group;
-    g.viewerEl.hidden = true;
+    g.viewer.hide();
     g.editor.showDoc(tab);
     g.editor.setVisible(true);
     try {
@@ -6771,7 +6729,7 @@ async function init(root) {
     eachGroup((g) => {
       const tab = activeTabOf(g);
       if (tab && !tab.compare && tab.path.startsWith(newPath)) {
-        if (tab.kind) renderViewer(tab);
+        if (tab.kind) g.viewer.show(tab);
         else g.editor.refreshLanguage(tab.name);
       }
       syncCompareBar(g);
@@ -7336,7 +7294,7 @@ async function init(root) {
     }, { signal, capture: true });
   }
 
-  // ---- markdown preview ------------------------------------------------------
+  // ---- preview ---------------------------------------------------------------
 
   // The preview is a per file switch like the diff and the blame gutter: it
   // says how you want to read this one file, so it rides on its tab and is
@@ -7382,13 +7340,14 @@ async function init(root) {
   }
 
   // Only the server knows whether a link names a file or a folder. A heading
-  // of a Markdown file is reached through its preview.
-  async function followPreviewLink(path, hash) {
+  // of a Markdown file is reached through its preview, and so is an HTML file that
+  // a page links to.
+  async function followPreviewLink(path, hash, fromPage) {
     if (path === null) return status(`That link leads out of the ${home.word}.`, "error");
     if (await getJSON(`${base}/list?path=${encodeURIComponent(path)}`, { signal }).then(() => true, () => false)) return void revealInTree(path, true);
     await openPath(path);
     const tab = tabByPath(path);
-    if (!hash || !tab || tab.kind || !isMarkdown(tab.name)) return;
+    if (!tab || tab.kind || !(isHtml(tab.name) ? fromPage : hash && isMarkdown(tab.name))) return;
     tab.previewHash = hash;
     if (tab.previewOn) schedulePreview(0, tab.group);
     else togglePreviewFor(tab);
@@ -7400,36 +7359,11 @@ async function init(root) {
     g.surfaceEl.classList.toggle("editor-preview-split", show);
     g.editor.measure();
     if (show) schedulePreview(0, g);
-    else clearTimeout(g.previewTimer);
+    else g.preview.leave();
   }
 
   function schedulePreview(delay, g) {
-    if (!previewVisible(g)) return;
-    clearTimeout(g.previewTimer);
-    g.previewTimer = setTimeout(() => void renderPreview(g), delay);
-  }
-
-  // The SVG preview renders the current buffer through an <img> with a blob
-  // URL: it tracks unsaved edits and scripts inside the SVG never run.
-  async function renderPreview(g) {
-    const tab = activeTabOf(g);
-    if (!previewVisible(g) || !tab) return;
-    g.previewPaneEl.classList.toggle("editor-preview-image", isSvg(tab.name));
-    if (isSvg(tab.name)) {
-      if (g.svgPreviewUrl) URL.revokeObjectURL(g.svgPreviewUrl);
-      g.svgPreviewUrl = URL.createObjectURL(new Blob([g.editor.valueOf(tab, true)], { type: "image/svg+xml" }));
-      g.previewPaneEl.replaceChildren(el("img", { src: g.svgPreviewUrl, alt: tab.name }));
-      return;
-    }
-    try {
-      const res = await postForm(`${base}/preview`, { content: g.editor.valueOf(tab, true) });
-      await ensureOk(res, "Failed to render the preview.");
-      const data = await res.json();
-      if (previewVisible(g)) showPreview(g.previewPaneEl, data.html || "", tab.path, tab.previewHash, rawUrl);
-      tab.previewHash = "";
-    } catch (err) {
-      status(err.message, "error");
-    }
+    if (previewVisible(g)) g.preview.schedule(delay, () => (previewVisible(g) ? activeTabOf(g) : null), (tab) => g.editor.valueOf(tab, true));
   }
 
   // ---- drawer ------------------------------------------------------------------
@@ -9577,7 +9511,7 @@ async function init(root) {
   function syncSwipeZone() {
     if (!group) return;
     const tab = activeTab();
-    const on = !!editorSettings.line_wrap && !!tab && !tab.compare && !viewTab(tab)
+    const on = !!editorSettings.line_wrap && !!tab && !tab.compare && !viewTab(tab) && tab.kind !== "pdf"
       && !editor.hasSelection() && !editor.hasFocus();
     eachGroup((g) => g.surfaceEl.classList.toggle("editor-swipe-zone", on && g === group));
   }
@@ -11215,11 +11149,7 @@ async function init(root) {
     termModalsHostEl.remove();
     window.bootstrap?.Modal?.getInstance(commentModalEl)?.dispose();
     commentModalHostEl.remove();
-    eachGroup((g) => {
-      clearTimeout(g.previewTimer);
-      if (g.svgPreviewUrl) URL.revokeObjectURL(g.svgPreviewUrl);
-      g.editor.destroy();
-    });
+    eachGroup((g) => g.editor.destroy());
   };
 }
 

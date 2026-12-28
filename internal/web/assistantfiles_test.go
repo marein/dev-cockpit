@@ -22,6 +22,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/recent"
+	"github.com/marein/dev-cockpit/internal/trust"
 )
 
 type assistantFilesFixture struct {
@@ -39,6 +40,7 @@ func newAssistantFilesFixture(t *testing.T) *assistantFilesFixture {
 	f.s.fileWatchers = newFileWatchers()
 	f.s.workspaceFiles = newWorkspaceFiles()
 	f.s.searchDrafts = newSearchDrafts(t.TempDir())
+	f.s.trust = trust.New(t.TempDir())
 	f.s.bus = eventbus.New()
 	f.s.editorRecent = recent.NewCapped(filepath.Join(t.TempDir(), "editors.json"), recentEntries)
 	f.workspace = f.s.workspace.Dir(f.assistant)
@@ -352,7 +354,7 @@ func checkOnlyTheSessionReachesTheFilesOfAWorkspace(t *testing.T, f *assistantFi
 	}
 	for _, route := range routes {
 		path := strings.Replace(route.Path, ":id", id, 1)
-		if guestMayRead(route.Method, route.Path) {
+		if guestMayRead(route.Method, route.Path) && !slices.Contains([]string{"/assistants/:id/editor/html-preview", assistantTrustPath}, route.Path) {
 			t.Errorf("a guest may mirror %s %s", route.Method, route.Path)
 		}
 		if rec := f.local(route.Method, path, url.Values{"path": {"assistant-files/note.txt"}}); rec.Code != http.StatusForbidden {
@@ -390,6 +392,7 @@ func workspaceEditorRoutes(s *Server, base string) []gin.RouteInfo {
 func TestADeletedAssistantBringsNothingBack(t *testing.T) {
 	f := newAssistantFilesFixture(t)
 	f.s.searchDrafts.Save(assistantKind.workspaceKey(f.assistant), searchDraft{Query: "needle"})
+	trustOwner(t, f.s, assistantKind.workspaceKey(f.assistant))
 	if err := f.s.assistants.Delete(f.assistant); err != nil {
 		t.Fatal(err)
 	}
@@ -415,6 +418,9 @@ func TestADeletedAssistantBringsNothingBack(t *testing.T) {
 	}
 	if got := f.s.searchDrafts.Get(assistantKind.workspaceKey(f.assistant)); got.Query != "" {
 		t.Fatal("the search of a deleted assistant is kept")
+	}
+	if f.s.trust.Has("", assistantKind.workspaceKey(f.assistant)) {
+		t.Fatal("a deleted assistant is still trusted")
 	}
 }
 

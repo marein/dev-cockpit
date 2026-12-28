@@ -19,6 +19,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/settings"
 	"github.com/marein/dev-cockpit/internal/share"
+	"github.com/marein/dev-cockpit/internal/trust"
 )
 
 // sessionTurnCoder runs a turn the way a coder runs a command: in a session of
@@ -71,6 +72,7 @@ func TestASelfDeleteDoesNotWaitForTheCommandThatAsked(t *testing.T) {
 	}
 	s := &Server{
 		searchDrafts:   newSearchDrafts(t.TempDir()),
+		trust:          trust.New(t.TempDir()),
 		workspaceFiles: newWorkspaceFiles(),
 		projects:       project.NewRepository(t.TempDir(), nil),
 		assistants:     assistants,

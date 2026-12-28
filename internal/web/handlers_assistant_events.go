@@ -503,6 +503,7 @@ func (s *Server) assistantTriggerDelete(c *gin.Context) {
 		s.docker.Disown(trigger.ID)
 		s.notifier.MarkTargetRead(notify.TriggerTarget(trigger.ID))
 		s.searchDrafts.Delete(triggerKind.workspaceKey(trigger.ID))
+		s.trust.Forget(triggerKind.workspaceKey(trigger.ID))
 		back, message = GlobalTriggersPath, "The global trigger is deleted."
 	}
 	if wantsJSON(c.Request) {

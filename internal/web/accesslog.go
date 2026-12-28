@@ -8,14 +8,15 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// shareTokenInLog is the address of a shared link anywhere in a log line: a
-// request's path, a query that names a page, a full URL in a header, a value
-// relative to it, as written or URL encoded, its slashes %2F in either case
-// and encoded again.
-var shareTokenInLog = regexp.MustCompile(`(?i)((?:%(?:25)*2f|\b)share(?:/|%(?:25)*2f))[a-z0-9_-]+`)
+// shareTokenInLog is the address of a shared link or of an HTML preview
+// anywhere in a log line: a request's path, a query that names a page, a full
+// URL in a header, a value relative to it, as written or URL encoded, its
+// slashes %2F in either case and encoded again.
+var shareTokenInLog = regexp.MustCompile(`(?i)((?:%(?:25)*2f|\b)(?:share|html-preview)(?:/|%(?:25)*2f))[a-z0-9_-]+`)
 
-// redactShareTokens cuts the token of a shared link out of a log line: the
-// token opens the link for whoever reads the log.
+// redactShareTokens cuts the token of a shared link and the key of an HTML
+// preview out of a log line: they open the link and the files for whoever reads
+// the log.
 func redactShareTokens(p []byte) []byte {
 	return shareTokenInLog.ReplaceAll(p, []byte("${1}…"))
 }

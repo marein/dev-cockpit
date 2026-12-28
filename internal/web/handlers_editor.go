@@ -81,6 +81,10 @@ func (s *Server) handleEditorReadFile(c *gin.Context) {
 		return
 	}
 	content, version, err := filesystem.ReadFileText(root.Path, c.Query("path"))
+	// A PDF can be plain text throughout, it still belongs in the viewer.
+	if err == nil && strings.EqualFold(filepath.Ext(c.Query("path")), ".pdf") {
+		err = filesystem.ErrBinary
+	}
 	if err != nil {
 		if errors.Is(err, filesystem.ErrBinary) || errors.Is(err, filesystem.ErrTooLarge) {
 			if _, info, statErr := filesystem.ResolveExistingFile(root.Path, c.Query("path")); statErr == nil {
@@ -133,8 +137,7 @@ func (s *Server) handleEditorRaw(c *gin.Context) {
 	name := filepath.Base(target)
 	ext := strings.ToLower(filepath.Ext(name))
 	if c.Query("download") == "1" || !(inlineImageExt[ext] || inlineMediaExt[ext]) {
-		c.FileAttachment(target, name)
-		return
+		c.Header("Content-Disposition", attachmentAs(name))
 	}
 	c.File(target)
 }

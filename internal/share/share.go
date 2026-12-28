@@ -312,15 +312,23 @@ func (s *Store) Current(sh Share) (Share, bool) {
 
 // List returns the shares that still open something, oldest first.
 func (s *Store) List() []Share {
+	out, _ := s.ListWhole()
+	return out
+}
+
+// ListWhole is List and whether every file could be read. A caller that deletes
+// what is missing from the list has to know.
+func (s *Store) ListWhole() ([]Share, bool) {
 	now := s.now()
 	out := []Share{}
-	for _, sh := range s.stored() {
+	stored, whole := s.read()
+	for _, sh := range stored {
 		if sh.opens(now) {
 			out = append(out, sh)
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
-	return out
+	return out, whole
 }
 
 // Change is one save of a standing link, applied whole or not at all. Remove
@@ -485,10 +493,17 @@ func (s *Store) find(id string, now time.Time) (Share, bool) {
 // stored reads every share file that reads whole and lies under its own
 // hash. A file that does not is left out here and left alone on disk.
 func (s *Store) stored() []Share {
+	out, _ := s.read()
+	return out
+}
+
+// read is stored and whether no file was left out.
+func (s *Store) read() ([]Share, bool) {
 	entries, err := os.ReadDir(s.dir)
 	if err != nil {
-		return nil
+		return nil, errors.Is(err, os.ErrNotExist)
 	}
+	whole := true
 	var out []Share
 	for _, entry := range entries {
 		hash, ok := strings.CutSuffix(entry.Name(), ".json")
@@ -497,11 +512,12 @@ func (s *Store) stored() []Share {
 		}
 		var sh Share
 		if err := statefile.Read(s.file(hash), &sh); err != nil || sh.TokenHash != hash {
+			whole = false
 			continue
 		}
 		out = append(out, sh)
 	}
-	return out
+	return out, whole
 }
 
 // prune removes the shares that open nothing anymore, expired or emptied,

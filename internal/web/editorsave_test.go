@@ -16,7 +16,7 @@ import (
 
 // editorFileServer builds a server over a throwaway projects root holding one
 // project, with the two routes a buffer lives on: the read that answers the
-// version and the save that carries it back.
+// version and the save that carries it back, and the raw file beside them.
 func editorFileServer(t *testing.T) (*gin.Engine, string) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
@@ -28,6 +28,7 @@ func editorFileServer(t *testing.T) (*gin.Engine, string) {
 	s := &Server{projects: project.NewRepository(root, nil)}
 	r := gin.New()
 	r.GET("/projects/:name/editor/file", s.handleEditorReadFile)
+	r.GET("/projects/:name/editor/raw", s.handleEditorRaw)
 	r.POST("/projects/:name/editor/file", s.handleEditorSaveFile)
 	r.POST("/projects/:name/editor/create", s.handleEditorCreateFile)
 	return r, projectDir

@@ -47,6 +47,15 @@ func projectRoot(p project.Project) editorRoot {
 	return editorRoot{Kind: projectKind, ID: p.Name, Key: p.Name, Name: p.Name, Path: p.Path}
 }
 
+// rootOfKey reads the kind and the id back from a Key. It does not check that the
+// root still exists.
+func rootOfKey(key string) editorRoot {
+	if kind, id, ok := strings.Cut(key, "/"); ok {
+		return editorRoot{Kind: editorKind(kind), ID: id, Key: key}
+	}
+	return editorRoot{Kind: projectKind, ID: key, Key: key}
+}
+
 // isWorkspace is false for a project. In a workspace the cockpit writes files of
 // its own.
 func (r editorRoot) isWorkspace() bool { return r.Kind != projectKind }
@@ -59,15 +68,13 @@ func (s *Server) findEditorRoot(c *gin.Context) (editorRoot, string) {
 		if missing != "" {
 			return editorRoot{}, missing
 		}
-		open, missing := s.workspace.Root, noAssistant
-		if root.Kind == triggerKind {
-			open, missing = s.workspace.TriggerRoot, noGlobalTrigger
+		var err error
+		if root.Path, err = s.editorRootPath(root); err != nil {
+			if root.Kind == triggerKind {
+				return editorRoot{}, noGlobalTrigger
+			}
+			return editorRoot{}, noAssistant
 		}
-		dir, err := open(root.ID)
-		if err != nil {
-			return editorRoot{}, missing
-		}
-		root.Path = dir
 		return root, ""
 	}
 	p, err := s.projects.FindByName(c.Param("name"))
@@ -75,6 +82,17 @@ func (s *Server) findEditorRoot(c *gin.Context) (editorRoot, string) {
 		return editorRoot{}, "Project not found."
 	}
 	return projectRoot(p), ""
+}
+
+func (s *Server) editorRootPath(root editorRoot) (string, error) {
+	switch root.Kind {
+	case assistantKind:
+		return s.workspace.Root(root.ID)
+	case triggerKind:
+		return s.workspace.TriggerRoot(root.ID)
+	}
+	p, err := s.projects.FindByName(root.ID)
+	return p.Path, err
 }
 
 // findWorkspace leaves Path empty, so it makes no directory. The route alone
@@ -92,7 +110,7 @@ func (s *Server) findWorkspace(c *gin.Context) (editorRoot, string) {
 		if !ok {
 			return editorRoot{}, noAssistant
 		}
-		root.Title = assistantEditorName(entry)
+		root.Title = assistantEditorName(entry.Title)
 	}
 	root.Key = root.Kind.workspaceKey(root.ID)
 	return root, ""
@@ -288,8 +306,8 @@ func (s *Server) workspaceEditor(c *gin.Context, area, notFound string, visits *
 	c.HTML(http.StatusOK, "project_editor.gohtml", data)
 }
 
-func assistantEditorName(entry assistant.Summary) string {
-	if name := strings.TrimSpace(entry.Title); name != "" {
+func assistantEditorName(title string) string {
+	if name := strings.TrimSpace(title); name != "" {
 		return name
 	}
 	return "New assistant"
@@ -308,6 +326,7 @@ func (s *Server) handleWorkspaceEditorName(c *gin.Context) {
 
 func (s *Server) forgetAssistantEditor(id string) {
 	s.searchDrafts.Delete(assistantKind.workspaceKey(id))
+	s.trust.Forget(assistantKind.workspaceKey(id))
 	s.workspaceFiles.forget(id)
 	s.shownFiles.forget(id)
 }

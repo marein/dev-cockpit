@@ -94,7 +94,7 @@ L.runFeature("settings-terminals", async ({ page, run, mobilePage }) => {
       const all = await rows(one, scope);
       const top = all.filter((name) => !name.startsWith("("));
       const group = all.slice(all.indexOf("Coder") + 1, all.indexOf("Costs"));
-      same(top, ["Setup", "Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals"], "the rows are");
+      same(top, ["Setup", "Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals", "Trust"], "the rows are");
       assert(group.length > 1 && group.every((name) => name.startsWith("(")) && group.length === all.length - top.length, `the coders stand apart: ${all}`);
     }
     await phone.locator(`${SHEET} a[href="${TERMINALS}"]`).tap();

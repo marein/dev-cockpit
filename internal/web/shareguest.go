@@ -331,6 +331,16 @@ func (g guestRoutes) write(p share.Permission, method, path string, handlers ...
 	g.group.Handle(method, path, append([]gin.HandlerFunc{g.s.guestBrowser, g.s.guestGranted(p)}, handlers...)...)
 }
 
+// own adds a POST that changes only the link's own answers, so every link
+// reaches it, whatever it grants. A path no link may ever reach is refused here
+// like a read's.
+func (g guestRoutes) own(path string, handlers ...gin.HandlerFunc) {
+	if neverForGuest(g.prefix+path) && !slices.Contains(guestAssistantOwn, g.prefix+path) {
+		panic("share: POST " + g.prefix + path + " is never a guest's")
+	}
+	g.group.POST(path, append([]gin.HandlerFunc{g.s.guestBrowser}, handlers...)...)
+}
+
 // readUnder adds a GET that changes nothing. Only a link granting p in the
 // project or the assistant the request is bound to reaches it, see
 // guestGranted. A path no link may ever reach is refused here like a read's.
@@ -397,8 +407,9 @@ var neverTrees = []string{
 // deletes a file with. The owner's handler of the first also deletes, renames
 // and more, and the owner's files wait where a message can link them, so a guest
 // has a handler of its own at the first two, see handleShareAssistantAction and
-// handleShareAssistantUpload. No other route of the workspace's editor is a
-// guest's.
+// handleShareAssistantUpload. guestAssistantOwn is the POST of the link's own
+// answer to the question for the trust. A guest reaches no other route of the
+// workspace's editor than these, the trust and the address of its HTML pages.
 // guestComposerReads are the GETs the message box of such a link asks while a
 // guest types: the link's projects and their files for @, the assistant's
 // skills for /.
@@ -406,6 +417,7 @@ var (
 	guestAssistantReads = []string{
 		"/assistants", "/assistants/:id", "/assistants/:id/messages", "/assistants/:id/messages/:messageId", "/assistants/:id/pins", "/assistants/:id/stream", "/assistants/:id/media/*path",
 		"/assistants/:id/files", "/assistants/:id/files/view", "/assistants/:id/files/raw/*path",
+		"/assistants/:id/editor/html-preview", assistantTrustPath,
 		assistantProjectsPath, assistantProjectViewPath, assistantProjectDiffPath, assistantJobsPath, assistantTriggersPath,
 	}
 	guestAssistantPolls  = []string{assistantProjectsWatchPath, "/assistants/:id/files/watch"}
@@ -413,8 +425,11 @@ var (
 		"/assistants/:id", "/assistants/:id/user-upload",
 		"/assistants/:id/editor/file", "/assistants/:id/editor/rename", "/assistants/:id/editor/delete",
 	}
+	guestAssistantOwn  = []string{assistantTrustPath}
 	guestComposerReads = []string{"/mention/projects", "/mention/files", "/assistants/:id/skills"}
 )
+
+const assistantTrustPath = "/assistants/:id/editor/trust"
 
 // guestMayRead answers whether a guest route may mirror an owner's route.
 func guestMayRead(method, path string) bool {
@@ -496,6 +511,9 @@ func (s *Server) registerShareRoutes(r *gin.Engine) {
 	editor.read(http.MethodGet, "/search", s.handleEditorSearch)
 	editor.read(http.MethodGet, "/filters", s.handleEditorFilters)
 	editor.read(http.MethodPost, "/preview", s.handleEditorPreview)
+	editor.read(http.MethodGet, "/html-preview", s.handleEditorHTMLPreview)
+	editor.read(http.MethodGet, "/trust", s.handleTrust)
+	editor.own("/trust", s.handleTrustSave)
 	editor.read(http.MethodPost, "/headings", editorPoll, s.handleEditorHeadings)
 	editor.read(http.MethodGet, "/comments", s.handleEditorComments)
 	editor.read(http.MethodGet, "/comments/text", s.handleEditorCommentsText)
@@ -547,6 +565,9 @@ func (s *Server) registerShareRoutes(r *gin.Engine) {
 	s.registerAssistantFiles(g.read, s.guestAssistant)
 	const workspacePath = "/assistants/:id/editor"
 	workspace := guestRoutes{s: s, group: g.group.Group(workspacePath, s.guestAssistant, s.invalidateQuickOpenAfterWrite), prefix: workspacePath}
+	workspace.read(http.MethodGet, "/html-preview", s.handleEditorHTMLPreview)
+	workspace.read(http.MethodGet, "/trust", s.handleTrust)
+	workspace.own("/trust", s.handleTrustSave)
 	workspace.write(share.Write, http.MethodPost, "/file", s.handleEditorSaveFile)
 	workspace.write(share.Write, http.MethodPost, "/rename", s.guestListedFile, s.handleEditorRename)
 	workspace.write(share.Write, http.MethodPost, "/delete", s.guestListedFile, s.handleEditorDeletePath)

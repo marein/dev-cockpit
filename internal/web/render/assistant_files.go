@@ -39,8 +39,9 @@ func splitName(name string) (string, string) {
 }
 
 // AssistantFileView is one file opened in place of the list. Shows is image,
-// video, audio, markdown or text, or empty for the facts alone, Why then holds
-// the reason if there is one to name. An edit starts from Text and Version.
+// video, audio, pdf, markdown, html or text, or empty for the facts alone, Why
+// then holds the reason if there is one to name. Owner is the assistant's name
+// in the question for the trust. An edit starts from Text and Version.
 // WriteURL is where the writes go, empty for a guest who only reads, EditorURL
 // opens the file in the editor, empty for every guest. Quote is the card of a
 // quote of the file as JSON, empty when the reader cannot quote the file.
@@ -48,6 +49,7 @@ type AssistantFileView struct {
 	Page
 	File      AssistantFile
 	Shows     string
+	Owner     string
 	HTML      template.HTML
 	Text      string
 	Version   string

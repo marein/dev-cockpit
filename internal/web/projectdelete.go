@@ -243,6 +243,7 @@ func (s *Server) deleteProjectWithCompose(p project.Project) error {
 	} else {
 		s.commitDrafts.Delete(p.Name)
 		s.searchDrafts.Delete(p.Name)
+		s.trust.Forget(p.Name)
 		s.lineComments.Clear(p.Name)
 		s.forgetForge(p.Name)
 		s.quickOpen.Forget(p.Path)
@@ -332,6 +333,7 @@ func (s *Server) removeProjectNow(p project.Project) error {
 	}
 	s.commitDrafts.Delete(p.Name)
 	s.searchDrafts.Delete(p.Name)
+	s.trust.Forget(p.Name)
 	s.lineComments.Clear(p.Name)
 	s.forgetForge(p.Name)
 	s.quickOpen.Forget(p.Path)

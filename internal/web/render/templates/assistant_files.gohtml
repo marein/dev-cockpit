@@ -67,7 +67,7 @@
 {{end}}
 
 {{define "assistant_file_view.gohtml"}}
-<dc-file-view class="dc-file-view-body" data-file-path="{{.File.Path}}" data-file-name="{{.File.Name}}" data-file-stamp="{{.File.Stamp}}" data-file-shows="{{.Shows}}"{{if .Version}} data-file-version="{{.Version}}"{{end}}{{with .WriteURL}} data-file-write="{{.}}"{{end}}{{with .Quote}} data-file-quote="{{.}}"{{end}}>
+<dc-file-view class="dc-file-view-body" data-file-path="{{.File.Path}}" data-file-name="{{.File.Name}}" data-file-stamp="{{.File.Stamp}}" data-file-shows="{{.Shows}}"{{if .Version}} data-file-version="{{.Version}}"{{end}}{{with .WriteURL}} data-file-write="{{.}}"{{end}}{{with .Quote}} data-file-quote="{{.}}"{{end}}{{if eq .Shows "html"}} data-file-owner="{{.Owner}}"{{end}}>
   <div class="dc-file-head" data-file-head>
     <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Back to the files" title="Back to the files" data-file-back><i class="ti ti-chevron-left" aria-hidden="true"></i></button>
     <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Cancel" title="Cancel" data-file-cancel hidden><i class="ti ti-x" aria-hidden="true"></i></button>
@@ -75,6 +75,7 @@
       <h3 class="dc-file-name mb-0" title="{{range visible .File.Path}}{{.Text}}{{end}}">{{template "assistant_file_name.gohtml" .File}}</h3>
       {{template "assistant_file_facts.gohtml" .File}}
     </div>
+    <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" data-file-source hidden><i aria-hidden="true"></i></button>
     {{if .CanEdit}}<button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Edit" title="Edit" data-file-edit><i class="ti ti-pencil" aria-hidden="true"></i></button>
     <button type="button" class="btn btn-sm btn-icon btn-primary" aria-label="Save" title="Save (Ctrl+S)" data-file-save hidden disabled><i class="ti ti-device-floppy" aria-hidden="true"></i></button>{{end}}
     {{with .EditorURL}}<a class="btn btn-sm btn-icon btn-ghost-secondary" href="{{.}}" aria-label="Open in the editor" title="Open in the editor" data-file-editor><i class="ti ti-code" aria-hidden="true"></i></a>{{end}}
@@ -102,6 +103,11 @@
 {{else if eq .Shows "markdown"}}
 <template data-file-html>{{.HTML}}</template>
 <div class="editor-preview markdown dc-file-markdown" data-file-markdown data-no-pe></div>
+{{else if eq .Shows "pdf"}}
+<dc-pdf-view src="{{.File.Raw}}" name="{{.File.Name}}" download="{{.File.Raw}}&amp;download=1" data-file-pdf></dc-pdf-view>
+{{else if eq .Shows "html"}}
+<div class="dc-file-page" data-file-page data-no-pe></div>
+<div class="dc-file-code" data-file-code hidden></div>
 {{else if eq .Shows "text"}}
 <div class="dc-file-code" data-file-code></div>
 {{else}}

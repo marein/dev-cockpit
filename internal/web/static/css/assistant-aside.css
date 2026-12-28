@@ -131,7 +131,7 @@ dc-aside-fold { display: contents; }
 }
 .dc-file-body { position: relative; flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-block: 0.75rem; outline: none; }
 .dc-file-body.dc-file-body-fill { padding: 0; overflow: hidden; }
-.dc-file-code { height: 100%; }
+.dc-file-code, .dc-file-page { height: 100%; }
 .dc-file-edit { flex: 1 1 auto; min-height: 0; }
 .dc-file-code > .cm-editor, .dc-file-edit > .cm-editor { outline: none; }
 .dc-file-markdown { padding: 0; background: none; overflow: visible; overflow-wrap: anywhere; }

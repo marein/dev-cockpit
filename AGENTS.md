@@ -106,7 +106,7 @@ cannot show stays at that function, within the comment rule below.
   of every handler, each with a sentence that names the way that works. A new
   command goes there or into `trigger_instructions.md.tmpl`. Routes that
   change security or host settings (approvals, compose actions, backup
-  restore, sharing, browser extension tokens, the Slack and Telegram bots)
+  restore, sharing, trust, browser extension tokens, the Slack and Telegram bots)
   refuse the local socket. So do the editor of a workspace and the Files
   tab. An assistant and a global trigger work on their files with their own
   tools.
@@ -115,7 +115,8 @@ cannot show stays at that function, within the comment rule below.
   browser group, mirror the owner's routes from one table that refuses every
   path no link may ever reach (`neverForGuest`, of `/assistants` and
   `/mention` only `guestAssistantReads` and, under `share.Write`,
-  `guestAssistantWrites` and `guestComposerReads` are open), and bind each
+  `guestAssistantWrites` and `guestComposerReads` are open, and
+  `guestAssistantOwn` for the link's own answer to the question for the trust), and bind each
   request to one resource of the link: a project with its terminals and what
   the link grants there, or an assistant with its conversation, the files of
   its workspace, its jobs, its triggers, its pins and the running coders of
@@ -149,7 +150,8 @@ cannot show stays at that function, within the comment rule below.
   draft does. Every other path gets the same refusal, which tells nothing about
   the disk.
   In the Files tab guests edit, rename and delete every file it lists, whoever
-  wrote it, through three routes of the workspace's editor and no other. A
+  wrote it, through three routes of the workspace's editor. Every link reaches two
+  more, the trust and the address of its HTML pages, and no other. A
   guest's save never replaces a file they did not load and makes none, a new
   file comes with a message. Their rename is refused when the new path is
   hidden or a coder reads it as settings or instructions
@@ -164,6 +166,44 @@ cannot show stays at that function, within the comment rule below.
   where no address, no Files tab and no turn reaches it. It moves into the
   workspace with its message, which names only files of its own link
   (`internal/assistant/linkuploads.go`).
+- The user trusts a project, an assistant or a global trigger as a whole, once,
+  never a single file. That one yes counts for every feature that asks for it.
+  `internal/trust` (`trust.json`, by `editorRoot.Key`) knows only who trusts
+  whom. `@dc/trust` asks and follows, the asking feature words what the yes
+  allows. The server checks the trust too, never the page alone. The owner and
+  every share link answer for themselves, a yes of one never counts for another.
+  A link answers for what it opens, whatever it grants. The local socket never
+  answers (`handleTrustSave`). `Settings › Trust`
+  (`internal/web/trustsettings.go`) lists the answers for the owner alone and is
+  the one place that takes one back. `@dc/trust` tells every asking feature when
+  a yes comes and when it ends. At its end the feature stops at once. A delete in
+  the cockpit drops the answers of the owner and of every link. Answers for a
+  project removed outside the cockpit and for what a link no longer opens go at
+  the next start (`sweepTrust`). A project made again before that keeps its
+  trust.
+- The preview of an HTML file runs its scripts, so nothing of it runs or loads
+  before that trust. Its page has an origin of its own
+  (`internal/web/htmlpreview.go`, `@dc/html-preview`): the frame and every
+  answer under `/html-preview/` carry a sandbox without `allow-same-origin`
+  and without top navigation, forms are not sent, and only the cockpit may
+  frame it. No cookie reaches that origin, so these routes stand outside the
+  session. The page's address answers an empty page, `@dc/html-preview` sends
+  it the text. The files beside it open with a key in the address. Only a
+  session, a guest of the project or the assistant and, for a project, the local
+  socket get one. The key of an assistant's guest opens only what the Files tab
+  opens. The page's scripts can read the key. So it opens only what a page is
+  made of (CSS, scripts, pictures, fonts, video, audio) below that one root and
+  never a hidden file. It ends after an hour, with the trust, with the guest's
+  link and with a restart, and the access log cuts it out. The page never learns
+  the address of the editor, because a guest's holds the link's token. What the
+  page sends is hostile input: beside its loading state `@dc/html-preview` takes
+  only a bounded scroll position, a relative link after a press and the shortcut
+  that hides it.
+- A PDF is hostile input too. `@dc/pdf-lib` alone loads pdf.js. It gives pdf.js
+  no scripting manager, so no script of a document runs, and keeps forms and XFA
+  off. The version is fixed and never goes below 6.2.108, older versions run
+  code of a hostile document (CVE-2026-16633). A web link of a document opens
+  without opener and referrer.
 - `/api/` holds the routes a token opens, never a session. No session
   route lives under it, and a token opens nothing outside it.
 - A browser extension token (`internal/browserextension`) is the one way
@@ -356,7 +396,8 @@ The layers are listed top down, a layer imports only the layers below it.
    `web` (commit drafts, search drafts), new state goes into a service.
 3. **Domain Services**: One package per subject, `assistant`, `approval`,
    `coder` (one subpackage per coder CLI: `claude`, `copilot`,
-   `opencode`, `codex`, `antigravity`), `shell`, `terminal`, `share`, `project`, `docker`, `git`,
+   `opencode`, `codex`, `antigravity`), `shell`, `terminal`, `share`, `project`,
+   `trust` (whom the user trusts), `docker`, `git`,
    `editorintelligence`, `voice`, `backup`, `notify`, `push`, `restore`,
    `setup` (which setup items are done or hidden and which tips were read),
    `linecomment` (the editor's line comments, a forge's review notes among
@@ -565,7 +606,7 @@ templates plus ES modules.
   `internal/markdown`, `@dc/chat-code`), without text too,
   one bounded window of a long
   conversation's messages, its batches coming in and leaving as its reader scrolls (`@dc/chat-earlier`
-  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one reading of a workspace's files that answers link (`assistant.Files`, `chatMedia`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one focus the page moves by itself, hidden after a mouse or a finger (`moveFocus`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one hold of the row a reader looks at over a refresh (`@dc/held-line`), one terminal
+  over `assistant_earlier.gohtml` and `assistant_later.gohtml`), one inline diff of two texts the way the editor draws it (`@dc/inline-diff`), one list of changed files with its filter, tree and batches (`changeList` of `@dc/editor-changes`, a caller's own file rows beside the editor's in `@dc/editor-change-rows`, in an aside through `@dc/aside-file-list` over `assistant_filter_box.gohtml`), one gutter mark of the lines that carry line comment threads (`@dc/comment-gutter`), one element under a line of a code view, a thread's card or a field (`@dc/line-blocks`), one card of a line comment thread (`line_thread.gohtml`), one reading of a workspace's files that answers link (`assistant.Files`, `chatMedia`), one growth of a text box with its text (`growTextarea` with `keepGrown`, `@dc/dom`), one focus the page moves by itself, hidden after a mouse or a finger (`moveFocus`, `@dc/dom`), one brief mark where something just landed (`flash`, `@dc/dom`), one character count of a pasted text and the file it becomes (`@dc/paste-file`), one way files get into a message box with their tray (`Attachments` of `@dc/assistant-attach` over the `attach_*` templates), one way from a picture to a canvas and back to a file, its thumbnail included (`@dc/picture`), one editor of a picture, asked through `dc:edit-picture` (`dc-image-editor` over `image_editor.gohtml`), one viewer of the pictures and clips of a thread over PhotoSwipe (`dc-lightbox`, the thread's scroller, a clip opened by the View control after it, `markdown.ClipViewControl`), one page of an HTML file (`@dc/html-preview`), one view of a PDF (`dc-pdf-view`, the only user of `@dc/pdf-lib`), one view of the editor's files that are no text (`@dc/editor-viewer`), one question or note in place of a pane's content, in the look of a stopped coder's tab (`@dc/pane-ask`), one CodeMirror view of a single text outside the editor (`@dc/code-view`), one language per file name (`@dc/editor-language`), one guarded save of a text with its two questions (`@dc/file-save`), one tag filter over a project list (`@dc/tags`), one autocomplete over a repository's branches, remotes, tags and commits (`@dc/ref-picker`, in the editor's sheet or in `ref_sheet.gohtml`), one reading of a message template's placeholders (`@dc/placeholders`), one first pull of a secondary region (`@dc/deferred`), one hold of the row a reader looks at over a refresh (`@dc/held-line`), one terminal
   theme table (`@dc/terminal`), one popup door
   (`@dc/dialog`, SweetAlert for dialogs only) and toasts via `@dc/toast`
   (Bootstrap toasts). New surfaces reuse these, never copy them. A question
@@ -599,7 +640,7 @@ templates plus ES modules.
   packages and PhotoSwipe to hashed URLs. The element loader imports an undefined tag
   by its name, so add the tag there when adding a component. Never
   import by raw path. Third party code (Tabler 1.5.1, Bootstrap JS,
-  SweetAlert, CodeMirror, xterm, PhotoSwipe) comes from jsDelivr, nothing
+  SweetAlert, CodeMirror, xterm, PhotoSwipe, pdf.js) comes from jsDelivr, nothing
   is vendored.
 - **Styling**: Tabler and Bootstrap utilities first, custom CSS only where
   they cannot do it. Colors go through `--tblr-*` variables, work in both
@@ -697,7 +738,9 @@ templates plus ES modules.
   (`assistant.GeneratedFiles`). The
   Files tab (`handlers_assistant_files.go`, `@dc/assistant-files`,
   `dc-file-view`) reads the workspace through one set of handlers for the
-  owner and a guest, and writes only through the editor's routes.
+  owner and a guest, and writes only through the editor's routes. It shows HTML
+  files and PDFs with the editor's modules. Its trust is that of the assistant's
+  editor (`rootOf`).
 - **Assistants**: `internal/assistant` holds several independent
   conversations, each with its own directory under
   `assistant/instances/<id>/` and a shared memory. A turn runs the coder

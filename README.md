@@ -56,8 +56,8 @@ Each area of the cockpit is described below.
 
   ### Editor
 
-  * **Files**: File tree, tabs, quick open, find and replace in files, and previews for markdown, SVG, images,
-    video and audio. Upload, download, move, copy, rename and extract archives.
+  * **Files**: File tree, tabs, quick open, find and replace in files, and previews for markdown, HTML, SVG,
+    PDF, images, video and audio. Upload, download, move, copy, rename and extract archives.
   * **Saving**: Autosave. A save never overwrites what a coder or git wrote in the meantime, and open files
     follow changes on disk.
   * **Code navigation**: Go to definition and find usages for Go, PHP, TypeScript, JavaScript and Python, including
@@ -97,8 +97,8 @@ Each area of the cockpit is described below.
     answers spoken. Speech runs locally in Docker. A picture or a clip in the thread opens in a
     viewer that zooms pictures, plays clips and swipes through both.
   * **Files**: A tab beside the thread lists what an assistant wrote and what was sent to it as a folder
-    tree or newest first. A tap opens a file to read or edit it, also from a message. The whole workspace
-    opens in the editor with tabs, search, upload and download.
+    tree or newest first. A tap opens a file to read or edit it, also from a message. HTML files show as
+    pages, PDFs in a viewer. The whole workspace opens in the editor with tabs, search, upload and download.
   * **Models**: The model is set per assistant for chat, checks and triggers.
   * **Messengers**: A Slack app or a Telegram bot, set up under Settings › Messengers. A direct message or
     a mention starts an assistant that answers in its Slack thread or Telegram topic. Messages of others
@@ -177,6 +177,9 @@ Each area of the cockpit is described below.
 
   * **Setup**: The start page lists what is off until you set it up: a messenger, push, the browser extension and
     a forge token. A ring in the status line leads to the open items. Tips name features that are easy to miss.
+  * **Trust**: Features that run code from your files, like the HTML preview, first ask whether you trust the
+    project, assistant or global trigger. The page lists what you and the guests of your links trust. Each
+    entry can be removed.
 
   Most of the app is configured here. The documentation is built in at `/docs`.
 </details>

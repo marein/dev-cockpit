@@ -1,0 +1,68 @@
+{{/* Settings › Trust lists what the owner trusts and, per shared link, what its
+     guests trust. dc-trust-list keeps the list current. */}}
+{{define "settings_trust.gohtml"}}
+{{template "app_start.gohtml" .}}
+{{template "settings_ctx.gohtml" .}}
+{{template "work_start.gohtml" .}}
+<h1 class="dc-work-title">Trust</h1>
+{{template "work_body.gohtml" .}}
+<div class="dc-narrow">
+  <p class="text-secondary">Some features run code from the files of a project, an assistant or a global trigger. They ask first whether you trust it, and ask again once you remove the trust here.</p>
+  {{with .Error}}<div class="alert alert-danger" role="alert" data-trust-error>{{.}}</div>{{end}}
+  <dc-trust-list class="d-block">{{template "trust_list.gohtml" .}}</dc-trust-list>
+</div>
+{{template "app_end.gohtml" .}}
+{{end}}
+
+{{define "trust_list.gohtml"}}
+<div data-trust-list>
+  {{if or .Owner .SharedLinks}}
+  <section data-trust-owner>
+    <h3 class="card-title mb-2">You</h3>
+    <div class="card">
+      <div class="list-group list-group-flush">
+        {{range .Owner}}{{template "trust_row" (dict "R" . "CSRFToken" $.CSRFToken "Link" "")}}{{else}}
+        <div class="list-group-item py-2 text-secondary" data-trust-owner-empty>You trust nothing yet.</div>
+        {{end}}
+      </div>
+    </div>
+  </section>
+  {{range .SharedLinks}}
+  <section class="mt-4" data-trust-link="{{.ID}}">
+    <h3 class="card-title text-break mb-0"><i class="ti ti-share me-1 text-secondary" aria-hidden="true"></i>{{.Name}}</h3>
+    <div class="text-secondary small mb-2">Guests of this link, it expires <dc-time datetime="{{.ExpiresAt}}"></dc-time></div>
+    <div class="card">
+      <div class="list-group list-group-flush">
+        {{$link := .Name}}{{range .Rows}}{{template "trust_row" (dict "R" . "CSRFToken" $.CSRFToken "Link" $link)}}{{end}}
+      </div>
+    </div>
+  </section>
+  {{end}}
+  {{else}}
+  <div class="card">
+    <div class="empty" data-trust-empty>
+      <div class="empty-icon"><i class="ti ti-rosette-discount-check fs-1" aria-hidden="true"></i></div>
+      <p class="empty-title">Nothing is trusted</p>
+      <p class="empty-subtitle text-secondary">You are asked where trust is needed, for example before the first preview of an HTML file.</p>
+    </div>
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{define "trust_row"}}{{$link := .Link}}{{$csrf := .CSRFToken}}{{with .R}}
+<div class="list-group-item py-2 d-flex align-items-center gap-2" data-trust-row="{{.Key}}">
+  <i class="ti {{.Icon}} fs-2 text-secondary flex-none" aria-hidden="true"></i>
+  <div class="flex-fill min-w-0">
+    <div class="text-break" data-trust-name>{{if .URL}}<a class="text-reset" href="{{.URL}}">{{.Name}}</a>{{else}}{{.Name}}{{end}}</div>
+    <div class="text-secondary small">{{.Label}}{{if not .URL}}, no longer there{{end}}, trusted <dc-time datetime="{{.Since}}" relative></dc-time></div>
+  </div>
+  <form method="post" action="/settings/trust" data-confirm="{{if $link}}Remove the trust of &quot;{{$link}}&quot; in &quot;{{.Name}}&quot;?{{else}}Remove your trust in &quot;{{.Name}}&quot;?{{end}}" data-confirm-warning="What runs on this trust stops on every device. {{if $link}}The guests are{{else}}You are{{end}} asked again." data-confirm-kind="danger" data-confirm-button="Remove">
+    <input type="hidden" name="csrf_token" value="{{$csrf}}">
+    <input type="hidden" name="form" value="remove">
+    <input type="hidden" name="guest" value="{{.Guest}}">
+    <input type="hidden" name="key" value="{{.Key}}">
+    <button type="submit" class="btn btn-sm btn-outline-danger" aria-label="Remove the trust in {{.Name}}{{with $link}} of {{.}}{{end}}" data-trust-remove>Remove</button>
+  </form>
+</div>
+{{end}}{{end}}

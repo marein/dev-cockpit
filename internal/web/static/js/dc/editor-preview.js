@@ -1,6 +1,8 @@
-import { swapKeepingFolds } from "@dc/dom";
+import { el, swapKeepingFolds } from "@dc/dom";
 import { parentDir } from "@dc/editor-format";
-import { mermaidUrl } from "@dc/editor-filetypes";
+import { isHtml, isSvg, mermaidUrl } from "@dc/editor-filetypes";
+import { htmlPreview } from "@dc/html-preview";
+import { ensureOk, postForm } from "@dc/http";
 import { isDark } from "@dc/theme";
 
 const external = (href) => /^([a-z][a-z\d+.-]*:|\/\/)/i.test(href);
@@ -10,7 +12,7 @@ const linkOf = (a) => a?.getAttribute("href") ?? a?.getAttribute("xlink:href");
 // projectPath reads a link of the file at path the way GitHub reads one in a
 // README, a leading / from the project root. A link that climbs above the
 // root, or does not decode, answers null.
-function projectPath(href, path) {
+export function projectPath(href, path) {
   let target;
   try {
     target = decodeURIComponent(href.replace(/[?#].*$/s, ""));
@@ -175,6 +177,83 @@ export function showPreview(pane, html, path, hash, rawUrl) {
   keepDrawings(pane, old);
   if (hash) scrollToHeading(pane, hash);
   void drawDiagrams(pane);
+}
+
+// previewPane renders one group's preview from the unsaved text of a tab. home is
+// the editor's root, follow opens a link into it, close is called for the shortcut
+// pressed inside an HTML page.
+export function previewPane(pane, { home, trust, rawUrl, follow, close, fail, signal }) {
+  let timer = 0;
+  let svgUrl = null;
+  let asked = 0;
+  let landed = 0;
+  const page = htmlPreview(pane, {
+    base: home.base,
+    trust,
+    signal,
+    close,
+    fail,
+    link(href) {
+      const [, hash = ""] = href.split(/#(.*)/s);
+      follow(projectPath(href, page.path()), hash, true);
+    },
+  });
+
+  // An <img> runs no script inside the SVG.
+  function showSvg(tab, text) {
+    if (svgUrl) URL.revokeObjectURL(svgUrl);
+    svgUrl = URL.createObjectURL(new Blob([text], { type: "image/svg+xml" }));
+    pane.replaceChildren(el("img", { src: svgUrl, alt: tab.name }));
+  }
+
+  async function render(shown, textOf) {
+    const tab = shown();
+    if (!tab) return;
+    const text = textOf(tab);
+    pane.classList.toggle("editor-preview-image", isSvg(tab.name));
+    pane.classList.toggle("editor-preview-page", isHtml(tab.name));
+    pane.classList.toggle("markdown", !isHtml(tab.name));
+    if (isHtml(tab.name)) {
+      tab.previewPlace ??= {};
+      page.show({ key: `${home.key}:${tab.path}`, path: tab.path, text, hash: tab.previewHash, place: tab.previewPlace });
+      tab.previewHash = "";
+      return;
+    }
+    page.clear();
+    if (isSvg(tab.name)) return void showSvg(tab, text);
+    const ask = ++asked;
+    try {
+      const res = await postForm(`${home.base}/preview`, { content: text });
+      await ensureOk(res, "Failed to render the preview.");
+      const data = await res.json();
+      // The pane may show another tab by now, or a newer text of this one.
+      if (shown() !== tab || ask < landed) return;
+      landed = ask;
+      showPreview(pane, data.html || "", tab.path, tab.previewHash, rawUrl);
+      tab.previewHash = "";
+    } catch (err) {
+      if (shown() === tab) fail(err.message);
+    }
+  }
+
+  function leave() {
+    clearTimeout(timer);
+    page.clear();
+  }
+
+  signal.addEventListener("abort", () => {
+    leave();
+    if (svgUrl) URL.revokeObjectURL(svgUrl);
+  });
+
+  return {
+    leave,
+    // shown answers the tab whose preview is visible, or null.
+    schedule(delay, shown, textOf) {
+      clearTimeout(timer);
+      timer = setTimeout(() => void render(shown, textOf), delay);
+    },
+  };
 }
 
 // A heading link must not touch the page's address or history, a link with a

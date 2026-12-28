@@ -23,6 +23,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/pluginhost"
 	"github.com/marein/dev-cockpit/internal/recent"
 	"github.com/marein/dev-cockpit/internal/statefile"
+	"github.com/marein/dev-cockpit/internal/trust"
 )
 
 type triggerServer struct {
@@ -47,6 +48,7 @@ func globalTriggerServer(t *testing.T) triggerServer {
 	s.docker = docker.NewService(s.cfg.StateDir, func() string { return "" })
 	s.triggerRecent = recent.New(filepath.Join(s.cfg.StateDir, "recent-triggers.json"))
 	s.searchDrafts = newSearchDrafts(s.cfg.StateDir)
+	s.trust = trust.New(s.cfg.StateDir)
 	r.Use(func(c *gin.Context) { ginsessions.Default(c).Set(sessionUserKey, "admin") })
 	r.GET("/assistants/triggers", s.handleAssistantTriggers)
 	r.POST("/assistants/triggers", s.handleAssistantTriggersAction)

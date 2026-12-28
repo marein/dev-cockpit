@@ -25,6 +25,7 @@ import (
 // the owner's.
 type sharingSession struct {
 	s    *Server
+	send func(*http.Request) *httptest.ResponseRecorder
 	post func(string, url.Values) *httptest.ResponseRecorder
 	get  func(string) string
 }
@@ -45,7 +46,8 @@ func newSharingSession(t *testing.T) *sharingSession {
 	}
 	send, token := ownerSession(t, s)
 	return &sharingSession{
-		s: s,
+		s:    s,
+		send: send,
 		post: func(path string, form url.Values) *httptest.ResponseRecorder {
 			form.Set(csrfFieldName, token)
 			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))

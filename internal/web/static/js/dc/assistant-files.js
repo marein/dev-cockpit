@@ -34,7 +34,7 @@ export function assistantFiles(list, { signal, save, moved }) {
   const box = list.querySelector("[data-file-view-box]");
   const wait = list.querySelector("[data-file-wait]");
   const outer = list.scroller();
-  const kept = (list.dcFiles ||= { path: "", top: 0, at: 0, sum: "", landed: false });
+  const kept = (list.dcFiles ||= { path: "", top: 0, at: 0, spot: {}, sum: "", landed: false });
   let opening = null;
   let looking = null;
   let waitTimer = 0;
@@ -196,7 +196,8 @@ export function assistantFiles(list, { signal, save, moved }) {
       return false;
     }
     if (opening !== mine || signal.aborted) return false;
-    if (!quiet) kept.at = 0;
+    if (!quiet) Object.assign(kept, { at: 0, spot: {} });
+    Object.assign(fresh, { spot: kept.spot, hash: mine.hash });
     kept.path = path;
     home.hidden = true;
     box.hidden = false;
@@ -309,6 +310,7 @@ export function assistantFiles(list, { signal, save, moved }) {
   }, { signal });
   wireRowMenus(list, "[data-assistant-listed-file]", openFor, { signal });
   list.addEventListener("dc-file-wait", paintWait, { signal });
+  list.addEventListener("dc-file-moved", (event) => (event.detail.now ? save : moved)(), { signal });
   list.addEventListener("dc-file-back", () => void back(), { signal });
   list.addEventListener("dc-file-open", (event) => void open(event.detail.path, { hash: event.detail.hash }), { signal });
   outer.addEventListener("scroll", () => {
@@ -367,7 +369,7 @@ export function assistantFiles(list, { signal, save, moved }) {
       if (sum !== kept.sum) void list.refresh();
     },
     scroller: () => (box.hidden ? null : view()?.scroller()),
-    state: () => ({ list: rows.snapshot(), path: kept.path, top: kept.top, at: kept.at }),
+    state: () => ({ list: rows.snapshot(), path: kept.path, top: kept.top, at: kept.at, spot: kept.spot }),
     restore({ list: saved, ...place }) {
       Object.assign(kept, place, { landed: false });
       rows.restore(saved);

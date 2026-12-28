@@ -43,11 +43,15 @@ const NAME_ICONS = {
 
 export const isMarkdown = (fileName) => /\.(md|markdown)$/i.test(fileName);
 export const isSvg = (fileName) => /\.svg$/i.test(fileName);
+export const isHtml = (fileName) => /\.html?$/i.test(fileName);
 export const isImage = (fileName) => /\.(png|jpe?g|gif|webp|avif|bmp|ico)$/i.test(fileName);
 export const isArchive = (fileName) => /\.(tar\.gz|tgz|tar|zip)$/i.test(fileName);
 export const isVideo = (fileName) => /\.(mp4|m4v|webm|ogv|mov)$/i.test(fileName);
 export const isAudio = (fileName) => /\.(mp3|m4a|wav|oga|ogg|flac)$/i.test(fileName);
-export const hasPreview = (fileName) => isMarkdown(fileName) || isSvg(fileName);
+export const isPdf = (fileName) => /\.pdf$/i.test(fileName);
+export const viewerKind = (fileName) =>
+  isImage(fileName) ? "image" : isVideo(fileName) ? "video" : isAudio(fileName) ? "audio" : isPdf(fileName) ? "pdf" : "binary";
+export const hasPreview = (fileName) => isMarkdown(fileName) || isSvg(fileName) || isHtml(fileName);
 
 export function fileIcon(name) {
   const lower = (name || "").toLowerCase();

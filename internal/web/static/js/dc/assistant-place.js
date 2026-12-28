@@ -1,3 +1,4 @@
+import { savedPlace } from "@dc/editor-saved";
 import * as store from "@dc/store";
 
 const PREFIX = "dc-assistant-aside:";
@@ -27,21 +28,21 @@ const landed = new WeakSet();
 // its section, its unfolded lists, the filter, folded folders and grown batch
 // of each list of its Changes and the scroll its cards had, the scroll, the
 // unfolded rows, the older projects, and of Files the same of its list, the
-// open file and both scrolls. Each list of the aside calls it
-// whenever it connects. The first time a list puts its own part back: its
-// rows unfold and its tab opens at once, what has to be pulled first (the
-// project, the older projects) comes while the aside's body waits invisible,
-// then the scroll, so the place shows as a whole. A part that is gone falls
-// back quietly, the write that ends the landing drops it and dates the place,
-// which is what keeps it among the kept. A list that connects again moved
-// with its aside into a fresh surface, and a moved box loses its scroll, the
-// open tab's list gives it back, as it does when the aside unfolds (@dc/ctx,
-// toggleAsideFold). restore lends the list's pulls: older(), and
+// open file, both scrolls and what the file itself keeps (dc-file-view). Each
+// list of the aside calls it whenever it connects. The first time a list puts
+// its own part back: its rows unfold and its tab opens at once, what has to be
+// pulled first (the project, the older projects) comes while the aside's body
+// waits invisible, then the scroll, so the place shows as a whole. A part that
+// is gone falls back quietly, the write that ends the landing drops it and
+// dates the place, which is what keeps it among the kept. A list that connects
+// again moved with its aside into a fresh surface, and a moved box loses its
+// scroll, the open tab's list gives it back, as it does when the aside unfolds
+// (@dc/ctx, toggleAsideFold). restore lends the list's pulls: older(), and
 // project(saved), which answers whether the project stands with its rows as
-// far as saved.scroll reaches, the Projects list lends lists(), what the
-// lists of the open project's Changes keep, and the Files list lends files, which
-// reads and restores its own part. save stores the place at once, moved once the
-// scroll rests.
+// far as saved.scroll reaches, the Projects list lends lists(), what the lists
+// of the open project's Changes keep, and the Files list lends files, which
+// reads and restores its own part. save stores the place at once, moved once
+// the scroll rests.
 export function assistantPlace(list, restore) {
   const aside = list.closest("[data-assistant-aside]");
   const id = aside?.dataset.assistantAside;
@@ -249,7 +250,12 @@ function keptList(list) {
 }
 
 function keptFiles(files) {
-  return { list: keptList(files?.list), path: textOf(files?.path), top: offsetOf(files?.top), at: offsetOf(files?.at) };
+  return { list: keptList(files?.list), path: textOf(files?.path), top: offsetOf(files?.top), at: offsetOf(files?.at), spot: keptSpot(files?.spot) };
+}
+
+// keptSpot reads the stored spot of a dc-file-view.
+function keptSpot(spot) {
+  return { source: spot?.source === true, page: { at: textOf(spot?.page?.at) }, pdf: savedPlace(spot?.pdf) || {} };
 }
 
 const textOf = (value) => (typeof value === "string" ? value : "");

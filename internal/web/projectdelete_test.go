@@ -19,6 +19,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/statefile"
 	"github.com/marein/dev-cockpit/internal/tmux"
+	"github.com/marein/dev-cockpit/internal/trust"
 )
 
 func TestStacksToStopTakesOnlyStacksWithContainers(t *testing.T) {
@@ -123,6 +124,7 @@ func deletionServer(t *testing.T, stateDir string, projects *project.Repository)
 		quickOpen:    filesystem.NewQuickOpenCache(),
 		commitDrafts: newCommitDrafts(stateDir),
 		searchDrafts: newSearchDrafts(stateDir),
+		trust:        trust.New(stateDir),
 		lineComments: linecomment.New(stateDir),
 		deletes:      newProjectDeletes(stateDir),
 		shares:       share.NewStore(stateDir),
@@ -312,6 +314,7 @@ func newDeleteFixture(t *testing.T) *composeFixture {
 	s.quickOpen = filesystem.NewQuickOpenCache()
 	s.commitDrafts = newCommitDrafts(f.stateDir)
 	s.searchDrafts = newSearchDrafts(f.stateDir)
+	s.trust = trust.New(f.stateDir)
 	s.lineComments = linecomment.New(f.stateDir)
 	s.shares = share.NewStore(f.stateDir)
 	s.deletes = newProjectDeletes(f.stateDir)

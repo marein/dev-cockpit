@@ -124,6 +124,11 @@ func (s *Server) handleEventStream(c *gin.Context) {
 	if err := writeEnvelope(w, eventbus.Event{Type: "searchdraft", Data: map[string]string{"project": ""}}); err != nil {
 		return
 	}
+	// The trust the same way: another device may have given or removed it in the
+	// gap.
+	if err := writeEnvelope(w, bareTrustEvent()); err != nil {
+		return
+	}
 	// The line comments the same way: a bare linecomments signal, no project
 	// named, and every open editor pulls its own project's list.
 	if err := writeEnvelope(w, eventbus.Event{Type: "linecomments", Data: map[string]string{"project": ""}}); err != nil {

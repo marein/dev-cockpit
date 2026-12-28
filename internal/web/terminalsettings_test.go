@@ -130,7 +130,7 @@ var navRow = regexp.MustCompile(`(?s)<a href="([^"]+)" class="[^"]*?( is-nested)
 // one group where Coder belongs, in the order they have everywhere.
 func TestTheSettingsColumnIsSortedByName(t *testing.T) {
 	ss := newSetupSession(t)
-	want := []string{"Setup", "Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals"}
+	want := []string{"Setup", "Approvals", "Assistants", "Backup", "Browser", "Coder", "Costs", "Docker", "Editor", "Forges", "Messengers", "Notifications", "Plugins", "Projects", "Sharing", "SSH agent", "Terminals", "Trust"}
 	for _, several := range []bool{false, true} {
 		if several {
 			ss.s.coders = append(ss.s.coders, ss.s.coders[0])

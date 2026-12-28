@@ -48,6 +48,7 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 
 	s.registerShareRoutes(r)
 	s.registerBrowserExtensionRoutes(r)
+	r.GET(htmlPreviewPath+"/:key/*path", s.handleHTMLPreview)
 
 	browser := r.Group("/", s.csrfMiddleware())
 	browser.GET("/login", s.handleLoginGet)
@@ -316,6 +317,8 @@ func (s *Server) registerRoutes(r *gin.Engine) {
 	auth.POST(settingsSharingNewPath, s.handleShareCreate)
 	auth.GET(settingsSharingPath+"/:id", s.handleShareEdit)
 	auth.POST(settingsSharingPath+"/:id", s.handleShareSave)
+	auth.GET(settingsTrustPath, s.handleSettingsTrust)
+	auth.POST(settingsTrustPath, s.handleSettingsTrustSave)
 	auth.GET("/settings/notifications", s.handleSettingsNotifications)
 	auth.POST("/settings/notifications", s.handleSettingsNotificationsSave)
 	// The assistant's settings sit behind a tab like the editor's, so the page
@@ -564,6 +567,9 @@ func (s *Server) registerEditorFiles(editor *gin.RouterGroup) {
 	editor.POST("/search-draft", s.handleEditorSearchDraftSave)
 	editor.POST("/upload", s.handleEditorUpload)
 	editor.POST("/preview", s.handleEditorPreview)
+	editor.GET("/html-preview", s.handleEditorHTMLPreview)
+	editor.GET("/trust", s.handleTrust)
+	editor.POST("/trust", s.handleTrustSave)
 	editor.POST("/headings", editorPoll, s.handleEditorHeadings)
 	// The two watch renewals, this one and the git one, write nothing, so they
 	// are marked as the polls they are and leave the quick open index alone,

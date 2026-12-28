@@ -31,7 +31,7 @@ const ANSWER = [
   "",
   `![shot](${OWN}/shot.png) ![clip](${OWN}/clip.webm) ![tone](${OWN}/tone.wav)`,
 ].join("\n");
-const OPENS = ["report.md", "prices.csv", "conf/settings.json", LONG, "prices.csv", "main.go", "main.go"].map((rel) => `${OWN}/${rel}`);
+const OPENS = ["report.md", "prices.csv", "conf/settings.json", LONG, "paper.pdf", "prices.csv", "main.go", "main.go"].map((rel) => `${OWN}/${rel}`);
 
 async function act(page, url, fields) {
   return page.evaluate(async ([target, values]) => {

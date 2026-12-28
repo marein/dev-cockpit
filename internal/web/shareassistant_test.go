@@ -20,6 +20,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/linecomment"
 	"github.com/marein/dev-cockpit/internal/share"
+	"github.com/marein/dev-cockpit/internal/trust"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -40,6 +41,7 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	ss := newSharingSession(t)
 	s := ss.s
 	s.searchDrafts = newSearchDrafts(t.TempDir())
+	s.trust = trust.New(t.TempDir())
 	s.workspaceFiles = newWorkspaceFiles()
 	s.quickOpen = filesystem.NewQuickOpenCache()
 	stateDir := t.TempDir()

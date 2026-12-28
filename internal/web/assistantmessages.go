@@ -78,7 +78,7 @@ func (s *Server) ownerMedia(instanceID string) chatMedia {
 }
 
 func (m chatMedia) fileOpen(rel, target string) markdown.FileOpen {
-	if m.open == nil || !showsAsText(rel, target) {
+	if m.open == nil || !opensInTab(rel, target) {
 		return markdown.FileOpen{}
 	}
 	return markdown.FileOpen{Path: rel, URL: m.open(rel)}
@@ -475,6 +475,12 @@ func (s *Server) handleAssistantMedia(c *gin.Context) {
 	}
 }
 
+// attachmentAs is the Content-Disposition of a download under name, also with
+// spaces and umlauts in it.
+func attachmentAs(name string) string {
+	return cmp.Or(mime.FormatMediaType("attachment", map[string]string{"filename": name}), "attachment")
+}
+
 // serveWorkspaceFile serves the file at rel inside a workspace,
 // never cached, as a download when the request asks for one. A guest attaches
 // files and has the assistant write some, and they come from the cockpit's own
@@ -506,7 +512,7 @@ func serveWorkspaceFile(c *gin.Context, files assistant.Files, rel string, sandb
 		c.Header("Content-Security-Policy", "sandbox")
 	}
 	if c.Query("download") == "1" {
-		c.Header("Content-Disposition", cmp.Or(mime.FormatMediaType("attachment", map[string]string{"filename": filepath.Base(target)}), "attachment"))
+		c.Header("Content-Disposition", attachmentAs(filepath.Base(target)))
 	}
 	// http.ServeFile would redirect an index.html to its folder.
 	http.ServeContent(c.Writer, c.Request, "", info.ModTime(), file)

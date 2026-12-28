@@ -35,6 +35,13 @@ export function savedScroll(s) {
   };
 }
 
+// savedPlace is the page and the zoom of a PDF.
+export function savedPlace(p) {
+  if (!Number.isInteger(p?.page) || p.page < 1) return null;
+  const [scale, left, top] = [p.scale, p.left, p.top].map((n) => (Number.isFinite(n) ? n : 0));
+  return { page: p.page, scale: Math.max(0, scale), left, top };
+}
+
 // savedEntries reads a stored set, whatever age it is: bare strings are file
 // paths, and the legacy diff map marks which of them had a comparison open.
 // An entry it cannot read stays as null, the groups count positions.
@@ -68,6 +75,7 @@ export function savedEntries(saved, headRev) {
         diffShare: savedShare(e.diffShare),
         blame: e.blame === true,
         preview: e.preview === true,
+        place: savedPlace(e.place),
         view: savedView(e.view),
       };
     }

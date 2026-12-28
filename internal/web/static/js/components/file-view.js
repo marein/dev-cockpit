@@ -4,12 +4,14 @@ import { codeView } from "@dc/code-view";
 import { confirm } from "@dc/dialog";
 import { moveFocus, takeOver } from "@dc/dom";
 import { fileIcon } from "@dc/editor-filetypes";
-import { diagramsDrawn, showPreview, wirePreview } from "@dc/editor-preview";
-import { ASSISTANT_WRITERS } from "@dc/editor-root";
+import { diagramsDrawn, projectPath, showPreview, wirePreview } from "@dc/editor-preview";
+import { ASSISTANT_WRITERS, rootOf } from "@dc/editor-root";
 import { fileQuotes } from "@dc/file-quotes";
 import { askRecreateFile, askReloadOverBuffer, writeFile } from "@dc/file-save";
+import { htmlPreview } from "@dc/html-preview";
 import { getText } from "@dc/http";
 import { notifyError, notifyInfo } from "@dc/toast";
+import { trustOf } from "@dc/trust";
 import "dc-time";
 
 const DIAGRAMS_WAIT_MS = 5000;
@@ -21,9 +23,12 @@ export function parseView(html) {
   return holder.content.querySelector("dc-file-view");
 }
 
-// this.text and data-file-version belong together, always change both. The
-// element moves with its aside into a fresh page body, so it ends only when it is
-// still off the page a microtask later.
+// this.text and data-file-version belong together, always change both. spot is an
+// object the caller keeps with the file. It holds whether an HTML file shows its
+// source, where its page is scrolled, and the page and the zoom of a PDF.
+// dc-file-moved says that spot changed. hash is the anchor an HTML page starts at.
+// The element moves with its aside into a fresh page body, so it ends only when it
+// is still off the page a microtask later.
 class FileView extends HTMLElement {
   connectedCallback() {
     if (this.ac) {
@@ -34,12 +39,16 @@ class FileView extends HTMLElement {
     const { signal } = this.ac;
     this.files = this.closest("dc-assistant-list").getAttribute("list-url");
     this.text = readText(this);
+    this.spot ??= {};
     this.code = null;
+    this.page = null;
+    this.trust = null;
     this.dirty = false;
     this.saving = false;
     this.loading = false;
     this.refreshing = null;
     this.late = null;
+    this.seatPdf(this);
     this.ready = this.draw();
     this.addEventListener("click", (event) => this.onClick(event), { signal });
     this.addEventListener("keydown", (event) => this.onKeydown(event), { signal });
@@ -65,12 +74,18 @@ class FileView extends HTMLElement {
     return this.hasAttribute("data-file-editing");
   }
 
+  // shows is what stands in the body. For an HTML file that is "html", its page, or
+  // "text", its source.
+  get shows() {
+    return this.dataset.fileShows === "html" && this.spot.source ? "text" : this.dataset.fileShows;
+  }
+
   q(name) {
     return this.querySelector(`[data-file-${name}]`);
   }
 
   scroller() {
-    const inCode = this.code && (this.editing || this.dataset.fileShows === "text");
+    const inCode = this.code && (this.editing || this.shows === "text");
     return inCode ? this.code.scroller : this.q("body");
   }
 
@@ -80,6 +95,7 @@ class FileView extends HTMLElement {
   }
 
   async toPlace(at) {
+    if (this.shows === "pdf") return void this.q("pdf").land();
     const scroller = this.scroller();
     if (scroller === this.code?.scroller) await this.code.toLine(at);
     else scroller.scrollTop = at;
@@ -109,9 +125,11 @@ class FileView extends HTMLElement {
 
   async draw() {
     this.q("icon")?.classList.add(fileIcon(this.dataset.fileName));
-    const { fileShows: shows } = this.dataset;
-    this.q("body").classList.toggle("dc-file-body-fill", shows === "text");
+    const { shows } = this;
+    this.q("body").classList.toggle("dc-file-body-fill", ["html", "pdf", "text"].includes(shows));
+    this.paintSwitch();
     if (shows === "markdown") this.drawMarkdown();
+    if (shows === "html") this.drawPage();
     if (shows === "text") await this.mountCode(this.q("code"));
   }
 
@@ -123,6 +141,81 @@ class FileView extends HTMLElement {
     wirePreview(pane, () => this.path, (path, hash) => {
       if (path) this.dispatchEvent(new CustomEvent("dc-file-open", { bubbles: true, detail: { path, hash } }));
     }, { signal: this.ac.signal });
+  }
+
+  // The trust belongs to the root of the assistant's editor, so one yes counts in
+  // the tab and in the editor.
+  drawPage() {
+    const { signal } = this.ac;
+    if (!this.page) {
+      const id = this.closest("[data-assistant-aside]").dataset.assistantAside;
+      const home = rootOf(this.dataset.fileOwner, `assistant/${id}`);
+      this.trust ??= trustOf({ home, fail: notifyError, signal });
+      this.pageEnd = new AbortController();
+      this.page = htmlPreview(this.q("page"), {
+        base: home.base,
+        trust: this.trust,
+        link: (href) => this.followPage(href),
+        close: () => void this.showSource(true),
+        moved: () => this.moved(),
+        fail: notifyError,
+        signal: AbortSignal.any([signal, this.pageEnd.signal]),
+      });
+      this.pageKey = `${home.key}:`;
+    }
+    this.page.show({ key: this.pageKey + this.path, path: this.path, text: this.text, hash: this.hash, place: this.spot.page ??= {} });
+    this.hash = "";
+  }
+
+  followPage(href) {
+    const [, hash = ""] = href.split(/#(.*)/s);
+    const path = projectPath(href, this.path);
+    if (path === null) notifyError("That link leads out of the workspace.");
+    else this.dispatchEvent(new CustomEvent("dc-file-open", { bubbles: true, detail: { path, hash } }));
+  }
+
+  // A PDF needs its place before it enters the page.
+  seatPdf(root) {
+    const pdf = root.querySelector("[data-file-pdf]");
+    if (!pdf) return;
+    pdf.place = this.spot.pdf ??= {};
+    pdf.addEventListener("dc:pdf-moved", () => this.moved(), { signal: this.ac.signal });
+  }
+
+  // now saves at once, for a choice of the reader. A scroll fires many times and
+  // waits.
+  moved(now = false) {
+    this.dispatchEvent(new CustomEvent("dc-file-moved", { bubbles: true, detail: { now } }));
+  }
+
+  // The page of an HTML file ends when its source shows. It starts again where it
+  // was scrolled.
+  async showSource(on) {
+    if (this.editing || this.dataset.fileShows !== "html") return;
+    this.spot.source = on;
+    this.moved(true);
+    await this.next(async () => {
+      this.line = this.code?.topLine() || this.line;
+      this.code?.destroy();
+      this.code = null;
+      this.page?.clear();
+      await this.draw();
+      if (this.shows === "text" && this.line) await this.code?.toLine(this.line);
+    });
+    if (this.ac && !this.editing) moveFocus(this.q("source"));
+  }
+
+  paintSwitch() {
+    const html = this.dataset.fileShows === "html";
+    const control = this.q("source");
+    control.hidden = !html || this.editing;
+    if (!html) return;
+    const { source } = this.spot;
+    control.title = source ? "Show preview" : "Show source";
+    control.ariaLabel = control.title;
+    control.firstElementChild.className = `ti ${source ? "ti-eye" : "ti-file-code"}`;
+    this.q("page").hidden = !!source;
+    this.q("code").hidden = !source;
   }
 
   async mountCode(host) {
@@ -165,6 +258,7 @@ class FileView extends HTMLElement {
     else if (on("cancel")) void this.leave();
     else if (on("save")) void this.save({ leave: true });
     else if (on("reload")) void this.reload();
+    else if (on("source")) void this.showSource(!this.spot.source);
   }
 
   onKeydown(event) {
@@ -210,6 +304,7 @@ class FileView extends HTMLElement {
       const control = this.q("head").querySelector(`[data-file-${name}]`);
       if (control) control.hidden = editing;
     }
+    this.paintSwitch();
     const cancel = this.q("cancel");
     cancel.hidden = !editing;
     cancel.title = this.dirty ? "Cancel" : "Done";
@@ -404,12 +499,17 @@ class FileView extends HTMLElement {
     return this.ready;
   }
 
-  // A text and a rendered file change in place, so the reader's scroll stays.
+  // A text and a rendered file change in place, so the reader's scroll stays. A
+  // PDF opens again at its page and zoom.
   async replaceShown(fresh) {
     const shows = fresh.dataset.fileShows;
     const kept = shows === this.dataset.fileShows;
-    if (kept && shows === "text") {
+    if (kept && this.shows === "text") {
       this.code?.setText(this.text);
+      return;
+    }
+    if (kept && shows === "html") {
+      this.drawPage();
       return;
     }
     const html = fresh.querySelector("[data-file-html]");
@@ -420,9 +520,13 @@ class FileView extends HTMLElement {
     }
     this.code?.destroy();
     this.code = null;
+    this.pageEnd?.abort();
+    this.page = null;
     this.dataset.fileShows = shows;
     const body = this.q("body");
     await window.app?.loadElements?.(fresh);
+    if (!this.ac) return;
+    this.seatPdf(fresh);
     body.replaceChildren(...fresh.querySelector("[data-file-body]").childNodes);
     await this.draw();
   }

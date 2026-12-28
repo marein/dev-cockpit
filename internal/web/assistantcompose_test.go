@@ -25,6 +25,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/settings"
 	"github.com/marein/dev-cockpit/internal/share"
+	"github.com/marein/dev-cockpit/internal/trust"
 )
 
 // composeFixture is a server with the pieces an owned compose run touches: a
@@ -70,6 +71,7 @@ func newComposeFixture(t *testing.T) *composeFixture {
 	notifier := notify.NewService(filepath.Join(stateDir, "notifications.json"), nil)
 	s := &Server{
 		searchDrafts:   newSearchDrafts(t.TempDir()),
+		trust:          trust.New(t.TempDir()),
 		workspaceFiles: newWorkspaceFiles(),
 		projects:       project.NewRepository(root, nil),
 		docker:         dockerService,

@@ -27,8 +27,8 @@ func TestAThreadOffersToOpenWhatTheFilesTabShows(t *testing.T) {
 	}
 	for _, media := range []chatMedia{s.ownerMedia(id), s.guestMedia(id, "/share/t/assistants/"+id)} {
 		for name, opens := range map[string]bool{
-			"assistant-files/plan.md": true, "assistant-files/page.html": true, "assistant-files/empty.txt": true, "assistant-files/full.log": true,
-			"assistant-files/pack.zip": false, "assistant-files/large.log": false, "assistant-files/paper.pdf": false, "assistant-files/pic.svg": false,
+			"assistant-files/plan.md": true, "assistant-files/page.html": true, "assistant-files/empty.txt": true, "assistant-files/full.log": true, "assistant-files/paper.pdf": true,
+			"assistant-files/pack.zip": false, "assistant-files/large.log": false, "assistant-files/pic.svg": false,
 			"shot.png": false, "clip.mp4": false, "voice.mp3": false,
 		} {
 			html, _ := markdownWithMedia("[it]("+name+")", media, -1)

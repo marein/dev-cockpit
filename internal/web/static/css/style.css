@@ -2120,6 +2120,21 @@ dc-setup summary::-webkit-details-marker { display: none; }
 .editor-preview .dc-mermaid-error {
   white-space: pre-wrap;
 }
+.editor-preview.editor-preview-page {
+  padding: 0;
+  overflow: hidden;
+}
+/* A page without colors of its own has black text and no background, it relies on
+   the browser's white. */
+.dc-html-page {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  color-scheme: light;
+  background: Canvas;
+}
 .editor-preview.editor-preview-image {
   display: flex;
   align-items: center;

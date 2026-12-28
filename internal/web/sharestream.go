@@ -171,7 +171,11 @@ func guestEvent(projects, assistants []string, worked func(string) bool, shown f
 		if id := data["assistant"]; len(assistants) > 0 && (id == "" || slices.Contains(assistants, id)) {
 			return ev, true
 		}
-	case "terminals", "git", "files", "linecomments", "lsp", "forge":
+	case "terminals", "git", "files", "linecomments", "lsp", "forge", "trust":
+		if data, ok := ev.Data.(map[string]any); ok && ev.Type == "trust" && data["assistant"] != nil {
+			id, _ := data["assistant"].(string)
+			return ev, slices.Contains(assistants, id)
+		}
 		named := ""
 		switch data := ev.Data.(type) {
 		case map[string]string:
@@ -273,6 +277,7 @@ func (s *Server) handleShareEvents(c *gin.Context) {
 		{Type: "terminals"},
 		{Type: "docker"},
 		{Type: "linecomments", Data: map[string]string{"project": ""}},
+		bareTrustEvent(),
 		{Type: "git", Data: map[string]any{"project": "", "base": true}},
 		{Type: "files", Data: map[string]any{"project": ""}},
 		{Type: "lsp", Data: map[string]string{"project": ""}},

@@ -22,6 +22,7 @@ func TestRedactShareTokensCutsTheTokenInEveryForm(t *testing.T) {
 		`path=%2fshare%2f` + logToken:                                                                   `path=%2fshare%2f…`,
 		`return=%252Fshare%252F` + logToken + `%252Fx`:                                                  `return=%252Fshare%252F…%252Fx`,
 		`Referer: https://eax.home.arpa:3000/share/` + logToken + `/terminals`:                          `Referer: https://eax.home.arpa:3000/share/…/terminals`,
+		`GET "/html-preview/` + logToken + `/docs/chart.js"`:                                            `GET "/html-preview/…/docs/chart.js"`,
 		`back=/SHARE/` + logToken:                                                                       `back=/SHARE/…`,
 		`blame /root/projects/shop share/` + logToken + `: missing`:                                     `blame /root/projects/shop share/…: missing`,
 		`GET "/settings/sharing/abc" and "/projects/share-it/editor"`:                                   `GET "/settings/sharing/abc" and "/projects/share-it/editor"`,

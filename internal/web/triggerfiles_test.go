@@ -156,6 +156,8 @@ func TestADeletedTriggerBringsNoFilesBack(t *testing.T) {
 	f.s.docker = docker.NewService(f.s.cfg.StateDir, func() string { return "" })
 	f.s.searchDrafts.Save(triggerKind.workspaceKey(id), searchDraft{Query: "needle"})
 	f.s.searchDrafts.Save(assistantKind.workspaceKey(id), searchDraft{Query: "kept"})
+	trustOwner(t, f.s, triggerKind.workspaceKey(id))
+	trustOwner(t, f.s, assistantKind.workspaceKey(id))
 	if rec := f.owner(GlobalTriggersPath, url.Values{"form": {"remove"}, "id": {id}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("the delete answered %d %s", rec.Code, rec.Body.String())
 	}
@@ -172,5 +174,8 @@ func TestADeletedTriggerBringsNoFilesBack(t *testing.T) {
 	}
 	if f.s.searchDrafts.Get(triggerKind.workspaceKey(id)).Query != "" || f.s.searchDrafts.Get(assistantKind.workspaceKey(id)).Query != "kept" {
 		t.Error("the delete took the wrong search")
+	}
+	if f.s.trust.Has("", triggerKind.workspaceKey(id)) || !f.s.trust.Has("", assistantKind.workspaceKey(id)) {
+		t.Error("the delete took the wrong trust")
 	}
 }

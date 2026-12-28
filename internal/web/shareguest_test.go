@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/linecomment"
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/share"
+	"github.com/marein/dev-cockpit/internal/trust"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -32,14 +34,17 @@ func guestRouteTable(t *testing.T) []gin.RouteInfo {
 }
 
 // No route of a guest deletes a coder or a shell, resizes a pane or reaches
-// anything else no link may ever reach, every one mirrors a path of the
-// owner's or is one of the guest's own few, and the only writes are the line
-// comments (sharecomments_test.go) and what share.Write opens of an assistant,
-// which a link grants.
+// anything else no link may ever reach. Every one mirrors a path of the owner's
+// or is one of the guest's own few. The routes that write are the link's own
+// answer to the question for the trust, the line comments (sharecomments_test.go)
+// and what share.Write opens of an assistant, and a link has to grant the last
+// two.
 func TestGuestRoutesNeverReachWhatNoLinkMay(t *testing.T) {
 	guestOnly := map[string]bool{
 		"":                                   true,
 		"/projects/:name/docker/logs/output": true,
+		"/projects/:name/editor/trust":       true,
+		assistantTrustPath:                   true,
 	}
 	granted := map[string]bool{
 		"POST /projects/:name/editor/comments":              true,
@@ -63,7 +68,8 @@ func TestGuestRoutesNeverReachWhatNoLinkMay(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s %s stands outside the link's address", route.Method, route.Path)
 		}
-		if !guestMayRead(route.Method, path) && !guestMayWrite(share.Write, route.Method, path) && (route.Method != http.MethodGet || !guestMayReadUnder(share.Write, path)) {
+		if !guestMayRead(route.Method, path) && !guestMayWrite(share.Write, route.Method, path) && (route.Method != http.MethodGet || !guestMayReadUnder(share.Write, path)) &&
+			(route.Method != http.MethodPost || !slices.Contains(guestAssistantOwn, path)) {
 			t.Fatalf("%s %s is never a guest's", route.Method, route.Path)
 		}
 		if granted[route.Method+" "+path] {
@@ -94,7 +100,7 @@ func TestGuestRoutesRefuseEveryTerminalDeletion(t *testing.T) {
 		"/coders/:id/resize", "/shells/:id/resize", "/terminal-theme",
 		"/terminal-tabs/order", "/terminal-tabs/group", "/splits/:id",
 		"/projects/delete", "/projects/:name/tags", "/projects/:name/tags/set", "/settings/projects/tags", "/settings/projects/tags/new", "/settings/projects/tags/edit", "/settings/projects/tags/delete", "/settings/projects/tags/merge", "/projects/:name/forge", "/projects/:name/forge/status",
-		"/projects/:name/forge/branch", "/projects/:name/forge/log", "/projects/:name/forge/retry", "/projects/:name/forge/change", "/projects/:name/forge/publish", "/setup", "/setup/items", "/settings/general", "/settings/terminals", "/settings/messengers/slack", "/settings/approvals", "/settings/assistant/approvals", "/assistants/:id",
+		"/projects/:name/forge/branch", "/projects/:name/forge/log", "/projects/:name/forge/retry", "/projects/:name/forge/change", "/projects/:name/forge/publish", "/setup", "/setup/items", "/settings/general", "/settings/terminals", "/settings/trust", "/settings/messengers/slack", "/settings/approvals", "/settings/assistant/approvals", "/assistants/:id",
 		"/git/prompt", "/projects", "/editor",
 		"/assistants/memory", "/assistants/templates", "/assistants/triggers", "/assistants/triggers/:id/condition", "/assistants/jobs", "/assistants/:id/draft",
 		"/assistants/:id/user-upload", "/assistants/:id/stt", "/assistants/:id/messages/:messageId/audio",
@@ -144,7 +150,7 @@ func newGuestFixture(t *testing.T) *guestFixture {
 			t.Fatal(err)
 		}
 	}
-	s := &Server{projects: project.NewRepository(root, nil), shares: share.NewStore(t.TempDir()), activity: activity.NewTracker()}
+	s := &Server{projects: project.NewRepository(root, nil), shares: share.NewStore(t.TempDir()), activity: activity.NewTracker(), trust: trust.New(t.TempDir())}
 	p, err := s.projects.FindByName("shop")
 	if err != nil {
 		t.Fatal(err)
@@ -409,6 +415,10 @@ func TestAGuestsEventStreamCarriesOnlyItsProjectsSignals(t *testing.T) {
 		{eventbus.Event{Type: "linecomments", Data: map[string]string{"project": "blog"}}, true},
 		{eventbus.Event{Type: "linecomments", Data: map[string]string{"project": ""}}, true},
 		{eventbus.Event{Type: "linecomments", Data: map[string]string{"project": "other"}}, false},
+		{eventbus.Event{Type: "trust", Data: map[string]any{"project": "shop"}}, true},
+		{eventbus.Event{Type: "trust", Data: map[string]any{"project": ""}}, true},
+		{eventbus.Event{Type: "trust", Data: map[string]any{"project": "other"}}, false},
+		{eventbus.Event{Type: "trust", Data: map[string]any{"assistant": "helper"}}, false},
 		{eventbus.Event{Type: "docker"}, true},
 		{eventbus.Event{Type: "gitprompt"}, false},
 		{eventbus.Event{Type: "notifications"}, false},
@@ -423,6 +433,17 @@ func TestAGuestsEventStreamCarriesOnlyItsProjectsSignals(t *testing.T) {
 	for _, tc := range cases {
 		if _, got := guestEvent([]string{"shop", "blog"}, nil, noneWorked, noneShown, tc.ev); got != tc.want {
 			t.Fatalf("%s %v = %v, want %v", tc.ev.Type, tc.ev.Data, got, tc.want)
+		}
+	}
+}
+
+func TestAGuestHearsTheTrustOfItsAssistantAlone(t *testing.T) {
+	for kind, want := range map[string]map[string]bool{"assistant": {"helper": true, "other": false}, "trigger": {"helper": false}} {
+		for id, want := range want {
+			ev := eventbus.Event{Type: "trust", Data: map[string]any{kind: id}}
+			if _, got := guestEvent(nil, []string{"helper"}, noneWorked, noneShown, ev); got != want {
+				t.Errorf("%s %q = %v", kind, id, got)
+			}
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/eventbus"
 	"github.com/marein/dev-cockpit/internal/project"
+	"github.com/marein/dev-cockpit/internal/trust"
 )
 
 // searchDraftServer builds a server over a throwaway projects root holding two
@@ -30,6 +31,7 @@ func searchDraftServer(t *testing.T) (*gin.Engine, *Server) {
 	s := &Server{
 		projects:     project.NewRepository(root, nil),
 		searchDrafts: newSearchDrafts(t.TempDir()),
+		trust:        trust.New(t.TempDir()),
 		bus:          eventbus.New(),
 	}
 	r := gin.New()
