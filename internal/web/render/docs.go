@@ -81,6 +81,7 @@ const DocsLead = "Shortcuts use Ctrl, and Cmd on a Mac where it is supported. So
 // DocsTopics returns the documentation content.
 func DocsTopics() []DocsTopic {
 	return []DocsTopic{
+		docsConceptsTopic(),
 		{
 			Key:   "navigation",
 			Title: "Navigation",
