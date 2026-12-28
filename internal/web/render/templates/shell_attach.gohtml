@@ -2,6 +2,7 @@
 {{template "app_start.gohtml" .}}
 {{template "terminals_ctx.gohtml" .}}
 {{template "work_start.gohtml" .}}
+{{template "terminals_back.gohtml"}}
 <span class="dc-term-icon running d-lg-none" data-notify-target="{{.Shell.Identifier}}" title="Shell" aria-label="Shell"><i class="ti ti-terminal-2" aria-hidden="true"></i>{{template "news_dot.gohtml"}}</span>
 {{if .RenameURL}}<dc-inline-rename class="d-flex min-w-0" rename-url="{{.RenameURL}}" name-url="{{.Access.Base}}/shells/{{.Shell.Identifier}}/name" title-suffix="{{if .ProjectName}} - {{.ProjectName}}{{end}} - Dev Cockpit">
   <h1 class="dc-work-title dc-mono" data-rename-label role="button" tabindex="0" title="Click to rename">{{.Shell.Name}}</h1>

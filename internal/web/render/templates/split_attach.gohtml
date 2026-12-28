@@ -2,6 +2,7 @@
 {{template "app_start.gohtml" .}}
 {{template "terminals_ctx.gohtml" .}}
 {{template "work_start.gohtml" .}}
+{{template "terminals_back.gohtml"}}
 {{range .Members}}
 {{if .Coder}}<dc-steered-mark class="d-inline-flex d-lg-none" src="/coders/{{.ID}}/steered" data-terminal-badge="{{.ID}}"{{if ne .ID $.Focus}} hidden{{end}} menu>
   {{- template "steered_icon.gohtml" (dict "ID" .ID "Coder" .Coder "Launcher" .Launcher "Steered" (index $.Steered .ID) "Working" (index $.Working .ID) "By" ($.SteeredBy .ID)) -}}

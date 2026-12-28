@@ -97,7 +97,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "Cockpit",
 					Tag:      "Phone and tablet",
 					TagClass: "bg-blue-lt",
-					Desc:     `The last tab bar entry. Its gauge icon keeps the tab's color while CPU, RAM and disk stay below 80 percent, turns yellow from 80 and red from 95. A blue dot means an unread notification, a backup file to resolve or an open item in Setup. A tap opens a sheet as tall as the other lists: CPU, RAM and disk in one row (with a pointer, hover shows the numbers), the three newest notifications with Mark all read and Show all, tiles for theme (shows the mode in force), update (Up to date, or Update to the newer version, a tap checks now) and logout, Global triggers, which opens their list, a row for each page a plugin adds, the settings sections with the count of backup files to resolve, and the docs.`,
+					Desc:     `The last tab bar entry. Its gauge icon keeps the tab's color while CPU, RAM and disk stay below 80 percent, turns yellow from 80 and red from 95. From 95 a red line over the tab bar names the reading. A blue dot means an unread notification, a backup file to resolve or an open item in Setup. A tap opens a sheet as tall as the other lists: CPU, RAM and disk in one row (with a pointer, hover shows the numbers), the three newest notifications with Mark all read and Show all, tiles for theme (shows the mode in force), update (Up to date, or Update to the newer version, a tap checks now) and logout, Global triggers, which opens their list, a row for each page a plugin adds, the settings sections with the count of backup files to resolve, and the docs.`,
 				},
 				{
 					Title: "Setup",
@@ -182,6 +182,12 @@ func DocsTopics() []DocsTopic {
 			Icon:  "ti-terminal-2",
 			Lead:  "Switching, splits, and the controls on a terminal page.",
 			Items: []DocsItem{
+				{
+					Title:    "Back to the list",
+					Tag:      "Phone and tablet",
+					TagClass: "bg-blue-lt",
+					Desc:     `<em>Terminals</em> at the start of a terminal's head opens the list of every coder and shell as a sheet.`,
+				},
 				{
 					Title: "Terminal input",
 					Desc:  `Keystrokes go straight through to whatever runs in the terminal.`,

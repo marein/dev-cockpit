@@ -1,0 +1,12 @@
+/* The phone's line over the tab bar while the server is critical
+   (host_status_alert.gohtml): the tab bar wraps it onto a row of its own
+   above the tabs. It comes last in the markup, so the tabs keep their place
+   for a screen reader. */
+.dc-tabbar:has(> .dc-host-alert:not([hidden])) { flex-wrap: wrap; }
+.dc-host-alert {
+  display: flex; align-items: center; gap: 6px; flex: 0 0 100%; order: -1;
+  padding: 6px 12px; border-bottom: 1px solid var(--tblr-border-color);
+  background: var(--tblr-red-lt); color: var(--tblr-red);
+  font-size: 12px; font-weight: 600;
+}
+.dc-host-alert[hidden] { display: none; }

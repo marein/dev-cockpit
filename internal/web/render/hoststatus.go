@@ -52,6 +52,15 @@ func HostTabLabel(s hostinfo.Stats) string {
 	}
 }
 
+// HostAlert is the phone's line over the tab bar, the label while the
+// server is critical and empty otherwise.
+func HostAlert(s hostinfo.Stats) string {
+	if HostTabClass(s) != "text-red" {
+		return ""
+	}
+	return HostTabLabel(s)
+}
+
 // hostWorst answers the metric with the highest reading, the first of CPU,
 // RAM and disk on a tie, and -1 when the host reports nothing.
 func hostWorst(s hostinfo.Stats) (name string, percent int) {

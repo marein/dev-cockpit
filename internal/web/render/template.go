@@ -72,6 +72,7 @@ func HTMLTemplate(assetPath func(string) string, version, assetBuild string, plu
 		"hostBarStyle": HostBarStyle,
 		"hostTabClass": HostTabClass,
 		"hostTabLabel": HostTabLabel,
+		"hostAlert":    HostAlert,
 		"dict": func(pairs ...any) map[string]any {
 			m := make(map[string]any, len(pairs)/2)
 			for i := 0; i+1 < len(pairs); i += 2 {
