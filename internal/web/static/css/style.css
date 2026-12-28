@@ -2105,15 +2105,6 @@ dc-setup summary::-webkit-details-marker { display: none; }
   background: var(--tblr-bg-surface);
   -webkit-overflow-scrolling: touch;
 }
-@media (min-width: 992px) {
-  .editor-surface.editor-preview-split > .cm-editor.cm-editor {
-    right: 50%;
-  }
-  .editor-surface.editor-preview-split > .editor-preview {
-    left: 50%;
-    border-left: 1px solid var(--tblr-border-color);
-  }
-}
 .editor-preview .dc-mermaid {
   overflow-x: auto;
 }

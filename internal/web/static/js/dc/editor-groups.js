@@ -176,7 +176,8 @@ function minSize(node, dir) {
 }
 
 // paint moves the group elements into the new boxes instead of building them,
-// a rebuilt element would take its editor's state with it.
+// a rebuilt element would take its editor's state with it. moveBefore keeps the
+// page of an HTML preview running, in a browser without it the page starts again.
 export class GroupLayout {
   constructor(host, { onResize, signal }) {
     this.host = host;
@@ -252,11 +253,24 @@ export class GroupLayout {
   }
 
   paint(root, elementOf) {
-    const build = (node) => {
-      if (!node.children) return elementOf(node.id);
+    const old = [...this.host.children];
+    const slots = new Map();
+    const setShare = (el, share) => {
+      if (share === null) el.style.removeProperty(SHARE);
+      else el.style.setProperty(SHARE, String(share));
+    };
+    const build = (node, share) => {
+      if (!node.children) {
+        const el = elementOf(node.id);
+        const slot = document.createElement("div");
+        setShare(el, share);
+        slots.set(el, slot);
+        return slot;
+      }
       const box = document.createElement("div");
       box.className = "editor-split";
       box.dataset.dir = node.dir;
+      setShare(box, share);
       node.children.forEach((child, i) => {
         if (i) {
           const handle = document.createElement("div");
@@ -264,16 +278,18 @@ export class GroupLayout {
           handle.dataset.editorSplitHandle = node.dir;
           box.appendChild(handle);
         }
-        const el = build(child);
-        el.style.setProperty(SHARE, String(node.sizes[i]));
-        box.appendChild(el);
+        box.appendChild(build(child, node.sizes[i]));
       });
       this.splits.set(box, node);
       return box;
     };
-    const top = build(root);
-    top.style.removeProperty(SHARE);
-    this.host.replaceChildren(top);
+    this.host.append(build(root, null));
+    for (const [el, slot] of slots) {
+      if (el.isConnected && slot.parentNode.moveBefore) slot.parentNode.moveBefore(el, slot);
+      else slot.before(el);
+      slot.remove();
+    }
+    for (const el of old) if (!slots.has(el)) el.remove();
   }
 }
 

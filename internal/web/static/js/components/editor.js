@@ -29,8 +29,9 @@ import { fileViewer } from "@dc/editor-viewer";
 import { languageFor } from "@dc/editor-language";
 import * as fileSave from "@dc/file-save";
 import { baseName, byteLength, commitDate, countLines, externalHint, formatSize, isoDate, parentDir, shortName } from "@dc/editor-format";
-import { previewPane, wirePreview } from "@dc/editor-preview";
+import { previewEntry, previewPane, restorePreview, wirePreview } from "@dc/editor-preview";
 import { trustOf } from "@dc/trust";
+import { rowKeeper } from "@dc/editor-scroll";
 import { LAYOUT_SAVE_MS, savedEntries, savedLines, savedScroll, savedShare, savedView } from "@dc/editor-saved";
 import { collectDrop, transferEntries } from "@dc/editor-drop";
 import { editorRoot } from "@dc/editor-root";
@@ -806,6 +807,7 @@ async function init(root) {
       rawUrl: (path) => rawUrl(path),
       follow: followPreviewLink,
       close: () => togglePreviewFor(activeTabOf(g)),
+      moved: scheduleViewSave,
       fail: (message) => status(message, "error"),
       ...opts,
     });
@@ -2158,14 +2160,14 @@ async function init(root) {
       return entry;
     }
     if (t.external) return view ? { type: "external", path: t.path, view } : { type: "external", path: t.path };
-    if (!t.diffRev && !t.diffShare && !t.blameOn && !t.previewOn && !view) return t.path;
+    if (!t.diffRev && !t.diffShare && !t.blameOn && !t.previewOn && !t.previewShare && !view) return t.path;
     const entry = { type: "file", path: t.path };
     if (t.diffRev) entry.diff = t.diffRev;
     if (t.diffRev && t.diffFrom) entry.diffFrom = t.diffFrom;
     if (t.diffRev && t.diffSplit) entry.diffSplit = true;
     if (t.diffShare) entry.diffShare = t.diffShare;
     if (t.blameOn) entry.blame = true;
-    if (t.previewOn) entry.preview = true;
+    Object.assign(entry, previewEntry(t));
     if (view) entry.view = view;
     return entry;
   }
@@ -2239,9 +2241,7 @@ async function init(root) {
           tab.diffSplit = entries[i].diffSplit === true;
         }
         if (entries[i].type === "file" && entries[i].blame && !tab.kind) tab.blameOn = true;
-        // The two share the surface, so a stored state that somehow carries both
-        // keeps the diff and drops the preview.
-        if (entries[i].type === "file" && entries[i].preview && !tab.kind && !tab.diffRev) tab.previewOn = true;
+        restorePreview(tab, entries[i]);
         if (entries[i].view && tab.handle && !tab.kind) tab.group.editor.restoreView(tab, entries[i].view);
         if (tab.kind && entries[i].place) tab.place = entries[i].place;
         const share = savedShare(entries[i].diffShare);
@@ -7355,8 +7355,7 @@ async function init(root) {
 
   function syncPreview(g) {
     const show = previewVisible(g);
-    g.previewPaneEl.hidden = !show;
-    g.surfaceEl.classList.toggle("editor-preview-split", show);
+    g.preview.stand(show ? activeTabOf(g) : null);
     g.editor.measure();
     if (show) schedulePreview(0, g);
     else g.preview.leave();
@@ -11531,7 +11530,8 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     }),
   ];
 
-  const baseExtensions = (langExt, blame = []) => [editableExtensions(langExt, blame), changesConf.of([]), fillsTheBox];
+  const keeper = rowKeeper(state, view);
+  const baseExtensions = (langExt, blame = []) => [editableExtensions(langExt, blame), changesConf.of([]), fillsTheBox, keeper];
 
   // The other side of a diff is a revision, not a file on disk, so it is read
   // only and reports nothing: the status bar follows the working copy.
@@ -11668,6 +11668,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
   function scrollTo(scroll) {
     if (!scroll) return;
     const merged = mergeView;
+    if (scroll.row) editorView.plugin(keeper).put(scroll.row);
     const apply = () => {
       if (mergeView !== merged) return;
       if (merged) {
@@ -11676,7 +11677,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
         merged.b.requestMeasure();
         return;
       }
-      editorView.scrollDOM.scrollTop = scroll.top || 0;
+      if (!scroll.row) editorView.scrollDOM.scrollTop = scroll.top || 0;
       editorView.scrollDOM.scrollLeft = scroll.left || 0;
       editorView.requestMeasure();
     };
@@ -11995,9 +11996,8 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       refreshLanguage(tab.name);
       reportCursor(editorView.state);
       // setState resets the scroller, so a tab switch would drop you at the top
-      // of the file you come back to. The offset is captured per tab and set
-      // again after the measure pass that follows the state swap.
-      scrollTo({ top: tab.handle.scrollTop || 0, left: tab.handle.scrollLeft || 0 });
+      // of the file you come back to.
+      scrollTo({ top: tab.handle.scrollTop || 0, left: tab.handle.scrollLeft || 0, row: tab.handle.row });
     },
     // captureView and restoreView carry the cursor and the scroll position
     // across a document the tab did not ask for: the disk moved under a clean
@@ -12022,6 +12022,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
         head: place(selection.head),
         scrollTop: scroll.top,
         scrollLeft: scroll.left,
+        row: view ? !mergeView && view.plugin(keeper).saved() : tab.handle.row,
         expanded: view ? liveExpanded() : (tab.handle.expanded || []),
       };
     },
@@ -12034,8 +12035,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       tab.handle.state = tab.handle.state.update({
         selection: { anchor: at(view.anchor), head: at(view.head) },
       }).state;
-      tab.handle.scrollTop = view.scrollTop;
-      tab.handle.scrollLeft = view.scrollLeft || 0;
+      Object.assign(tab.handle, { scrollTop: view.scrollTop, scrollLeft: view.scrollLeft || 0, row: view.row });
       tab.handle.expanded = Array.isArray(view.expanded) ? view.expanded : [];
     },
     captureDoc(tab) {
@@ -12049,8 +12049,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       } else {
         tab.handle.state = editorView.state;
       }
-      tab.handle.scrollTop = scroll.top;
-      tab.handle.scrollLeft = scroll.left;
+      Object.assign(tab.handle, { scrollTop: scroll.top, scrollLeft: scroll.left, row: !mergeView && editorView.plugin(keeper).saved() });
     },
     scrollOf: () => liveScroll(),
     expandedOf: () => liveExpanded(),

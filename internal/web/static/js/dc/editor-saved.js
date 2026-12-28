@@ -1,3 +1,5 @@
+import { savedRow } from "@dc/editor-scroll";
+
 // The open tabs, their order, the active one, the revision each one is
 // compared against, the left side's share of its side by side view and
 // whether the blame gutter is on. Every entry carries a type; a bare string
@@ -18,6 +20,8 @@ export function savedView(v) {
     scrollTop: Math.max(0, Math.round(Number(v.scrollTop) || 0)),
     scrollLeft: Math.max(0, Math.round(Number(v.scrollLeft) || 0)),
   };
+  const row = savedRow(v.row);
+  if (row) out.row = row;
   const expanded = savedLines(v.expanded);
   if (expanded.length) out.expanded = expanded;
   return out;
@@ -40,6 +44,13 @@ export function savedPlace(p) {
   if (!Number.isInteger(p?.page) || p.page < 1) return null;
   const [scale, left, top] = [p.scale, p.left, p.top].map((n) => (Number.isFinite(n) ? n : 0));
   return { page: p.page, scale: Math.max(0, scale), left, top };
+}
+
+// The page of an HTML file reports its scroll positions as one text
+// (@dc/html-preview), a Markdown preview has top and left.
+function savedPreviewPlace(p) {
+  if (typeof p?.at === "string") return { at: p.at };
+  return typeof p?.top === "number" ? savedScroll(p) : null;
 }
 
 // savedEntries reads a stored set, whatever age it is: bare strings are file
@@ -75,6 +86,8 @@ export function savedEntries(saved, headRev) {
         diffShare: savedShare(e.diffShare),
         blame: e.blame === true,
         preview: e.preview === true,
+        previewShare: savedShare(e.previewShare),
+        previewPlace: savedPreviewPlace(e.previewPlace),
         place: savedPlace(e.place),
         view: savedView(e.view),
       };

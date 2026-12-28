@@ -52,7 +52,7 @@
 .editor-group-head > .editor-tabs:first-child {
   border-left: 0;
 }
-.editor-split-handle {
+.editor-split-handle, .editor-preview-handle {
   flex: 0 0 1px;
   position: relative;
   z-index: 7;
@@ -61,12 +61,12 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.editor-split-handle::after {
+.editor-split-handle::after, .editor-preview-handle::after {
   content: "";
   position: absolute;
   inset: 0 -3px;
 }
-.editor-split-handle[data-editor-split-handle="row"] {
+.editor-split-handle[data-editor-split-handle="row"], .editor-preview-handle {
   cursor: col-resize;
 }
 .editor-split-handle[data-editor-split-handle="column"] {
@@ -75,7 +75,7 @@
 .editor-split-handle[data-editor-split-handle="column"]::after {
   inset: -3px 0;
 }
-.editor-split-handle:hover, .editor-split-handle.active {
+.editor-split-handle:hover, .editor-split-handle.active, .editor-preview-handle:hover, .editor-preview-handle.active {
   background: var(--tblr-primary);
 }
 .editor-compare-left {

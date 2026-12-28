@@ -1,6 +1,4 @@
-// A side keeps at least this much while the divider is dragged or the box
-// narrows: its gutters and a few characters of code.
-const MIN_SIDE_PX = 120;
+import { shareDivider } from "@dc/editor-divider";
 
 // tieMergeView wires what the editor adds to a side by side view of
 // @codemirror/merge: the two sides scrolling together sideways and the
@@ -46,82 +44,28 @@ function syncSideways(view, onMoved, signal) {
   }
 }
 
-// The divider shares the width between the two sides, dragged with a mouse or
-// a finger, and a double click evens it. The share is the left side's part of
-// the room both have, so it reads the same on every width. It belongs to the
-// tab, which hands it in with every build and gets every move back through
-// onShare, because the end of a drag is not guaranteed to arrive: Chrome
-// drops the pointer capture when the tab goes to the background. The pointer
-// down stays here, the surface's swipe must not start under it. onDivider
-// hears where the divider's middle stands from the view's left edge, in
+// onDivider gets the distance of the divider's middle from the view's left edge in
 // pixels, and 0 once the view is gone, so what stands above the two sides can
 // follow it.
-function wireDivider(view, initial, onShare, onDivider, signal) {
+function wireDivider(view, share, onShare, onDivider, signal) {
   const left = view.a.dom.parentNode;
   const right = view.b.dom.parentNode;
-  const box = left.parentNode;
   const divider = document.createElement("div");
   divider.className = "editor-merge-divider";
   divider.dataset.editorMergeDivider = "";
-  divider.setAttribute("role", "separator");
-  divider.setAttribute("aria-orientation", "vertical");
-  divider.title = "Drag to resize, double click to even";
   right.before(divider);
-  let share = initial > 0 && initial < 1 ? initial : 0.5;
-  let dragging = false;
   let placed = -1;
-  const apply = (want) => {
-    const room = box.clientWidth - divider.offsetWidth;
-    const min = room > 0 ? Math.min(MIN_SIDE_PX, room / 2) / room : 0;
-    const used = Math.min(Math.max(want, min), 1 - min);
-    left.style.flexGrow = String(used);
-    right.style.flexGrow = String(1 - used);
-    divider.setAttribute("aria-valuenow", String(Math.round(used * 100)));
-    const middle = room > 0 ? Math.round(used * room + divider.offsetWidth / 2) : 0;
-    if (middle !== placed) onDivider(middle);
-    placed = middle;
-    return used;
-  };
-  const endDrag = () => {
-    dragging = false;
-    divider.classList.remove("active");
-  };
-  apply(share);
-  divider.addEventListener("mousedown", (e) => e.preventDefault(), { signal });
-  divider.addEventListener("pointerdown", (e) => {
-    e.stopPropagation();
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    dragging = true;
-    divider.classList.add("active");
-    try {
-      divider.setPointerCapture(e.pointerId);
-    } catch (error) {
-      void error;
-    }
-  }, { signal });
-  divider.addEventListener("pointermove", (e) => {
-    if (!dragging) return;
-    if (e.buttons === 0) {
-      endDrag();
-      return;
-    }
-    const rect = box.getBoundingClientRect();
-    const room = rect.width - divider.offsetWidth;
-    if (room <= 0) return;
-    share = apply((e.clientX - rect.left - divider.offsetWidth / 2) / room);
-    onShare(share);
-  }, { signal });
-  divider.addEventListener("pointerup", endDrag, { signal });
-  divider.addEventListener("pointercancel", endDrag, { signal });
-  divider.addEventListener("lostpointercapture", endDrag, { signal });
-  divider.addEventListener("dblclick", () => {
-    share = apply(0.5);
-    onShare(share);
-  }, { signal });
-  const watch = new ResizeObserver(() => apply(share));
-  watch.observe(box);
-  signal.addEventListener("abort", () => {
-    watch.disconnect();
-    onDivider(0);
+  shareDivider(left.parentNode, divider, {
+    share,
+    onShare,
+    signal,
+    place(used, room) {
+      left.style.flexGrow = String(used);
+      right.style.flexGrow = String(1 - used);
+      const middle = room > 0 ? Math.round(used * room + divider.offsetWidth / 2) : 0;
+      if (middle !== placed) onDivider(middle);
+      placed = middle;
+    },
   });
+  signal.addEventListener("abort", () => onDivider(0));
 }

@@ -1,9 +1,14 @@
 import { el, swapKeepingFolds } from "@dc/dom";
 import { parentDir } from "@dc/editor-format";
+import { shareDivider } from "@dc/editor-divider";
 import { isHtml, isSvg, mermaidUrl } from "@dc/editor-filetypes";
 import { htmlPreview } from "@dc/html-preview";
 import { ensureOk, postForm } from "@dc/http";
 import { isDark } from "@dc/theme";
+
+// A narrower editor group has no room for both, so the preview covers the code
+// there.
+const MIN_SPLIT_PX = 600;
 
 const external = (href) => /^([a-z][a-z\d+.-]*:|\/\/)/i.test(href);
 const fullAddress = (href) => /^([a-z][a-z\d+.-]*:)?\/\/[^/]/i.test(href);
@@ -179,10 +184,57 @@ export function showPreview(pane, html, path, hash, rawUrl) {
   void drawDiagrams(pane);
 }
 
+// keptPlace keeps the scroll position of a Markdown preview with its tab. Pictures
+// and diagrams that load late move the text, so the pane is scrolled there again
+// until they stand or the reader scrolls.
+function keptPlace(pane, { moved, signal }) {
+  let tab = null;
+  let held = false;
+  let drawing = 0;
+  const loads = () => [...pane.querySelectorAll("img")].some((img) => !img.complete && img.loading !== "lazy");
+
+  function take() {
+    if (!held) return;
+    const { top, left } = tab.previewPlace || {};
+    pane.scrollTo({ top: top || 0, left: left || 0, behavior: "instant" });
+    held = drawing > 0 || loads();
+  }
+
+  for (const type of ["load", "error"]) pane.addEventListener(type, take, { capture: true, signal });
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    pane.addEventListener(type, () => { held = false; }, { capture: true, passive: true, signal });
+  }
+  pane.addEventListener("scroll", () => {
+    if (!tab || held) return;
+    tab.previewPlace = { top: Math.round(pane.scrollTop), left: Math.round(pane.scrollLeft) };
+    moved();
+  }, { passive: true, signal });
+
+  return {
+    leave() {
+      tab = null;
+      held = false;
+    },
+    // shows is called each time the pane got the text of the tab shown. jumped says
+    // that the pane already scrolled to a heading.
+    async shows(shown, jumped) {
+      tab = shown;
+      held = !jumped;
+      drawing += 1;
+      take();
+      await diagramsDrawn(pane);
+      drawing -= 1;
+      take();
+    },
+  };
+}
+
 // previewPane renders one group's preview from the unsaved text of a tab. home is
 // the editor's root, follow opens a link into it, close is called for the shortcut
-// pressed inside an HTML page.
-export function previewPane(pane, { home, trust, rawUrl, follow, close, fail, signal }) {
+// pressed inside an HTML page, moved when the handle was moved or the preview scrolled.
+export function previewPane(pane, { home, trust, rawUrl, follow, close, moved, fail, signal }) {
+  const surface = pane.parentElement;
+  let front = null;
   let timer = 0;
   let svgUrl = null;
   let asked = 0;
@@ -192,12 +244,36 @@ export function previewPane(pane, { home, trust, rawUrl, follow, close, fail, si
     trust,
     signal,
     close,
+    moved,
     fail,
     link(href) {
       const [, hash = ""] = href.split(/#(.*)/s);
       follow(projectPath(href, page.path()), hash, true);
     },
   });
+
+  const takeShare = shareDivider(surface, surface.querySelector("[data-editor-preview-handle]"), {
+    place(used) {
+      surface.style.setProperty("--editor-preview-share", String(used));
+      surface.classList.toggle("editor-preview-split", !!front && surface.clientWidth >= MIN_SPLIT_PX);
+    },
+    onShare(value) {
+      if (!front) return;
+      front.previewShare = Math.round(value * 10000) / 10000;
+      moved();
+    },
+    signal,
+  });
+
+  const kept = keptPlace(pane, { moved, signal });
+
+  // stand shows the pane for tab, null hides it.
+  function stand(tab) {
+    if (tab !== front) kept.leave();
+    front = tab;
+    pane.hidden = !tab;
+    takeShare(tab?.previewShare);
+  }
 
   // An <img> runs no script inside the SVG.
   function showSvg(tab, text) {
@@ -230,6 +306,7 @@ export function previewPane(pane, { home, trust, rawUrl, follow, close, fail, si
       if (shown() !== tab || ask < landed) return;
       landed = ask;
       showPreview(pane, data.html || "", tab.path, tab.previewHash, rawUrl);
+      void kept.shows(tab, !!tab.previewHash);
       tab.previewHash = "";
     } catch (err) {
       if (shown() === tab) fail(err.message);
@@ -248,12 +325,32 @@ export function previewPane(pane, { home, trust, rawUrl, follow, close, fail, si
 
   return {
     leave,
+    stand,
     // shown answers the tab whose preview is visible, or null.
     schedule(delay, shown, textOf) {
       clearTimeout(timer);
       timer = setTimeout(() => void render(shown, textOf), delay);
     },
   };
+}
+
+// previewEntry is what a tab's stored entry holds of its preview, restorePreview
+// puts it back. A diff takes the same surface, so an entry that carries both opens
+// the diff without the preview.
+export function previewEntry(tab) {
+  const entry = {};
+  if (tab.previewShare) entry.previewShare = tab.previewShare;
+  if (tab.previewOn) entry.preview = true;
+  if (tab.previewOn && tab.previewPlace) entry.previewPlace = tab.previewPlace;
+  return entry;
+}
+
+export function restorePreview(tab, entry) {
+  if (entry.type !== "file" || tab.kind) return;
+  tab.previewShare = entry.previewShare;
+  if (!entry.preview || tab.diffRev) return;
+  tab.previewOn = true;
+  tab.previewPlace = entry.previewPlace;
 }
 
 // A heading link must not touch the page's address or history, a link with a

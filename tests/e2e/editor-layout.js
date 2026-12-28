@@ -470,8 +470,23 @@ L.runFeature("EDITOR-LAYOUT", async ({ engine, page, run }) => {
       await sleep(900);
       const again = await plainScroll();
       assert(near(again.top, set.top, 8) && again.left === 200, `after the reload: ${JSON.stringify(again)} vs ${JSON.stringify(set)}`);
-      await setDiffSettings({ diff_view: "auto" });
       return `top ${again.top}, left ${again.left}`;
+    });
+
+    await run("an inline diff switched on at the top of a wrapped file shows its deleted lines", async () => {
+      await setDiffSettings({ line_wrap: true });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await settle();
+      await pick(".editor-tab.active", "git diff");
+      await page.waitForSelector(".cm-deletedChunk", { state: "detached", timeout: 20000 });
+      await page.evaluate(() => { document.querySelector("[data-editor-surface] .cm-scroller").scrollTop = 0; });
+      await sleep(600);
+      await pick(".editor-tab.active", "git diff");
+      await page.waitForSelector(".cm-deletedChunk", { state: "attached", timeout: 20000 });
+      await sleep(600);
+      const { top } = await plainScroll();
+      assert(top === 0, `the text went to ${top}`);
+      await setDiffSettings({ diff_view: "auto", line_wrap: false });
     });
 
     await run("a comparison of two files keeps both axes and its opened blocks too", async () => {

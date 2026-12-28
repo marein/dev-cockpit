@@ -1,0 +1,35 @@
+.editor-preview-handle {
+  display: none;
+}
+@media (pointer: coarse) {
+  .editor-preview-handle::after {
+    inset: 0 -10px;
+  }
+}
+@media (min-width: 992px) {
+  .editor-surface.editor-preview-split {
+    --editor-preview-at: calc((100% - 1px) * var(--editor-preview-share, 0.5));
+  }
+  /* CodeMirror's theme forces position: relative on its editor, where right has
+     no effect beside left, so the code gets a width. */
+  .editor-surface.editor-preview-split > .cm-editor.cm-editor, .editor-surface.editor-preview-split > .editor-textarea {
+    width: var(--editor-preview-at);
+  }
+  .editor-surface.editor-preview-split > .editor-preview {
+    left: calc(var(--editor-preview-at) + 1px);
+  }
+  .editor-surface.editor-preview-split > .editor-preview-handle {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: var(--editor-preview-at);
+    width: 1px;
+  }
+  /* The page of an HTML file is a frame and would take the pointer, so the handle
+     covers it during a drag. With pointer-events: none on the frame instead, the
+     page in Chromium no longer scrolls by wheel after the drag. */
+  .editor-preview-handle.active::after {
+    inset: 0 -100vw;
+  }
+}
