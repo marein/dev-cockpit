@@ -40,48 +40,44 @@
            the one that pauses or resumes it and the one that removes it. A spent
            trigger can only be removed. A stopped coder is resumed
            instead of opened, as on a steered coder's row. The coder has a
-           line of its own, so the others keep their place and the row its
-           height when the trigger pauses, resumes or ends. A guest only looks. */}}
+           line of its own, the others wrap where the aside is too narrow for
+           them side by side. A guest only looks. */}}
       {{if or .TargetURL (not $.Access.Guest)}}
-      <div class="row g-2 mt-0 justify-content-end">
+      <div class="d-flex flex-wrap gap-2 mt-2">
         {{if and .Stopped (not $.Access.Guest)}}
-        <form method="post" action="{{.TargetURL}}/resume" class="col-12">
+        <form method="post" action="{{.TargetURL}}/resume" class="w-100">
           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
           <button type="submit" class="btn btn-sm w-100" data-assistant-trigger-resume>
             <i class="ti ti-terminal-2 me-1"></i>Resume coder
           </button>
         </form>
         {{else if .TargetURL}}
-        <div class="col-12">
-          <a href="{{.TargetURL}}" class="btn btn-sm w-100" data-assistant-trigger-open>
-            <i class="ti ti-terminal-2 me-1"></i>Open coder
-          </a>
-        </div>
+        <a href="{{.TargetURL}}" class="btn btn-sm w-100" data-assistant-trigger-open>
+          <i class="ti ti-terminal-2 me-1"></i>Open coder
+        </a>
         {{end}}
         {{if .EditURL}}
-        <div class="col-4">
-          <a href="{{.EditURL}}" class="btn btn-sm w-100" data-assistant-trigger-edit>
-            <i class="ti ti-pencil me-1"></i>Change
-          </a>
-        </div>
-        <form method="post" action="{{$.URL}}" class="col-4" data-ajax-refresh>
+        <a href="{{.EditURL}}" class="btn btn-sm flex-fill" data-assistant-trigger-edit>
+          <i class="ti ti-pencil me-1"></i>Change
+        </a>
+        <form method="post" action="{{$.URL}}" class="flex-fill d-flex" data-ajax-refresh>
           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
           <input type="hidden" name="form" value="{{if .Paused}}resume{{else}}pause{{end}}">
           <input type="hidden" name="id" value="{{.ID}}">
-          <button type="submit" class="btn btn-sm w-100" data-assistant-trigger-pause>
+          <button type="submit" class="btn btn-sm flex-fill" data-assistant-trigger-pause>
             <i class="ti {{if .Paused}}ti-player-play{{else}}ti-player-pause{{end}} me-1"></i>{{if .Paused}}Resume{{else}}Pause{{end}}
           </button>
         </form>
         {{end}}
         {{if not $.Access.Guest}}
-        <form method="post" action="{{$.URL}}" class="col-4" data-ajax-refresh
+        <form method="post" action="{{$.URL}}" class="flex-fill d-flex" data-ajax-refresh
               data-confirm="Remove &#34;{{.Heading}}&#34;?"
               data-confirm-warning="The assistant stops reacting to it. What it already did stays in the thread."
               data-confirm-kind="delete" data-confirm-button="Remove">
           <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
           <input type="hidden" name="form" value="remove">
           <input type="hidden" name="id" value="{{.ID}}">
-          <button type="submit" class="btn btn-sm btn-outline-danger w-100" data-assistant-trigger-remove>
+          <button type="submit" class="btn btn-sm btn-outline-danger flex-fill" data-assistant-trigger-remove>
             <i class="ti ti-trash me-1"></i>Remove
           </button>
         </form>

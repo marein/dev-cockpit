@@ -8,7 +8,8 @@ const { assert, sleep } = L;
 // fold and actions, in both tabs, on the desktop and on a phone. The line is
 // a text link as wide as its words, on a phone it takes the tap height. The rows stay through the lists' pull on the next
 // assistant event, on both, through the page swapping itself around the aside
-// and through an action of an older row.
+// and through an action of an older row. The buttons of a trigger's row wrap
+// while the aside is dragged narrow, none leaves its button.
 // Gotchas:
 // - a spent trigger is a cron trigger posted with `until=1s`, the reactor ends
 //   it on its next tick, at most ten seconds later,
@@ -58,6 +59,27 @@ function swapped(page) {
 
 function unfolded(page, kind, id) {
   return page.evaluate(([kind, id]) => !!document.querySelector(`[data-assistant-${kind}="${id}"] [data-assistant-${kind}-details].show`), [kind, id]);
+}
+
+function readActions(page, id) {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`[data-assistant-trigger="${id}"]`);
+    const edge = row.getBoundingClientRect();
+    const buttons = [...row.querySelectorAll(".btn:not(.btn-icon)")];
+    const out = buttons.filter((button) => {
+      const box = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const ink = range.getBoundingClientRect();
+      return !ink.width || ink.left < box.left + 1 || ink.right > box.right - 1 || box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
+    });
+    return {
+      aside: document.getElementById("assistant-aside").getBoundingClientRect().width,
+      names: buttons.map((button) => button.textContent.trim()).join(),
+      out: out.map((button) => button.textContent.trim()),
+      lines: new Set(buttons.map((button) => button.getBoundingClientRect().top)).size,
+    };
+  }, id);
 }
 
 async function olderChecks({ page, run, mobilePage, helpers }) {
@@ -201,6 +223,36 @@ async function olderChecks({ page, run, mobilePage, helpers }) {
     const jobsAgain = await readTab(mp, "coders");
     assert(jobsAgain.ids.length === ALL && !jobsAgain.older, `the phone's coders snapped back on the pull: ${JSON.stringify(jobsAgain)}`);
     return `the line stands ${Math.round(jobs.olderHeight)}px high, both tabs kept every row`;
+  });
+
+  await run("the actions of a trigger's row wrap where the aside is narrow and never leave their button", async () => {
+    assert(helper && standing, "the checks before built nothing");
+    await openAssistant(page, helper);
+    await page.click("[data-assistant-triggers-tab]");
+    const row = page.locator(`[data-assistant-trigger="${standing}"]`);
+    const handle = await page.locator("#assistant-aside > .dc-ctx-resize").boundingBox();
+    const right = page.viewportSize().width;
+    const lines = [];
+    for (const form of ["pause", "resume"]) {
+      const word = form === "pause" ? "Resume" : "Pause";
+      const answer = await postTo(page, "/assistants/triggers", { form, id: standing });
+      assert(answer.status === 200, `${form} answered ${answer.status}: ${JSON.stringify(answer.body)}`);
+      await row.locator("[data-assistant-trigger-pause]", { hasText: word }).waitFor({ state: "visible", timeout: 8000 });
+      for (let width = 200; width <= 440; width += 8) {
+        const grip = await page.locator("#assistant-aside > .dc-ctx-resize").boundingBox();
+        await page.mouse.move(grip.x + grip.width / 2, handle.y + 300);
+        await page.mouse.down();
+        await page.mouse.move(right - width, handle.y + 300);
+        await page.mouse.up();
+        const now = await readActions(page, standing);
+        assert(Math.abs(now.aside - width) < 12, `the aside is ${now.aside}px wide at a drag to ${width}px`);
+        assert(now.names === `Change,${word},Remove`, `at ${width}px the row offers ${now.names}`);
+        assert(!now.out.length, `at ${width}px ${now.out.join(" and ")} leaves its button or the row`);
+        lines.push(now.lines);
+      }
+      assert(lines.at(-31) > 1 && lines.at(-1) === 1, `the buttons stand on ${lines.slice(-31).join()} lines from 200 to 440px`);
+    }
+    return `${lines[0]} lines at 200px, one at 440px`;
   });
 
   await run("older cleanup", async () => {
