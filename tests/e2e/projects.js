@@ -23,7 +23,8 @@ async function addIdleChips(page, row, n) {
 // delete flows. Custom elements dc-project-list, dc-project-new, dc-form-modal.
 // The create form stands on its own page and in the app wide create dialog,
 // which asks for the same GET with modal=1 and posts to the same path. Routes:
-// GET /projects, GET /projects/new, POST /projects, POST /projects/delete. Rows are
+// GET /projects, GET /projects/new, POST /projects, POST /projects/delete (from a
+// card's options menu). Rows are
 // .list-group-item[data-project-name] with id project-<name>; sessions render
 // as [data-chip] entries inside [data-sessions-body]; running ones never fold,
 // inactive coders past 8 chips fold behind a [data-chips-toggle] chip.
@@ -108,15 +109,15 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
   }, field, { timeout: 10000 });
 
   try {
-    await run("create project shows card with editor link + delete form", async () => {
+    await run("create project shows card with editor link and options menu, no delete button", async () => {
       await L.createProject(page, project);
       const ok = await page.evaluate((p) => {
         const c = [...document.querySelectorAll("[data-project-name]")].find((e) => e.dataset.projectName === p);
         if (!c) return { found: false };
         const s = c.closest('[id^="project-"]') || c;
-        return { found: true, editor: !!s.querySelector('a[href*="/editor"]'), del: !!s.querySelector('form[action="/projects/delete"]') };
+        return { found: true, editor: !!s.querySelector('a[href*="/editor"]'), menu: !!s.querySelector("[data-project-menu]"), del: !!s.querySelector('form[action="/projects/delete"], .ti-trash.icon') };
       }, project);
-      assert(ok.found && ok.editor && ok.del, `card wrong: ${JSON.stringify(ok)}`);
+      assert(ok.found && ok.editor && ok.menu && !ok.del, `card wrong: ${JSON.stringify(ok)}`);
     });
 
     // This self-contained runner creates its project before exercising the list.
@@ -1452,11 +1453,12 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
       assert((await L.waitUpgraded(target, ["dc-form-modal"], 8000)).length === 0, "dc-form-modal not upgraded");
       // The create button lives in the list column, which a phone shows as a
       // sheet on demand.
-      if (await target.locator(".dc-tabbar").isVisible()) {
+      const phone = await target.locator(".dc-tabbar").isVisible();
+      if (phone) {
         await target.click('.dc-tabbar button[data-ctx-area="projects"]');
         await target.waitForSelector("dc-ctx-sheet:not([hidden]) a[href='/projects/new']", { timeout: 8000 });
       }
-      await target.click('a[href="/projects/new"]:visible');
+      await target.click(`${phone ? "dc-ctx-sheet " : ""}a[href="/projects/new"]:visible`);
       await target.waitForSelector("[data-form-modal].show form", { timeout: 8000 });
       await sleep(600);
       await target.selectOption('[data-form-modal] select[name="create"]', `worktree:${asker}`);
@@ -1540,6 +1542,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
     await run("git menu: on a repository row, not on a plain directory, no worktree entry on a worktree", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(`#project-${source} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+      assert((await page.innerText(`#project-${source} [data-git-project-menu]`)).trim() === "Git" && await page.isVisible(`#project-${source} [data-git-project-menu] .ti-brand-git`), "the git button does not show its icon and its word");
       await openGroup(source);
       assert((await page.locator(`#project-${project} [data-git-project-menu]`).count()) === 0, "a plain directory carries a git menu");
       await gitMenu(source);
@@ -1599,11 +1602,15 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
       // re-rendered, so the node must still be the one on the page afterwards.
       const row = await page.$(`#project-${source}`);
       await page.route("**/fetch", async (route) => { await sleep(900); await route.continue().catch(() => {}); });
+      const face = () => page.locator(`#project-${source} [data-git-project-menu]`).evaluate((b) => ({ word: b.textContent.trim(), width: b.getBoundingClientRect().width }));
+      const quiet = await face();
       try {
         await gitMenu(source, "Fetch");
-        // The button says so while the fetch runs: busy, its icon pulsing, and
-        // a second press refused.
-        await page.waitForSelector(`#project-${source} [data-git-project-menu][aria-busy="true"][disabled] .dc-git-working`, { timeout: 4000 });
+        // The button says so while the fetch runs: busy, its icon alone
+        // pulsing beside the word, and a second press refused.
+        await page.waitForSelector(`#project-${source} [data-git-project-menu][aria-busy="true"][disabled] > .ti-brand-git.dc-git-working`, { timeout: 4000 });
+        const busy = await face();
+        assert(busy.word === "Git" && Math.abs(busy.width - quiet.width) < 0.5, `the fetch changes the button from ${JSON.stringify(quiet)} to ${JSON.stringify(busy)}`);
         await page.waitForSelector('.dc-toast:has-text("Fetched")', { state: "visible", timeout: 30000 });
       } finally {
         await page.unroute("**/fetch");
@@ -1915,11 +1922,10 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
     await require("./projects-tags").tagChecks({ page, run, mobilePage, project, source, tag });
     await require("./projects-forget").forgetChecks({ page, run, project, source, tag });
 
-    await run("delete project shows a toast and removes the card without a redirect", async () => {
+    await run("delete project from the card's options menu shows a toast and removes the card without a redirect", async () => {
       for (const u of shellUrls.splice(0)) await L.deleteShell(page, u).catch(() => {});
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      const btn = await page.evaluateHandle((p) => { const c = [...document.querySelectorAll("[data-project-name]")].find((e) => e.dataset.projectName === p); const s = c.closest('[id^="project-"]') || c; return s.querySelector('form[action="/projects/delete"] [type="submit"], form[action="/projects/delete"] button'); }, project);
-      await btn.asElement().click();
+      await L.askCardDelete(page, project);
       await confirmSwal(page);
       await page.waitForSelector('.dc-toast:has-text("Project")', { state: "visible", timeout: 8000 });
       await page.waitForSelector(`#project-${project}`, { state: "detached", timeout: 10000 });

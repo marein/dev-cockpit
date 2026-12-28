@@ -5,7 +5,8 @@
   <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
   <div class="mb-3">
     <label class="form-label" for="instructions">Global instructions</label>
-    <textarea class="form-control font-monospace" id="instructions" name="instructions" rows="20">{{.Instructions}}</textarea>
+    <textarea class="form-control font-monospace" id="instructions" name="instructions" rows="20" aria-describedby="instructions-hint">{{.Instructions}}</textarea>
+    <div class="form-hint" id="instructions-hint">Rules the coder reads each time it starts, in every project.</div>
   </div>
   <div class="d-grid gap-2 d-sm-flex justify-content-sm-end">
     <button type="submit" class="btn btn-primary">Save instructions</button>

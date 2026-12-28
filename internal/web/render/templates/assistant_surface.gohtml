@@ -182,7 +182,8 @@
      element runs. Without Models (the list column, the empty
      state) the button keeps its old shape and its old job, making a new
      assistant: a dropdown with several coders and the message-plus icon, a
-     plain button with one. */}}
+     plain button with one. A Text puts a word beside the icon and names the
+     button by it. */}}
 {{define "assistant_new_button.gohtml"}}
 {{$base := "New assistant, the memory comes along"}}
 {{$toggleBase := $base}}{{if .Models}}{{$toggleBase = "This assistant's models"}}{{end}}
@@ -191,8 +192,8 @@
 {{$toggleLabel := $toggleBase}}{{if .ContextPending}}{{$toggleLabel = printf "%s. %s" $toggleBase $pending}}{{else if .ContextPercent}}{{$toggleLabel = printf "%s. Context %d percent" $toggleBase .ContextPercent}}{{end}}
 {{if or .Models (gt (len .Coders) 1)}}
 {{if .Models}}<dc-assistant-picks class="dropdown flex-shrink-0" assistant-id="{{.AssistantID}}" post-url="{{.PostURL}}">{{else}}<div class="dropdown flex-shrink-0">{{end}}
-  <button type="button" class="{{.NewClass}} position-relative" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" data-assistant-new-label="{{$toggleBase}}" aria-label="{{$toggleLabel}}" title="{{$toggleLabel}}{{with .Key}} ({{.}}){{end}}">
-    {{if .Models}}{{template "assistant_context_ring_icon.gohtml" (dict "ID" .CoderID "Hidden" (ne .Models.Launcher ""))}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-launcher data-launcher="ollama"{{if eq .Models.Launcher ""}} hidden{{end}}>{{template "coder_icon.gohtml" (dict "ID" .CoderID "Launcher" "ollama")}}</span>{{else}}<i class="ti ti-message-plus"></i>{{end}}
+  <button type="button" class="{{.NewClass}} position-relative" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" data-assistant-new-label="{{$toggleBase}}"{{if not .Text}} aria-label="{{$toggleLabel}}"{{end}} title="{{$toggleLabel}}{{with .Key}} ({{.}}){{end}}">
+    {{if .Models}}{{template "assistant_context_ring_icon.gohtml" (dict "ID" .CoderID "Hidden" (ne .Models.Launcher ""))}}<span class="dc-context-ring-icon" aria-hidden="true" data-assistant-ring-launcher data-launcher="ollama"{{if eq .Models.Launcher ""}} hidden{{end}}>{{template "coder_icon.gohtml" (dict "ID" .CoderID "Launcher" "ollama")}}</span>{{else}}<i class="ti ti-message-plus{{if .Text}} me-1{{end}}" aria-hidden="true"></i>{{.Text}}{{end}}
     {{if not .NoRing}}{{template "assistant_context_ring.gohtml" (dict "Percent" .ContextPercent "Pending" .ContextPending)}}{{end}}
   </button>
   <div class="dropdown-menu dropdown-menu-end{{if .Models}} dc-model-menu{{end}}">
@@ -235,8 +236,8 @@
   </div>
 {{if .Models}}</dc-assistant-picks>{{else}}</div>{{end}}
 {{else}}
-<button type="submit" form="{{.Prefix}}" class="{{.NewClass}} position-relative" data-assistant-new-label="{{$base}}" aria-label="{{$label}}" title="{{$label}}{{with .Key}} ({{.}}){{end}}" data-assistant-new="{{.CoderID}}">
-  <i class="ti ti-message-plus"></i>
+<button type="submit" form="{{.Prefix}}" class="{{.NewClass}} position-relative" data-assistant-new-label="{{$base}}"{{if not .Text}} aria-label="{{$label}}"{{end}} title="{{$label}}{{with .Key}} ({{.}}){{end}}" data-assistant-new="{{.CoderID}}">
+  <i class="ti ti-message-plus{{if .Text}} me-1{{end}}" aria-hidden="true"></i>{{.Text}}
   {{if not .NoRing}}{{template "assistant_context_ring.gohtml" (dict "Percent" .ContextPercent "Pending" .ContextPending)}}{{end}}
 </button>
 {{end}}

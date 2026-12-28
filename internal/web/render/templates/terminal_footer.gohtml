@@ -67,19 +67,19 @@
 
     <div class="attach-desktop">
       <button type="button" class="btn btn-ghost-secondary" data-terminal-copy aria-label="Copy" title="Copy from the conversation">
-        <i class="ti ti-messages"></i>
+        <i class="ti ti-messages"></i><span class="d-none d-lg-inline ms-1">Copy</span>
       </button>
       <button type="button" class="btn btn-ghost-secondary coder-files-button" data-bs-toggle="modal" data-bs-target="{{.Files}}" aria-label="Files" title="Files">
-        <i class="ti ti-upload coder-files-button-icon"></i>
+        <i class="ti ti-upload coder-files-button-icon"></i><span class="d-none d-lg-inline ms-1">Files</span>
       </button>
       <button type="button" class="btn btn-ghost-secondary" data-terminal-refresh aria-label="Refresh stream" title="Refresh stream">
-        <i class="ti ti-refresh"></i>
+        <i class="ti ti-refresh"></i><span class="d-none d-lg-inline ms-1">Refresh</span>
       </button>
       {{if .Settings}}<button type="button" class="btn btn-ghost-secondary" data-terminal-settings aria-label="Terminal settings" title="Terminal settings">
-        <i class="ti ti-settings"></i>
+        <i class="ti ti-settings"></i><span class="d-none d-lg-inline ms-1">Settings</span>
       </button>{{end}}
       <button type="button" class="btn btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="{{or .Shortcuts "#terminal-shortcuts-modal"}}" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
-        <i class="ti ti-help"></i>
+        <i class="ti ti-help"></i><span class="d-none d-lg-inline ms-1">Shortcuts</span>
       </button>
     </div>
 {{end}}
@@ -137,16 +137,16 @@
 
     <div class="attach-desktop">
       <button type="button" class="btn btn-ghost-secondary" data-terminal-copy aria-label="Copy" title="Copy text from this terminal">
-        <i class="ti ti-copy"></i>
+        <i class="ti ti-copy"></i><span class="d-none d-lg-inline ms-1">Copy</span>
       </button>
       <button type="button" class="btn btn-ghost-secondary" data-terminal-refresh aria-label="Refresh stream" title="Refresh stream">
-        <i class="ti ti-refresh"></i>
+        <i class="ti ti-refresh"></i><span class="d-none d-lg-inline ms-1">Refresh</span>
       </button>
       {{if .Settings}}<button type="button" class="btn btn-ghost-secondary" data-terminal-settings aria-label="Terminal settings" title="Terminal settings">
-        <i class="ti ti-settings"></i>
+        <i class="ti ti-settings"></i><span class="d-none d-lg-inline ms-1">Settings</span>
       </button>{{end}}
       <button type="button" class="btn btn-ghost-secondary" data-bs-toggle="modal" data-bs-target="{{or .Shortcuts "#terminal-shortcuts-modal"}}" aria-label="Keyboard shortcuts" title="Keyboard shortcuts">
-        <i class="ti ti-help"></i>
+        <i class="ti ti-help"></i><span class="d-none d-lg-inline ms-1">Shortcuts</span>
       </button>
     </div>
 {{end}}
@@ -170,13 +170,13 @@
 
     <div class="attach-desktop">
       <button type="button" class="btn btn-ghost-secondary" data-terminal-copy aria-label="Copy" title="{{if .Coder}}Copy from the conversation{{else}}Copy text from this terminal{{end}}">
-        <i class="ti {{if .Coder}}ti-messages{{else}}ti-copy{{end}}"></i>
+        <i class="ti {{if .Coder}}ti-messages{{else}}ti-copy{{end}}"></i><span class="d-none d-lg-inline ms-1">Copy</span>
       </button>
       <button type="button" class="btn btn-ghost-secondary" data-terminal-refresh aria-label="Refresh stream" title="Refresh stream">
-        <i class="ti ti-refresh"></i>
+        <i class="ti ti-refresh"></i><span class="d-none d-lg-inline ms-1">Refresh</span>
       </button>
       {{if .Settings}}<button type="button" class="btn btn-ghost-secondary" data-terminal-settings aria-label="Terminal settings" title="Terminal settings">
-        <i class="ti ti-settings"></i>
+        <i class="ti ti-settings"></i><span class="d-none d-lg-inline ms-1">Settings</span>
       </button>{{end}}
     </div>
 {{end}}

@@ -48,7 +48,7 @@ module.exports.forgetChecks = async function forgetChecks({ page, run, project, 
     await seed([gone, project, source, worktree]);
     await pull();
     await expectAll([gone, project, source, worktree], "before the delete");
-    await page.click(`#project-${gone} form[action="/projects/delete"] button[type="submit"]`);
+    await L.askCardDelete(page, gone);
     await L.confirmSwal(page);
     await page.waitForFunction(({ name, kinds }) => kinds.every((kind) => localStorage.getItem(`dc-editor-${kind}:${name}`) === null), { name: gone, kinds: KINDS }, { timeout: 10000 });
     await expectAll([project, source, worktree], "after the delete");

@@ -145,7 +145,7 @@ func docsAssistantsTopic() DocsTopic {
 				Title:    "As many as you want",
 				Tag:      "Side by side",
 				TagClass: "bg-blue-lt",
-				Desc:     `Use New assistant <i class="ti ti-message-plus align-text-bottom" aria-hidden="true"></i> to start another assistant. If you have more than one coder installed, choose which one answers. In a chat or a trigger, you can ask an assistant to start another with a name and a first message. You can also ask it to rename itself or another assistant, or to send a message to either. Assistants take these actions only when you ask. The recipient treats the message as yours and queues it if busy. Each assistant has its own thread and can steer its own coders. The list shows each assistant's name, how many coders it steers and the time of its last message. Use the row menu to rename, share or delete it. Deleting it also removes its thread and files.`,
+				Desc:     `Use <em>New assistant</em> at the top of the list to start another assistant. If you have more than one coder installed, choose which one answers. In a chat or a trigger, you can ask an assistant to start another with a name and a first message. You can also ask it to rename itself or another assistant, or to send a message to either. Assistants take these actions only when you ask. The recipient treats the message as yours and queues it if busy. Each assistant has its own thread and can steer its own coders. The list shows each assistant's name, how many coders it steers and the time of its last message. Use the row menu to rename, share or delete it. Deleting it also removes its thread and files.`,
 			},
 			{
 				Title:    "Say the next thing right away",
@@ -173,7 +173,7 @@ func docsAssistantsTopic() DocsTopic {
 			{
 				Title: "Start a new assistant",
 				Keys:  []DocsKeys{{Caps: []string{"Ctrl", "T"}}, {Caps: []string{"Cmd", "T"}}},
-				Desc:  `Opens the new assistant control <i class="ti ti-message-plus align-text-bottom" aria-hidden="true"></i> in the list's head on its first coder, <kbd>Enter</kbd> starts one.`,
+				Desc:  `Opens <em>New assistant</em> at the top of the list on its first coder, <kbd>Enter</kbd> starts one.`,
 			},
 			{
 				Title: "Delete the open assistant",

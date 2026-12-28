@@ -65,7 +65,7 @@ func TestProjectRowKeepsTheDeleteFailure(t *testing.T) {
 	if !strings.Contains(out, "permission denied") || !strings.Contains(out, "alert-danger") {
 		t.Fatal("the failed deletion is not on the row")
 	}
-	if !strings.Contains(out, `action="/projects/delete"`) {
+	if !strings.Contains(out, "data-project-menu") {
 		t.Fatal("a failed deletion did not give the row its actions back")
 	}
 	if strings.Contains(out, "data-project-deleting") {
@@ -109,8 +109,24 @@ func TestProjectRowWithoutDeletion(t *testing.T) {
 	if strings.Contains(out, "data-project-deleting") || strings.Contains(out, "alert-danger") {
 		t.Fatal("an untouched row renders deletion state")
 	}
-	if !strings.Contains(out, `action="/projects/delete"`) {
-		t.Fatal("the row lost its delete form")
+	if !strings.Contains(out, "data-project-menu") {
+		t.Fatal("the row lost its options menu")
+	}
+}
+
+// The card names its main actions in words and keeps delete in the options
+// menu alone, one misclick away from nothing.
+func TestTheProjectCardNamesItsActionsAndHidesDelete(t *testing.T) {
+	data := projectsData(nil)
+	data.Projects[0].GitRepo = true
+	out := renderProjects(t, data)
+	for _, want := range []string{">New coder\n", ">New shell\n", ">Editor\n", `<i class="ti ti-brand-git icon me-1" aria-hidden="true"></i>Git` + "\n", `aria-label="Git actions for project app"`, `aria-label="Options for project app"`, `data-project-path="/tmp/app"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the card misses %q", want)
+		}
+	}
+	if strings.Contains(out, `action="/projects/delete"`) || strings.Contains(out, "ti-trash icon") {
+		t.Error("the card still carries a delete button")
 	}
 }
 

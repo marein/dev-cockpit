@@ -185,13 +185,13 @@ async function deleteProject(page, name) {
     const toggle = main && document.querySelector(`#project-${main} [data-worktrees-toggle][aria-expanded="false"]`);
     if (toggle) toggle.click();
   }, name);
-  const btn = await page.evaluateHandle((p) => {
-    const c = [...document.querySelectorAll("[data-project-name]")].find((e) => e.dataset.projectName === p);
-    const scope = c.closest('[id^="project-"]') || c;
-    return scope.querySelector('form[action="/projects/delete"] [type="submit"], form[action="/projects/delete"] button');
-  }, name);
-  const el = btn.asElement();
-  if (el) { await el.click().catch(() => {}); await confirmSwal(page).catch(() => {}); await sleep(600); }
+  if (await askCardDelete(page, name).then(() => true, () => false)) { await confirmSwal(page).catch(() => {}); await sleep(600); }
+}
+// askCardDelete picks Delete project in a card's options menu, the card's only delete, and leaves the confirm standing.
+async function askCardDelete(page, name) {
+  await page.waitForSelector(`[id="project-${name}"] [data-project-menu]`, { state: "attached", timeout: 5000 });
+  await page.click(`[id="project-${name}"] [data-project-menu]`);
+  await page.locator('.dc-context-menu .dropdown-item:has-text("Delete project")').click({ timeout: 3000 });
 }
 
 async function createShell(page, project) {
@@ -791,7 +791,7 @@ const readThread = (page, text) => threadCard(page, text).evaluate((c) => {
 module.exports = {
   caretWalk, stubMicrophone, answerSTT,
   BASE, sleep, wirePage, submitBtn, confirmSwal, modalShown, upgraded, waitUpgraded,
-  login, createProject, projectPath, deleteProject, dismissUpdate, forgetPlaces, openPicked, launchOf, setEditorFiles, createShell, deleteShell, createSession, stopSession, closeFromStrip,
+  login, createProject, projectPath, deleteProject, askCardDelete, dismissUpdate, forgetPlaces, openPicked, launchOf, setEditorFiles, createShell, deleteShell, createSession, stopSession, closeFromStrip,
   saveTagSettings, setField, removeTags, reach, editorReady, waitEditorCursor, wordPoint, splitLabel, skewedClocks, markPhases, markOff, clockMarks,
   iconSpin, spinning, still,
   lineNumber, pressLine, lineThread, lineField, seen, threadCard, readThread, longPress,

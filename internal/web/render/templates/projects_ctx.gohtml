@@ -34,7 +34,7 @@
   </div>
   {{if not .Access.Guest}}{{template "plugin_region_slot" (dict "Slot" "projects-actions")}}{{end}}
   {{pluginSlot "projects-actions"}}
-  <a href="/projects/new" class="btn btn-icon btn-ghost-secondary" aria-label="Create project" title="Create project"><i class="ti ti-plus" aria-hidden="true"></i></a>
+  <a href="/projects/new" class="btn btn-sm btn-ghost-primary text-nowrap"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>
 </div>
   </div>
 {{template "ctx_filter.gohtml" (dict "Placeholder" "Filter projects…" "Tags" .TagsInUse "TagBar" true)}}

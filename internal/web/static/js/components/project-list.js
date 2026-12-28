@@ -9,7 +9,6 @@ import { matchesTokens } from "@dc/filter";
 import { applyFold } from "@dc/fold";
 import { menuJustClosed, openMenu, wireRowMenus } from "@dc/contextmenu";
 import { inactiveCoderRenameItem, renameCoder, renameShell } from "@dc/rename";
-import { notifyError } from "@dc/toast";
 import { releaseCoder, steerCoder, steeredByItem } from "@dc/steer";
 import { narrow, swapBar, tagFilter } from "@dc/tags";
 
@@ -83,6 +82,13 @@ class ProjectList extends HTMLElement {
         event.preventDefault();
         if (menuJustClosed()) return;
         this.openComposeMenu(composeBtn);
+        return;
+      }
+      const menuBtn = event.target.closest("[data-project-menu]");
+      if (menuBtn && this.contains(menuBtn)) {
+        event.preventDefault();
+        if (menuJustClosed()) return;
+        this.openProjectMenu(menuBtn);
         return;
       }
       const gitBtn = event.target.closest("[data-git-project-menu]");
@@ -240,12 +246,11 @@ class ProjectList extends HTMLElement {
     flash(row, this.ac?.signal);
   }
 
-  // Stop/Delete chip forms and project deletion act in place.
+  // Stop/Delete chip forms act in place.
   async onAjaxSubmit(event) {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
-    const deleteProject = form.dataset.projectDelete !== undefined;
-    if (!deleteProject && form.dataset.ajaxRefresh === undefined) return;
+    if (form.dataset.ajaxRefresh === undefined) return;
     event.preventDefault();
     event.stopPropagation();
     const chip = form.closest("[data-chip]");
@@ -255,22 +260,7 @@ class ProjectList extends HTMLElement {
       return;
     }
     if (form.dataset.confirm && !(await confirmForm(form))) return;
-    if (deleteProject) {
-      await this.deleteProject(form);
-      return;
-    }
     if (chip) await this.actOnChip(chip, form.action, form.querySelector("button"));
-  }
-
-  // The deletion itself is @dc/project-actions', shared with the index row's
-  // menu; the toast says what was started or done.
-  async deleteProject(form) {
-    const name = new FormData(form).get("project");
-    if (typeof name !== "string" || !name) {
-      notifyError("Could not delete the project.");
-      return;
-    }
-    if (await projectActions.deleteProject(name)) this.refreshProjectList();
   }
 
   // The chip actions, offered on right click and on touch long press through
@@ -353,6 +343,34 @@ class ProjectList extends HTMLElement {
   // menu, at the same place, with that container's addresses and a way back.
   openComposeMenu(button) {
     projectActions.openComposeMenu(button, { section: button.closest("[id^='project-']"), signal: this.ac.signal });
+  }
+
+  // The card's three dots carry the index row's menu; a compose drill in
+  // reopens it at the same place, its Back entry is the menu built again.
+  openProjectMenu(button) {
+    const row = button.closest("[data-project-name]");
+    if (!row) return;
+    const name = row.dataset.projectName;
+    const git = row.querySelector("[data-git-project-menu]");
+    const rect = button.getBoundingClientRect();
+    const open = (items) => openMenu({
+      x: Math.round(rect.right),
+      y: Math.round(rect.bottom),
+      signal: this.ac.signal,
+      items: items || projectActions.projectMenuItems({
+        name,
+        path: button.dataset.projectPath,
+        openURL: `/projects#project-${name}`,
+        tagsURL: button.dataset.projectTagsUrl,
+        deleteNote: button.dataset.projectDeleteNote,
+        git,
+        gitIcon: git?.querySelector(".ti"),
+        docker: row.querySelector("[data-docker-project-menu]"),
+        section: row,
+        onDrill: open,
+      }),
+    });
+    open(null);
   }
 
   openGitMenu(button) {
@@ -513,7 +531,7 @@ class ProjectList extends HTMLElement {
       if (freshBody) this.swapChips(body, freshBody.innerHTML);
       if (!fresh) return;
       // The row's actions are swapped whole: the compose button comes and goes
-      // with the stacks, the delete form's confirm names the containers only
+      // with the stacks, the options button's delete note names the containers only
       // while there are any, and a deletion under way stands in their place.
       // Only when they really moved, though: a chip refresh is frequent, and
       // replacing the buttons under a finger that is already on one is churn

@@ -283,7 +283,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     } finally {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
       await dismissUpdate(page);
-      await page.locator(`#project-${scratch} form[action="/projects/delete"] button`).click();
+      await L.askCardDelete(page, scratch);
       await page.waitForSelector(".swal2-confirm", { state: "visible", timeout: 8000 });
       await sleep(150);
       await page.click(".swal2-confirm");
@@ -607,7 +607,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     assert(up.ok, `compose up on the scratch project answered ${up.status}`);
     await page.waitForSelector(`#project-${scratch} [data-chip-kind="docker"] .dc-term-icon.running`, { timeout: 90000 });
 
-    await page.locator(`#project-${scratch} form[action="/projects/delete"] button`).click();
+    await L.askCardDelete(page, scratch);
     await page.waitForSelector(".swal2-confirm", { state: "visible", timeout: 8000 });
     const dialog = await page.locator(".swal2-popup").textContent();
     assert(/brought down/.test(dialog), `the confirm does not name the containers: "${dialog}"`);
@@ -619,7 +619,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     // second delete, and the rest of the page keeps answering.
     await page.waitForSelector(`#project-${scratch} [data-project-deleting]`, { timeout: 15000 });
     assert(new URL(page.url()).pathname === "/projects", "the delete navigated away");
-    assert(await page.locator(`#project-${scratch} form[action="/projects/delete"]`).count() === 0, "the working row still offers delete");
+    assert(await page.locator(`#project-${scratch} [data-project-menu]`).count() === 0, "the working row still offers delete");
     await composeBtn(page).click();
     await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 4000 });
     await closeMenu(page);

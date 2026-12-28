@@ -1,7 +1,7 @@
 import * as docker from "@dc/docker";
 import { openMenu } from "@dc/contextmenu";
 import { confirm } from "@dc/dialog";
-import { ensureOk, postForm, postJSON } from "@dc/http";
+import { ensureOk, landingURL, postForm, postJSON } from "@dc/http";
 import { alsoDropped } from "@dc/steer";
 import { notifyError, notifyInfo, notifySuccess } from "@dc/toast";
 
@@ -59,7 +59,7 @@ export function openDockerMenu(chip, x, y, { signal } = {}) {
 // and hidden spans, so the entries can stand in a menu of their own or inside
 // a row's menu; onDrill(items) is how the drill in reopens the menu, and
 // onDrill(null) is the way back.
-export function composeMenuItems(holder, { section, onDrill, back = true } = {}) {
+function composeMenuItems(holder, { section, onDrill, back = true } = {}) {
   const project = holder.dataset.dockerProject || "";
   const stacks = Array.from(holder.querySelectorAll("[data-docker-stack]")).map((span) => ({
     label: span.dataset.stackLabel || "",
@@ -118,7 +118,7 @@ export function openComposeMenu(button, { section, signal } = {}) {
 // gitMenuItems reads the destinations the server rendered onto the holder,
 // the git button or the index row; icon is what pulses while a fetch runs,
 // the holder's first icon unless the surface names another.
-export function gitMenuItems(holder, { icon } = {}) {
+function gitMenuItems(holder, { icon } = {}) {
   const items = [];
   if (holder.dataset.gitWorktree) {
     items.push({ label: "New worktree", icon: "ti-git-fork", href: holder.dataset.gitWorktree });
@@ -191,7 +191,7 @@ export async function retryPipeline(holder, icon = holder.querySelector(".ti")) 
 // row then renders as working until the projects event says it is gone, so
 // that answer only says what was started. Every surface listens for that
 // event, none of them reloads. Answers whether the server took it.
-export async function deleteProject(name) {
+async function deleteProject(name) {
   try {
     const response = await postForm("/projects/delete", { project: name });
     await ensureOk(response, "Could not delete the project.");
@@ -203,6 +203,54 @@ export async function deleteProject(name) {
     notifyError(error.message);
     return false;
   }
+}
+
+// projectMenuItems is a project's whole menu, the same behind the index row's
+// three dots and the board card's: what the surface carries is passed in, git
+// and compose read their entries off the holders the surface renders.
+export function projectMenuItems({ name, path, openURL, tagsURL, deleteNote, git, gitIcon, docker, section, onDrill }) {
+  const project = encodeURIComponent(name);
+  // The create forms return here on Cancel, the page the menu stands on.
+  const back = encodeURIComponent(window.location.pathname + window.location.search);
+  const items = [
+    { label: "Open project", icon: "ti-folder", href: openURL },
+    { label: "Open editor", icon: "ti-code", href: `/projects/${project}/editor` },
+    { label: "New coder", icon: "ti-robot", href: `/coders/new?project=${project}&return=${back}` },
+    { label: "New shell", icon: "ti-terminal-2", action: () => void startShell(path) },
+  ];
+  if (tagsURL) items.push({ label: "Edit tags", icon: "ti-tags", href: tagsURL });
+  items.push({ label: "Share", icon: "ti-share", href: `/settings/sharing?project=${project}` });
+  items.push({ divider: true });
+  if (git) items.push(...gitMenuItems(git, { icon: gitIcon }));
+  if (docker) {
+    items.push({ divider: true });
+    items.push(...composeMenuItems(docker, { section, onDrill }));
+  }
+  items.push({ divider: true });
+  items.push({ label: "Delete project", icon: "ti-trash", danger: true, action: () => void askDeleteProject(name, deleteNote) });
+  return items;
+}
+
+// The menu knows the project, so the shell starts at once, the way the
+// board's chip starts one, and the page moves to it. A refusal is a toast.
+async function startShell(path) {
+  try {
+    const response = await postForm("/shells/new", { project: path || "" });
+    await ensureOk(response, "Could not start the shell.");
+    const url = await landingURL(response);
+    if (!url) return;
+    if (window.app?.navigate) window.app.navigate(url);
+    else window.location.assign(url);
+  } catch (error) {
+    notifyError(error.message);
+  }
+}
+
+// The confirm carries the board's note; the projects event then takes the
+// row off every surface, nothing reloads.
+async function askDeleteProject(name, warning) {
+  const ok = await confirm({ title: `Delete project "${name}"?`, warning, kind: "delete", confirmText: "Delete" });
+  if (ok) await deleteProject(name);
 }
 
 // The server answers JSON, the toast says what the flash would have said, and

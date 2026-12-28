@@ -91,7 +91,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "The list sheet",
 					Tag:      "Phone and tablet",
 					TagClass: "bg-blue-lt",
-					Desc:     `On a phone, Projects, Terminals and Assistants in the tab bar open the area's list as a sheet; a row opens its page and closes the sheet. Each list filters, projects also sort <i class="ti ti-arrows-sort align-text-bottom" aria-hidden="true"></i>, and a filter stays until you clear it. <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> holds a row's actions, the grip <i class="ti ti-grip-vertical align-text-bottom" aria-hidden="true"></i> drags it into a new order, and a split view lists its members under it.`,
+					Desc:     `On a phone, Projects, Terminals and Assistants in the tab bar open the area's list as a sheet; a row opens its page and closes the sheet. Each list filters, projects also sort <i class="ti ti-arrows-sort align-text-bottom" aria-hidden="true"></i>, and a filter stays until you clear it. <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> holds a row's actions, the grip <i class="ti ti-grip-vertical align-text-bottom" aria-hidden="true"></i> drags it into a new order, and a split view lists its members under it. <em>New project</em> stands in the head of Projects too.`,
 				},
 				{
 					Title:    "Cockpit",
@@ -113,7 +113,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The project row's menu",
-					Desc:  `The three dots <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> on a project row, a right click, or a held finger: open the project or its editor, start a coder or a shell, edit its tags, git and compose actions, delete.`,
+					Desc:  `The three dots <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> on a project row and on its card on the board, a right click, or a held finger on the row: open the project or its editor, start a coder or a shell, edit its tags, git and compose actions, delete. Delete stands only in this menu.`,
 				},
 				{
 					Title: "Questions before an action",
@@ -133,11 +133,11 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The terminal chips",
-					Desc:  `A project row lists its coders and shells as chips, running ones first. Every running one always shows; past eight chips the inactive coders fold behind a <em>+N</em> chip.`,
+					Desc:  `A project card starts a coder with <em>New coder</em> and a shell with <em>New shell</em>, and lists its coders and shells as chips after them, running ones first. Every running one always shows; past eight chips the inactive coders fold behind a <em>+N</em> chip. <em>Editor</em> opens the project in the editor.`,
 				},
 				{
 					Title: "Git from the projects page",
-					Desc:  `A repository row carries a git button <i class="ti ti-brand-git align-text-bottom" aria-hidden="true"></i>. <em>New worktree</em> opens the create form with this project as the source, only on a main repository. <em>Fetch</em> reports in a toast how far the checked out branch stands from its upstream. <em>Commit changes</em> and <em>Compare</em> open the editor on that view; switching the branch, push and pull stay in the editor's git sheet. <em>Forge</em> shows the forge the project is bound to and changes the binding.`,
+					Desc:  `A repository row carries the button <em>Git</em> <i class="ti ti-brand-git align-text-bottom" aria-hidden="true"></i>, its icon pulses while a fetch runs. <em>New worktree</em> opens the create form with this project as the source, only on a main repository. <em>Fetch</em> reports in a toast how far the checked out branch stands from its upstream. <em>Commit changes</em> and <em>Compare</em> open the editor on that view; switching the branch, push and pull stay in the editor's git sheet. <em>Forge</em> shows the forge the project is bound to and changes the binding.`,
 				},
 				{
 					Title: "Where a repository lives",
@@ -290,7 +290,7 @@ func DocsTopics() []DocsTopic {
 				{
 					Title: "Open the plus menu",
 					Keys:  []DocsKeys{{Caps: []string{"Cmd", "T"}}},
-					Desc:  `Opens the plus menu <i class="ti ti-plus align-text-bottom" aria-hidden="true"></i> of the tab strip with the keyboard in its filter. Typing narrows it to the new coder, the new shell and the coders to resume that match, the arrows walk what is left and Enter takes it. Each project lists its 30 best hits, <em>Show N more</em> below them lists the rest. <i class="ti ti-x align-text-bottom" aria-hidden="true"></i> empties the filter.`,
+					Desc:  `Opens the plus menu <em>New</em> <i class="ti ti-plus align-text-bottom" aria-hidden="true"></i> over the terminal list with the keyboard in its filter. Typing narrows it to the new coder, the new shell and the coders to resume that match, the arrows walk what is left and Enter takes it. Each project lists its 30 best hits, <em>Show N more</em> below them lists the rest. <i class="ti ti-x align-text-bottom" aria-hidden="true"></i> empties the filter.`,
 				},
 				{
 					Title: "Close the current terminal",

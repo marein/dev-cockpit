@@ -1,8 +1,5 @@
 import * as projectActions from "@dc/project-actions";
 import { menuJustClosed, openMenu, wireRowMenus } from "@dc/contextmenu";
-import { confirm } from "@dc/dialog";
-import { ensureOk, landingURL, postForm } from "@dc/http";
-import { notifyError } from "@dc/toast";
 
 // The project index, the list column beside the board and the phone's sheet:
 // every row carries the project's menu behind its three dots, on a right click
@@ -50,61 +47,19 @@ class ProjectIndex extends HTMLElement {
 
   rowItems(row, onDrill) {
     const name = row.dataset.indexProject || "";
-    const project = encodeURIComponent(name);
-    // The create forms return here on Cancel, the page this column stands on.
-    const back = encodeURIComponent(window.location.pathname + window.location.search);
-    const items = [
-      { label: "Open project", icon: "ti-folder", href: row.getAttribute("href") },
-      { label: "Open editor", icon: "ti-code", href: `/projects/${project}/editor` },
-      { label: "New coder", icon: "ti-robot", href: `/coders/new?project=${project}&return=${back}` },
-      { label: "New shell", icon: "ti-terminal-2", action: () => void this.startShell(row) },
-    ];
-    if (row.dataset.indexTagsUrl) {
-      items.push({ label: "Edit tags", icon: "ti-tags", href: row.dataset.indexTagsUrl });
-    }
-    items.push({ label: "Share", icon: "ti-share", href: `/settings/sharing?project=${project}` });
-    items.push({ divider: true });
-    if (row.dataset.gitProject) {
-      items.push(...projectActions.gitMenuItems(row, { icon: row.querySelector("[data-index-menu] .ti") }));
-    }
-    if (row.dataset.dockerProject) {
+    return projectActions.projectMenuItems({
+      name,
+      path: row.dataset.indexPath,
+      openURL: row.getAttribute("href"),
+      tagsURL: row.dataset.indexTagsUrl,
+      deleteNote: row.dataset.indexDeleteNote,
+      git: row.dataset.gitProject ? row : null,
+      gitIcon: row.querySelector("[data-index-menu] .ti"),
+      docker: row.dataset.dockerProject ? row : null,
       // The container rows stand on the board, when the board is on this page.
-      const section = document.getElementById(`project-${name}`);
-      items.push({ divider: true });
-      items.push(...projectActions.composeMenuItems(row, { section, onDrill }));
-    }
-    items.push({ divider: true });
-    items.push({ label: "Delete project", icon: "ti-trash", danger: true, action: () => void this.deleteProject(row) });
-    return items;
-  }
-
-  // The row knows its project, so the shell starts at once, the way the
-  // board's chip starts one, and the page moves to it. A refusal is a toast.
-  async startShell(row) {
-    try {
-      const response = await postForm("/shells/new", { project: row.dataset.indexPath || "" });
-      await ensureOk(response, "Could not start the shell.");
-      const url = await landingURL(response);
-      if (!url) return;
-      if (window.app?.navigate) window.app.navigate(url);
-      else window.location.assign(url);
-    } catch (error) {
-      notifyError(error.message);
-    }
-  }
-
-  // The board's confirm with the board's note, then the shared deletion: the
-  // projects event takes the row off every surface, nothing reloads.
-  async deleteProject(row) {
-    const name = row.dataset.indexProject || "";
-    const ok = await confirm({
-      title: `Delete project "${name}"?`,
-      warning: row.dataset.indexDeleteNote,
-      kind: "delete",
-      confirmText: "Delete",
+      section: document.getElementById(`project-${name}`),
+      onDrill,
     });
-    if (!ok) return;
-    await projectActions.deleteProject(name);
   }
 }
 

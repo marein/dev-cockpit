@@ -503,3 +503,35 @@ func TestABrowserExtensionCardNamesItsToken(t *testing.T) {
 		t.Fatalf("the extension's card reads %s", out)
 	}
 }
+
+// New assistant is a text button above the rows and the first control after
+// the head; Memory and Templates stay icons in the head.
+func TestTheListStartsWithNewAssistantInWords(t *testing.T) {
+	for _, coders := range [][]AssistantCoderOption{
+		{{ID: "claude", Label: "Claude"}},
+		{{ID: "claude", Label: "Claude"}, {ID: "codex", Label: "Codex"}},
+	} {
+		data := assistantCtxData(AssistantCard{ID: "c1", Title: "One", URL: "/assistants/c1"})
+		data.Coders = coders
+		out := renderAssistantCtx(t, data)
+		head := out[:strings.Index(out, "data-assistant-new-primary")]
+		if strings.Contains(head, "data-assistant-new-label") {
+			t.Fatal("the head still holds the new assistant control")
+		}
+		row := out[strings.Index(out, "data-assistant-new-primary"):]
+		if !strings.Contains(row[:strings.Index(row, "</button>")], `btn btn-primary w-100`) || !strings.Contains(row, `New assistant`) || !strings.Contains(row, `(Ctrl&#43;T)"`) {
+			t.Fatalf("the primary row does not name New assistant with its key: %s", row[:400])
+		}
+		if strings.Index(out, "data-assistant-new-primary") > strings.Index(out, "data-ctx-filter") {
+			t.Fatal("New assistant does not come before the filter")
+		}
+		if !strings.Contains(head, `aria-label="Memory"`) {
+			t.Fatal("Memory left the head")
+		}
+	}
+	guest := assistantCtxData(AssistantCard{ID: "c1", Title: "One", URL: "/assistants/c1"})
+	guest.Access = Access{Guest: true}
+	if strings.Contains(renderAssistantCtx(t, guest), "data-assistant-new-primary") {
+		t.Fatal("a guest gets New assistant")
+	}
+}
