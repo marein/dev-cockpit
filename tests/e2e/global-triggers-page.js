@@ -61,20 +61,20 @@ async function fits(page, where) {
   assert(wide <= 390, `${where} is ${wide}px wide`);
 }
 
-// stand reads the height of every row and the place of its buttons at each
-// width of a phone.
-async function stand(page, rows) {
+// stand reads the height of every row and the place of its buttons at each width
+// of a phone. It finds and reads them in one go, a refresh in between drops them.
+async function stand(page, selector) {
   const size = page.viewportSize();
   const out = [];
   for (const width of [320, 360, 390, 430]) {
     await page.setViewportSize({ width, height: size.height });
     await sleep(150);
-    out.push(await rows.evaluateAll((els, at) => els.map((el) => {
+    out.push(await page.evaluate(([at, rows]) => [...document.querySelectorAll(rows)].map((el) => {
       const box = el.getBoundingClientRect();
       const wide = [...el.querySelectorAll(".btn, .badge, dc-time")].filter((n) => n.getBoundingClientRect().right > box.right + 0.5 || n.scrollWidth > n.clientWidth + 1);
       const buttons = [...el.querySelectorAll(".btn-sm:not(.btn-icon)")].map((n) => n.getBoundingClientRect());
       return `${at}: ${box.height} [${buttons.map((b) => `${b.left - box.left} ${b.top - box.top} ${b.width}`).join(", ")}]${wide.length ? " too wide" : ""}`;
-    }), width));
+    }), [width, selector]));
   }
   await page.setViewportSize(size);
   const read = out.flat().join("\n");
@@ -92,8 +92,9 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
   let owner = "";
   let main = "";
   const shot = async (name, target = phone) => { if (SHOTS_DIR) await target.screenshot({ path: path.join(SHOTS_DIR, `gt-${name}.png`) }); };
-  const rows = (target = phone) => target.locator(`${target === phone ? SHEET : COLUMN} [data-global-trigger-row]`);
-  const row = (id, target = phone) => target.locator(`${target === phone ? SHEET : COLUMN} [data-global-trigger-row="${id}"]`);
+  const rowsAt = (target = phone, id = "") => `${target === phone ? SHEET : COLUMN} [data-global-trigger-row${id && `="${id}"`}]`;
+  const rows = (target = phone) => target.locator(rowsAt(target));
+  const row = (id, target = phone) => target.locator(rowsAt(target, id));
   // openList is the phone's way to the list, through the Cockpit tab.
   const openList = async () => {
     await phone.tap(COCKPIT);
@@ -345,7 +346,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     const bare = await browser.newContext({ ignoreHTTPSErrors: true, javaScriptEnabled: false, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, storageState: await phone.context().storageState() });
     const still = await bare.newPage();
     for (const at of [`${LIST}?form=new`, `/assistants/triggers?form=new&assistant=${owner}`]) {
-      await still.goto(BASE + at, { waitUntil: "domcontentloaded" });
+      await still.goto(BASE + at, { waitUntil: "load" }); // without scripts domcontentloaded does not wait for the styles
       const before = await read(still);
       assert(JSON.stringify(before.groups) === JSON.stringify(groups), `${at} lists ${JSON.stringify(before.groups)}`);
       assert(before.picked === "Schedule" && before.shown === "cron" && before.posts, `${at} starts on ${JSON.stringify(before)}`);
@@ -715,19 +716,17 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     const order = () => rows().evaluateAll((els) => els.map((n) => n.dataset.globalTriggerRow).join());
     const before = await order();
     const state = (id, target) => row(id, target).locator("[data-trigger-state]");
-    const stood = await stand(phone, rows());
-    const schedule = await stand(phone, row(cron));
+    const [stood, schedule] = [await stand(phone, rowsAt()), await stand(phone, rowsAt(phone, cron))];
     for (const id of [cron, main]) {
       await row(id).locator("[data-trigger-menu]").tap();
       await phone.locator(".dc-context-menu .dropdown-item", { hasText: "Pause" }).tap();
       for (const target of [phone, page]) await seen(state(id, target).filter({ hasText: /^Paused$/ }));
     }
     await seen(line(cron).filter({ hasText: /^No next run$/ }));
-    assert(await stand(phone, rows()) === stood, "a pause changes the height of a row");
+    assert(await stand(phone, rowsAt()) === stood, "a pause changes the height of a row");
     assert(await row(cron).locator(".dc-term-icon[aria-label]").count() === 0, "the icon says Paused beside the badge");
     assert(await phone.locator(DIALOG).count() === 0 && await order() === before, "a pause asks or moves the row");
-    const color = (id, part) => row(id).locator(part).evaluate((n) => getComputedStyle(n).color);
-    assert(await color(main, "[data-trigger-heading]") === await color(main, "[data-trigger-event]"), "the paused row is not greyed out");
+    assert(await phone.evaluate((at) => new Set(["heading", "event"].map((part) => getComputedStyle(document.querySelector(`${at} [data-trigger-${part}]`)).color)).size, rowsAt(phone, main)) === 1, "the paused row is not greyed out");
     await seen(page.locator("[data-trigger-stand]", { hasText: /^Paused$/ }));
     const { fired } = await listed(main);
     ring(coder);
@@ -741,8 +740,9 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     ring(coder);
     await waitFor("one fire", async () => (await listed(main)).fired === fired + 1 && !(await listed(main)).reacting);
     await post(page, LIST, { form: "edit", id: cron, until: "1s" });
-    await state(cron).filter({ hasText: /^Expired$/ }).waitFor({ state: "visible", timeout: 20000 });
-    assert(await stand(phone, row(cron)) === schedule, "the end changes the height of a row");
+    await waitFor("the cockpit's next look for expired ones, one every ten seconds", async () => (await listed(cron)).state === "expired");
+    await seen(state(cron).filter({ hasText: /^Expired$/ }));
+    assert(await stand(phone, rowsAt(phone, cron)) === schedule, "the end changes the height of a row");
     await post(page, LIST, { form: "remove", id: cron });
     await waitFor("the schedule gone", async () => await rows().count() === 2);
   });
@@ -756,7 +756,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     assert(names.join() === "Its own", `the tab holds ${names}`);
     const pause = page.locator("[data-assistant-trigger-pause]");
     const paused = page.locator("[data-assistant-trigger] [data-trigger-state]", { hasText: /^Paused$/ });
-    const places = () => page.locator("[data-assistant-trigger]").evaluate((el) => [el, ...el.querySelectorAll(".btn-sm:not(.btn-icon)")].map((n) => { const b = n.getBoundingClientRect(); return `${b.top} ${b.height}`; }));
+    const places = () => page.evaluate(() => [...document.querySelectorAll("[data-assistant-trigger], [data-assistant-trigger] .btn-sm:not(.btn-icon)")].map((n) => { const b = n.getBoundingClientRect(); return `${b.top} ${b.height}`; }));
     const stood = await places();
     assert(new Set(stood.slice(1)).size === 1 && stood.length === 4, `the buttons stand at ${stood}`);
     await pause.filter({ hasText: "Pause" }).click();

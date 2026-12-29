@@ -14,6 +14,7 @@ import (
 type Summary struct {
 	Branch  BranchInfo
 	Changed int
+	State   string
 }
 
 // Summary reads it for the whole working copy, whatever directory inside it
@@ -23,7 +24,7 @@ func (r *Repo) Summary(ctx context.Context) (Summary, bool) {
 	if err != nil {
 		return Summary{}, false
 	}
-	return Summary{Branch: parseBranch(out), Changed: len(parseStatus(out))}, true
+	return Summary{Branch: parseBranch(out), Changed: len(parseStatus(out)), State: stateOf(out)}, true
 }
 
 // Stashes counts the repository's stash entries.

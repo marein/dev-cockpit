@@ -88,10 +88,24 @@ type fakeTelegram struct {
 	// file whose uploads are refused.
 	stall  string
 	refuse string
+	// slow answers 429 to the next call of a method that holds the text, nudge
+	// runs before any 429 goes out, tries are all calls but the polls. asks
+	// writes the request to wait in a shape of its own.
+	slow  map[string]string
+	nudge func()
+	asks  func(http.ResponseWriter)
+	tries []try
+}
+
+// try is a call of the bot, refused where the fake asked it to wait.
+type try struct {
+	method, body string
+	at           time.Time
+	refused      bool
 }
 
 func newFakeTelegram(t *testing.T) *fakeTelegram {
-	f := &fakeTelegram{t: t, messages: map[int64]int64{}, topics: map[int64][]string{}, marks: map[string]string{}, calls: map[string]int{}, lost: map[int64]bool{}, files: map[string]held{}}
+	f := &fakeTelegram{t: t, messages: map[int64]int64{}, topics: map[int64][]string{}, marks: map[string]string{}, calls: map[string]int{}, lost: map[int64]bool{}, files: map[string]held{}, slow: map[string]string{}}
 	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.srv.Close)
 	return f
@@ -101,6 +115,19 @@ func (f *fakeTelegram) answer(w http.ResponseWriter, code int, body map[string]a
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(body)
+}
+
+// tooMany asks the bot to wait a second. The caller holds mu.
+func (f *fakeTelegram) tooMany(w http.ResponseWriter) {
+	f.tries[len(f.tries)-1].refused = true
+	if f.nudge != nil {
+		f.nudge()
+	}
+	if f.asks != nil {
+		f.asks(w)
+		return
+	}
+	f.answer(w, 429, map[string]any{"ok": false, "error_code": 429, "description": "Too Many Requests: retry after 1", "parameters": map[string]any{"retry_after": 1}})
 }
 
 func refused(code int, words string) map[string]any {
@@ -130,6 +157,13 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls[path]++
+	body, _ := json.Marshal(p)
+	f.tries = append(f.tries, try{method: path, body: string(body), at: time.Now()})
+	if part, ok := f.slow[path]; ok && strings.Contains(string(body), part) {
+		delete(f.slow, path)
+		f.tooMany(w)
+		return
+	}
 	chat := int64(number(p["chat_id"]))
 	thread := int64(number(p["message_thread_id"]))
 	switch path {
@@ -157,7 +191,7 @@ func (f *fakeTelegram) serve(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case f.limit > 0:
 			f.limit--
-			f.answer(w, 429, map[string]any{"ok": false, "error_code": 429, "description": "Too Many Requests: retry after 1", "parameters": map[string]any{"retry_after": 1}})
+			f.tooMany(w)
 		case f.lost[thread]:
 			f.answer(w, 400, refused(400, "Bad Request: message thread not found"))
 		case f.refuseFormat && mode != "":
@@ -273,10 +307,11 @@ func (f *fakeTelegram) upload(w http.ResponseWriter, r *http.Request, method str
 		data, _ := io.ReadAll(part)
 		up.Names, up.Bodies = append(up.Names, header.Filename), append(up.Bodies, string(data))
 	}
+	f.tries = append(f.tries, try{method: method, body: strings.Join(up.Names, " "), at: time.Now()})
 	switch {
 	case f.stall == method:
 		f.stall = ""
-		f.answer(w, 429, map[string]any{"ok": false, "error_code": 429, "description": "Too Many Requests: retry after 1", "parameters": map[string]any{"retry_after": 1}})
+		f.tooMany(w)
 		return
 	case f.refuse != "" && slices.Contains(up.Names, f.refuse):
 		f.answer(w, 400, refused(400, "Bad Request: file must be non-empty"))

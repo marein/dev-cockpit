@@ -254,7 +254,7 @@ async function main() {
     s.files = X.unzip((await X.download(owner, "chrome")).bytes);
     s.dir = X.unpack(s.files, X.EVERY_PAGE);
     s.dirs.push(s.dir);
-    s.ext = await X.launchWith(s.dir, { scale: 2, ...(await C.trusted()) });
+    s.ext = await X.launchWith(s.dir, { scale: 2 });
     s.exts.push(s.ext);
     const set = await setUpControl(s.ext, s.send, s.control);
     assert(!set.error, set.said);
@@ -440,7 +440,6 @@ async function main() {
     });
 
     await run("a page whose certificate the user accepted in its tab is read and clicked, the tab asks its server whether it is the cockpit", async () => {
-      if (!ORIGIN.startsWith("https:")) return "the cockpit runs without TLS, the browser trusts every certificate";
       const before = new Set(s.ext.context.pages());
       const tab = openedTab(said(await open(s.a, `${SITE_F}/`)));
       const warned = await X.until(() => s.ext.context.pages().find((one) => !before.has(one)), Boolean, "the tab of site F never showed");

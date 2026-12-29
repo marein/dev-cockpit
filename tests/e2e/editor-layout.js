@@ -1,4 +1,6 @@
 const L = require("./lib");
+const { layoutReadChecks } = require("./editor-layout-reads");
+const { layoutUnreadChecks } = require("./editor-layout-unread");
 const { assert, sleep, BASE } = L;
 
 // Editor layout per project: what a project's editor looks like is kept per
@@ -29,7 +31,7 @@ const { assert, sleep, BASE } = L;
 // moment dc-editor connects and for ten frames after: the stored width and
 // fold have to stand in every one of them, never the default first.
 
-L.runFeature("EDITOR-LAYOUT", async ({ engine, page, run }) => {
+L.runFeature("EDITOR-LAYOUT", async ({ engine, page, run, mobilePage }) => {
   const tag = `edl-${engine}-${Date.now().toString(36)}`;
   const a = `zzla-${tag}`;
   const b = `zzlb-${tag}`;
@@ -123,8 +125,9 @@ L.runFeature("EDITOR-LAYOUT", async ({ engine, page, run }) => {
     await sleep(2000);
     await page.evaluate((href) => {
       const token = document.querySelector('meta[name="csrf-token"]').content;
-      const command = "git init -q && git add -A && "
-        + "git -c user.email=e2e@example.com -c user.name=e2e -c commit.gpgsign=false commit -qm init\r";
+      const commit = "git -c user.email=e2e@example.com -c user.name=e2e -c commit.gpgsign=false commit -qm";
+      const older = "$(sed 's/^line 5$/older 5/' long.txt | git hash-object -w --stdin)";
+      const command = `git init -q && git add -A && git update-index --cacheinfo 100644,${older},long.txt && ${commit} older && git tag older && git add long.txt && ${commit} init\r`;
       return fetch(href + "/input", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-CSRF-Token": token },
@@ -532,18 +535,22 @@ L.runFeature("EDITOR-LAYOUT", async ({ engine, page, run }) => {
       assert(near(again.top, set.top, 8) && again.left.join() === "150,150", `after the reload: ${JSON.stringify(again)} vs ${JSON.stringify(set)}`);
       return `outer ${again.top}, sides ${again.left.join("/")}, one block open`;
     });
+
+    const inApp = async (href) => {
+      await page.evaluate((h) => {
+        const link = document.createElement("a");
+        link.href = h;
+        link.textContent = "e2e";
+        document.querySelector("[data-page-content]").append(link);
+        link.click();
+      }, href);
+      await page.waitForFunction((h) => location.pathname === h, href, { timeout: 10000 });
+    };
+    const editorPath = `/projects/${encodeURIComponent(a)}/editor`;
+    await layoutReadChecks({ page, run, project: a, editorPath, post, inApp, near, tabSel, longFile, noteFile, twinFile, oneChange, waitMerge, mergeScroll, setMergeScroll, blocksB, expandFirst, setDiffSettings });
+    await layoutUnreadChecks({ page, run, mobilePage, project: a, editorPath, post, near, tabSel, longFile, noteFile, oneChange });
+
     await run("an in app navigation paints the stored width and fold in the first frame", async () => {
-      const inApp = async (href) => {
-        await page.evaluate((h) => {
-          const link = document.createElement("a");
-          link.href = h;
-          link.textContent = "e2e";
-          document.querySelector("[data-page-content]").append(link);
-          link.click();
-        }, href);
-        await page.waitForFunction((h) => location.pathname === h, href, { timeout: 10000 });
-      };
-      const editorPath = `/projects/${encodeURIComponent(a)}/editor`;
       await openEditor(a);
       const sampled = async (width, folded) => {
         await inApp("/projects");

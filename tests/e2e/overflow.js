@@ -250,7 +250,7 @@ async function cockpitOverflow(page, url) {
       await page.keyboard.type(NEEDLE);
       await page.waitForSelector("[data-editor-save]:not([disabled])", { timeout: 8000 });
       await page.click("[data-editor-save]");
-      await page.waitForSelector("[data-editor-save][disabled]", { timeout: 8000 });
+      await page.waitForSelector("[data-editor-save][disabled]", { state: "attached", timeout: 8000 });
       // instructions long unbroken line
       await page.goto(`${L.BASE}/instructions`, { waitUntil: "domcontentloaded" });
       await page.fill('textarea[name="instructions"]', LN + LN + LN);

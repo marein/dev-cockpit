@@ -245,7 +245,7 @@ const BASE = process.env.BASE_URL || "https://localhost:3010";
       await shows(page, "MODE yolo");
       const name = `renamed-${tag}`;
       await page.click("[data-name-label]");
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
       await page.fill(".swal2-input", name);
       await page.click(".swal2-confirm");
       await shows(page, `RENAMED ${name}`);
@@ -322,7 +322,7 @@ const BASE = process.env.BASE_URL || "https://localhost:3010";
     await run("a click on the heading renames the coder through codex's own /rename", async () => {
       const name = `head-${tag}`;
       await page.click("[data-name-label]");
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
       const note = (await page.locator(".swal2-html-container").textContent()) || "";
       assert(note.includes("/rename <new name>"), `the dialog does not say what is sent: ${JSON.stringify(note)}`);
       await page.fill(".swal2-input", name);

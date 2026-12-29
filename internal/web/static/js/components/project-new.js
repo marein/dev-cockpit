@@ -375,7 +375,7 @@ class ProjectNew extends HTMLElement {
     const signal = this.abort.signal;
     const source = this.querySelector("[data-project-source]");
     if (source) {
-      source.addEventListener("change", () => {
+      const follow = () => {
         const picked = source.value;
         const url = picked ? `/projects/new?create=${encodeURIComponent(picked)}` : "/projects/new";
         // The choice reshapes the form, and the shape comes from the server.
@@ -384,7 +384,11 @@ class ProjectNew extends HTMLElement {
         if (openFormModal(url)) return;
         if (window.app?.navigate) Promise.resolve(window.app.navigate(url)).catch(() => {});
         else window.location.href = url;
-      }, { signal });
+      };
+      source.addEventListener("change", follow, { signal });
+      // A choice made before this module was in.
+      const shape = source.querySelector("option[selected]");
+      if (shape && shape.value !== source.value) follow();
     }
     const name = this.querySelector("[data-project-name-field]");
     if (!name) {

@@ -102,6 +102,7 @@ func (r *session) handle(us []update) {
 	if m.Topic && m.Thread > 0 {
 		thread = id(m.Thread)
 	}
+	defer r.bot.Hearing(chatID, thread)()
 	var files []incoming
 	for _, u := range us {
 		if text == "" {

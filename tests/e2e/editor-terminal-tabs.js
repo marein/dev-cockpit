@@ -420,7 +420,7 @@ L.runFeature("EDITOR-TERMINAL-TABS", async ({ engine, browser, page, run, mobile
       }
       assert(!labels.includes("Copy file") && !labels.includes("Download"), `the terminal tab offers file actions: ${labels.join(", ")}`);
       await menuClick(page, "Rename");
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
       await page.fill(".swal2-input", `renamed-${tag.slice(-5)}`);
       await confirmSwal(page);
       await page.waitForFunction(([s, n]) => document.querySelector(`${s} .editor-tab-name`)?.textContent === n, [tabSel(ids.alpha), `renamed-${tag.slice(-5)}`], { timeout: 10000 });

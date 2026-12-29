@@ -12,7 +12,7 @@ import { copyPending, copyText, el, escapeHtml, isModEnter, syncAnimations } fro
 import { DoubleTap } from "@dc/doubletap";
 import { AXIS_LOCK_PX, FLING_MAX_V, FLING_START_V, FLING_STOP_V, FLING_TAU_MS, SwipeNav, pushSample, releaseVelocity } from "@dc/swipe";
 import { matchesTokens, rankTokens } from "@dc/filter";
-import { appPath, csrfHeaders, ensureOk, getJSON, getText, postForm, postJSON } from "@dc/http";
+import { appPath, csrfHeaders, ensureOk, getJSON, getText, postForm, postJSON, PULL } from "@dc/http";
 import { renameAssistant, renameCoder, renameShell } from "@dc/rename";
 import * as assistantActions from "@dc/assistant-actions";
 import { deleteInactiveCoder } from "@dc/project-actions";
@@ -25,14 +25,15 @@ import { typeRow, typesStatusNote, typesWaitText } from "@dc/editor-types";
 import { filterStructure, structureRow, structureRows } from "@dc/editor-structure";
 import { GroupLayout, cornerLeaf, dropZone, encodeLayout, leaf, leafIds, mapLeaves, readGroups, removeAt, screenOrder, splitAt } from "@dc/editor-groups";
 import { fileIcon, hasPreview, isArchive, isHtml, isMarkdown, viewerKind } from "@dc/editor-filetypes";
-import { fileViewer } from "@dc/editor-viewer";
+import { fileViewer, unreadWords } from "@dc/editor-viewer";
+import { askedDiff, compareName, comparePath, entryOf, isUnread, lostDiff, noAnswer, revdiffPath, revisionPath, takeDiffWish, takeOver, unbuiltDiff, unreadTab, wearDiff, wearEntry } from "@dc/editor-unread";
 import { languageFor } from "@dc/editor-language";
 import * as fileSave from "@dc/file-save";
-import { baseName, byteLength, commitDate, countLines, externalHint, formatSize, isoDate, parentDir, shortName } from "@dc/editor-format";
-import { previewEntry, previewPane, restorePreview, wirePreview } from "@dc/editor-preview";
+import { baseName, byteLength, commitDate, compareSummary, countLines, externalHint, formatSize, isoDate, parentDir, shortName, shortRev } from "@dc/editor-format";
+import { previewPane, wirePreview } from "@dc/editor-preview";
 import { trustOf } from "@dc/trust";
 import { rowKeeper } from "@dc/editor-scroll";
-import { LAYOUT_SAVE_MS, savedEntries, savedLines, savedScroll, savedShare, savedView } from "@dc/editor-saved";
+import { LAYOUT_SAVE_MS, savedEntries, savedView } from "@dc/editor-saved";
 import { collectDrop, transferEntries } from "@dc/editor-drop";
 import { editorRoot } from "@dc/editor-root";
 import { colorSwatches } from "@dc/editor-swatches";
@@ -47,7 +48,7 @@ import { tieMergeView } from "@dc/editor-merge";
 import { GIT_MARKS, GIT_MARK_CLASSES, gitKind, revdiffKind } from "@dc/editor-marks";
 import { indentPref, loadEditorSettings, saveEditorSettings, setupIndentControl, setupSettingsUI } from "@dc/editor-settings";
 import { createTextarea } from "@dc/editor-textarea";
-import { collapseOption, unifiedDiff } from "@dc/inline-diff";
+import { collapseOption, loadMerge as mergeModule, unifiedDiff } from "@dc/inline-diff";
 import * as projectSort from "@dc/project-sort";
 import { paletteGroups } from "@dc/project-palette";
 import { singleFlight } from "@dc/single-flight";
@@ -105,7 +106,7 @@ async function init(root) {
   let tabsRestored = false;
   let viewSaveTimer = 0;
   let treeScrollTimer = 0;
-  let treeScrollTop = 0;
+  let treeScrollTop = parseInt(store.get(treeScrollKey, "0"), 10) || 0;
   const lsp = editorLSP.createClient(base, root.dataset.editorLsp, root.dataset.editorLspNames);
 
   const bodyEl = root.querySelector(".editor-body");
@@ -265,6 +266,11 @@ async function init(root) {
   const ac = new AbortController();
   const signal = ac.signal;
   const trust = trustOf({ home, fail: (message) => status(message, "error"), signal });
+  // Leaving the page cuts its reads. A tab or a diff missing for that is not gone.
+  let left = false;
+  for (const type of ["pagehide", "pageshow"]) window.addEventListener(type, () => { left = type === "pagehide"; }, { signal });
+  // A link swaps the page without a pagehide, and off the page every scroll reads 0.
+  for (const type of ["pe:navigate", "pe:form"]) window.addEventListener(type, (e) => e.detail.parsed.push(saveView), { signal });
   const mobileMedia = window.matchMedia("(max-width: 767.98px), (max-height: 500px)");
   const pointerMedia = window.matchMedia("(hover: hover) and (pointer: fine)");
   const termPointerMedia = window.matchMedia("(any-pointer: fine), not all and (any-pointer: coarse)");
@@ -350,6 +356,10 @@ async function init(root) {
   // a gap, and it also arrives on the very first connect, where the page is
   // doing exactly that already.
   let treeLoadedAt = Date.now();
+  // The rebuild under way, null once the tree stands or the reader scrolled it. treeScrollTop keeps the place until then.
+  // at is where the page put the tree, its end if that is nearer. Any other place is the reader's, so new rows may not move it.
+  let treeBuild = null;
+  const setTreeBuild = (build) => { treeBuild = build; treeEl.style.overflowAnchor = build ? "none" : ""; };
   // Two status requests can be in flight at once (an event and a click on
   // refresh); the one started last is the one that describes the repository
   // now, whichever order the answers arrive in.
@@ -684,7 +694,7 @@ async function init(root) {
     closeDrawer();
     if (tabByPath(path)) {
       placeTab(path, jump);
-      return;
+      return loadTab(tabByPath(path));
     }
     if (opening.has(path)) return;
     opening.add(path);
@@ -742,8 +752,10 @@ async function init(root) {
       surfaceEl: el.querySelector("[data-editor-surface]"),
       placeholderEl: el.querySelector("[data-editor-placeholder]"),
       generatedEl: el.querySelector("[data-editor-generated-bar]"),
+      diffLostEl: el.querySelector("[data-editor-diff-lost]"),
+      diffAgainBtn: el.querySelector("[data-editor-diff-again]"),
       previewPaneEl: el.querySelector("[data-editor-preview-pane]"),
-      viewer: fileViewer(el.querySelector("[data-editor-viewer]"), { rawUrl, extract: can("files") && ((path) => void extractArchive(path)), moved: scheduleViewSave }),
+      viewer: fileViewer(el.querySelector("[data-editor-viewer]"), { rawUrl, extract: can("files") && ((path) => void extractArchive(path)), moved: scheduleViewSave, load: (tab) => void loadTab(tab) }),
       activePath: null,
       cursor: { line: 1, col: 1 },
       diffSeq: 0,
@@ -759,6 +771,7 @@ async function init(root) {
       onCursor: (line, col) => onCursor(g, line, col),
       onFocusChange: syncSwipeZone,
       mayFocus: () => !overlayOpen(),
+      awaitsDiff: (tab) => unbuiltDiff(tab) && (gitRepo || !gitLoaded),
       lspUsable,
       lspNamesUsable: () => lspNamesUsable(g),
       lookupClassName: (pos) => lookupClassName(g, pos),
@@ -800,6 +813,7 @@ async function init(root) {
       g.compareSaveBtns[side].addEventListener("click", () => void saveCompareSide(side, g), opts);
     }
     g.el.querySelector("[data-editor-browse]").addEventListener("click", openDrawer, opts);
+    g.diffAgainBtn.addEventListener("click", () => void loadDiffAgain(activeTabOf(g)), opts);
     wirePreview(g.previewPaneEl, () => activeTabOf(g)?.path || "", followPreviewLink, opts);
     g.preview = previewPane(g.previewPaneEl, {
       home,
@@ -833,7 +847,7 @@ async function init(root) {
     syncReadOnly();
     if (tab && !tab.compare && !tab.external && !viewTab(tab)) markTreeSelection(tab.path);
     if (mobileMedia.matches) renderTabs();
-    if (tabsRestored) writeTabs();
+    writeTabs();
   }
 
   function paintGroups() {
@@ -920,7 +934,7 @@ async function init(root) {
     const siblings = groupTabs(from);
     const wasShown = inFront(tab);
     if (wasShown && tab.compare) from.editor.captureCompare(tab);
-    else if (wasShown && !tab.kind) from.editor.captureDoc(tab);
+    else if (wasShown && !tab.kind) leaveDoc(tab);
     if (tab.handle) target.editor.adoptDoc(tab.handle, from.editor);
     tab.group = target;
     placeViewBox(tab);
@@ -1535,7 +1549,7 @@ async function init(root) {
   }
 
   let dockerData = null;
-  let dockerSeq = 0;
+  let dockerSeq = 0, dockerDrilled = false;
 
   async function loadDocker() {
     if (workspace) return;
@@ -1547,7 +1561,7 @@ async function init(root) {
       if (seq !== dockerSeq) return;
       dockerData = data;
       paintDocker();
-      if (sheetKind === "docker") renderDockerSheet();
+      if (sheetKind === "docker" && !dockerDrilled) renderDockerSheet();
     } catch {}
   }
 
@@ -1670,18 +1684,17 @@ async function init(root) {
     dockerListEl.replaceChildren();
     // The project's own entries first: which container to reach, its logs, its
     // compose actions. Same list as the projects page builds, from @dc/docker,
-    // and a container with several addresses drills into them here too: the
-    // sheet then shows that one list, its first row leading back.
+    // and a container with several addresses drills into them here too, a list
+    // of its own that news of the daemon leaves standing until the way back.
     const containers = data.containers;
     const drill = (items) => {
       resetSheetFilter("docker");
-      if (!items) {
-        renderDockerSheet();
-        focusSheetTop({ force: true });
-        return;
+      dockerDrilled = !!items;
+      if (!items) renderDockerSheet();
+      else {
+        dockerListEl.replaceChildren();
+        paintDockerItems(items);
       }
-      dockerListEl.replaceChildren();
-      paintDockerItems(items);
       focusSheetTop({ force: true });
     };
     const items = data.cli && can("compose")
@@ -1764,6 +1777,7 @@ async function init(root) {
   function openDockerSheet() {
     openSheet("docker", "Docker");
     adoptIntoSheet(dockerMenuEl);
+    dockerDrilled = false;
     renderDockerSheet();
     focusSheetTop();
     void loadDocker();
@@ -1792,6 +1806,7 @@ async function init(root) {
   function afterActiveChanged(g = group) {
     const tab = activeTabOf(g);
     syncCompareBar(g);
+    syncDiffLost(g);
     void applyBlame(false, g);
     void applyChangeBars(g);
     g.placeholderEl.hidden = !!tab;
@@ -1813,12 +1828,17 @@ async function init(root) {
     persistTabs();
   }
 
+  function leaveDoc(tab) {
+    tab.group.editor.captureDoc(tab);
+    takeDiffWish(tab);
+  }
+
   function showTab(tab) {
     const g = tab.group;
     if (g.activePath === tab.path) return;
     const prev = activeTabOf(g);
     if (prev && prev.compare) g.editor.captureCompare(prev);
-    else if (prev && !prev.kind) g.editor.captureDoc(prev);
+    else if (prev && !prev.kind) leaveDoc(prev);
     else if (prev && boxOf(prev)) hideViewBox(prev);
     g.activePath = tab.path;
     if (viewTab(tab)) {
@@ -1842,9 +1862,10 @@ async function init(root) {
     }
     afterActiveChanged(g);
     applyPendingJump(tab);
+    if (tab.kind) return;
     if (tab.compare) void (tab.compare.readOnly ? showRevdiff(tab) : showCompare(tab));
     // The tab carries its own diff mode, so switching back into one restores it.
-    else if (!tab.kind && !tab.external) void applyTabDiff(tab);
+    else if (!tab.external) void applyTabDiff(tab);
   }
 
   function activateTab(path, focus = true) {
@@ -1861,6 +1882,7 @@ async function init(root) {
     if (tab && tab.terminal) focusTerm(tab);
     else if (tab && tab.assistant) focusAsst(tab);
     else if (tab && !tab.kind && !tab.compare) g.editor.focus();
+    else if (isUnread(tab)) g.viewer.focusNote();
     else if (document.activeElement?.closest(".cm-editor")) document.activeElement.blur();
   }
 
@@ -1909,7 +1931,7 @@ async function init(root) {
     const next = i < 0
       ? (direction > 0 ? 0 : order.length - 1)
       : (i + direction + order.length) % order.length;
-    activateTab(order[next].path, focusLost() || !!document.activeElement.closest(".cm-editor, .editor-term-box, .editor-assistant-box"));
+    activateTab(order[next].path, focusLost() || !!document.activeElement.closest(".cm-editor, .editor-viewer, .editor-term-box, .editor-assistant-box"));
   }
 
   function showEmpty(g) {
@@ -2089,24 +2111,16 @@ async function init(root) {
   }
 
   function tabView(t) {
+    if (isUnread(t)) return t.view;
     if (t.kind || t.compare || !t.handle) return null;
     return savedView(t.group.editor.captureView(t, inFront(t)));
-  }
-
-  function tabScroll(t) {
-    if (!t.compare) return null;
-    return savedScroll(inFront(t) ? t.group.editor.scrollOf() || t.compare.scroll : t.compare.scroll);
-  }
-
-  function tabExpanded(t) {
-    if (!t.compare) return [];
-    return savedLines(inFront(t) ? t.group.editor.expandedOf() : t.compare.expanded);
   }
 
   // The groups list their tabs as positions in open, which holds every tab
   // group after group, so a build that knows nothing of groups still reads
   // the whole set.
   function writeTabs() {
+    if (left || !root.isConnected || !tabsRestored) return;
     const order = orderedGroups();
     const open = [];
     const stored = order.map((g) => {
@@ -2125,52 +2139,7 @@ async function init(root) {
     });
   }
 
-  function tabEntry(t) {
-    if (t.terminal) return { type: "terminal", id: t.terminal.id, launch: t.terminal.launch };
-    if (t.assistant) return { type: "assistant", id: t.assistant.id };
-    const scroll = tabScroll(t);
-    const expanded = tabExpanded(t);
-    if (t.compare && t.compare.readOnly) {
-      const entry = {
-        type: "revdiff",
-        left: t.compare.left,
-        right: t.compare.right,
-        leftRev: t.compare.leftRev,
-        rightRev: t.compare.rightRev,
-        leftLabel: t.compare.leftLabel,
-        rightLabel: t.compare.rightLabel,
-      };
-      if (scroll) entry.scroll = scroll;
-      if (expanded.length) entry.expanded = expanded;
-      if (t.diffShare) entry.diffShare = t.diffShare;
-      return entry;
-    }
-    if (t.compare) {
-      const entry = { type: "compare", left: t.compare.left, right: t.compare.right };
-      if (scroll) entry.scroll = scroll;
-      if (expanded.length) entry.expanded = expanded;
-      if (t.diffShare) entry.diffShare = t.diffShare;
-      return entry;
-    }
-    if (t.kind) return t.place ? { type: "file", path: t.path, place: t.place } : t.path;
-    const view = tabView(t);
-    if (t.revision) {
-      const entry = { type: "revision", path: t.revision.path, rev: t.revision.rev, label: t.revision.label };
-      if (view) entry.view = view;
-      return entry;
-    }
-    if (t.external) return view ? { type: "external", path: t.path, view } : { type: "external", path: t.path };
-    if (!t.diffRev && !t.diffShare && !t.blameOn && !t.previewOn && !t.previewShare && !view) return t.path;
-    const entry = { type: "file", path: t.path };
-    if (t.diffRev) entry.diff = t.diffRev;
-    if (t.diffRev && t.diffFrom) entry.diffFrom = t.diffFrom;
-    if (t.diffRev && t.diffSplit) entry.diffSplit = true;
-    if (t.diffShare) entry.diffShare = t.diffShare;
-    if (t.blameOn) entry.blame = true;
-    Object.assign(entry, previewEntry(t));
-    if (view) entry.view = view;
-    return entry;
-  }
+  const tabEntry = (t) => entryOf(t, tabView(t));
 
   function persistTabs() {
     writeTabs();
@@ -2180,12 +2149,14 @@ async function init(root) {
   }
 
   function scheduleViewSave() {
-    if (!tabsRestored) return;
     clearTimeout(viewSaveTimer);
-    viewSaveTimer = setTimeout(() => {
-      viewSaveTimer = 0;
-      writeTabs();
-    }, LAYOUT_SAVE_MS);
+    viewSaveTimer = setTimeout(saveView, LAYOUT_SAVE_MS);
+  }
+
+  function saveView() {
+    clearTimeout(viewSaveTimer);
+    if (viewSaveTimer) writeTabs();
+    viewSaveTimer = 0;
   }
 
   function persistExpanded() {
@@ -2194,20 +2165,19 @@ async function init(root) {
     scheduleFileWatch();
   }
 
+  // A read without an answer says nothing about the file, so its tab stays.
   function restoredTab(entry, g, entries) {
+    return readEntry(entry, g, entries).catch((err) => {
+      if (signal.aborted || !noAnswer(err)) throw err;
+      return unreadTab(entry, g);
+    });
+  }
+
+  function readEntry(entry, g, entries) {
     if (entry.type === "terminal") return restoredTermTab(entry, g, entries);
     if (entry.type === "assistant") return restoredAsstTab(entry.id, g);
     if (entry.type === "compare") return compareTabFor(entry.left, entry.right, g);
-    if (entry.type === "revdiff") {
-      return revdiffTabFor({
-        leftRev: entry.leftRev,
-        rightRev: entry.rightRev,
-        leftPath: entry.left,
-        rightPath: entry.right,
-        leftLabel: typeof entry.leftLabel === "string" ? entry.leftLabel : entry.leftRev.slice(0, 7),
-        rightLabel: typeof entry.rightLabel === "string" ? entry.rightLabel : entry.rightRev.slice(0, 7),
-      }, g);
-    }
+    if (entry.type === "revdiff") return revdiffTabFor({ ...entry, leftPath: entry.left, rightPath: entry.right }, g);
     if (entry.type === "revision") return revisionTabFor(entry, g);
     // A file outside the project comes back through its own route: the
     // one the tree serves would take its absolute path for a relative
@@ -2218,7 +2188,8 @@ async function init(root) {
 
   async function restoreTabs() {
     const saved = store.getJSON(tabsKey, null);
-    if (!saved || !Array.isArray(saved.open) || saved.open.length === 0) return;
+    tabsRestored = !saved || !Array.isArray(saved.open) || saved.open.length === 0;
+    if (tabsRestored) return;
     const entries = savedEntries(saved, DIFF_REV);
     const plan = readGroups(saved, entries.length);
     const members = [group];
@@ -2232,23 +2203,19 @@ async function init(root) {
     const restored = [];
     for (const spec of plan.specs) {
       for (const i of spec.members) {
-        if (results[i].status !== "fulfilled" || !results[i].value || tabByPath(results[i].value.path)) continue;
         const tab = results[i].value;
-        restored[i] = tab;
-        if (entries[i].type === "file" && entries[i].diff) {
-          tab.diffRev = entries[i].diff;
-          tab.diffFrom = typeof entries[i].diffFrom === "string" ? entries[i].diffFrom : "";
-          tab.diffSplit = entries[i].diffSplit === true;
+        const early = tab && tabByPath(tab.path);
+        if (!tab || restored.includes(early)) continue;
+        let entry = entries[i];
+        // A file opened during the reads knows nothing of its saved diff and place.
+        if (early) {
+          entry = takeOver(tab, early, entry, tabEntry(early));
+          if (!entry) continue;
+          tabs.splice(tabs.indexOf(early), 1);
+          if (inFront(early)) early.group.activePath = null;
         }
-        if (entries[i].type === "file" && entries[i].blame && !tab.kind) tab.blameOn = true;
-        restorePreview(tab, entries[i]);
-        if (entries[i].view && tab.handle && !tab.kind) tab.group.editor.restoreView(tab, entries[i].view);
-        if (tab.kind && entries[i].place) tab.place = entries[i].place;
-        const share = savedShare(entries[i].diffShare);
-        if (share) tab.diffShare = share;
-        const scroll = savedScroll(entries[i].scroll);
-        if (scroll && tab.compare) tab.compare.scroll = scroll;
-        if (tab.compare) tab.compare.expanded = savedLines(entries[i].expanded);
+        restored[i] = tab;
+        wearEntry(tab, entry);
         addTab(tab);
       }
     }
@@ -2258,10 +2225,9 @@ async function init(root) {
     const focus = members[plan.focus];
     bindGroup(groupsById.has(focus.id) ? focus : orderedGroups()[0]);
     renderLayout();
-    if (tabs.length === 0) {
-      persistTabs();
-      return;
-    }
+    tabsRestored = true;
+    persistTabs();
+    if (tabs.length === 0) return;
     plan.specs.forEach((spec, k) => {
       const g = members[k];
       if (!groupsById.has(g.id)) return;
@@ -2269,6 +2235,52 @@ async function init(root) {
       showTab(named && named.group === g ? named : groupTabs(g)[0]);
     });
     settleFocus();
+  }
+
+  // loadTab reads the file of a tab that was not read once more. The tab that comes
+  // of it takes its place with everything it was stored with.
+  async function loadTab(tab) {
+    if (!isUnread(tab) || tab.reading) return;
+    const paint = (reading) => {
+      tab.reading = reading;
+      if (inFront(tab)) tab.group.viewer.show(tab);
+    };
+    paint(true);
+    settleFocus();
+    const [entry] = savedEntries({ open: [tabEntry(tab)] }, DIFF_REV);
+    let fresh = null;
+    let refused = "A file the editor cannot open has nothing to compare.";
+    try {
+      fresh = await restoredTab(entry, tab.group);
+    } catch (err) {
+      refused = err.message;
+    }
+    if (signal.aborted || !tabs.includes(tab)) return;
+    if (!fresh) {
+      void closeTab(tab.path, true);
+      status(refused, "error");
+      return;
+    }
+    if (isUnread(fresh) || fresh.path !== tab.path) {
+      paint(false);
+      settleFocus();
+      status(unreadWords(tab), "error");
+      return;
+    }
+    if (fresh.handle && fresh.group !== tab.group) tab.group.editor.adoptDoc(fresh.handle, fresh.group.editor);
+    Object.assign(fresh, { group: tab.group, pendingJump: tab.pendingJump });
+    wearEntry(fresh, entry);
+    tabs.splice(tabs.indexOf(tab), 1, fresh);
+    // Its diff waits for git's status, which got no answer either.
+    if (fresh.diffRev && !gitLoaded) void loadGitStatus();
+    if (inFront(tab)) {
+      tab.group.activePath = null;
+      showTab(fresh);
+      settleFocus();
+      return;
+    }
+    renderTabs();
+    persistTabs();
   }
 
   // tabFor builds a tab from the /file response: a CodeMirror doc for text, a
@@ -2315,7 +2327,7 @@ async function init(root) {
     if (!keepDrawer) closeDrawer();
     if (tabByPath(path)) {
       placeTab(path, jump);
-      return;
+      return loadTab(tabByPath(path));
     }
     if (opening.has(path)) return;
     opening.add(path);
@@ -2331,6 +2343,13 @@ async function init(root) {
     } finally {
       opening.delete(path);
     }
+  }
+
+  // textTabOf answers the tab a file is edited in, opened or loaded again for it.
+  async function textTabOf(path) {
+    if (!tabByPath(path) || isUnread(tabByPath(path))) await openPath(path);
+    const tab = tabByPath(path);
+    return tab && !tab.kind && !tab.compare && !tab.external ? tab : null;
   }
 
   // Where a freshly opened tab lands. The jump rides in the tab, because a file
@@ -2611,7 +2630,7 @@ async function init(root) {
       }
       if (gitRepo && editor.canDiff) {
         items.push({
-          label: tab && tab.diffRev ? "Hide git diff" : "Show git diff",
+          label: askedDiff(tab) ? "Hide git diff" : "Show git diff",
           icon: "ti-git-compare",
           hint: "Ctrl+Alt+D",
           action: () => void diffFromTree(entry.path),
@@ -2754,15 +2773,20 @@ async function init(root) {
   // position back; landing at the top after a rename or an upload loses the
   // place you were working in.
   //
-  // loadTree is the rebuild somebody asked for, and it is the only one: a file
-  // action, the refresh button, a branch move. What the disk does on its own
-  // goes through reconcileEntries instead and takes the tree apart for nothing.
-  async function loadTree() {
-    const top = treeEl.scrollTop;
-    selected = null; // rebuilding the DOM drops the highlight; keep state in sync
-    // The palette's choices are drawn from the same tree, so they are stale now.
-    filterFacts = null;
+  // loadTree is the rebuild somebody asked for: a file action, the refresh
+  // button, a branch move. What the disk does on its own goes through
+  // reconcileEntries instead and takes the tree apart for nothing. Only a read
+  // that finds the tree empty, still waiting, takes over here with asked false.
+  async function loadTree(asked = true) {
+    const build = { at: 0 };
+    setTreeBuild(build);
+    if (asked) {
+      selected = null; // rebuilding the DOM drops the highlight; keep state in sync
+      // The palette's choices are drawn from the same tree, so they are stale now.
+      filterFacts = null;
+    }
     treeEl.innerHTML = `<div class="text-secondary small p-3">Loading…</div>`;
+    treeEl.scrollTop = 0;
     try {
       pendingDirLoads.length = 0;
       // Every row is built again, so the per folder reloaders are too.
@@ -2771,12 +2795,14 @@ async function init(root) {
       if (fresh === null) return;
       renderEntries(treeEl, fresh, 0);
       paintBare();
-      if (group.activePath) markTreeSelection(group.activePath);
+      if (asked && group.activePath) markTreeSelection(group.activePath);
       await drainDirLoads();
-      treeEl.scrollTop = top;
       treeLoadedAt = Date.now();
+      if (treeBuild !== build) return;
+      treeEl.scrollTop = treeScrollTop;
+      setTreeBuild(null);
     } catch (err) {
-      treeEl.innerHTML = `<div class="text-danger small p-3">${escapeHtml(err.message)}</div>`;
+      if (treeBuild === build) treeEl.innerHTML = `<div class="text-danger small p-3">${escapeHtml(err.message)}</div>`;
     }
   }
 
@@ -3080,7 +3106,7 @@ async function init(root) {
   // open: the next save is then the create path, which already exists.
   async function followDiskFile(path) {
     const tab = tabByPath(path);
-    if (gone || !tab || tab.compare || tab.external) return;
+    if (gone || !tab || tab.compare || tab.external || isUnread(tab)) return;
     let data;
     try {
       data = await getJSON(`${base}/file?path=${encodeURIComponent(path)}`, { signal });
@@ -3167,6 +3193,10 @@ async function init(root) {
     if (path !== "") {
       const reload = dirReloaders.get(path);
       if (reload) await reload();
+      return;
+    }
+    if (treeBuild && !treeEl.querySelector(".editor-item")) {
+      await loadTree(false);
       return;
     }
     const entries = await listDirFresh("");
@@ -3760,12 +3790,6 @@ async function init(root) {
     },
   });
 
-  function shortRev(name) {
-    if (/^[0-9a-f]{7,40}$/i.test(name)) return name.slice(0, 7);
-    if (name.length > 28) return `${name.slice(0, 13)}…${name.slice(-13)}`;
-    return name;
-  }
-
   function revdiffLabel(side) {
     if (side === "to" && revdiffPair.worktree) return "Working copy";
     if (revdiffPair[side]) return revdiffPair[side];
@@ -3799,25 +3823,10 @@ async function init(root) {
 
   function syncRevdiffControls() {
     revdiffList.syncFilter();
-    const index = revdiffList.index;
-    const filtered = revdiffList.query !== "";
-    let text = "";
-    if (revdiffLoading) {
-      text = "Comparing…";
-    } else if (revdiffAnswer) {
-      const total = index.total;
-      if (filtered) {
-        text = `${index.shown.length} of ${total} ${total === 1 ? "match" : "matches"}`;
-      } else {
-        text = total === 1 ? "1 change" : `${total} changes`;
-        if (total > 0 && (revdiffTotals.added || revdiffTotals.removed)) {
-          text += ` · +${revdiffTotals.added} −${revdiffTotals.removed}`;
-        }
-      }
-      if (revdiffAnswer.truncated) text += " · the list is cut off";
-      if (revdiffAnswer.gone) text += ` · the picked base ${revdiffAnswer.gone} is gone, the suggested base stands`;
-    }
-    revdiffSummaryEl.textContent = text;
+    const { index, query } = revdiffList;
+    revdiffSummaryEl.textContent = revdiffLoading
+      ? "Comparing…"
+      : compareSummary(revdiffAnswer, revdiffTotals, index.total, query === "" ? null : index.shown.length);
   }
 
   function showRevdiffError(message) {
@@ -3825,7 +3834,14 @@ async function init(root) {
     revdiffErrorEl.hidden = false;
   }
 
-  async function loadRevdiff() {
+  function loadRevdiff() {
+    revdiffRound = pullRevdiff();
+    return revdiffRound;
+  }
+
+  // A round a newer one overtook answers with the newer one, openRevdiffSuggested
+  // waits for the pair's answer.
+  async function pullRevdiff() {
     if (!gitRepo) return;
     const seq = ++revdiffSeq;
     revdiffLoading = true;
@@ -3839,7 +3855,8 @@ async function init(root) {
     try {
       data = await getJSON(`${base}/git/compare?${params.toString()}`, { signal });
     } catch (err) {
-      if (seq !== revdiffSeq || signal.aborted) return;
+      if (signal.aborted) return;
+      if (seq !== revdiffSeq) return revdiffRound;
       revdiffLoading = false;
       revdiffAnswer = null;
       revdiffTotals = { added: 0, removed: 0 };
@@ -3850,7 +3867,8 @@ async function init(root) {
       syncRevdiffControls();
       return;
     }
-    if (seq !== revdiffSeq || signal.aborted) return;
+    if (signal.aborted) return;
+    if (seq !== revdiffSeq) return revdiffRound;
     revdiffLoading = false;
     if (!data.repo) {
       revdiffAnswer = null;
@@ -3889,7 +3907,7 @@ async function init(root) {
       revdiffList.restoreState();
       revdiffList.render();
       syncRevdiffControls();
-      revdiffRound = loadRevdiff();
+      void loadRevdiff();
     }
     if (!reveal) return;
     if (mobileMedia.matches) openDrawer();
@@ -3908,7 +3926,7 @@ async function init(root) {
     revdiffAnswer = null;
     if (revdiffOn) {
       paintRevdiffHead();
-      revdiffRound = loadRevdiff();
+      void loadRevdiff();
     }
     openRevdiff({ reveal: reveal && !path });
     if (!path) return;
@@ -3987,9 +4005,6 @@ async function init(root) {
     });
   }
 
-  const revdiffPath = (leftRev, rightRev, path) =>
-    `//revdiff/${encodeURIComponent(leftRev)}/${encodeURIComponent(rightRev)}/${encodeURIComponent(path)}`;
-
   async function revdiffTabFor(spec, g = group) {
     const [a, b] = await Promise.all([
       fetchRev(spec.leftPath, spec.leftRev),
@@ -4066,7 +4081,7 @@ async function init(root) {
         persistTabs();
       }
       activateTab(path);
-      return;
+      return loadTab(existing);
     }
     status("Loading…");
     try {
@@ -4092,8 +4107,6 @@ async function init(root) {
   // A file at one revision is read only like a file from outside the
   // project, so it carries the external tab's rules (no save, no diff, no git
   // mark, no disk to follow) and says in revision what it is a snapshot of.
-  const revisionPath = (rev, path) => `//rev/${encodeURIComponent(rev)}/${encodeURIComponent(path)}`;
-
   async function revisionTabFor(spec, g = group) {
     const data = await fetchRev(spec.path, spec.rev);
     if (data.exists === false) throw new Error(`"${spec.path}" is not in ${spec.label}.`);
@@ -4125,7 +4138,7 @@ async function init(root) {
         persistTabs();
       }
       activateTab(path);
-      return;
+      return loadTab(existing);
     }
     status("Loading…");
     try {
@@ -4149,7 +4162,7 @@ async function init(root) {
       if (kind === "deleted") return openRevisionFile({ ...left, path: entry.from || entry.path });
       if (right) return openRevisionFile({ ...right, path: entry.path });
       const tab = tabByPath(entry.path);
-      if (tab && tab.diffRev) await toggleTabDiff(tab);
+      if (askedDiff(tab)) await toggleTabDiff(tab);
       return openPath(entry.path);
     };
     return { label: "Open file", icon: "ti-file", action: () => void open() };
@@ -4862,12 +4875,8 @@ async function init(root) {
   // it rides on the tab as diffFrom beside the revision and goes with it, and
   // split reads the revision where HEAD split off from it, see fetchRev.
   async function diffAgainst(path, rev, from = "", split = false) {
-    let tab = tabByPath(path);
-    if (!tab) {
-      await openPath(path);
-      tab = tabByPath(path);
-    }
-    if (!tab || tab.kind || tab.compare || tab.external) return;
+    const tab = await textTabOf(path);
+    if (!tab) return;
     // The comparison is what this click is about, so the drawer goes on every
     // way out, not only when openPath opened the file fresh.
     closeDrawer();
@@ -4876,10 +4885,7 @@ async function init(root) {
       await applyDiff(rev, { from, split });
       return;
     }
-    tab.diffRev = rev;
-    tab.diffFrom = from;
-    tab.diffSplit = split;
-    tab.diffOriginal = null;
+    wearDiff(tab, rev, from, split);
     persistTabs();
     activateTab(path);
   }
@@ -5323,19 +5329,19 @@ async function init(root) {
   // see the comment on setDiff.
   async function reapplyComparison(key, g) {
     const tab = activeTabOf(g);
-    if (!tab) return;
+    if (!tab || tab.kind) return;
     if (tab.compare && tab.compare.readOnly) {
       g.editor.captureCompare(tab);
       await showRevdiff(tab);
       return;
     }
     if (tab.compare) {
-      if (key === "diff_view" || !g.editor.comparing()) return;
+      if (key === "diff_view" || !g.editor.comparing(tab)) return;
       g.editor.captureCompare(tab);
       await showCompare(tab);
       return;
     }
-    if (tab.kind || !tab.diffRev || tab.diffOriginal == null) return;
+    if (!tab.diffRev || tab.diffOriginal == null) return;
     await g.editor.setDiff({
       mode: resolveDiffView(),
       original: tab.diffOriginal,
@@ -5384,7 +5390,7 @@ async function init(root) {
   function diffMenuItem(tab) {
     if (!gitRepo || !editor.canDiff || !tab || tab.kind || tab.compare || tab.external) return null;
     return {
-      label: tab.diffRev ? "Hide git diff" : "Show git diff",
+      label: askedDiff(tab) ? "Hide git diff" : "Show git diff",
       icon: "ti-git-compare",
       hint: "Ctrl+Alt+D",
       action: () => void toggleTabDiff(tab),
@@ -5392,23 +5398,17 @@ async function init(root) {
   }
 
   async function toggleTabDiff(tab) {
-    const next = tab.diffRev ? "" : DIFF_REV;
-    if (inFront(tab)) {
+    const next = askedDiff(tab) ? "" : DIFF_REV;
+    if (inFront(tab) && !tab.kind) {
       if (next) closeDrawer();
       await applyDiff(next, { g: tab.group });
       return;
     }
     // Hiding only clears the wish the background tab carries; showing brings
     // the tab to the front, where activateTab builds the diff.
-    tab.diffRev = next;
-    tab.diffFrom = "";
-    tab.diffSplit = false;
-    if (!next) {
-      tab.diffOriginal = null;
-      persistTabs();
-      return;
-    }
+    wearDiff(tab, next);
     persistTabs();
+    if (!next) return;
     closeDrawer();
     activateTab(tab.path);
   }
@@ -5417,12 +5417,8 @@ async function init(root) {
   // toggles in place, an open one comes to the front, a closed one opens into
   // the comparison.
   async function diffFromTree(path) {
-    let tab = tabByPath(path);
-    if (!tab) {
-      await openPath(path);
-      tab = tabByPath(path);
-    }
-    if (!tab || tab.kind || tab.compare || tab.external) return;
+    const tab = await textTabOf(path);
+    if (!tab) return;
     await toggleTabDiff(tab);
   }
 
@@ -5434,28 +5430,45 @@ async function init(root) {
     if (!tab || tab.kind || tab.compare || tab.external || !g.editor.canDiff) return;
     const seq = ++g.diffSeq;
     const current = () => seq === g.diffSeq && activeTabOf(g) === tab;
-    tab.diffRev = "";
-    tab.diffFrom = "";
-    tab.diffSplit = false;
-    tab.diffOriginal = null;
-    if (!rev) {
-      await g.editor.setDiff({ mode: "off", name: tab.name, valid: current });
-      status("");
+    const wish = { diffRev: rev, diffFrom: from, diffSplit: split };
+    if (rev) tab.diffWish = wish;
+    else wearDiff(tab);
+    syncDiffLost(g);
+    const settle = () => {
+      tab.diffWish = null;
+      syncDiffLost(g);
       persistTabs();
       void applyChangeBars(g);
+    };
+    // A picked revision that does not come leaves what stood before. A diff the tab
+    // came with goes, a reload must not come back into it and ask again.
+    const refuse = () => {
+      if (scroll) wearDiff(tab);
+      settle();
+      void resumeTabDiff(g);
+    };
+    if (!rev) {
+      await g.editor.setDiff({ mode: "off", name: tab.name, valid: current });
+      if (!current()) return;
+      status("");
+      settle();
       return;
     }
     let data;
     try {
       data = await fetchRev(from || tab.path, rev, split);
     } catch (err) {
-      if (!current()) return;
-      if (!signal.aborted) status(err.message, "error");
-      // The switch was cleared above, so the stored state has to hear about it
-      // too: leaving it on means a reload comes back into a comparison the tab
-      // is not in, and any later save of the set would drop it after all.
-      persistTabs();
-      void applyChangeBars(g);
+      if (!current() || signal.aborted) return;
+      if (scroll && noAnswer(err)) {
+        // A diff the tab came with stays on, the line above the file loads it again.
+        takeDiffWish(tab);
+        tab.diffLost = rev;
+        syncDiffLost(g);
+        persistTabs();
+        return;
+      }
+      status(err.message, "error");
+      refuse();
       return;
     }
     if (!current()) return;
@@ -5463,19 +5476,13 @@ async function init(root) {
       status(data.reason === "large"
         ? "That revision is too large to diff."
         : "That revision holds binary content, there is nothing to diff.", "error");
-      persistTabs();
-      void applyChangeBars(g);
+      refuse();
       return;
     }
     const original = data.content || "";
     const working = g.editor.valueOf(tab, true);
     if (ask && !(await withinDiffLimits(working, original))) {
-      // Declined: the tab is not in a comparison, and a reload must not put it
-      // in one and ask again.
-      if (current()) {
-        persistTabs();
-        void applyChangeBars(g);
-      }
+      if (current()) refuse();
       return;
     }
     if (!current()) return; // the tab or the wish changed while this loaded
@@ -5485,10 +5492,7 @@ async function init(root) {
       tab.previewOn = false;
       syncPreview(g);
     }
-    tab.diffRev = rev;
-    tab.diffFrom = from;
-    tab.diffSplit = split;
-    tab.diffOriginal = original;
+    Object.assign(tab, wish, { diffOriginal: original, diffLost: "" });
     try {
       await g.editor.setDiff({
         mode: resolveDiffView(),
@@ -5500,25 +5504,35 @@ async function init(root) {
         expanded,
         ...dividerOf(tab),
       });
+      if (!current()) return;
     } catch (err) {
+      if (!current()) return;
       // A diff that cannot be built must never leave an empty surface: the file
       // comes back the way it was, and the line below the editor says why.
       console.error("diff failed", err);
       g.editor.exitDiff();
-      tab.diffRev = "";
-      tab.diffFrom = "";
-      tab.diffSplit = false;
-      tab.diffOriginal = null;
+      wearDiff(tab);
       status("The diff could not be built, the file is open as usual.");
       notifyError(err.message || "The diff could not be built.");
-      persistTabs();
-      void applyChangeBars(g);
+      settle();
       return;
     }
     const label = rev === DIFF_REV ? "HEAD" : data.split ? `${rev} at the split (${data.split.slice(0, 7)})` : rev;
     status(data.exists === false ? `Not in ${label} yet` : rev === DIFF_REV ? "" : `Diff against ${label}`);
-    persistTabs();
-    void applyChangeBars(g);
+    settle();
+  }
+
+  function syncDiffLost(g) {
+    const tab = activeTabOf(g);
+    g.diffLostEl.hidden = !lostDiff(tab);
+    g.diffAgainBtn.classList.toggle("btn-loading", !!tab?.diffWish);
+  }
+
+  async function loadDiffAgain(tab) {
+    if (!lostDiff(tab) || tab.diffWish) return;
+    await applyTabDiff(tab);
+    if (lostDiff(tab) && !tab.diffWish) status("The diff could not be loaded.", "error");
+    else if (inFront(tab)) settleFocus();
   }
 
   // applyTabDiff restores the switch a tab carries, after a tab switch or a
@@ -5531,6 +5545,7 @@ async function init(root) {
   // up as soon as git says there is a repository after all.
   async function applyTabDiff(tab) {
     const g = tab.group;
+    takeDiffWish(tab);
     if (tab.kind || !tab.diffRev || !g.editor.canDiff || !gitRepo) {
       g.diffSeq += 1; // a build still in flight belongs to the tab we just left
       return;
@@ -5549,7 +5564,7 @@ async function init(root) {
   // revision text.
   async function resumeTabDiff(g) {
     const tab = activeTabOf(g);
-    if (!tab || tab.kind || !tab.diffRev || tab.diffOriginal != null) return;
+    if (!tab || tab.kind || !unbuiltDiff(tab)) return;
     await applyTabDiff(tab);
   }
 
@@ -5564,7 +5579,7 @@ async function init(root) {
 
   async function refreshDiffHead(g) {
     const tab = activeTabOf(g);
-    if (!tab || tab.kind || tab.compare || tab.external || !tab.diffRev || tab.diffOriginal == null) return;
+    if (!tab || tab.kind || tab.compare || tab.external || !tab.diffRev || tab.diffOriginal == null || tab.diffWish) return;
     const seq = g.diffSeq;
     try {
       const data = await fetchRev(tab.diffFrom || tab.path, tab.diffRev, !!tab.diffSplit);
@@ -5666,12 +5681,8 @@ async function init(root) {
   // blameFromTree reaches the same switch from a tree row: an open file toggles
   // in place, a closed one opens with the gutter on.
   async function blameFromTree(path) {
-    let tab = tabByPath(path);
-    if (!tab) {
-      await openPath(path);
-      tab = tabByPath(path);
-    }
-    if (!tab || tab.kind || tab.compare || tab.external) return;
+    const tab = await textTabOf(path);
+    if (!tab) return;
     toggleTabBlame(tab);
   }
 
@@ -6220,11 +6231,6 @@ async function init(root) {
   // saves itself, except a generated one. Picking is two steps in the tree
   // menu, the way every file manager does it, because the second file is
   // usually somewhere else in the tree than the first.
-  //
-  // The tab's path is synthetic, so it can never collide with a file: it starts
-  // with a double slash, which no project relative path does, and both halves
-  // are encoded, so the path stays usable in a selector.
-  const comparePath = (left, right) => `//compare/${encodeURIComponent(left)}/${encodeURIComponent(right)}`;
   let compareSelection = null;
 
   function selectForCompare(path) {
@@ -6245,7 +6251,7 @@ async function init(root) {
     const rightText = b.content || "";
     return {
       path: comparePath(left, right),
-      name: `${baseName(left)} ⇄ ${baseName(right)}`,
+      name: compareName(left, right),
       group: g,
       compare: {
         left,
@@ -6269,7 +6275,7 @@ async function init(root) {
     const path = comparePath(left, right);
     if (tabByPath(path)) {
       activateTab(path);
-      return;
+      return loadTab(tabByPath(path));
     }
     closeDrawer();
     status("Loading…");
@@ -6301,6 +6307,7 @@ async function init(root) {
     g.editor.setVisible(true);
     try {
       await g.editor.setCompare({
+        tab,
         left: { name: baseName(tab.compare.left), doc: tab.compare.leftDoc, readOnly: home.isGenerated(tab.compare.left) },
         right: { name: baseName(tab.compare.right), doc: tab.compare.rightDoc, readOnly: home.isGenerated(tab.compare.right) },
         readOnly: !!tab.compare.readOnly,
@@ -6332,6 +6339,7 @@ async function init(root) {
     g.editor.setVisible(true);
     try {
       await g.editor.setDiff({
+        tab,
         mode: "inline",
         original: tab.compare.leftDoc,
         name: tab.name,
@@ -6360,7 +6368,7 @@ async function init(root) {
 
   function syncCompareBar(g = group) {
     const tab = activeTabOf(g);
-    const on = !!(tab && tab.compare);
+    const on = !!(tab && tab.compare && !tab.kind);
     g.compareBarEl.hidden = !on;
     if (!on) return;
     const state = tab.compare;
@@ -6375,7 +6383,7 @@ async function init(root) {
     }
     // While the view is still being built there is nothing to read a buffer
     // from, and reading an empty one would call both sides changed.
-    if (!g.editor.comparing()) return;
+    if (!g.editor.comparing(tab)) return;
     state.leftDirty = compareChanged(state, "left", g.editor.compareValue("left"));
     state.rightDirty = compareChanged(state, "right", g.editor.compareValue("right"));
     g.compareSaveBtns.left.disabled = !state.leftDirty;
@@ -6416,7 +6424,7 @@ async function init(root) {
     const state = tab.compare;
     const data = await getJSON(`${base}/file?path=${encodeURIComponent(state[side])}`, { signal });
     if (signal.aborted || data.binary) return false;
-    const live = inFront(tab) && tab.group.editor.comparing();
+    const live = inFront(tab) && tab.group.editor.comparing(tab);
     if (live) tab.group.editor.captureCompare(tab);
     const text = data.content || "";
     state[`${side}Doc`] = text;
@@ -6428,7 +6436,7 @@ async function init(root) {
 
   async function saveCompareSide(side, g) {
     const tab = activeTabOf(g);
-    if (!tab || !tab.compare || !g.editor.comparing()) return;
+    if (!tab || !tab.compare || !g.editor.comparing(tab)) return;
     const path = tab.compare[side];
     const content = g.editor.compareValue(side);
     status("Saving…");
@@ -6447,7 +6455,7 @@ async function init(root) {
   // outcome is the worse of the two sides, so a comparison whose one half was
   // refused never reads as saved.
   async function saveCompareTab(tab) {
-    if (inFront(tab) && tab.group.editor.comparing()) tab.group.editor.captureCompare(tab);
+    if (inFront(tab) && tab.group.editor.comparing(tab)) tab.group.editor.captureCompare(tab);
     const state = tab.compare;
     let outcome = "saved";
     for (const side of ["left", "right"]) {
@@ -6456,7 +6464,7 @@ async function init(root) {
       const result = await writeCompareSide(tab, side, content);
       if (result === "kept" || (result === "reloaded" && outcome === "saved")) outcome = result;
     }
-    if (inFront(tab) && tab.group.editor.comparing()) {
+    if (inFront(tab) && tab.group.editor.comparing(tab)) {
       syncCompareBar(tab.group);
     } else {
       state.leftDirty = compareChanged(state, "left", state.leftDoc);
@@ -6697,7 +6705,7 @@ async function init(root) {
         tab.compare.left = left;
         tab.compare.right = right;
         tab.path = comparePath(left, right);
-        tab.name = `${baseName(left)} ⇄ ${baseName(right)}`;
+        tab.name = compareName(left, right);
         if (wasShown) tab.group.activePath = tab.path;
         continue;
       }
@@ -6872,7 +6880,7 @@ async function init(root) {
 
   async function copyContents(path) {
     const tab = tabByPath(path);
-    if (tab && tab.kind) {
+    if (tab && tab.kind && !isUnread(tab)) {
       status(NOT_TEXT, "error");
       return;
     }
@@ -6912,6 +6920,7 @@ async function init(root) {
     for (let i = 0; i < 40 && !signal.aborted; i++) {
       const row = treeEl.querySelector(`.editor-item[data-path="${CSS.escape(path)}"]`);
       if (row) {
+        setTreeBuild(null); // the row is the place now, not the one before
         setSelected(path, isDir, row);
         const box = treeEl.getBoundingClientRect();
         const rect = row.getBoundingClientRect();
@@ -7317,25 +7326,17 @@ async function init(root) {
   function togglePreviewFor(tab) {
     tab.previewOn = !tab.previewOn;
     // The surface belongs to one of them: a preview takes it back from a diff.
-    if (tab.previewOn && tab.diffRev) {
+    if (tab.previewOn && askedDiff(tab)) {
       if (inFront(tab)) void applyDiff("", { g: tab.group });
-      else {
-        tab.diffRev = "";
-        tab.diffFrom = "";
-        tab.diffSplit = false;
-      }
+      else wearDiff(tab);
     }
     persistTabs();
     if (inFront(tab)) syncPreview(tab.group);
   }
 
   async function previewFromTree(path) {
-    let tab = tabByPath(path);
-    if (!tab) {
-      await openPath(path);
-      tab = tabByPath(path);
-    }
-    if (!tab || tab.kind || tab.compare || tab.external) return;
+    const tab = await textTabOf(path);
+    if (!tab) return;
     togglePreviewFor(tab);
   }
 
@@ -7453,18 +7454,14 @@ async function init(root) {
     }, { signal });
   }
 
-  function restoreTreeScroll() {
-    const top = parseInt(store.get(treeScrollKey, "0"), 10) || 0;
-    if (top > 0) treeEl.scrollTop = top;
-  }
-
   function saveTreeScroll() {
     store.set(treeScrollKey, String(treeScrollTop));
   }
 
   function wireTreeScroll() {
     treeEl.addEventListener("scroll", () => {
-      if (treeEl.clientHeight === 0) return;
+      if (treeEl.clientHeight === 0 || (treeBuild && (!shown || Math.abs(Math.min(treeBuild.at, treeEl.scrollHeight - treeEl.clientHeight) - treeEl.scrollTop) <= 1))) return;
+      setTreeBuild(null);
       treeScrollTop = Math.round(treeEl.scrollTop);
       clearTimeout(treeScrollTimer);
       treeScrollTimer = setTimeout(() => {
@@ -7475,7 +7472,8 @@ async function init(root) {
     let shown = false;
     const observer = new ResizeObserver((entries) => {
       const visible = entries[entries.length - 1].contentRect.height > 0;
-      if (visible && !shown) restoreTreeScroll();
+      if (visible && !shown) treeEl.scrollTop = treeScrollTop;
+      if (treeBuild) treeBuild.at = treeEl.scrollTop;
       shown = visible;
     });
     observer.observe(treeEl);
@@ -10068,7 +10066,7 @@ async function init(root) {
     const seq = ++termSeq;
     let text;
     try {
-      text = await getText(`${base}/terminals`, { signal });
+      text = await getText(`${base}/terminals`, { signal, headers: PULL });
     } catch (err) {
       void err;
       if (signal.aborted) return;
@@ -10249,7 +10247,7 @@ async function init(root) {
     for (const tab of fronts) tab.group.activePath = tab.path;
     kept.forEach(applyTermState);
     renderTabs();
-    if (tabsRestored && JSON.stringify(kept.map(tabEntry)) !== before) persistTabs();
+    if (JSON.stringify(kept.map(tabEntry)) !== before) persistTabs();
   }
 
   function hideViewBox(tab) {
@@ -11081,9 +11079,7 @@ async function init(root) {
   // is half of why this exists.
   startFileWatch();
   await Promise.all([loadTree(), restoreTabs(), loadGitStatus()]);
-  tabsRestored = true;
   syncTermTabs();
-  restoreTreeScroll();
   const openFileAt = (file, line, col) => void openPath(file, { jump: line > 0 ? { line, character: Math.max(0, col - 1) } : null });
   const linkedView = root.dataset.editorView || "";
   // With the compare or the commit view a linked file opens as that view
@@ -11121,11 +11117,7 @@ async function init(root) {
   }, { signal });
 
   return () => {
-    if (viewSaveTimer) {
-      clearTimeout(viewSaveTimer);
-      viewSaveTimer = 0;
-      writeTabs();
-    }
+    clearTimeout(viewSaveTimer);
     if (treeScrollTimer) {
       clearTimeout(treeScrollTimer);
       treeScrollTimer = 0;
@@ -11609,13 +11601,13 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
   // ---- diff ------------------------------------------------------------------
 
   async function loadMerge() {
-    if (!mergeMod) mergeMod = await import("@codemirror/merge");
+    if (!mergeMod) mergeMod = await mergeModule();
     return mergeMod;
   }
 
-  // Whether the two sided view currently holds two files rather than a file and
-  // a revision. Both are a MergeView; only this tells them apart.
-  let compareOn = false;
+  // The tab whose comparison is built here, null for a file or its diff. While
+  // the next one still loads it is the tab before, not the one in front.
+  let compared = null;
 
   let mergeScroll = null;
 
@@ -11665,6 +11657,15 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     return { top: Math.round(editorView.scrollDOM.scrollTop), left: Math.round(editorView.scrollDOM.scrollLeft) };
   }
 
+  // placeOf is where a tab's text stands. Until its diff stands the place it came with
+  // counts, the plain file in its stead lacks the lines that only the diff has.
+  function placeOf(tab) {
+    const { scrollTop = 0, scrollLeft = 0, row } = tab.handle;
+    if (hooks.awaitsDiff(tab)) return { scrollTop, scrollLeft, row };
+    const { top, left } = liveScroll();
+    return { scrollTop: top, scrollLeft: left, row: !mergeView && editorView.plugin(keeper).saved() };
+  }
+
   function scrollTo(scroll) {
     if (!scroll) return;
     const merged = mergeView;
@@ -11693,7 +11694,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     if (!mergeView) return;
     mergeView.destroy();
     mergeView = null;
-    compareOn = false;
+    compared = null;
     mergeHost.replaceChildren();
     mergeHost.hidden = true;
     syncSurface();
@@ -11732,7 +11733,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     mergeHost.replaceChildren(view.dom);
     mergeHost.hidden = false;
     mergeView = view;
-    compareOn = true;
+    compared = spec.tab;
     mergeScroll = tieMergeView(view, { onMoved: () => hooks.onViewMoved?.(), share: spec.share, onShare: spec.onShare, onDivider: hooks.onMergeDivider });
     syncSurface();
     view.b.requestMeasure();
@@ -11836,6 +11837,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       effects: mergeConf.reconfigure(unifiedDiff(merge, spec.original, spec.collapse)),
     });
     unifiedOn = true;
+    compared = spec.tab || null;
   }
 
   // dropUnified empties the compartment whatever is in it. It dispatches
@@ -11846,6 +11848,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
   function dropUnified() {
     editorView.dispatch({ effects: mergeConf.reconfigure([]) });
     unifiedOn = false;
+    compared = null;
   }
 
   // setOriginal replaces the revision side without touching the working copy,
@@ -11933,7 +11936,8 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     setChanges(text) {
       editorView.dispatch({ effects: changesConf.reconfigure(changesExtension(text)) });
     },
-    comparing: () => compareOn && !!mergeView,
+    comparing: (tab) => compared === tab && !!mergeView,
+    compareState: (tab) => (compared === tab ? { scroll: liveScroll(), expanded: liveExpanded() } : tab.compare),
     compareValue(side) {
       if (!mergeView) return "";
       return (side === "left" ? mergeView.a : mergeView.b).state.doc.toString();
@@ -11942,14 +11946,10 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
     // histories and never a character. MergeView cannot be handed an existing
     // EditorState, which is the same limit setDiff runs into.
     captureCompare(tab) {
-      if ((mergeView && compareOn) || (!mergeView && unifiedOn)) {
-        tab.compare.scroll = liveScroll();
-        tab.compare.expanded = liveExpanded();
-      }
-      // compareOn, not just a merge view: a diff is a merge view too, and
-      // reading its two sides into a comparison's documents would put the
-      // revision of another file where this tab's right hand file belongs.
-      if (!mergeView || !compareOn) return;
+      // The text of any other view would be saved into this tab's files.
+      if (compared !== tab) return;
+      Object.assign(tab.compare, { scroll: liveScroll(), expanded: liveExpanded() });
+      if (!mergeView) return;
       tab.compare.leftDoc = mergeView.a.state.doc.toString();
       tab.compare.rightDoc = mergeView.b.state.doc.toString();
     },
@@ -12016,14 +12016,14 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
         const line = state.doc.lineAt(pos);
         return { line: line.number, column: pos - line.from };
       };
-      const scroll = view ? liveScroll() : { top: tab.handle.scrollTop || 0, left: tab.handle.scrollLeft || 0 };
+      const { scrollTop = 0, scrollLeft = 0, row } = view ? placeOf(tab) : tab.handle;
       return {
         anchor: place(selection.anchor),
         head: place(selection.head),
-        scrollTop: scroll.top,
-        scrollLeft: scroll.left,
-        row: view ? !mergeView && view.plugin(keeper).saved() : tab.handle.row,
-        expanded: view ? liveExpanded() : (tab.handle.expanded || []),
+        scrollTop,
+        scrollLeft,
+        row,
+        expanded: view && (mergeView || unifiedOn) ? liveExpanded() : (tab.handle.expanded || []),
       };
     },
     restoreView(tab, view) {
@@ -12039,7 +12039,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       tab.handle.expanded = Array.isArray(view.expanded) ? view.expanded : [];
     },
     captureDoc(tab) {
-      const scroll = liveScroll();
+      const place = placeOf(tab);
       if (mergeView || unifiedOn) tab.handle.expanded = liveExpanded();
       // The side by side editor's state carries the merge machinery, it cannot
       // be handed back to the plain editor. Its text can, so the tab keeps that
@@ -12049,7 +12049,7 @@ async function createCodeMirror(host, hooks, settings, signal, mergeHost) {
       } else {
         tab.handle.state = editorView.state;
       }
-      Object.assign(tab.handle, { scrollTop: scroll.top, scrollLeft: scroll.left, row: !mergeView && editorView.plugin(keeper).saved() });
+      Object.assign(tab.handle, place);
     },
     scrollOf: () => liveScroll(),
     expandedOf: () => liveExpanded(),

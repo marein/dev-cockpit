@@ -1,10 +1,8 @@
-const crypto = require("crypto");
 const dns = require("dns");
 const fs = require("fs");
 const http = require("http");
 const os = require("os");
 const path = require("path");
-const tls = require("tls");
 const { execFileSync } = require("child_process");
 const L = require("./lib");
 const X = require("./browser-extension-fixture");
@@ -13,8 +11,7 @@ const { assert, BASE, sleep } = L;
 // What browser-extension-control.js and browser-extension-control-act.js
 // share: the commands an assistant posts over the local API socket
 // (APISOCK, default /apisock/s), the panel's Control box, the control
-// token of Settings › Browser and the setup, and the browser's trust in the
-// instance's certificate.
+// token of Settings › Browser and the setup.
 
 const { ORIGIN } = X;
 const APISOCK = process.env.APISOCK || "/apisock/s";
@@ -118,28 +115,6 @@ async function otherAddress() {
   return url.origin;
 }
 
-function keyOf(origin) {
-  const url = new URL(origin);
-  return new Promise((resolve, reject) => {
-    const socket = tls.connect({ host: url.hostname, port: Number(url.port || 443), servername: url.hostname, rejectUnauthorized: false }, () => {
-      const der = socket.getPeerX509Certificate().publicKey.export({ type: "spki", format: "der" });
-      socket.end();
-      resolve(crypto.createHash("sha256").update(der).digest("base64"));
-    });
-    socket.on("error", reject);
-  });
-}
-
-// launchWith's options for a browser that trusts the instance's certificate
-// by its key alone, under every address, as a browser whose user trusted it,
-// and no other certificate. Chromium takes it from its start on, for the
-// extension's worker and every tab: Playwright's ignoreHTTPSErrors acts in a
-// tab only once it attached there, and a tab the extension opens can load
-// before.
-async function trusted() {
-  return ORIGIN.startsWith("https:") ? { trustAll: false, args: [`--ignore-certificate-errors-spki-list=${await keyOf(ORIGIN)}`] } : {};
-}
-
 function selfSigned() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ctl-cert-"));
   try {
@@ -152,4 +127,4 @@ function selfSigned() {
   }
 }
 
-module.exports = { APISOCK, DIALOG, NOT_ON, AT_COCKPIT, atCockpit, silent, noTab, asAssistant, open, readTab, done, failed, openedTab, tabsOf, tabOf, controlBox, switchControl, makeControlToken, setUpControl, otherAddress, trusted, selfSigned };
+module.exports = { APISOCK, DIALOG, NOT_ON, AT_COCKPIT, atCockpit, silent, noTab, asAssistant, open, readTab, done, failed, openedTab, tabsOf, tabOf, controlBox, switchControl, makeControlToken, setUpControl, otherAddress, selfSigned };

@@ -102,7 +102,7 @@ func (r *session) failed(err error, wait *time.Duration) bool {
 	delay := *wait
 	var slow *limited
 	if errors.As(err, &slow) {
-		delay = max(delay, slow.wait)
+		delay = max(delay, min(slow.wait, backoffCeil))
 	}
 	*wait = min(*wait*2, backoffCeil)
 	return r.wait(delay + time.Duration(rand.Int64N(int64(delay/5)+1)))

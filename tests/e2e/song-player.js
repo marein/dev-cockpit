@@ -704,6 +704,8 @@ L.runFeature("SONG-PLAYER", async ({ engine, browser, page, run, mobilePage, bag
 
     await require("./song-player-tabs").tabChecks({ page, run, ready, openPanel, closePanel, state, waitPlaying, toggle: TOGGLE, bag });
 
+    await run("words typed into the songs' filter while the page still loads stand once it did, over the remembered ones", () => require("./filter-early").typedEarly({ ctx: page.context(), bag, path: "/projects", tag: "dc-song-player", module: "song-player", key: "dc-song-filter", field: "dc-song-player [data-song-filter]", row: "dc-song-player [data-song]", open: NOTE }));
+
     await run("a failed load says so in a toast and the next play loads the songs", async () => {
       const ctx = await L.newDesktop(browser, engine);
       const fresh = await ctx.newPage();

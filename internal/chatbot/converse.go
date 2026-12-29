@@ -51,6 +51,7 @@ type Prior struct {
 // so the forwarder never takes the member's own message for one written in
 // the cockpit. It answers where the message went.
 func (b *Bot) Converse(t Turn) Sent {
+	defer b.Hearing(t.Channel, t.Thread)()
 	c := b.c
 	key := Tie{Team: t.Team, Channel: t.Channel, Thread: t.Thread}.key()
 	c.mu.Lock()
@@ -159,8 +160,10 @@ func (b *Bot) Converse(t Turn) Sent {
 	}
 	c.mu.Unlock()
 	if resumed && wait.Ask != "" {
-		if err := b.p.ShowClosed(Tie{Team: t.Team, Channel: t.Channel, Thread: t.Thread}, wait.Ask, CoderQuestion, "Runs on "+c.coderName(t.Coder)+"."); err != nil {
+		at := Tie{Team: t.Team, Channel: t.Channel, Thread: t.Thread}
+		if err := b.p.ShowClosed(at, wait.Ask, CoderQuestion, "Runs on "+c.coderName(t.Coder)+"."); err != nil {
 			c.logf("the buttons to pick the coder could not be closed: %v", err)
+			b.over(at, err, true)
 		}
 	}
 	for _, words := range refused {
@@ -168,12 +171,27 @@ func (b *Bot) Converse(t Turn) Sent {
 	}
 	if sendErr != nil {
 		b.p.Say(t.Channel, t.Thread, sendErr.Error())
-	}
-	b.Kick()
-	if sendErr != nil {
 		return Sent{}
 	}
 	return Sent{Assistant: id, New: made}
+}
+
+// Hearing says a message of a thread is on its way to an assistant until done.
+// Until then nobody knows whether the thread's last note is still right.
+func (b *Bot) Hearing(channel, thread string) (done func()) {
+	c, key := b.c, Tie{Team: b.p.Team(), Channel: channel, Thread: thread}.key()
+	c.mu.Lock()
+	c.hearing[key]++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		if c.hearing[key]--; c.hearing[key] == 0 {
+			delete(c.hearing, key)
+		}
+		c.heard = true
+		c.mu.Unlock()
+		b.Kick()
+	}
 }
 
 const (
@@ -212,7 +230,8 @@ func (b *Bot) Request(q Request) {
 }
 
 // askMembers puts every request that waits to each member not asked yet, in
-// their direct message. After a failure it tries again a minute later.
+// their direct message. After a failure it tries again a minute later, after a
+// wait the platform named for one member it goes on with the others.
 func (b *Bot) askMembers() {
 	if time.Now().Before(b.askAgain) {
 		return
@@ -232,13 +251,16 @@ func (b *Bot) askMembers() {
 		}
 		for _, m := range members {
 			dm, opened := dms[m.User]
-			if (opened && dm == "") || m.User == q.From || slices.ContainsFunc(q.Asked, func(a Asked) bool { return a.User == m.User }) {
+			if (opened && dm == "") || b.c.paused(directTo(team, m.User).key(), false) || m.User == q.From || slices.ContainsFunc(q.Asked, func(a Asked) bool { return a.User == m.User }) {
 				continue
 			}
 			if !opened {
 				if dm, err = b.p.OpenDM(m.User); err != nil {
 					b.c.logf("the direct message of %s could not be opened: %v", m.User, err)
-					b.askAgain = time.Now().Add(time.Minute)
+					b.over(directTo(team, m.User), err, false)
+					if !b.c.paused(directTo(team, m.User).key(), false) {
+						b.askAgain = time.Now().Add(time.Minute)
+					}
 					dms[m.User] = ""
 					continue
 				}
@@ -251,12 +273,21 @@ func (b *Bot) askMembers() {
 	}
 }
 
-// askMember puts a request to one member, false where the post failed. A
-// request decided while it was posted shows so at once.
+// directTo stands for a member's direct message, whose requests wait together.
+func directTo(team, user string) Tie { return Tie{Team: team, Channel: user} }
+
+// askMember puts a request to one member, false where the post failed and all
+// members wait. A request decided while it was posted shows so at once.
 func (b *Bot) askMember(q Request, to Asked) bool {
+	b.posting <- struct{}{}
+	defer b.posted()
 	ref, err := b.p.ShowRequest(to.DM, "", q, "", b.coderChoice(q))
 	if err != nil {
 		b.c.logf("a request could not be put to %s: %v", to.User, err)
+		b.over(directTo(q.Team, to.User), err, false)
+		if b.c.paused(directTo(q.Team, to.User).key(), false) {
+			return true
+		}
 		b.askAgain = time.Now().Add(time.Minute)
 		return false
 	}
@@ -274,6 +305,7 @@ func (b *Bot) askMember(q Request, to Asked) bool {
 	if err == nil && i < 0 {
 		if _, err := b.p.ShowRequest(to.DM, ref, q, "Already decided.", nil); err != nil {
 			b.c.logf("a request could not be shown decided: %v", err)
+			b.over(directTo(q.Team, to.User), err, true)
 		}
 	}
 	return true
@@ -345,6 +377,7 @@ func (b *Bot) decideRequest(c Click, by Member, approve bool) {
 	for _, a := range q.Asked {
 		if _, err := b.p.ShowRequest(a.DM, a.TS, q, decided, nil); err != nil {
 			b.c.logf("a request could not be shown decided: %v", err)
+			b.over(directTo(q.Team, a.User), err, true)
 		}
 	}
 }

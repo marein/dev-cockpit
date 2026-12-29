@@ -107,12 +107,13 @@ async function olderChecks({ page, run, mobilePage, helpers }) {
       });
       assert(trigger.status === 200, `the trigger answered ${trigger.status}: ${JSON.stringify(trigger.body)}`);
     }
-    const spent = await waitFor(() => page.evaluate(async (id) => {
+    let spent = "";
+    await waitFor(async () => (spent = await page.evaluate(async (id) => {
       const res = await fetch(`/assistants/triggers?assistant=${id}`, { headers: { Accept: "text/html" } });
       const holder = document.createElement("div");
       holder.innerHTML = await res.text();
       return holder.querySelector("[data-assistant-older]")?.textContent.trim() || "";
-    }, helper), 30000);
+    }, helper)) === `and ${OLDER} older`, 30000);
     assert(spent === `and ${OLDER} older`, `the triggers did not run out: ${spent}`);
 
     await openAssistant(page, helper);

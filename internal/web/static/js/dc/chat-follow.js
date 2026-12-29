@@ -35,9 +35,9 @@ const SCROLL_KEYS = new Set([...UP_KEYS, "ArrowDown", "PageDown", "End", " "]);
 // place to read, so nothing is decided there; the browser keeps its scroll
 // offset, and shown is told when the box is back. onUp is told of every move
 // of the reader that takes them up or aims there, for what waits above,
-// onDown of every one that takes them down or aims there, and onEnd whenever
-// the page put itself at the scroller's end, which a thread that holds no end
-// there has to answer.
+// onDown of every one that takes them down or aims there, onJump of a press on
+// the button before it moves them, and onEnd whenever the page put itself at the
+// scroller's end, which a thread that holds no end there has to answer.
 export class ChatFollow {
   constructor(scroller, { button = null, hears = () => true, shown = () => {}, signal }) {
     this.scroller = scroller;
@@ -46,6 +46,7 @@ export class ChatFollow {
     this.onShown = shown;
     this.onUp = () => {};
     this.onDown = () => {};
+    this.onJump = () => {};
     this.onEnd = () => {};
     this.away = false;
     this.pinned = true;
@@ -80,6 +81,7 @@ export class ChatFollow {
     }, options);
     button?.addEventListener("click", (event) => {
       event.preventDefault();
+      this.onJump();
       this.pin();
     }, { signal });
     this.sizer = new ResizeObserver(() => this.settle());
@@ -104,7 +106,8 @@ export class ChatFollow {
   }
 
   // A size change alone can bring the reader to the end, a taller scroller
-  // fires no scroll.
+  // fires no scroll and the browser's clamp to a shorter end is none of
+  // theirs. Under their hand the page waits with the end until it lifts.
   settle() {
     if (!this.shown()) {
       this.away = true;
@@ -117,7 +120,10 @@ export class ChatFollow {
     if (this.pinned) {
       if (this.holding()) this.later();
       else this.toEnd();
-    } else if (!this.steering(performance.now()) && this.rest() <= END_SLACK) this.pin();
+    } else if (this.atEnd()) {
+      if (this.steering(performance.now())) this.later();
+      else this.pin();
+    }
     this.paint();
   }
 
@@ -345,7 +351,7 @@ export class ChatFollow {
   }
 
   // A scroll that reads back the page's own last move is the page's, and a
-  // clamp to a shorter end is nobody's. Any other is the reader's, by the
+  // clamp up to a shorter end is nobody's. Any other is the reader's, by the
   // input before it or by a means this does not see, a scrollbar without a
   // gutter, find in page, an autoscroll. A follower it takes more than
   // END_SLACK above where they stood lets go, a smaller move up holds the page
@@ -359,7 +365,7 @@ export class ChatFollow {
     const now = performance.now();
     const steering = this.steering(now);
     const own = this.ownTop !== null && Math.abs(top - this.ownTop) < 1;
-    const clamped = end && height < this.lastHeight;
+    const clamped = end && height < this.lastHeight && top < this.lastTop;
     const up = top < this.lastTop - 0.5 && !clamped;
     this.movedAt = now;
     if (up && !own) this.onUp();

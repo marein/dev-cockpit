@@ -6,6 +6,7 @@ const https = require("https");
 const zlib = require("zlib");
 const { chromium } = require("playwright-core");
 const L = require("./lib");
+const { trustArgs } = require("./browser-extension-trust");
 
 const { BASE, sleep } = L;
 
@@ -650,13 +651,12 @@ function unpack(files, granted, change = {}) {
 // Without a Playwright viewport, so a page is as wide as the browser shows it
 // beside the side panel, as a picture of the tab takes it.
 // Extensions in beside load too, their workers go by another name.
-async function launchWith(dir, { trustAll = true, scale = 0, args = [], beside = [], profile = fs.mkdtempSync(path.join(os.tmpdir(), `dc-ext-profile-${TAG}-`)) } = {}) {
+async function launchWith(dir, { trust = true, scale = 0, args = [], beside = [], profile = fs.mkdtempSync(path.join(os.tmpdir(), `dc-ext-profile-${TAG}-`)) } = {}) {
   const dirs = [dir, ...beside].join(",");
   const context = await chromium.launchPersistentContext(profile, {
     channel: "chromium",
-    ignoreHTTPSErrors: trustAll,
     viewport: scale ? null : { width: 1440, height: 900 },
-    args: [`--disable-extensions-except=${dirs}`, `--load-extension=${dirs}`, "--enable-unsafe-extension-debugging", "--no-sandbox", ...(scale ? [`--force-device-scale-factor=${scale}`, "--window-size=1440,900"] : []), ...args],
+    args: [`--disable-extensions-except=${dirs}`, `--load-extension=${dirs}`, "--enable-unsafe-extension-debugging", "--no-sandbox", ...(scale ? [`--force-device-scale-factor=${scale}`, "--window-size=1440,900"] : []), ...(trust ? await trustArgs(ORIGIN) : []), ...args],
   });
   const ours = (one) => one.url().endsWith("/background.js");
   let worker = context.serviceWorkers().find(ours);

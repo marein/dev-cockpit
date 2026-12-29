@@ -183,11 +183,22 @@ async function flings(live, v, count, travel, log) {
   await sleep(500);
 }
 
-// farUp flings up until the thread let go of its end: a fling runs as far as
-// the ones before it carry it.
-async function farUp(live, v, log) {
-  for (let i = 0; i < 8 && !(await read(live.page, v)).later.shown; i += 1) await flings(live, v, 5, 600, log);
+// flingsUntil flings until done holds and answers how many it took. How far a
+// fling runs is up to the ones before it and to the host, so no number of them
+// is enough: they go on for as long as the reader moves.
+async function flingsUntil(live, v, count, travel, log, done) {
+  let thrown = 0;
+  for (let last = null; !(await done()); thrown += count) {
+    const top = await live.page.$eval(v.scroll, (s) => s.scrollTop);
+    if (top === last) break;
+    last = top;
+    await flings(live, v, count, travel, log);
+  }
+  return thrown;
 }
+
+// farUp flings up until the thread let go of its end.
+const farUp = (live, v, log) => flingsUntil(live, v, 5, 600, log, async () => (await read(live.page, v)).later.shown);
 
 // isRun says whether now is a run of the whole thread's messages in order.
 const isRun = (all, now) => now.length > 0 && JSON.stringify(now) === JSON.stringify(all.slice(all.indexOf(now[0]), all.indexOf(now[0]) + now.length));
@@ -275,11 +286,8 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
         const start = await read(p, v);
         assert(start.ids.length === 20 && start.rest <= 2 && !start.later.shown && start.earlier.count === fx.ids.length - 20, `the page opens ${JSON.stringify({ ...start, ids: start.ids.length })}`);
         await sampled(p, true);
-        // A fling runs as far as the ones before it carry it, a few hundred
-        // messages or all of them: they go on until the thread stands well
-        // before its end and stop short of its first message.
-        let thrown = 0;
-        for (; thrown < 80 && fx.ids.indexOf((await ids(p, v))[0]) > 1400; thrown += 5) await flings(live, v, 5, 600, log);
+        // The flings stop well before the thread's end and short of its first message.
+        const thrown = await flingsUntil(live, v, 5, 600, log, async () => fx.ids.indexOf((await ids(p, v))[0]) <= 1400);
         const up = await read(p, v);
         const first = fx.ids.indexOf(up.ids[0]);
         assert(up.most <= BOUND && up.ids.length === BOUND && isRun(fx.ids, up.ids), `after the flings up the thread holds ${up.ids.length} messages from ${up.ids[0]}, ${up.most} at most`);
@@ -298,7 +306,7 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
         assert(!media.some((name) => name.endsWith(".webm")), `a clip nobody played was asked for: ${JSON.stringify(media.filter((name) => name.endsWith(".webm")).slice(0, 3))}`);
         const asked = log.asked.length;
         const there = () => p.$eval(v.scroll, (s, { log, id }) => s.querySelector(log).lastElementChild.dataset.messageId === id && s.scrollHeight - s.scrollTop - s.clientHeight <= 2, { log: v.log, id: fx.ids.at(-1) });
-        for (let i = 0; i < 40 && !(await there()); i += 1) await flings(live, v, 5, -600, log);
+        await flingsUntil(live, v, 5, -600, log, there);
         const down = await read(p, v);
         assert(down.most <= BOUND && isRun(fx.ids, down.ids) && down.ids.at(-1) === fx.ids.at(-1), `after the flings down the thread holds ${down.ids.length} messages, ${down.most} at most, to ${down.ids.at(-1)}`);
         assert(down.rest <= 2 && !down.button && !down.later.shown && !down.later.room, `back at the end the thread stands ${down.rest}px off it, the lines ${JSON.stringify({ later: down.later, button: down.button })}`);
@@ -324,7 +332,7 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
           return { time: video.currentTime, state: video.networkState };
         }, fx.ids[1015]);
         assert(played.time > 0, `the clip did not play: ${JSON.stringify(played)}`);
-        await flings(live, v, 25, -600, log);
+        await flingsUntil(live, v, 5, -600, log, () => p.evaluate(() => !window.__clip.isConnected));
         const left = await p.evaluate(() => ({ held: window.__clip.isConnected, src: window.__clip.getAttribute("src"), state: window.__clip.networkState, paused: window.__clip.paused }));
         assert(!left.held && left.src === null && left.state === 0 && left.paused, `the clip of a message that left reads ${JSON.stringify(left)}`);
         return `played to ${played.time}s, then empty and off the page`;
@@ -429,8 +437,8 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
           assert(at.earlier.shown && at.earlier.count === 500 && at.earlier.room > 0 && at.later.shown && at.later.count === fx.ids.length - 550 && at.later.room > 0 && at.button, `around it the lines read ${JSON.stringify({ earlier: at.earlier, later: at.later })}`);
           assert(JSON.stringify(log.asked) === JSON.stringify(query ? [] : [`?from=${target}`]), `the landing asked ${JSON.stringify(log.asked)}`);
           const asked = (key) => log.asked.filter((ask) => ask.startsWith(`?${key}=`)).length;
-          for (let i = 0; i < 10 && !asked("after"); i += 1) await flings(live, v, 3, -600, log);
-          for (let i = 0; i < 30 && !asked("before"); i += 1) await flings(live, v, 3, 600, log);
+          await flingsUntil(live, v, 3, -600, log, () => asked("after"));
+          await flingsUntil(live, v, 3, 600, log, () => asked("before"));
           const moved = await read(p, v);
           assert(moved.most <= BOUND && isRun(fx.ids, moved.ids) && asked("after") && asked("before") && log.most === 1, `after moves around it the thread holds ${moved.ids.length} messages from ${moved.ids[0]}, ${moved.most} at most, ${log.most} requests at once, asked ${JSON.stringify(log.asked)}, the message read ${moved.read}`);
           return `50 messages from it, then ${asked("after")} batches after and ${asked("before")} before, ${moved.ids.length} messages from message ${fx.ids.indexOf(moved.ids[0])}`;
@@ -489,9 +497,10 @@ async function windowChecks({ browser, engine, bag, page, run, forms, h }) {
       await sleep(1200);
       const end = await read(p, v);
       const texts = await p.$$eval(`${v.log} > *`, (nodes) => nodes.slice(-2).map((n) => n.querySelector("[data-assistant-text]").textContent.trim()));
-      assert(end.rest <= 2 && !end.button && !end.later.shown && end.most <= BOUND && isRun([...fx.ids, ...end.ids.slice(-2)], end.ids), `after the send the thread holds ${end.ids.length} messages, ${end.rest}px off the end, ${JSON.stringify(end.later)}`);
-      assert(texts[0] === `MAGIC ${h.TAG} from far up` && texts[1] === "AIRPORT" && await p.$eval("[data-assistant-input]", (i) => i.value) === "", `the thread ends with ${JSON.stringify(texts)}`);
+      // Before the assert, the checks after this one count on every message.
       fx.ids.push(...end.ids.slice(-2));
+      assert(end.rest <= 2 && !end.button && !end.later.shown && end.most <= BOUND && isRun(fx.ids, end.ids), `after the send the thread holds ${end.ids.length} messages, ${end.rest}px off the end, ${JSON.stringify(end.later)}`);
+      assert(texts[0] === `MAGIC ${h.TAG} from far up` && texts[1] === "AIRPORT" && await p.$eval("[data-assistant-input]", (i) => i.value) === "", `the thread ends with ${JSON.stringify(texts)}`);
       return `${end.ids.length} messages at the end, the sent one and its answer last`;
     } finally {
       await ctx.close();

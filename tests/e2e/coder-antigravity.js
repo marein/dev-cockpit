@@ -272,7 +272,7 @@ const AGY_HOME = process.env.AGY_HOME || "";
       await open(taskID);
       const name = `head-${tag}`;
       await page.click("[data-name-label]");
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
       await page.fill(".swal2-input", name);
       await page.click(".swal2-confirm");
       await shows(page, `RENAMED ${name}`);

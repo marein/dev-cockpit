@@ -273,13 +273,19 @@ func startKeys(running []Running, ids []string) map[string]string {
 }
 
 // movedPanes answers the running sessions whose pane was seen under another
-// id on the tick before, and the panes of this tick.
+// id on the tick before, and the panes of this tick. A pane seen for the first
+// time counts as seen under its own name, a page may hold that address since
+// the start.
 func movedPanes(before map[string]string, running map[string]Running) ([]Running, map[string]string) {
 	now := make(map[string]string, len(running))
 	var moved []Running
 	for id, r := range running {
 		now[r.TmuxSession] = id
-		if was, ok := before[r.TmuxSession]; ok && was != id {
+		was, ok := before[r.TmuxSession]
+		if !ok {
+			was = r.TmuxSession
+		}
+		if was != id {
 			moved = append(moved, r)
 		}
 	}

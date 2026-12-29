@@ -4,6 +4,7 @@ const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { randomUUID } = require("crypto");
+const { lateChecks } = require("./assistant-place-late");
 
 // The aside of an assistant's page coming back where the reader left it, per
 // assistant and per device (@dc/assistant-place, localStorage
@@ -15,7 +16,8 @@ const { randomUUID } = require("crypto");
 // Coders leaves the scroll of Coders alone over a reload. A reload paints no
 // frame of another place: a sampler reads every frame the aside shows, also
 // under a slowed project pull. A wait past about 300 ms shows a spinner in
-// the aside's place, which leaves in the frame the aside shows, a fast
+// the aside's place, which leaves in the frame the aside shows, a pull slower
+// than the wait lands late (assistant-place-late.js), a fast
 // restore and a load without a place show none. A blocked module and a pull
 // that hangs still show the aside within about 2 seconds, the spinner then
 // without a box. A second assistant opened over the list column keeps its
@@ -440,6 +442,8 @@ L.runFeature("assistant-place", async ({ page, run, mobilePage, browser, engine 
       await page.waitForSelector(`#assistant-projects [data-assistant-project="${REPO}"]`, { state: "visible", timeout: 5000 });
       return `${waited} frames waited, the spinner ${spun.count} from ${spun.after}ms, ${shown.length} showed ${REPO}/changes at ${top}`;
     });
+
+    await lateChecks({ run, page, REPO, id: fx.a, view: VIEW, aside, scrollTo, frames, stored });
 
     await run("a second assistant keeps its own place and leaves the first one's alone", async () => {
       await page.click(`[data-assistant-project="${REPO}"] [data-assistant-project-changes]`);

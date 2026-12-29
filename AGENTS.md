@@ -664,7 +664,9 @@ templates plus ES modules.
   markup, so the stream can bring its signal before it listens: once it
   stands it asks `missedServerEvent(type)` and pulls once. A ping arrives
   every 15s, the client reconnects after 45s of silence. A pull that
-  answers after the page moved on is dropped.
+  answers after the page moved on is dropped. A pull whose route builds a
+  `render.Page` carries `PULL` (`@dc/http`), so the flash of an action waits
+  for the page that action leads to.
 - **Priority and Secondary Regions**: A page answers with its priority
   content alone, what the page is for (the conversation, the file, the
   form), and never waits for the rest. A region is secondary when the

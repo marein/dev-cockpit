@@ -27,12 +27,6 @@ func giveTrust(t *testing.T, s *Server, guest, key string) {
 	}
 }
 
-func (ss *sharingSession) pull(path string) string {
-	req := httptest.NewRequest(http.MethodGet, path, nil)
-	req.Header.Set(pullHeader, "1")
-	return ss.send(req).Body.String()
-}
-
 func wantWholePage(t *testing.T, what, page string) {
 	t.Helper()
 	if !strings.HasSuffix(strings.TrimSpace(page), "</html>") || !strings.Contains(page, `class="dc-tabbar`) || !strings.Contains(page, "</dc-status-links>") {

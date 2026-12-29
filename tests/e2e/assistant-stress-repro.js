@@ -17,8 +17,11 @@ const { assert, sleep } = L;
 //   once, also when the reader opens another message before they arrived and
 //   the surface that asked is gone, and once when they fail, with one error
 //   and the words still in the box (seed 71660875, owner phone).
+// - Jump to the end after the last messages failed: the button is gone once it
+//   was pressed, so the press has to ask for them again, or the reader stands in
+//   the empty room (seen beside seed 26822500, every surface).
 //
-// A third one plays on the thread of assistant-follow.js, which has tall
+// Another one plays on the thread of assistant-follow.js, which has tall
 // messages right above its last ones (assistant-follow-drawn.js): messages a
 // fresh page brought undrawn grew to their real height above a reader on the
 // way back up from a jump to the end (seed 73806472, owner desktop).
@@ -75,6 +78,47 @@ async function reproChecks({ run, h }) {
         return `the finger lifted off a room that had left the page, then the end followed ${fx.all.length - 2000} newer messages`;
       } finally {
         await ctx.close();
+      }
+    });
+  }
+
+  for (const v of h.surfaces) {
+    await run(`${v.name}: Jump to the end asks again for last messages that failed, once a press and never by itself`, async () => {
+      const live = await h.opened(v, { address: v.lands ? `${v.url}#message-${idOf(700)}` : v.url });
+      const p = live.page;
+      try {
+        let asked = 0;
+        await p.route((url) => url.pathname === `${v.path}/messages` && !url.search, (route) => {
+          asked += 1;
+          return asked < 3 ? route.fulfill({ status: 500, contentType: "text/plain", body: "the last messages failed" }).catch(() => {}) : route.continue().catch(() => {});
+        });
+        const stands = (what, test, ms = 8000) => h.until(async () => {
+          const state = await h.read(live);
+          return { ok: !!state && test(state), state };
+        }, ms).then((got) => assert(got.ok, `${what}: asked ${asked} times, ${JSON.stringify(got.state)}`));
+        const up = async (test) => {
+          for (let i = 0; i < 60 && !test(await h.read(live)); i += 1) {
+            await p.evaluate(() => window.__stress.drag(-700));
+            await sleep(150);
+          }
+          await sleep(400);
+        };
+        await up((state) => state?.later && !state.pinned && !state.flying);
+        const button = p.locator(`${v.host} [data-chat-end]`);
+        for (const press of [1, 2]) {
+          await (v.form === "phone" ? button.tap() : button.click());
+          await stands(`press ${press} on Jump to the end asked for nothing`, (state) => asked === press && !state.loading && state.failed.includes("later"));
+          await sleep(1200);
+          assert(asked === press, `the last messages failed ${press} times and were asked for ${asked} times`);
+          await up((state) => !state.pinned && state.button);
+          assert(asked === press, `a move up asked for the last messages, ${asked} times`);
+        }
+        await (v.form === "phone" ? button.tap() : button.click());
+        const last = fx.all.at(-1);
+        await stands("the third press did not bring the thread's end", (state) => asked === 3 && state.last === last && !state.later && state.rest <= 2 && !state.blank);
+        return "two presses that failed asked once each, the third brought the end";
+      } finally {
+        await live.ctx.close();
       }
     });
   }

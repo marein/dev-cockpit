@@ -96,9 +96,11 @@ export function projectThreads(host) {
     return Promise.all(loads);
   }
 
+  // A fold still opening keeps its diff, one that folds away drops it at its
+  // end.
   function carryDiffs(fresh) {
     for (const [id, record] of [...diffs]) {
-      const next = fresh.querySelector(`#${CSS.escape(id)}.show [data-assistant-diff]`);
+      const next = fresh.querySelector(`#${CSS.escape(id)}:is(.show, .collapsing) [data-assistant-diff]`);
       if (!next) {
         dropDiff(id, false);
         continue;

@@ -117,26 +117,32 @@ function note(page, id, scope = "") {
 
 // arrivals records every message the log takes from now on, with its fold at
 // the insert and its height over the first frames, and the scroller's place.
+// Two notes landing at once make the page swap its whole surface for a fresh
+// one, so it reads the message and the scroller that stand at each frame.
 const RECORD = (scope) => {
-  const host = document.querySelector(scope);
-  const scroller = host.follow.scroller;
+  const log = () => document.querySelector(`${scope} [data-assistant-log]`);
+  const known = new Set([...log().children].map((node) => node.dataset.messageId));
   window.__arrivals = [];
-  window.__place = () => ({ top: Math.round(scroller.scrollTop), rest: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) });
-  new MutationObserver((list) => {
-    for (const rec of list) for (const node of rec.addedNodes) {
-      if (!(node instanceof Element) || !node.matches("[data-assistant-message]")) continue;
+  window.__place = () => {
+    const scroller = document.querySelector(`${scope} [data-assistant-scroll]`);
+    return { top: Math.round(scroller.scrollTop), rest: Math.round(scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight) };
+  };
+  new MutationObserver(() => {
+    for (const node of log()?.children || []) {
+      if (!node.matches("[data-assistant-message]") || known.has(node.dataset.messageId)) continue;
+      known.add(node.dataset.messageId);
       const rest = node.querySelector("[data-assistant-note-rest]");
       const entry = { id: node.dataset.messageId, openAtInsert: rest ? rest.classList.contains("show") : null, heights: [], places: [] };
       window.__arrivals.push(entry);
       let n = 0;
       const sample = () => {
-        entry.heights.push(Math.round(node.getBoundingClientRect().height));
+        entry.heights.push(Math.round(document.querySelector(`${scope} [data-message-id="${entry.id}"]`)?.getBoundingClientRect().height || 0));
         entry.places.push(window.__place());
         if (++n < 10) requestAnimationFrame(sample);
       };
       requestAnimationFrame(sample);
     }
-  }).observe(host.querySelector("[data-assistant-log]"), { childList: true });
+  }).observe(document.body, { childList: true, subtree: true });
 };
 
 // A note that lands while a turn runs waits in the bar above the composer, so

@@ -259,7 +259,7 @@ func (s *Server) restartSoon(reason string) {
 	go func() {
 		time.Sleep(500 * time.Millisecond)
 		log.Printf("%s, restarting", reason)
-		if err := s.updater.Restart(); err != nil {
+		if err := s.reexec(); err != nil {
 			log.Printf("restart failed: %v", err)
 		}
 	}()

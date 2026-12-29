@@ -8,13 +8,16 @@
 // - place: the message read at the top of the screen keeps its place. At rest
 //   it stands still on the screen. Under a scroll the height above it stays
 //   what it was, so it moves by the scroll alone. A follower stays at the end.
+//   The room over the thread set right at rest is checked when it changes:
+//   the reader may move on in the same frame.
 //   Leftover room over a thread that got its first message goes once the
 //   reader rests and moves that message by as much: counted, not refused,
 // - writes: nothing writes the scroller between two scrolls of a move that
 //   runs, but the end's own follow and a finger that just came down,
 // - asks: one batch of a surface at a time per side, each one joining the thread where it
-//   stands, none asked again right after its answer, none at rest unless the
-//   room it fills stands in view.
+//   stands, none asked again right after its answer, one that failed only once
+//   the reader moves or asks for it, none at rest unless the room it fills
+//   stands in view.
 //
 // A message's place in the whole thread is its id: the runner's thread is
 // seeded with ids that count up, what came after stands in extra in order.
@@ -104,6 +107,12 @@ function watch(cfg) {
   document.addEventListener("wheel", (event) => heard(`wheel ${Math.round(event.deltaY)}`), passive);
   document.addEventListener("keydown", (event) => {
     if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown", " "].includes(event.key)) heard(`key ${event.key}`);
+  }, passive);
+  // A click on Jump to the end or Send asks for the thread's last messages,
+  // also after they failed. A tap is heard as a touch.
+  let called = -1e9;
+  document.addEventListener("click", (event) => {
+    if (event.target.closest?.("[data-chat-end], [data-assistant-send]")) called = time();
   }, passive);
   document.addEventListener("scroll", (event) => {
     const s = scroller();
@@ -204,7 +213,8 @@ function watch(cfg) {
     if (url.searchParams.has("before") && url.searchParams.get("before") !== ask.first) bad("a batch asked for that does not join the thread's first message", ask);
     if (url.searchParams.has("after") && url.searchParams.get("after") !== ask.last) bad("a batch asked for that does not join the thread's last message", ask);
     const last = asked[at];
-    if (last && last.q === ask.q && last.done && (last.ok ? now - last.done < 250 : input.at <= last.done)) bad(last.ok ? "a batch asked for again right after its answer" : "a failed batch asked for again with no move of the reader", { ask, was: { t: last.t, done: Math.round(last.done), ok: last.ok } });
+    const reader = at === "later" && !url.search ? Math.max(input.at, called) : input.at;
+    if (last && last.q === ask.q && last.done && (last.ok ? now - last.done < 250 : reader <= last.done)) bad(last.ok ? "a batch asked for again right after its answer" : "a failed batch asked for again with no move of the reader", { ask, was: { t: last.t, done: Math.round(last.done), ok: last.ok } });
     recent.push(now);
     while (recent[0] < now - 1000) recent.shift();
     if (recent.length > 8 && !S.fast) bad("more than 8 batches asked for within a second", ask);
@@ -280,11 +290,18 @@ function watch(cfg) {
   };
 
   new MutationObserver(() => {
-    const log = logOf(scroller());
+    const s = scroller();
+    const log = logOf(s);
     if (!log) return;
     S.n.most = Math.max(S.n.most, log.children.length);
     if (log.children.length > cfg.bound) bad("the thread holds more messages than its bound", log.children.length);
-  }).observe(document, { childList: true, subtree: true });
+    const h = host();
+    if (!S.on || !prev || prev.s !== s || prev.pinned || h.follow?.pinned || !s.clientHeight || Number(h.earlier?.room ?? 0) === prev.room) return;
+    const now = time();
+    if (input.down || now - Math.max(input.at, scroll.any) <= 250 || now < S.relax || frame.into || frame.end) return;
+    note("room at rest", [prev.room, h.earlier.room]);
+    compare(h, s, log, now, true);
+  }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-assistant-earlier-space"] });
 
   const read = (s, log, view) => {
     const nodes = log.children;
@@ -298,33 +315,15 @@ function watch(cfg) {
     return nodes[low] ?? null;
   };
 
-  const tick = () => {
-    requestAnimationFrame(tick);
-    const h = host();
-    const s = scroller();
-    const log = logOf(s);
-    track(s);
-    if (!s || !log || !s.clientHeight) {
-      prev = null;
-      return;
-    }
-    checkRun(h, log);
-    const now = time();
-    if (input.chain && !input.down && now - Math.max(input.at, scroll.at) > 700) input.chain = false;
-    if (pending && now - pending.t > 250) pending = null;
+  // compare checks the message read against the last look at it and takes a
+  // new one.
+  const compare = (h, s, log, now, resting) => {
     const wrotes = frame;
     frame = { wrote: false, into: false, end: false, landed: false };
-    if (!S.on) {
-      prev = null;
-      return;
-    }
-    S.n.frames += 1;
     const view = s.getBoundingClientRect();
     const scrolled = s.scrollTop;
     const pinned = !!h.follow?.pinned;
     const room = Number(h.earlier?.room ?? 0);
-    const resting = !input.chain && !input.down && now - input.at > 250;
-    if (!resting) S.n.moving += 1;
     const lax = now < S.relax || wrotes.into || wrotes.end;
     if (prev && prev.s === s && !lax) {
       const node = prev.node.isConnected && prev.node.parentElement === log ? prev.node : null;
@@ -376,6 +375,32 @@ function watch(cfg) {
     } else {
       prev = null;
     }
+  };
+
+  const tick = () => {
+    requestAnimationFrame(tick);
+    const h = host();
+    const s = scroller();
+    const log = logOf(s);
+    track(s);
+    if (!s || !log || !s.clientHeight) {
+      prev = null;
+      return;
+    }
+    checkRun(h, log);
+    const now = time();
+    if (input.chain && !input.down && now - Math.max(input.at, scroll.at) > 700) input.chain = false;
+    if (pending && now - pending.t > 250) pending = null;
+    if (!S.on) {
+      frame = { wrote: false, into: false, end: false, landed: false };
+      prev = null;
+      return;
+    }
+    S.n.frames += 1;
+    const resting = !input.chain && !input.down && now - input.at > 250;
+    if (!resting) S.n.moving += 1;
+    compare(h, s, log, now, resting);
+    const view = s.getBoundingClientRect();
     const x = view.left + view.width / 2;
     if (![view.top + 40, view.top + view.height / 2, view.bottom - 40].some((y) => document.elementFromPoint(x, y)?.closest("[data-assistant-message]"))) S.n.blank += 1;
   };

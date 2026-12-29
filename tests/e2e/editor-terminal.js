@@ -1,4 +1,5 @@
 const L = require("./lib");
+const { fullBar, hostDocker } = require("./editor-full-bar");
 const { assert, sleep, confirmSwal, BASE } = L;
 const sheetSizeChecks = require("./editor-sheet-size");
 
@@ -63,6 +64,7 @@ L.runFeature("EDITOR-TERMINAL", async ({ engine, browser, page, run, mobilePage,
     }
   };
   const openEditor = async (p = page, query = "") => {
+    await hostDocker(p);
     const loaded = p.waitForResponse((r) => new URL(r.url()).pathname === `/projects/${project}/editor/terminals`, { timeout: 20000 }).catch(() => null);
     await p.goto(`${editorURL}${query}`, { waitUntil: "domcontentloaded" });
     await L.dismissUpdate(p);
@@ -148,71 +150,6 @@ L.runFeature("EDITOR-TERMINAL", async ({ engine, browser, page, run, mobilePage,
     const read = (b, icon) => b && vis(b) ? { box: at(b.querySelector(icon)), parts: parts(b), text: b.textContent.trim(), title: b.title, label: b.getAttribute("aria-label") } : null;
     return { term: read(document.querySelector("[data-editor-term-status]"), "i"), asst: read(document.querySelector("[data-editor-asst-status]"), "i"), h: innerHeight };
   });
-  // Every entry of the statusbar on at once, the way a project with a long
-  // branch, a change request with its pipeline, containers, an index running,
-  // a read only file and a diff shows them. The entries are set in place, the
-  // fit that follows is the editor's own; read two frames later.
-  const fullBar = (p, { readOnly = false } = {}) => p.evaluate(async (readOnly) => {
-    const q = (sel) => document.querySelector(sel);
-    q("[data-editor-status]").textContent = "Diff against c2ea522ae1f0b9e4d3c2";
-    q("[data-editor-lsp-index]").hidden = false;
-    q("[data-editor-lsp-index-label]").textContent = "Indexing gopls…";
-    q("[data-editor-git-status]").hidden = false;
-    q("[data-editor-git-branch]").textContent = "replace-htmx-with-pe-and-a-long-branch-name";
-    q("[data-editor-git-ab]").hidden = false;
-    q("[data-editor-git-ab]").textContent = "↑3 ↓1";
-    const forge = q("[data-editor-forge-status]");
-    forge.hidden = false;
-    forge.innerHTML = '<i class="ti ti-brand-github dc-ink-icon" aria-hidden="true"></i><span class="dc-ink-cap" data-statusbar-text>#316</span><i class="ti ti-circle-check text-green dc-ink-icon" aria-hidden="true"></i>';
-    q("[data-editor-docker-status]").hidden = false;
-    q("[data-editor-docker-status-text]").hidden = false;
-    q("[data-editor-docker-status-text]").textContent = "20/21";
-    q("[data-editor-readonly]").hidden = !readOnly;
-    q("[data-editor-readonly-path]").textContent = "/usr/local/go/src/net/http/server-with-a-long-name.go";
-    q("[data-editor-pos]").hidden = false;
-    q("[data-editor-pos]").textContent = "1:1";
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const bar = q("[data-editor-statusbar]");
-    const box = bar.getBoundingClientRect();
-    const vis = (el) => { const r = el.getBoundingClientRect(); const c = getComputedStyle(el); return r.width > 0 && r.height > 0 && c.display !== "none" && c.visibility !== "hidden"; };
-    const entries = [...bar.children].filter(vis).map((el) => { const r = el.getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width, h: r.height, control: el.tagName === "BUTTON" }; });
-    // The gaps between the entries stand between what each shows, the icons,
-    // the bar, the texts and the position; the message is elastic and left out.
-    const content = (entry) => {
-      const parts = [...entry.querySelectorAll("i.ti, .progress, [data-statusbar-text]")].filter(vis).map((el) => el.getBoundingClientRect());
-      if (!parts.length) {
-        const range = document.createRange();
-        range.selectNodeContents(entry);
-        parts.push(range.getBoundingClientRect());
-      }
-      return { l: Math.min(...parts.map((r) => r.left)), r: Math.max(...parts.map((r) => r.right)) };
-    };
-    const entryEls = [...bar.children].filter(vis).filter((el) => !el.hasAttribute("data-editor-status"));
-    const shown = entryEls.map(content);
-    const gaps = shown.slice(1).map((c, i) => Math.round((c.l - shown[i].r) * 10) / 10);
-    // No entry keeps room for a text it does not show: its box is what it
-    // shows plus its own padding.
-    const slack = entryEls.map((el, i) => {
-      const c = getComputedStyle(el);
-      return Math.round((el.getBoundingClientRect().width - (shown[i].r - shown[i].l) - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight)) * 10) / 10;
-    });
-    const icons = [...bar.querySelectorAll("i.ti, .dc-term-icon, .progress")].filter(vis).map((el) => {
-      const r = el.getBoundingClientRect();
-      const e = el.closest("[data-editor-statusbar] > *").getBoundingClientRect();
-      return { w: Math.round(r.width), whole: r.width >= 10 && r.left >= e.left - 0.5 && r.right <= e.right + 0.5 && r.left >= box.left && r.right <= box.right };
-    });
-    return {
-      overlap: entries.some((a, i) => entries.some((b, j) => j > i && a.r > b.l + 0.5 && b.r > a.l + 0.5)),
-      inside: entries.every((e) => e.l >= box.left - 0.5 && e.r <= box.right + 0.5) && bar.scrollWidth <= bar.clientWidth + 1,
-      tappable: entries.filter((e) => e.control).every((e) => e.w >= 18 && e.h >= 18),
-      icons,
-      texts: [...bar.querySelectorAll("[data-statusbar-text]")].filter((el) => el.closest("[data-editor-readonly]") ? readOnly : true).map(vis),
-      pos: vis(q("[data-editor-pos]")) && q("[data-editor-pos]").textContent === "1:1",
-      gaps,
-      slack,
-      even: gaps.length >= 5 && Math.max(...gaps) - Math.min(...gaps) <= 1 && slack.every((v) => Math.abs(v) <= 1),
-    };
-  }, readOnly);
   const plainIcons = (got) => got.term && got.asst && got.term.text === "" && got.asst.text === ""
     && JSON.stringify(got.term.parts) === JSON.stringify(["i.ti.ti-terminal-2"])
     && JSON.stringify(got.asst.parts) === JSON.stringify(["i.ti.ti-sparkles"])
@@ -640,7 +577,7 @@ L.runFeature("EDITOR-TERMINAL", async ({ engine, browser, page, run, mobilePage,
         assert(labels.includes(want), `the row's menu misses ${want}: ${labels.join(", ")}`);
       }
       await menuClick(page, "Rename");
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
       await page.fill(".swal2-input", `renamed-${tag.slice(-4)}`);
       await page.click(".swal2-confirm");
       await waitRows((r) => r.find((x) => x.pick === second)?.name === `renamed-${tag.slice(-4)}`, "the rename never reached the open picker");

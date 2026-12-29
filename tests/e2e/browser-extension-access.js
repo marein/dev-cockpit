@@ -21,8 +21,7 @@ async function accessChecks({ run, s }) {
       await tab.goto(`${SITE_A}/plain`);
       await X.press(blank, tab);
       panel = await X.panelOf(blank, tab);
-      const before = await X.until(() => X.panelState(panel), (p) => p.alert.includes("Set up the cockpit's address and a token first"), "the panel did not ask for the setup");
-      assert(before.picking, JSON.stringify(before));
+      await X.until(() => X.panelState(panel), (p) => p.picking && p.alert.includes("Set up the cockpit's address and a token first"), "the panel did not ask for the setup while it picks");
       const set = await X.setUp(blank, ORIGIN, s.spare, { every: false });
       assert(!set.error, set.said);
       await X.until(() => X.panelState(panel), (p) => !p.alert.includes("Set up"), "the open panel kept asking for the setup", 3000);

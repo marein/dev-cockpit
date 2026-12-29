@@ -45,6 +45,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -430,11 +432,13 @@ func (c *cappedBuffer) Write(p []byte) (int, error) {
 // expensive to answer wrongly.
 //
 // Base is the commit HEAD points at, the one thing the editor's diff is built
-// against. It moves on a commit and on nothing cheaper.
+// against, with the size of HEAD's log. A commit taken back between two rounds
+// leaves HEAD where it was, and a page may have read the commit meanwhile. The
+// log grew by both.
 //
 // Worktree is what the working copy looks like, the status output itself. It
 // moves on every keystroke that reaches the disk, this editor's own saves
-// included.
+// included. Changes and Summary name it as State.
 //
 // Both empty means the directory is no repository, which is a state like any
 // other and stays that way between rounds. "git could not be asked" is not that
@@ -457,7 +461,8 @@ func (f Fingerprint) Moved(other Fingerprint) bool {
 // moved": the first needs a fresh status and nothing else, the second is the
 // only reason to fetch the revision again.
 func (r *Repo) Fingerprint(ctx context.Context) (Fingerprint, bool) {
-	if _, ok, err := r.resolveErr(ctx); !ok {
+	info, ok, err := r.resolveErr(ctx)
+	if !ok {
 		// "This is no repository" is an answer and stays one between rounds.
 		// "git could not be asked" is not, and it arrives here first: this is
 		// the call every round starts with, so flattening the two would let a
@@ -485,9 +490,13 @@ func (r *Repo) Fingerprint(ctx context.Context) (Fingerprint, bool) {
 	case errors.Is(err, ErrNoAnswer):
 		return Fingerprint{}, false
 	}
-	work := sha256.Sum256(status)
-	return Fingerprint{
-		Base:     base,
-		Worktree: hex.EncodeToString(work[:]),
-	}, true
+	if log, err := os.Stat(filepath.Join(info.gitDir, "logs", "HEAD")); err == nil {
+		base += "@" + strconv.FormatInt(log.Size(), 10)
+	}
+	return Fingerprint{Base: base, Worktree: stateOf(status)}, true
+}
+
+func stateOf(status []byte) string {
+	sum := sha256.Sum256(status)
+	return hex.EncodeToString(sum[:])
 }

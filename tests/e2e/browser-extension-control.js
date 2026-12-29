@@ -5,8 +5,9 @@ const https = require("https");
 const L = require("./lib");
 const X = require("./browser-extension-fixture");
 const C = require("./browser-extension-control-fixture");
+const { loadOver } = require("./browser-extension-races");
 const { assert, BASE, sleep } = L;
-const { NOT_ON, AT_COCKPIT, atCockpit, silent, asAssistant, open, readTab, done, failed, openedTab, tabsOf, tabOf, controlBox, switchControl, makeControlToken, setUpControl, otherAddress, trusted } = C;
+const { NOT_ON, AT_COCKPIT, atCockpit, silent, asAssistant, open, readTab, done, failed, openedTab, tabsOf, tabOf, controlBox, switchControl, makeControlToken, setUpControl, otherAddress } = C;
 
 // The browser extension under Control (internal/browserextension tokens.go
 // and control.go, internal/web browserextensioncontrol.go and
@@ -276,7 +277,7 @@ async function main() {
     s.files = X.unzip((await X.download(page, "chrome")).bytes);
     s.dir = X.unpack(s.files, X.EVERY_PAGE);
     s.dirs.push(s.dir);
-    s.ext = await X.launchWith(s.dir, { scale: 1, ...(await trusted()) });
+    s.ext = await X.launchWith(s.dir, { scale: 1 });
     s.exts.push(s.ext);
     await watchIcon(s.ext);
 
@@ -305,6 +306,16 @@ async function main() {
       assert(!box.on && box.pressed === "false" && box.label === "Off" && !box.disabled && box.text === "Lets the cockpit's assistants open pages in new tabs of the dev-cockpit group, read them, click and type there, without asking you.", JSON.stringify(box));
       assert((await title(s.ext)) === "Pick elements", await title(s.ext));
       failed(await open(s.a, `${SITE_C}/control?n=a`), NOT_ON);
+    });
+
+    await run("Control switched on while the panel loads stands on", async () => {
+      await loadOver(s.panel, async () => {
+        await X.until(() => controlBox(s.panel), (one) => one.shown && !one.disabled, "the panel shows no Control while it loads");
+        await switchControl(s.panel, true);
+      });
+      const box = await controlBox(s.panel);
+      assert(box.shown && box.on && box.pressed === "true" && box.label === "On", JSON.stringify(box));
+      await switchControl(s.panel, false);
     });
 
     await run("a page cannot reach the control channel: its tries leave Control off and the cockpit without a browser", async () => {
@@ -557,7 +568,7 @@ async function main() {
       assert(source.includes(offered), "cockpit.js no longer names the version Control came with");
       const dir = X.unpack(s.files, X.EVERY_PAGE, { "cockpit.js": source.replace(offered, 'const CONTROL = "9.9.9";') });
       s.dirs.push(dir);
-      const ext = await X.launchWith(dir, await trusted());
+      const ext = await X.launchWith(dir);
       s.exts.push(ext);
       const made = await makeControlToken(page, `${CONTROL_NAME} old`, "1");
       s.tokens.push(`${CONTROL_NAME} old`);

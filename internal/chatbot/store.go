@@ -161,10 +161,10 @@ func (c *Core) writeOwner(o Owner) error {
 	return statefile.Write(c.path("owner.json"), 0o600, o)
 }
 
-// readTies reads threads or untied, the ties the cockpit untied for the
-// forwarder to close, apart so a thread moved to another assistant is tied
-// again at once. A file it could not read answers an error, so a write never
-// replaces ties it did not see.
+// readTies reads threads or untied, the ties let go until the forwarder closed
+// them, apart so a thread moved to another assistant is tied again at once. A
+// file it could not read answers an error, so a write never replaces ties it did
+// not see.
 func (c *Core) readTies(name string) ([]Tie, error) {
 	var list tieList
 	err := statefile.Read(c.path(name), &list)

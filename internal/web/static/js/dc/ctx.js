@@ -1,4 +1,5 @@
 import { syncAnimations } from "@dc/dom";
+import { PULL } from "@dc/http";
 import { get, set, remove } from "@dc/store";
 
 const MIN_CTX_WIDTH = 200;
@@ -157,7 +158,7 @@ export async function refreshCtx() {
   const here = () => window.location.pathname + window.location.search;
   const asked = here();
   try {
-    const response = await fetch(asked, { credentials: "same-origin", headers: { Accept: "text/html" } });
+    const response = await fetch(asked, { credentials: "same-origin", headers: { Accept: "text/html", ...PULL } });
     if (!response.ok) return;
     const html = await response.text();
     if (asked !== here()) return;

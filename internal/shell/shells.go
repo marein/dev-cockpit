@@ -62,29 +62,36 @@ type shellsCache struct {
 	ready   bool
 	expires time.Time
 	ttl     time.Duration
+	gen     uint64
 }
 
-func (c *shellsCache) get() ([]Shell, bool) {
+func (c *shellsCache) get() ([]Shell, uint64, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ready && time.Now().Before(c.expires) {
-		return c.value, true
+		return c.value, c.gen, true
 	}
-	return nil, false
+	return nil, c.gen, false
 }
 
-func (c *shellsCache) put(v []Shell) {
+// putIf keeps a list only if nothing changed since the scan for it began.
+func (c *shellsCache) putIf(v []Shell, gen uint64) {
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.gen != gen {
+		return
+	}
 	c.value = v
 	c.ready = true
 	c.expires = time.Now().Add(c.ttl)
-	c.mu.Unlock()
+	c.gen++
 }
 
 func (c *shellsCache) invalidate() {
 	c.mu.Lock()
 	c.ready = false
 	c.value = nil
+	c.gen++
 	c.mu.Unlock()
 }
 
@@ -128,7 +135,8 @@ func (s *Shells) SetAgent(env map[string]string) {
 // List returns every live shell session, sorted by tmux's pane order. The result
 // is cached for a short TTL; mutations invalidate it.
 func (s *Shells) List() []Shell {
-	if v, ok := s.listCache.get(); ok {
+	v, gen, ok := s.listCache.get()
+	if ok {
 		return v
 	}
 	panes, _ := s.tmux.ListPanes()
@@ -152,7 +160,7 @@ func (s *Shells) List() []Shell {
 			TabGroupCol:  p.TabGroupColumn(),
 		})
 	}
-	s.listCache.put(out)
+	s.listCache.putIf(out, gen)
 	return out
 }
 

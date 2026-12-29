@@ -289,10 +289,10 @@ class AssistantList extends HTMLElement {
   // place put back (back) opens the view as the reader left it, the lists
   // and rows unfolded and the diffs drawn, with the scroll the cards had,
   // and a project gone since stays quietly shut. It answers whether the
-  // view stands, once the batches put back grew as far as the aside's
-  // scroll (back.scroll) reaches, the rest grows on below. The tabs share
-  // the aside's scroller, a list that is not the open tab leaves it to the
-  // one that is.
+  // view stands, once each list whose rows the aside's scroll (back.scroll)
+  // shows grew past them and each list above grew whole, the rest grows on
+  // below. The tabs share the aside's scroller, a list that is not the open
+  // tab leaves it to the one that is.
   async openProject(name, section, back = null) {
     const view = this.viewBox();
     if (!view || !name || this.opening) return false;
@@ -323,7 +323,7 @@ class AssistantList extends HTMLElement {
     if (this.classList.contains("active")) scroller.scrollTop = 0;
     this.place?.save();
     if (back) {
-      await this.changes.ready(() => !this.classList.contains("active") || scroller.scrollHeight - scroller.clientHeight >= (back.scroll || 0));
+      await this.changes.ready((listEl) => !this.classList.contains("active") || listEl.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom + scroller.scrollTop >= (back.scroll || 0));
       await this.threads.draw();
     }
     return true;
@@ -643,8 +643,8 @@ class AssistantList extends HTMLElement {
     } catch (err) {
       notifyError(err?.message || "Could not reach the cockpit.");
     } finally {
-      buttons.forEach((button) => { button.disabled = false; });
       if (!kept) await this.refresh();
+      buttons.forEach((button) => { button.disabled = false; });
     }
     if (!this.edits || kept) return;
     const row = landed && this.querySelector(`[data-${this.edits}-entry="${CSS.escape(landed)}"]`);
@@ -663,8 +663,8 @@ class AssistantList extends HTMLElement {
 
   // Ctrl or Cmd plus Enter sends the form of the field it was pressed in as
   // its button does, with the browser's checks, so an empty field stops it
-  // with what was typed kept. A button still disabled by the last send keeps
-  // a second press from sending twice.
+  // with what was typed kept. A button still disabled by the last send, until
+  // the list that came of it stands, keeps a second press from sending twice.
   onModEnter(event) {
     if (!isModEnter(event) || !event.target.matches?.("input, textarea")) return;
     const form = event.target.form;

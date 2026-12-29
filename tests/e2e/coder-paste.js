@@ -21,7 +21,9 @@ const { assert, BASE, sleep, modalShown } = L;
 // switched off, where the dialog carries no threshold. The run puts the
 // setting back to its default and deletes its coders, shell and project.
 //
-// Instance: like coders.js's (a coder CLI on the host, a scratch HOME).
+// Instance: like coders.js's (a coder CLI on the host, a scratch HOME), with a
+// network that resolves names: a fresh claude without one ends as it starts,
+// and its check then waits in vain for the upload error.
 
 const FIELD = "#settings-paste-coder-chars";
 const SWITCH = '#settings-paste-file input[type="checkbox"][name="paste_coder"]';

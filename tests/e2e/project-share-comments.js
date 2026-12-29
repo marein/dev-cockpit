@@ -207,6 +207,8 @@ module.exports.commentChecks = async function commentChecks({ engine, browser, p
       const listed = (form) => form.locator("[data-share-entries] [data-share-picked]").evaluateAll((els) => els.filter((el) => el.getClientRects().length).map((el) => el.dataset.sharePicked));
       const form = await openShare(page, fx.project);
       await pick(form, fx.second);
+      // A pick made before the form's element loaded is listed once it has.
+      await page.waitForFunction(() => !!customElements.get("dc-share-form"), null, { timeout: 15000 });
       assert((await listed(form)).join(",") === `project:${fx.project},project:${fx.second}`, `New link lists ${await listed(form)}`);
       await form.locator(`[data-share-picked="project:${fx.second}"] [data-share-unpick]`).click();
       const count = await form.locator("dc-picker [data-picker-count]").textContent();

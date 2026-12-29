@@ -65,7 +65,7 @@ async function pick(page, label) {
 }
 
 async function answer(page, value) {
-  await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+  await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
   await page.fill(".swal2-input", value);
   await page.tap(".swal2-confirm");
 }
@@ -217,7 +217,7 @@ async function feature({ browser, run: check, bag }) {
       const before = generated();
       await drawer(page);
       for (const name of ["CLAUDE.md", "AGENTS.md", "cockpit"]) {
-        assert(await row(page, name).locator("[data-editor-generated-mark]").isVisible(), `${name} carries no lock`);
+        await row(page, name).locator("[data-editor-generated-mark]").waitFor({ state: "visible", timeout: 10000 });
         await menuOf(page, name);
         const items = await shownItems(page);
         assert(!items.includes("Rename") && !items.includes("Delete"), `${name} offers ${items}`);
@@ -261,15 +261,22 @@ async function feature({ browser, run: check, bag }) {
       assert(generated() === before, "a generated file changed");
     });
 
+    const compareFiles = async (left, right) => {
+      await menuOf(page, left);
+      await pick(page, "Select for compare");
+      await menuOf(page, right);
+      await pick(page, "Compare with");
+    };
+    const compared = async () => {
+      await page.waitForSelector("[data-editor-compare]", { state: "visible" });
+      await page.waitForFunction(() => document.querySelectorAll("[data-editor-merge] .cm-content").length === 2);
+    };
+
     await check("a comparison keeps the cockpit's side read only and saves the other", async () => {
       const before = generated();
       const compare = async (left, right) => {
-        await menuOf(page, left);
-        await pick(page, "Select for compare");
-        await menuOf(page, right);
-        await pick(page, "Compare with");
-        await page.waitForSelector("[data-editor-compare]", { state: "visible" });
-        await page.waitForFunction(() => document.querySelectorAll("[data-editor-merge] .cm-content").length === 2);
+        await compareFiles(left, right);
+        await compared();
       };
       const side = (name) => page.locator("[data-editor-merge] .cm-content").nth(name === "left" ? 0 : 1);
       const type = async (name, value) => {
@@ -310,6 +317,35 @@ async function feature({ browser, run: check, bag }) {
       await openFiles(page, id, "?file=assistant-files/mine.txt");
       await page.waitForSelector('.editor-tab.active[data-path="assistant-files/mine.txt"]');
       assert(!(await page.isVisible("[data-editor-generated-bar]")), "the sentence stands over an ordinary file");
+    });
+
+    await check("a comparison opens though the CDN closed a connection, without a reload", async () => {
+      const merge = /@codemirror\/merge/;
+      let left = 1;
+      let asked = 0;
+      await page.route(merge, async (route) => {
+        asked += 1;
+        left -= 1;
+        await (left < 0 ? route.continue() : route.abort("connectionclosed")).catch(() => {});
+      });
+      try {
+        await openFiles(page, id, "?file=assistant-files/beside.txt");
+        await compareFiles("assistant-files/beside.txt", "assistant-files/live.txt");
+        await compared();
+        assert(asked === 2 && await page.locator(".toast.show").count() === 0, `asked ${asked} times, and says ${await page.locator(".toast.show").allInnerTexts()}`);
+
+        left = Infinity;
+        await openFiles(page, id, "?file=assistant-files/beside.txt");
+        await compareFiles("assistant-files/live.txt", "assistant-files/mine.txt");
+        await page.waitForSelector(".toast.show", { state: "visible" });
+        assert(await page.locator("[data-editor-merge] .cm-content").count() === 0, "a comparison stands without its module");
+        left = 0;
+        await page.locator('.editor-tab[data-path="assistant-files/beside.txt"]').tap();
+        await page.locator('.editor-tab[data-path$="live.txt/assistant-files%2Fmine.txt"]').tap();
+        await compared();
+      } finally {
+        await page.unroute(merge);
+      }
     });
 
     await check("an upload leaves the cockpit's files out and says so", async () => {
