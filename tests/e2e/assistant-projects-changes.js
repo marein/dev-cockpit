@@ -8,6 +8,7 @@ const { startFakeForge, addHost, gitlabNote, gitlabDiscussion } = require("./for
 const { baseChecks } = require("./assistant-projects-base");
 const { linkChecks } = require("./assistant-projects-links");
 const { listChecks } = require("./assistant-projects-changes-list");
+const { raceChecks } = require("./assistant-projects-changes-races");
 
 // The Changes of a project opened in an assistant's aside (GET
 // /assistants/projects/view?section=changes), chromium, against the fake
@@ -59,7 +60,8 @@ const { listChecks } = require("./assistant-projects-changes-list");
 // moves them back, a default that is no branch here leaves them on main.
 // The base picked in Changes is assistant-projects-base.js's, a commit
 // opening the editor assistant-projects-links.js's, the tree, the filter and a
-// list of three thousand files assistant-projects-changes-list.js's.
+// list of three thousand files assistant-projects-changes-list.js's, the
+// project moving at the worst moment assistant-projects-changes-races.js's.
 //
 // Instance like assistant-projects-reviews.js's: tests/e2e/fakes first on
 // PATH, a scratch HOME, its --projects-dir mounted into the runner at the
@@ -757,6 +759,7 @@ L.runFeature("assistant-projects-changes", async ({ browser, page, run, mobilePa
       git(repoDir, "switch", "-q", "feature");
     });
 
+    await raceChecks({ run, page, mobilePage, PANE, REPO, repoDir, git, owner, post, openPage, openChanges, until, unfold, rowOf, split });
     await baseChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, TAG, repoDir, git, owner, openPage, openChanges, until, view, counted, unfold, untilDiff });
     await linkChecks({ run, page, mobilePage, guest, guestBase, PANE, REPO, PLAIN, TAG, repoDir, git, owner, openPage, openChanges });
     dropList = await listChecks({ run, page, mobilePage, guestOf: () => guest && { page: guest.page, base: guestBase }, PANE, TAG, git, owner, newCoder, postJSON, coders, openChanges });

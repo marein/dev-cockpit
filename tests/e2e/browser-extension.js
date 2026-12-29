@@ -755,7 +755,7 @@ async function main() {
 
     await run("the setup says when the browser does not trust the cockpit's certificate", async () => {
       if (!ORIGIN.startsWith("https:")) return "the cockpit runs without TLS, the certificate check is skipped";
-      const strict = await X.launchWith(s.dir, { trustAll: false });
+      const strict = await X.launchWith(s.dir, { trust: false });
       try {
         const said = await X.setUp(strict, ORIGIN, s.spare);
         assert(said.error && said.said === `This browser does not trust the certificate of ${ORIGIN}. Open that address in a tab and trust it, then check again.`, said.said);

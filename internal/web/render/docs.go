@@ -437,7 +437,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The editor follows the disk",
-					Desc:  `An open editor watches its open tabs and unfolded folders and follows what happens to them outside. A file a coder writes into reloads in its tab, cursor and scroll position kept. One with unsaved changes of your own is never touched, its tab marked <i class="ti ti-alert-triangle align-text-bottom text-warning align-text-bottom" aria-hidden="true"></i> instead, and a deleted file marks its tab <i class="ti ti-file-off align-text-bottom text-danger align-text-bottom" aria-hidden="true"></i> and stays open so the next save writes it again. It works without a git repository too. Settings &rarr; Editor &rarr; Files sets how often, and turns it off.`,
+					Desc:  `An open editor watches its open tabs and unfolded folders and follows what happens to them outside. A file a coder writes into reloads in its tab, cursor and scroll position kept. One with unsaved changes of your own is never touched, its tab marked <i class="ti ti-alert-triangle align-text-bottom text-warning align-text-bottom" aria-hidden="true"></i> instead, and a deleted file marks its tab <i class="ti ti-file-off align-text-bottom text-danger align-text-bottom" aria-hidden="true"></i> and stays open so the next save writes it again. A tab whose file could not be loaded, because the connection was down, stays in its place. <em>Try again</em> loads it with its diff and its place in the file. It works without a git repository too. Settings &rarr; Editor &rarr; Files sets how often, and turns it off.`,
 				},
 				{
 					Title: "A save never overwrites newer work",

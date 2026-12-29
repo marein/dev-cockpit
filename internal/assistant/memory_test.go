@@ -420,12 +420,11 @@ func TestConcurrentSyncNeverLeavesHalfAFile(t *testing.T) {
 	if _, err := workspace.SaveMemory("", "Long fact", strings.Repeat("the user likes this. ", 200)); err != nil {
 		t.Fatalf("save memory: %v", err)
 	}
-	want := len(mustRead(t, filepath.Join(own, "CLAUDE.md")))
 
 	stop := make(chan struct{})
 	var readers sync.WaitGroup
 	readers.Add(1)
-	short := make(chan int, 64)
+	var short []int
 	go func() {
 		defer readers.Done()
 		for {
@@ -440,11 +439,11 @@ func TestConcurrentSyncNeverLeavesHalfAFile(t *testing.T) {
 				if err != nil {
 					// A rename never leaves the name missing, so a failed read
 					// is as bad as a short one.
-					short <- -1
+					short = append(short, -1)
 					continue
 				}
-				if len(data) != want {
-					short <- len(data)
+				if len(data) < 200 {
+					short = append(short, len(data))
 				}
 			}
 		}
@@ -468,17 +467,14 @@ func TestConcurrentSyncNeverLeavesHalfAFile(t *testing.T) {
 	writers.Wait()
 	close(stop)
 	readers.Wait()
-	close(short)
 
 	// Every reading is either the file as it was or the file as it became, and
 	// both are whole; only the sizes change, never a cut one.
-	for size := range short {
-		if size >= 0 && size < 200 {
-			t.Fatalf("a reader saw %d bytes, which is not a whole instruction file", size)
-		}
+	for _, size := range short {
 		if size < 0 {
 			t.Fatal("a reader found no instruction file at all, so a rebuild is not atomic")
 		}
+		t.Fatalf("a reader saw %d bytes, which is not a whole instruction file", size)
 	}
 	// And what stands at the end is one rebuild's whole output, not two mixed.
 	final := mustRead(t, filepath.Join(own, "CLAUDE.md"))

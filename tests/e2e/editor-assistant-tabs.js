@@ -245,19 +245,7 @@ L.runFeature("EDITOR-ASSISTANT-TABS", async ({ engine, browser, page, run, bag }
       await page.waitForFunction((s) => !/working/.test(document.querySelector(`${s} .dc-term-icon`)?.className || ""), tabSel(alpha), { timeout: 15000 });
     });
 
-    await run("desktop: the jump to end button brings a reader who scrolled up back to the end", async () => {
-      for (let i = 0; i < 4; i++) {
-        await page.fill(inputSel(alpha), `MAGIC filler ${i}\n` + "line\n".repeat(10));
-        await page.keyboard.press("Enter");
-        await waitAnswer(page, alpha, "AIRPORT");
-        await sleep(400);
-      }
-      await page.evaluate((s) => { const e = document.querySelector(`${s} [data-assistant-scroll]`); e.dispatchEvent(new WheelEvent("wheel", { deltaY: -600, bubbles: true })); e.scrollTop = 0; }, hostSel(alpha));
-      await page.waitForFunction((s) => { const b = document.querySelector(`${s} [data-chat-end]`); return b && !b.hidden && b.getBoundingClientRect().width > 0; }, hostSel(alpha), { timeout: 5000 });
-      await page.click(`${hostSel(alpha)} [data-chat-end]`);
-      await page.waitForFunction((s) => { const e = document.querySelector(`${s} [data-assistant-scroll]`); return e.scrollHeight - e.clientHeight - e.scrollTop <= 4; }, hostSel(alpha), { timeout: 5000 });
-      assert(!(await shown(page, `${hostSel(alpha)} [data-chat-end]`)), "the jump button stayed after the jump");
-    });
+    await require("./editor-assistant-tabs-place").jumpCheck({ page, run, id: alpha, hostSel, inputSel, waitAnswer, shown });
 
     await run("desktop: files attach through the button, a paste and a drop, and none goes into the project", async () => {
       const before = uploads.length;

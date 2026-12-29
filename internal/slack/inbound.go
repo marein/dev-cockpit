@@ -110,6 +110,7 @@ func (r *session) handle(cb callback) {
 		r.bot.TellOnce(from, "a message of "+from+" starts nothing, the bot has no owner yet")
 		return
 	}
+	defer r.bot.Hearing(ev.Channel, root)()
 	by, member := o.May(ev.User, me.Team)
 	member = member && !bot
 	if mention && r.groupDM(ev) {
@@ -273,6 +274,7 @@ func (r *session) converse(h waiting, coder string) chatbot.Sent {
 func (r *session) Say(channel, root, words string) {
 	if _, err := r.Post(chatbot.Tie{Channel: channel, Thread: root}, chatbot.Piece{Text: markdown.MrkdwnEscape(words)}); err != nil {
 		log.Printf("slack: a reply could not be posted: %v", err)
+		r.bot.Failed(channel, root, err)
 	}
 }
 

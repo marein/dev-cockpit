@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -571,6 +572,51 @@ func ended(t *testing.T, stateDir string, rec ComposeRecord, result string) {
 		t.Fatal(err)
 	}
 	store.Save(rec)
+}
+
+// Whoever waits for a run reads right after it how the run ended, a project
+// delete whether its containers are down. The test holds the register while the
+// run ends, a pipe in place of the result says when.
+func TestAWaiterGoesOnOnlyOnceTheEndIsWrittenDown(t *testing.T) {
+	service, done := newTestService(t, t.TempDir())
+	rec := ComposeRecord{ID: "run-1", Dir: t.TempDir(), Label: "proj", Action: "Compose down"}
+	_, _, result, err := service.runs.Files(rec.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Mkfifo(result, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	service.runs.Save(rec)
+	service.claim(rec.Dir, rec.ID)
+	awaited := make(chan struct{})
+	go func() {
+		defer close(awaited)
+		service.AwaitCompose(rec.ID)
+	}()
+	go service.finish(rec)
+	pipe, err := os.OpenFile(result, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	service.runs.mu.Lock()
+	fmt.Fprintln(pipe, 1)
+	pipe.Close()
+	early := false
+	select {
+	case <-awaited:
+		early = true
+	case <-time.After(200 * time.Millisecond):
+	}
+	service.runs.mu.Unlock()
+	waitDone(t, done)
+	<-awaited
+	if early {
+		t.Fatal("the waiter went on before the end was written down")
+	}
+	if run, ok := service.ComposeRunByID(rec.ID); !ok || run.Running || run.Failure != "exit status 1" {
+		t.Fatalf("the waiter read %+v, %v", run, ok)
+	}
 }
 
 // The end of a run an assistant started is owed from the write that finishes

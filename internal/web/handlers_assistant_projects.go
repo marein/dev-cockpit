@@ -461,6 +461,7 @@ func (s *Server) readProjectGit(ctx context.Context, cards []render.AssistantPro
 			if !ok {
 				return
 			}
+			s.gitWatchers.saw(p.Name, summary.State)
 			since, err := repo.Since(ctx)
 			*read = since
 			card.Git = render.AssistantProjectGit{

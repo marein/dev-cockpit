@@ -301,16 +301,21 @@ type Core struct {
 	dir    string
 	apps   Assistants
 
-	// mu guards the files and closed. A bot's goroutines take it, so nothing
-	// waits for a connection to end while it holds mu.
+	// mu guards the files and what follows. A bot's goroutines take it, so
+	// nothing waits for a connection to end while it holds mu.
 	mu     sync.Mutex
 	closed *Recent
+	pauses map[string]pause
+	// hearing counts the messages on their way to an assistant by thread, heard
+	// says one ended its way since the last scan.
+	hearing map[string]int
+	heard   bool
 }
 
 // New reads nothing yet. name is the platform's and thread its word for a
 // thread, as the log and the messages say them.
 func New(name, thread, dir string, apps Assistants) *Core {
-	return &Core{name: name, thread: thread, dir: dir, apps: apps, closed: NewRecent(256)}
+	return &Core{name: name, thread: thread, dir: dir, apps: apps, closed: NewRecent(256), hearing: map[string]int{}}
 }
 
 func (c *Core) logf(format string, args ...any) {

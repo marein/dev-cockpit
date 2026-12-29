@@ -3,7 +3,10 @@
 // bubble while it grows.
 
 import { keepCopied } from "@dc/chat-code";
+import { keepUnfolded } from "@dc/chat-quote-spot";
+import { resolveHostlessLinks } from "@dc/docker";
 import { takeAttributes } from "@dc/dom";
+import { getText } from "@dc/http";
 
 // An assistant's stream sends a ping frame every 15s, the same life sign
 // /events carries, because the SSE keepalive is a comment and fires no event
@@ -75,6 +78,22 @@ export class ChatStream {
   }
 }
 
+// pullMessage answers a message's bubble as the server renders it, null for a
+// message the thread no longer holds, like an answer a retry replaced.
+export async function pullMessage(url) {
+  const holder = document.createElement("div");
+  try {
+    holder.innerHTML = await getText(url);
+  } catch (error) {
+    if (error.status === 404) return null;
+    throw error;
+  }
+  const fresh = holder.firstElementChild;
+  if (!fresh) throw new Error("empty message fragment");
+  resolveHostlessLinks(fresh);
+  return fresh;
+}
+
 // writeLive puts the answer so far into its bubble's body: the prefix the
 // server rendered, and the text that arrived since where the renderer left
 // RENDER_MARK, behind the prefix when a render swallowed the mark. Nodes a
@@ -83,11 +102,14 @@ export class ChatStream {
 // body is replaced: the quote toolbar keeps the words it already took, and
 // would read a partly replaced selection as a new one.
 export function writeLive(body, html, text) {
-  body.querySelector("[data-assistant-tail]")?.remove();
   const fresh = document.createElement("template");
   fresh.innerHTML = html || "";
   const selection = document.getSelection();
-  if (!selection.isCollapsed && selection.containsNode(body, true)) {
+  // Asking the selection lays the page out in Chromium, and a page laid out
+  // without the text since the last render moves a reader at the end up.
+  const selected = !selection.isCollapsed && selection.containsNode(body, true);
+  body.querySelector("[data-assistant-tail]")?.remove();
+  if (selected) {
     keepCopied(body, fresh.content);
     body.replaceChildren(fresh.content);
   } else {
@@ -156,6 +178,7 @@ function takeRenderMark(root) {
 
 export function keepState(old, fresh) {
   keepCopied(old, fresh);
+  keepUnfolded(old, fresh);
   if (old?.querySelector('[data-picked-fold][aria-expanded="true"]')) {
     fresh.querySelector("[data-picked-body]")?.classList.add("show");
     fresh.querySelector("[data-picked-fold]")?.setAttribute("aria-expanded", "true");

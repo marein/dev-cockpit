@@ -139,20 +139,22 @@ func (b *Bot) start(c Click) {
 }
 
 // askCoder posts the buttons to pick the coder of a waiting message, false
-// when the post failed on the way and the rest waits. A thread the platform
+// when the post failed on the way and all threads wait. A thread the platform
 // lost or that refuses the post lets the message go and says so there, so a
 // topic opened for the message is not left without a word.
 func (b *Bot) askCoder(t Tie) bool {
 	coders := b.c.apps.Coders()
-	if len(coders) == 0 {
+	if len(coders) == 0 || b.c.paused(t.key(), false) {
 		return true
 	}
+	b.posting <- struct{}{}
+	defer b.posted()
 	ref, err := b.p.AskCoder(t, coders)
 	if err != nil {
 		fault, _ := b.p.Judge(err)
 		if fault != FaultLost && fault != FaultRefused {
 			b.judge(t, err)
-			return false
+			return b.c.paused(t.key(), false)
 		}
 		b.c.mu.Lock()
 		if list, err := b.c.readTies(threads); err == nil {

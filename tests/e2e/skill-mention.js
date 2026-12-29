@@ -552,7 +552,8 @@ L.runFeature("SKILL MENTION", async ({ browser, page, run, bag }) => {
       await page.route(skillsPattern, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
       try {
         await openAssistant(page, ids.claude);
-        await page.focus(BOX);
+        // The skill picked before the reload may have come back as a draft.
+        await resetBox(page);
         await page.keyboard.type("/");
         const failed = await waitSkill(page, (x) => x.shown && !x.busy && x.note === "The skills could not be loaded.");
         assert(failed.names.length === 0, `500 error still listed rows: ${JSON.stringify(failed)}`);

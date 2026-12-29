@@ -1,6 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const L = require("./lib");
+const { routeLive } = require("./routes");
 const { assert, BASE, sleep } = L;
 
 // Quotes of a file open in the Files tab, made with a mouse
@@ -266,7 +267,7 @@ L.runFeature("assistant-file-quote", async ({ browser, page, run, bag }) => {
       const counted = await page.evaluate((sel) => document.querySelector("dc-assistant").quotes.framedBytes(document.querySelector(sel).value), BOX);
       let go;
       const held = new Promise((resolve) => { go = resolve; });
-      await page.route(home, async (route) => { if (route.request().method() === "POST") await held; await route.continue(); });
+      await routeLive(page, home, async (route) => { if (route.request().method() === "POST") await held; await route.continue(); });
       await page.keyboard.press("Enter");
       const written = await until("the bubble", () => cards(page));
       go();

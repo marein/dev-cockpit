@@ -20,6 +20,25 @@ export function shortName(name) {
   return first.length > 12 ? `${first.slice(0, 11)}…` : first;
 }
 
+// shortRev cuts a hash to seven digits and a long name in its middle.
+export function shortRev(name) {
+  if (/^[0-9a-f]{7,40}$/i.test(name)) return name.slice(0, 7);
+  if (name.length > 28) return `${name.slice(0, 13)}…${name.slice(-13)}`;
+  return name;
+}
+
+// compareSummary is the line over the files of a compare: how many changed,
+// or how many of them (shown) a filter found, null without one.
+export function compareSummary(answer, { added, removed }, total, shown) {
+  if (!answer) return "";
+  let text = total === 1 ? "1 change" : `${total} changes`;
+  if (shown !== null) text = `${shown} of ${total} ${total === 1 ? "match" : "matches"}`;
+  else if (total > 0 && (added || removed)) text += ` · +${added} −${removed}`;
+  if (answer.truncated) text += " · the list is cut off";
+  if (answer.gone) text += ` · the picked base ${answer.gone} is gone, the suggested base stands`;
+  return text;
+}
+
 export function formatSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`;

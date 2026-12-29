@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,15 +17,17 @@ const gitWatchWindow = 45 * time.Second
 
 // gitWatchers is who is currently watching which project, plus which projects
 // already have a poller running. One poller per project serves every client of
-// it, so ten open editor tabs are still one git call per interval.
+// it, so ten open editor tabs are still one git call per interval. read holds
+// the states of the working copy pages read since the last round.
 type gitWatchers struct {
 	mu      sync.Mutex
 	until   map[string]time.Time
 	running map[string]bool
+	read    map[string][]string
 }
 
 func newGitWatchers() *gitWatchers {
-	return &gitWatchers{until: map[string]time.Time{}, running: map[string]bool{}}
+	return &gitWatchers{until: map[string]time.Time{}, running: map[string]bool{}, read: map[string][]string{}}
 }
 
 // watch records interest in a project and reports whether a poller has to be
@@ -62,6 +65,29 @@ func (g *gitWatchers) release(projectName string) {
 	defer g.mu.Unlock()
 	delete(g.until, projectName)
 	delete(g.running, projectName)
+}
+
+// saw notes the state a page just read. While no poller runs only the newest
+// one stays, the read of the page that asks for a poller next.
+func (g *gitWatchers) saw(projectName, state string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.running[projectName] {
+		delete(g.read, projectName)
+	}
+	if !slices.Contains(g.read[projectName], state) {
+		g.read[projectName] = append(g.read[projectName], state)
+	}
+}
+
+// strayed reports whether a page read another state than state since the last
+// round.
+func (g *gitWatchers) strayed(projectName, state string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	read := g.read[projectName]
+	delete(g.read, projectName)
+	return slices.ContainsFunc(read, func(other string) bool { return other != state })
 }
 
 // gitWrites is which working copies are being written right now. The editor's
@@ -135,11 +161,13 @@ func (s *Server) watchProjectGit(p project.Project, set editorSettings) bool {
 
 // pollProjectGit watches one project for as long as somebody is looking at it.
 // It compares fingerprints and publishes only when one moves, so an idle
-// repository costs the browsers nothing. The event is a bare signal naming the
-// project, like the terminals event: every client pulls the status itself, with
-// its own session and its own path. It carries one flag on top of that, whether
-// the base moved, because that is the one case in which an open diff has to
-// fetch its revision again; a save in the working copy must not cost that.
+// repository costs the browsers nothing. A change that came and went between
+// two rounds moves none, so it also publishes when a page read that change. The
+// event is a bare signal naming the project, like the terminals event: every
+// client pulls the status itself, with its own session and its own path. It
+// carries one flag on top of that, whether the base moved, because that is the
+// one case in which an open diff has to fetch its revision again; a save in the
+// working copy must not cost that.
 //
 // The interval is read again before every round instead of being cast into a
 // ticker once: a changed setting has to reach a poller that is already running,
@@ -174,7 +202,7 @@ func (s *Server) pollProjectGit(p project.Project) {
 			last, haveBase = fingerprint, true
 			continue
 		}
-		if !fingerprint.Moved(last) {
+		if strayed := s.gitWatchers.strayed(p.Name, fingerprint.Worktree); !strayed && !fingerprint.Moved(last) {
 			continue
 		}
 		baseMoved := fingerprint.Base != last.Base

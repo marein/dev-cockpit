@@ -8,10 +8,9 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // with the action id, background run, busy state), the container chip menu
 // (ports line, every address that container answers on as an Open entry, the
 // routed host a link rule reads out of its labels before the published port,
-// Shell and Logs via
-// POST /docker/:id/shell|logs-shell landing in a normal cockpit shell,
-// Start/Stop/Restart; no status line, the uptime the daemon reports is
-// a snapshot of the last cache refresh and is not rendered anywhere),
+// Shell and Logs via POST /docker/:id/shell|logs-shell landing in a normal
+// cockpit shell, Start/Stop/Restart; no status line, the uptime the daemon
+// reports is a snapshot of the last cache refresh and is not rendered anywhere),
 // everything following the daemon live over the SSE "docker" event, the
 // editor's docker surface (statusbar segment [data-editor-docker-status],
 // docker sheet with compose rows and container rows, JSON from
@@ -22,8 +21,8 @@ const { assert, BASE, sleep, dismissUpdate } = L;
 // commands under #settings-docker-actions, one row per entry with the argv it
 // splits into, the icon picked from a fixed vocabulary, add and remove, a
 // touch drag on the grip handle reordering the rows with the save keeping the
-// new order and the compose menu following it, the
-// empty list and the way back; the host field is not on /settings/terminals).
+// new order and the compose menu following it, the empty list and the way back;
+// the host field is not on /settings/terminals).
 //
 // Wherever containers are listed they stand in one order, decided once on the
 // server (docker.State.ForDir): what is unwell first, then what runs, then the
@@ -98,10 +97,10 @@ const LINK_HOST = process.env.DOCKER_LINK_HOST || "dockere2e.test";
 const row = (page) => page.locator(`#project-${NAME}`);
 const chip = (page) => row(page).locator('[data-chip-kind="docker"]');
 const composeBtn = (page) => row(page).locator("[data-docker-project-menu]");
+const upped = (name) => `#project-${name}:has([data-chip-kind="docker"] .dc-term-icon.running):not(:has([data-docker-project-menu] .dc-docker-working))`; // The command ends after its containers stand.
 // A label is matched whole and literally: an entry may carry brackets ("web
 // (2 addresses)") and a dot is a dot in a host name.
-const menuItem = (page, label) =>
-  page.locator(".dc-context-menu .dropdown-item", { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) });
+const menuItem = (page, label) => page.locator(".dc-context-menu .dropdown-item", { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) });
 
 // A container chip answers a plain click with a shell, so its menu is where
 // every other row's menu is: on the right click, and on a long press.
@@ -121,8 +120,7 @@ async function closeMenu(page) {
 }
 
 // postAs runs an authenticated POST from inside the page, the way @dc/http
-// does. The delete check needs a compose stack of its own, and writing the
-// file plus composing it is what the editor and the compose menu do anyway.
+// does. The delete checks write and compose their own stacks with it.
 async function postAs(page, path, body) {
   return page.evaluate(async ({ path, body }) => {
     const res = await fetch(path, {
@@ -239,7 +237,6 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     assert(await rows.nth(0).locator('[data-chip-kind="docker"]').count() === 0, "a container chip is still among the terminals");
     assert(await rows.nth(1).locator('[data-chip-fold="docker"]').count() === 1, "the second row is not the container row");
     assert(await rows.nth(1).locator('[data-chip-kind="docker"]').count() === 1, "the container chip is not in its own row");
-    // Its own row means below, not merely later in the markup.
     const terminals = await rows.nth(0).boundingBox();
     const containers = await rows.nth(1).boundingBox();
     assert(containers.y >= terminals.y + terminals.height - 1, `the container row does not sit below (${terminals.y} vs ${containers.y})`);
@@ -248,12 +245,8 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     assert(await rows.nth(1).locator(".project-chip-new").count() === 0, "the container row carries a new chip");
   });
 
-  // The order is one decision on the server (docker.State.ForDir) and every
-  // surface reads that one list, so the scratch stack proves both ends of it
-  // at once: the chips on the projects page and the editor's own grid. The
-  // service names are picked against the answer, "a-stopped" sorts before
-  // "z-running" by name, so a list that came back in the cache's own order
-  // fails here rather than passing by accident.
+  // One list of the server (docker.State.ForDir) orders every surface. By name
+  // "a-stopped" sorts first, so the cache's own order fails here.
   await run("a stopped container stands behind the running ones, everywhere", async () => {
     const scratch = `dcsort-${Date.now().toString(36)}`;
     await L.createProject(page, scratch);
@@ -265,7 +258,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
       const chips = page.locator(`#project-${scratch} [data-chip-kind="docker"]`);
       await page.waitForFunction((id) => {
         const list = document.querySelectorAll(`#project-${id} [data-chip-kind="docker"]`);
-        return list.length === 2 && Array.from(list).some((c) => c.classList.contains("is-idle"));
+        return list.length === 2 && Array.from(list).filter((c) => c.classList.contains("is-idle")).length === 1;
       }, scratch, { timeout: 90000 });
       const names = await chips.evaluateAll((list) => list.map((c) => c.dataset.chipName));
       assert(names.join(",") === "z-running,a-stopped", `the chips stand as ${names.join(", ")}`);
@@ -533,17 +526,17 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 4000 });
     assert(/1 of 1 running/.test(await page.locator(".dc-context-menu button[disabled]").first().textContent()), "compose status wrong");
     await menuItem(page, "Compose down").click();
-    await page.waitForFunction((project) => {
-      const section = document.getElementById(`project-${project}`);
-      return section && !section.querySelector('[data-chip-kind="docker"]');
-    }, NAME, { timeout: 60000 });
+    // The containers go before the command ends, and until then the menu offers no other.
+    await page.waitForFunction((project) => (
+      document.getElementById(`project-${project}`)?.querySelector('[data-chip-kind="docker"], [data-docker-project-menu] .dc-docker-working') === null
+    ), NAME, { timeout: 60000 });
     assert(new URL(page.url()).pathname === "/projects", "compose down navigated away");
     assert(await composeBtn(page).count() === 1, "compose button vanished with the containers");
     assert(await composeBtn(page).locator(".dc-term-icon.running").count() === 0, "compose button still green with nothing running");
     await composeBtn(page).click();
     await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 4000 });
     await menuItem(page, "Compose up").click();
-    await page.waitForSelector(`#project-${NAME} [data-chip-kind="docker"] .dc-term-icon.running`, { timeout: 90000 });
+    await page.waitForSelector(upped(NAME), { timeout: 90000 });
     assert(await composeBtn(page).locator(".dc-term-icon.running").count() === 1, "compose button not green after the up");
   });
 
@@ -637,6 +630,8 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     await L.deleteProject(page, scratch);
     await page.waitForSelector(`#project-${scratch}`, { state: "detached", timeout: 15000 });
   });
+
+  await require("./docker-delete-failed").deleteFailedChecks({ page, run, mobilePage, postAs });
 
   await run("the editor carries the docker statusbar segment and sheet", async () => {
     await page.goto(`${BASE}/projects/${NAME}/editor`, { waitUntil: "domcontentloaded" });
@@ -828,11 +823,8 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     await page.waitForSelector("[data-editor-sheet]", { state: "hidden", timeout: 4000 });
   });
 
-  // The filter in the sheet's head, the same one every sheet carries: the hits
-  // stand alone, the stack's own status line follows its rows (it stays while
-  // one of them is a hit and goes when none is), a query nothing matches says
-  // so, the clear button empties the field, Enter in the field runs the first
-  // hit, and a drilled level starts on an empty field, the way back too.
+  // The filter every sheet carries: the stack's status line stays while one of
+  // its rows is a hit, and a drilled level starts on an empty field.
   await run("the docker sheet filters its rows, the stack line follows them, a drilled level starts clean", async () => {
     const shown = () => page.evaluate(() =>
       [...document.querySelectorAll("[data-editor-sheet-body] .dropdown-item")]
@@ -844,6 +836,10 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
       empty: document.querySelector("[data-editor-sheet-empty]").getClientRects().length > 0,
       focused: document.activeElement === document.querySelector("[data-editor-sheet-filter]"),
     }));
+    // The sheet's own pull answers late, over a level drilled into.
+    const held = [];
+    const pull = (url) => url.pathname === `/projects/${NAME}/editor/docker`;
+    await require("./routes").routeLive(page, pull, (route) => { held.push(route); });
     await page.keyboard.press("Control+Shift+D");
     await page.waitForSelector("[data-editor-docker-list] .dropdown-item", { timeout: 8000 });
     await sleep(700);
@@ -878,6 +874,10 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
     assert(/^Back$/.test(drilled[0]) && drilled.some((t) => /^Open :18088$/.test(t)), `Enter did not drill in: ${JSON.stringify(drilled)}`);
     const fresh = await field();
     assert(fresh.value === "" && fresh.focused, `the drilled level starts with "${fresh.value}" in the field, focused ${fresh.focused}`);
+    await Promise.all([page.waitForResponse((r) => pull(new URL(r.url())), { timeout: 15000 }), ...held.map((route) => route.continue())]);
+    await page.unroute(pull);
+    await sleep(400);
+    assert((await shown()).join() === drilled.join(), `a pull threw the drilled level back to ${JSON.stringify(await shown())}`);
     await page.keyboard.press("Enter");
     await sleep(400);
     assert((await shown()).length === all.length && (await field()).value === "", "the way back did not start clean");
@@ -1162,7 +1162,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
       assert(wrote.ok, `writing the scratch compose file answered ${wrote.status}`);
       const up = await postAs(page, `/projects/${scratch}/docker/compose`, { stack: "", action: "up" });
       assert(up.ok, `compose up on the scratch project answered ${up.status}`);
-      await page.waitForSelector(`#project-${scratch} [data-chip-kind="docker"] .dc-term-icon.running`, { timeout: 90000 });
+      await page.waitForSelector(upped(scratch), { timeout: 90000 });
       // Read whatever is in the center away first, so what is counted is what
       // these two runs wrote.
       await postAs(page, "/notifications/read", { all: "1" });

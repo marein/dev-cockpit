@@ -209,6 +209,7 @@ func (r *session) edit(chatID, ref, text string, keys keyboard) error {
 func (r *session) Say(chatID, thread, words string) {
 	if _, err := r.send(chatID, thread, esc(words), nil); err != nil {
 		log.Printf("telegram: a reply could not be posted: %v", err)
+		r.bot.Failed(chatID, thread, err)
 	}
 }
 

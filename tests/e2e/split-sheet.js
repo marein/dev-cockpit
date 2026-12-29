@@ -40,7 +40,8 @@ module.exports = async function splitSheet({ run, engine, mobilePage, page, proj
     await sleep(450);
     const state = await mp.evaluate((g) => {
       const rows = [...document.querySelectorAll("dc-ctx-sheet .terminal-tab-dragging")];
-      const top = Math.max(...[...document.querySelectorAll("*")].map((e) => parseInt(getComputedStyle(e).zIndex, 10) || 0));
+      // The loading bar lies over the whole page by design, and it stands only after a slow load.
+      const top = Math.max(...[...document.querySelectorAll(":not(.dc-page-progress)")].map((e) => parseInt(getComputedStyle(e).zIndex, 10) || 0));
       const target = document.querySelector("dc-ctx-sheet .terminal-tab-group-target");
       return {
         rows: rows.map((row) => {

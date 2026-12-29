@@ -1,4 +1,5 @@
 const L = require("./lib");
+const { routeLive } = require("./routes");
 const { assert, BASE, sleep } = L;
 
 // Not a runner of its own: assistant.js runs these on an assistant of their
@@ -243,7 +244,7 @@ async function quoteChecks({ page, run, mobilePage, helpers }) {
       };
     }, capture);
     let written;
-    await page.route(`**/assistants/${id}`, holdHandler);
+    await routeLive(page, `**/assistants/${id}`, holdHandler);
     try {
       await page.keyboard.press("Enter");
       await page.waitForFunction((n) => document.querySelectorAll('[data-assistant-log] [data-role="user"]').length > n, before);

@@ -75,6 +75,8 @@ function readFold(page) {
     const look = (el) => (el ? { bg: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color, border: getComputedStyle(el).borderColor, shadow: getComputedStyle(el).boxShadow, outline: `${getComputedStyle(el).outlineStyle} ${getComputedStyle(el).outlineWidth}`, focusVisible: el.matches(":focus-visible"), hover: el.matches(":hover") } : null);
     const body = aside?.querySelector(".dc-assistant-aside-body");
     const rect = (el) => (el ? el.getBoundingClientRect() : { left: -1, right: -1, width: -1 });
+    // The button wears its look only once a running transition ended.
+    for (const move of btn?.getAnimations() || []) move.finish();
     const own = btn ? look(btn) : null;
     return {
       area: app.dataset.area,

@@ -39,6 +39,10 @@ type fakeApps struct {
 	// coderOf the coder each assistant was made on.
 	coders  []chatbot.Coder
 	coderOf map[string]string
+	// starting holds New back until it hands over how the start ends.
+	starting chan error
+	// listening holds Hear back until it closes.
+	listening chan struct{}
 }
 
 func newFakeApps() *fakeApps {
@@ -48,12 +52,55 @@ func newFakeApps() *fakeApps {
 
 func (a *fakeApps) New(coder string) (string, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.made++
 	id := fmt.Sprintf("a%d", a.made)
 	a.threads[id] = &chatbot.Thread{}
 	a.coderOf[id] = coder
-	return id, nil
+	starting := a.starting
+	a.mu.Unlock()
+	if starting == nil {
+		return id, nil
+	}
+	return id, <-starting
+}
+
+// holdStart lets every start wait until end says how it ends.
+func (a *fakeApps) holdStart(t *testing.T) (end func(error)) {
+	starting := make(chan error, 1)
+	a.mu.Lock()
+	a.starting = starting
+	a.mu.Unlock()
+	end = func(err error) {
+		select {
+		case starting <- err:
+		default:
+		}
+	}
+	t.Cleanup(func() { end(nil) })
+	return end
+}
+
+// holdHearing lets the next voice message be heard as words once end is called.
+func (a *fakeApps) holdHearing(t *testing.T, words string) (end func()) {
+	listening := make(chan struct{})
+	a.mu.Lock()
+	a.heard, a.listening = words, listening
+	a.mu.Unlock()
+	end = sync.OnceFunc(func() { close(listening) })
+	t.Cleanup(end)
+	return end
+}
+
+func (a *fakeApps) clipCount() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.clips)
+}
+
+func (a *fakeApps) count() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.threads)
 }
 
 func (a *fakeApps) Coders() []chatbot.Coder {
@@ -85,8 +132,14 @@ func (a *fakeApps) Send(id string, p chatbot.Prompt) (string, error) {
 
 func (a *fakeApps) Hear(_ context.Context, clip []byte) (string, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.clips = append(a.clips, string(clip))
+	listening := a.listening
+	a.mu.Unlock()
+	if listening != nil {
+		<-listening
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if a.deaf != "" {
 		return "", errors.New(a.deaf)
 	}
@@ -276,4 +329,13 @@ func (a *fakeApps) prompt(id string, n int) chatbot.Prompt {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.prompts[id][n]
+}
+
+func (a *fakeApps) remove(id string) {
+	a.mu.Lock()
+	delete(a.threads, id)
+	delete(a.stamps, id)
+	kick := a.kick
+	a.mu.Unlock()
+	kick()
 }

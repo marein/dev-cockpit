@@ -1,6 +1,7 @@
 const fs = require("fs");
 const L = require("./lib");
 const X = require("./browser-extension-fixture");
+const { pressOver } = require("./browser-extension-races");
 const { assert, BASE } = L;
 
 // The extension's own version and the handshake (GET
@@ -172,6 +173,24 @@ async function main() {
         }
       });
     }
+
+    await run("a press on Download in the panel's notice and in its alert counts although the panel draws itself anew before it ends", async () => {
+      for (const [where, apiVersion] of [["notice", s.api], ["alert", s.api - 1]]) {
+        try {
+          const { panel } = await variant("0.9.0", apiVersion);
+          await panel.waitFor(`document.querySelector("[data-${where}] a")`, 8000, `Download in the ${where}`);
+          await panel.eval(() => document.addEventListener("click", (event) => {
+            event.preventDefault();
+            window.pressed = event.target.closest("a")?.href || "";
+          }));
+          await pressOver(panel, `[data-${where}] a`);
+          const pressed = await panel.eval(() => window.pressed ?? "nothing");
+          assert(pressed === s.zip, `the press in the ${where} reached ${pressed}`);
+        } finally {
+          await done();
+        }
+      }
+    });
 
     await run("the thread holds the sends of the fitting versions alone", async () => {
       await page.goto(`${BASE}/assistants/${s.assistant}`, { waitUntil: "domcontentloaded" });

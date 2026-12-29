@@ -59,8 +59,14 @@ export class ChatEarlier {
     // The room is never the browser's scroll anchor: it holds nothing to
     // read, and a batch moves its edges.
     for (const spacer of [this.spacer, this.spacerUnder]) spacer.style.overflowAnchor = "none";
+    // A message that leaves for one as tall changes the room over the thread
+    // alone, and a follower has to be brought to the new end all the same.
+    follow.sizer.observe(this.spacer);
     follow.onUp = () => this.reach("earlier");
     follow.onDown = () => this.reach("later");
+    // The button is gone once it was pressed: last messages that failed before
+    // are asked for again, or the reader stands in the empty room.
+    follow.onJump = () => this.failed.delete("later");
     follow.onEnd = () => this.fill();
     const sizer = new ResizeObserver(() => {
       this.wake?.();
@@ -330,15 +336,19 @@ export class ChatEarlier {
   // before the change, which the scroller's own rest does not: Chromium holds
   // it across, the list itself for a reader up in the room over the thread,
   // and back on moves the scroller by what the change moved its edge, batch
-  // after batch.
+  // after batch. The heights can come out a pixel less than before, and the
+  // clamp that moves a follower up by it is the page's own move.
   quiet(change) {
     const scroller = this.follow.scroller;
-    const anchoring = scroller.style.overflowAnchor;
-    scroller.style.overflowAnchor = "none";
-    this.log.style.overflowAnchor = "none";
-    change();
-    void scroller.scrollHeight;
-    scroller.style.overflowAnchor = anchoring;
+    const run = () => {
+      scroller.style.overflowAnchor = "none";
+      this.log.style.overflowAnchor = "none";
+      change();
+      void scroller.scrollHeight;
+    };
+    if (this.follow.pinned) this.follow.shift(run);
+    else run();
+    this.follow.anchorEnd();
     this.log.style.overflowAnchor = "";
   }
 
@@ -669,15 +679,19 @@ export function placeLine(root, log, side, line) {
 }
 
 // threadMoved says a fresh render of a surface holds another last message or
-// state of it than root does, or a message root lacks.
+// state of it than root does, a message root lacks, or lacks one root holds
+// below the first of the render.
 export function threadMoved(root, fresh) {
   const messages = (from) => [...from.querySelectorAll("[data-assistant-message][data-message-id]")];
-  const last = (from) => {
-    const node = messages(from).at(-1);
-    return node ? `${node.getAttribute("data-message-id")}:${node.getAttribute("data-state")}` : "";
+  const id = (node) => node?.getAttribute("data-message-id");
+  const last = (nodes) => `${id(nodes.at(-1))}:${nodes.at(-1)?.getAttribute("data-state")}`;
+  const lacks = (nodes, others) => {
+    const have = new Set(nodes.map(id));
+    return others.some((node) => !have.has(id(node)));
   };
-  const have = new Set(messages(root).map((node) => node.getAttribute("data-message-id")));
-  return last(fresh) !== last(root) || messages(fresh).some((node) => !have.has(node.getAttribute("data-message-id")));
+  const had = messages(root);
+  const now = messages(fresh);
+  return last(now) !== last(had) || lacks(had, now) || lacks(now, had.slice(had.findIndex((node) => id(node) === id(now[0]))));
 }
 
 // pullPath is the address a conversation pulls itself again from: its page,

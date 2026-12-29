@@ -25,7 +25,7 @@
   <div class="{{if .Modal}}modal-body{{else}}card-body{{end}}">
     <dc-project-select class="d-block mb-3">
       <label class="form-label" for="create">Create</label>
-      <select class="form-select" id="create" name="create" data-project-source>
+      <select class="form-select" id="create" name="create" autocomplete="off" data-project-source>
         <option value=""{{if not .Create}} selected{{end}}>An empty project</option>
         <option value="clone"{{if eq .Create "clone"}} selected{{end}}>An existing repository</option>
         {{range .Forges}}<option value="{{.Choice}}"{{if eq .Choice $.Create}} selected{{end}}>From {{.Label}}</option>{{end}}

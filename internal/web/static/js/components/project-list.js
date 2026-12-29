@@ -7,6 +7,7 @@ import { heldProjects } from "@dc/editor-root";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { matchesTokens } from "@dc/filter";
 import { applyFold } from "@dc/fold";
+import { PULL } from "@dc/http";
 import { menuJustClosed, openMenu, wireRowMenus } from "@dc/contextmenu";
 import { inactiveCoderRenameItem, renameCoder, renameShell } from "@dc/rename";
 import { notifyError } from "@dc/toast";
@@ -219,11 +220,11 @@ class ProjectList extends HTMLElement {
     });
   }
 
-  revealAlerts() {
-    this.rows().forEach((row) => {
-      if (!row.querySelector(":scope > .alert")) return;
+  revealAlerts(rows = this.rows()) {
+    rows.forEach((row) => {
+      if (!row.querySelector(":scope > .alert, :scope > [data-project-delete-failed] > .alert")) return;
       const main = this.mainRowOf(row);
-      if (main && row.hidden) this.setGroupOpen(main.dataset.projectName, true);
+      if (main && !this.openGroups().has(main.dataset.projectName)) this.setGroupOpen(main.dataset.projectName, true);
     });
   }
 
@@ -484,7 +485,7 @@ class ProjectList extends HTMLElement {
       const main = row && this.mainRowOf(row);
       return main ? [`project-${n}`, main.id] : [`project-${n}`];
     }));
-    fetch("/projects", { credentials: "same-origin" })
+    fetch("/projects", { credentials: "same-origin", headers: PULL })
       .then((response) => (response.ok ? response.text() : Promise.reject(new Error("refresh failed"))))
       .then((html) => this.applySections(new DOMParser().parseFromString(html, "text/html"), wanted))
       .catch(() => {})
@@ -501,9 +502,9 @@ class ProjectList extends HTMLElement {
   }
 
   // applySections swaps what a row carries without rebuilding the list: its chip
-  // list, its actions and its title line, for the named rows or for all of them. The row itself
-  // stays in the DOM, which is what keeps the unfold flag, the filter and the
-  // scroll where they were.
+  // list, why its delete failed, its actions and its title line, for the named
+  // rows or for all of them. The row itself stays in the DOM, which is what keeps
+  // the unfold flag, the filter and the scroll where they were.
   applySections(doc, wanted) {
     // A navigation may have swapped this list away while the pull was in
     // flight; the fold wiring listens on a torn down element's gone signal.
@@ -516,6 +517,12 @@ class ProjectList extends HTMLElement {
       const freshBody = fresh && fresh.querySelector("[data-sessions-body]");
       if (freshBody) this.swapChips(body, freshBody.innerHTML);
       if (!fresh) return;
+      const freshFailed = fresh.querySelector(":scope > [data-project-delete-failed]");
+      const failed = section.querySelector(":scope > [data-project-delete-failed]");
+      if (freshFailed && failed && freshFailed.outerHTML !== failed.outerHTML) {
+        failed.replaceWith(freshFailed);
+        this.revealAlerts([section]);
+      }
       // The row's actions are swapped whole: the compose button comes and goes
       // with the stacks, the delete form's confirm names the containers only
       // while there are any, and a deletion under way stands in their place.
@@ -566,7 +573,7 @@ class ProjectList extends HTMLElement {
     }
     this.inFlight = true;
     const gone = heldProjects();
-    fetch("/projects", { credentials: "same-origin" })
+    fetch("/projects", { credentials: "same-origin", headers: PULL })
       .then((response) => (response.ok ? response.text() : Promise.reject(new Error("refresh failed"))))
       .then((html) => {
         // A navigation may have swapped this list away while the pull was in
@@ -704,8 +711,8 @@ class ProjectList extends HTMLElement {
       set("");
     };
 
-    input.value = store.get(FILTER_KEY, "");
-    apply();
+    // Words typed before this module loaded win over the remembered ones.
+    set(input.value || store.get(FILTER_KEY, ""));
 
     const signal = this.ac.signal;
     input.addEventListener("input", () => set(input.value), { signal });

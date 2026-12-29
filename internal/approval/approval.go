@@ -203,7 +203,10 @@ func (s *Service) Ask(req Request) (waiting bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	go s.await(a, bridge, req)
+	// The question stands before the asker is answered, so the next one it
+	// asks stands behind it.
+	wait := bridge.PutApproval()
+	go s.await(a, bridge, wait, req)
 	return true, nil
 }
 
@@ -376,11 +379,11 @@ func (s *Service) park(a Approval, req Request, wait time.Duration) (*askpass.Ac
 // await waits out the question and settles the approval on what comes back.
 // It runs off the request: the command that asked is long answered when the
 // user decides.
-func (s *Service) await(a Approval, bridge *askpass.Action, req Request) {
+func (s *Service) await(a Approval, bridge *askpass.Action, wait func() (askpass.Decision, bool), req Request) {
 	// The end of the bridge is what a timeout looks like: the question leaves
 	// the list and nobody decided.
 	expiry := time.AfterFunc(Timeout, bridge.End)
-	decision, decided := bridge.AskApproval()
+	decision, decided := wait()
 	expiry.Stop()
 	bridge.End()
 	// Don't ask again is about the kind, or whatever the request remembers,

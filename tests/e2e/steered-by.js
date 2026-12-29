@@ -509,57 +509,62 @@ L.runFeature("steered-by", async ({ engine, browser, page, run, mobilePage, bag 
       }, [fx.coder, fx.shell]);
       fx.split = made.id || made.group || (made.url || "").split("/").pop().split("?")[0];
       assert(fx.split, `the group answered ${JSON.stringify(made)}`);
-      await visit(page, `${BASE}/splits/${fx.split}`);
-      const head = `.attach-split-pane[data-pane-id="${fx.coder}"] [data-pane-head]`;
-      await page.waitForSelector(`${head} .dc-term-icon.steered`, { state: "visible", timeout: 10000 });
-      assert(await wordless(page), "the split shows Steered by");
-      const icon = await titleOf(page, `${head} dc-steered-mark .dc-term-icon`);
-      assert(icon.title === `Claude, steered by ${RENAMED}`, `the pane's icon reads ${JSON.stringify(icon)}`);
-      const pane = await page.evaluate((s) => {
-        const h = document.querySelector(s);
-        const name = h.querySelector("[data-pane-label]");
-        return { mark: h.querySelector("dc-steered-mark").getBoundingClientRect().right, name: name.getBoundingClientRect().left, end: name.getBoundingClientRect().right };
-      }, head);
-      assert(pane.name - pane.mark <= 12, `the pane's name stands ${pane.name - pane.mark}px off its mark`);
-      const label = await labelOf(page, head);
-      assert(label.shown && label.text === RENAMED && label.href === `/assistants/${fx.a}`, `the pane's label reads ${JSON.stringify(label)}`);
-      let gave = false;
-      for (const width of [1360, 1200, 1100, 1040, 992]) {
-        await page.setViewportSize({ width, height: 900 });
-        await sleep(150);
-        const read = await giveWay(page, head, "[data-pane-label]");
-        assert(!read.nameCut || read.label <= read.icon + 1, `at ${width}px the pane head reads ${JSON.stringify(read)}`);
-        gave ||= read.labelCut && !read.nameCut;
+      // The checks after this one open the coder's own page, so the split goes whatever came.
+      let ungrouped;
+      try {
+        await visit(page, `${BASE}/splits/${fx.split}`);
+        const head = `.attach-split-pane[data-pane-id="${fx.coder}"] [data-pane-head]`;
+        await page.waitForSelector(`${head} .dc-term-icon.steered`, { state: "visible", timeout: 10000 });
+        assert(await wordless(page), "the split shows Steered by");
+        const icon = await titleOf(page, `${head} dc-steered-mark .dc-term-icon`);
+        assert(icon.title === `Claude, steered by ${RENAMED}`, `the pane's icon reads ${JSON.stringify(icon)}`);
+        const pane = await page.evaluate((s) => {
+          const h = document.querySelector(s);
+          const name = h.querySelector("[data-pane-label]");
+          return { mark: h.querySelector("dc-steered-mark").getBoundingClientRect().right, name: name.getBoundingClientRect().left, end: name.getBoundingClientRect().right };
+        }, head);
+        assert(pane.name - pane.mark <= 12, `the pane's name stands ${pane.name - pane.mark}px off its mark`);
+        const label = await labelOf(page, head);
+        assert(label.shown && label.text === RENAMED && label.href === `/assistants/${fx.a}`, `the pane's label reads ${JSON.stringify(label)}`);
+        let gave = false;
+        for (const width of [1360, 1200, 1100, 1040, 992]) {
+          await page.setViewportSize({ width, height: 900 });
+          await sleep(150);
+          const read = await giveWay(page, head, "[data-pane-label]");
+          assert(!read.nameCut || read.label <= read.icon + 1, `at ${width}px the pane head reads ${JSON.stringify(read)}`);
+          gave ||= read.labelCut && !read.nameCut;
+        }
+        await page.setViewportSize({ width: 1360, height: 900 });
+        assert(gave, "the pane's label never gave way before the name");
+        const labels = await menuAt(page, head);
+        assert(labels.includes(RENAMED) && labels.includes("Release"), `the pane's menu reads ${labels}`);
+        await entryFits(page, RENAMED, fx.a);
+        await closeMenu(page);
+        await settle(page);
+        await Promise.all([
+          page.waitForURL((u) => u.pathname === `/assistants/${fx.a}`, { timeout: 10000 }),
+          page.click(`${head} [data-steered-label]`),
+        ]);
+        const mp = await phonePage();
+        await visit(mp, `${BASE}/splits/${fx.split}?focus=${fx.coder}`);
+        const badge = `.dc-work-head dc-steered-mark[data-terminal-badge="${fx.coder}"]`;
+        await mp.waitForSelector(`${badge}[role="button"] .dc-term-icon`, { state: "visible", timeout: 10000 });
+        const phoneLabel = await labelOf(mp, ".dc-work-head");
+        assert(!phoneLabel.shown && await wordless(mp), `the split's phone head shows the label ${JSON.stringify(phoneLabel)}`);
+        const onBadge = await titleOf(mp, `${badge} .dc-term-icon`);
+        const split = await headOf(mp);
+        assert(onBadge.title === `Claude, steered by ${RENAMED}` && !split.cut && split.before <= 12 && split.scroll <= split.inner,
+          `the split's phone head reads ${JSON.stringify({ onBadge, split })}`);
+        const onPhone = await menuAt(mp, `${badge} .dc-term-icon`, "tap");
+        assert(onPhone.length === 1 && onPhone[0] === RENAMED, `the split's phone menu reads ${onPhone}`);
+        await settle(mp);
+        await Promise.all([
+          mp.waitForURL((u) => u.pathname === `/assistants/${fx.a}`, { timeout: 10000 }),
+          mp.tap(".dc-context-menu .dropdown-item"),
+        ]);
+      } finally {
+        ungrouped = await post(page, "/terminal-tabs/ungroup", [["id", fx.coder], ["id", fx.shell]]);
       }
-      await page.setViewportSize({ width: 1360, height: 900 });
-      assert(gave, "the pane's label never gave way before the name");
-      const labels = await menuAt(page, head);
-      assert(labels.includes(RENAMED) && labels.includes("Release"), `the pane's menu reads ${labels}`);
-      await entryFits(page, RENAMED, fx.a);
-      await closeMenu(page);
-      await settle(page);
-      await Promise.all([
-        page.waitForURL((u) => u.pathname === `/assistants/${fx.a}`, { timeout: 10000 }),
-        page.click(`${head} [data-steered-label]`),
-      ]);
-      const mp = await phonePage();
-      await visit(mp, `${BASE}/splits/${fx.split}?focus=${fx.coder}`);
-      const badge = `.dc-work-head dc-steered-mark[data-terminal-badge="${fx.coder}"]`;
-      await mp.waitForSelector(`${badge}[role="button"] .dc-term-icon`, { state: "visible", timeout: 10000 });
-      const phoneLabel = await labelOf(mp, ".dc-work-head");
-      assert(!phoneLabel.shown && await wordless(mp), `the split's phone head shows the label ${JSON.stringify(phoneLabel)}`);
-      const onBadge = await titleOf(mp, `${badge} .dc-term-icon`);
-      const split = await headOf(mp);
-      assert(onBadge.title === `Claude, steered by ${RENAMED}` && !split.cut && split.before <= 12 && split.scroll <= split.inner,
-        `the split's phone head reads ${JSON.stringify({ onBadge, split })}`);
-      const onPhone = await menuAt(mp, `${badge} .dc-term-icon`, "tap");
-      assert(onPhone.length === 1 && onPhone[0] === RENAMED, `the split's phone menu reads ${onPhone}`);
-      await settle(mp);
-      await Promise.all([
-        mp.waitForURL((u) => u.pathname === `/assistants/${fx.a}`, { timeout: 10000 }),
-        mp.tap(".dc-context-menu .dropdown-item"),
-      ]);
-      const ungrouped = await post(page, "/terminal-tabs/ungroup", [["id", fx.coder], ["id", fx.shell]]);
       assert(ungrouped.status < 400, `the ungroup answered ${ungrouped.status}`);
     });
 

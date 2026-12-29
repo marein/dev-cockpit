@@ -15,12 +15,12 @@ import (
 // send hands one event of the Events API to the bot over ws.
 func send(t *testing.T, ws *websocket.Conn, ev map[string]any, eventID string) {
 	t.Helper()
-	envelopes++
+	envelope := envelopes.Add(1)
 	if eventID == "" {
-		eventID = fmt.Sprintf("Ev%d", envelopes)
+		eventID = fmt.Sprintf("Ev%d", envelope)
 	}
 	payload := map[string]any{"type": "event_callback", "team_id": testTeam, "event_id": eventID, "event": ev}
-	if err := websocket.JSON.Send(ws, map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("env%d", envelopes), "payload": payload}); err != nil {
+	if err := websocket.JSON.Send(ws, map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("env%d", envelope), "payload": payload}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
@@ -468,5 +468,29 @@ func TestApproveIsOfferedOnlyWhereSlackShowsWhatItHandsOver(t *testing.T) {
 	}
 	if strings.Contains(named.Blocks, requestApprove) || !strings.Contains(named.Blocks, "Too long to show in full, so it cannot be approved.") {
 		t.Fatalf("the request with file names too long reads %.300s", named.Blocks)
+	}
+}
+
+// The bot may see a deleted assistant gone before it hears that the delete
+// withdrew its approvals. Its posts say withdrawn all the same.
+func TestTheApprovalOfADeletedAssistantShowsWithdrawnBeforeTheBotHearsOfIt(t *testing.T) {
+	f, apps := newFakeSlack(t), newFakeApps()
+	s := started(t, t.TempDir(), f, apps, true)
+	ws := f.waitConnected(t)
+	tied(t, s, ws, apps)
+	apps.mu.Lock()
+	apps.waiting = []chatbot.Approval{{ID: "ap1", Assistant: "a1", What: "Delete project shop"}}
+	apps.mu.Unlock()
+	s.Kick()
+	var p posted
+	eventually(t, "the approval in the thread", func() bool {
+		var ok bool
+		p, ok = f.posted(func(p posted) bool { return strings.Contains(p.Blocks, `"value":"ap1"`) })
+		return ok
+	})
+	apps.remove("a1")
+	eventually(t, "the approval closed", func() bool { return f.update(p.TS).Blocks != "" })
+	if u := f.update(p.TS); !strings.Contains(u.Blocks, "Withdrawn.") || strings.Contains(u.Blocks, "approval-approve") {
+		t.Fatalf("the approval shows %s", u.Blocks)
 	}
 }

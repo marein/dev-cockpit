@@ -113,6 +113,7 @@ func (s *Service) TieLink(assistant, link, leaves string) (string, error) {
 	}
 	if t.Tied, err = r.Post(t, chatbot.Piece{Text: words + "."}); err != nil {
 		log.Printf("slack: the first message of a tied thread could not be posted: %v", err)
+		r.bot.Failed(t.Channel, t.Thread, err)
 		return "", errors.New("The thread could not be tied. " + err.Error())
 	}
 	if err := s.core.Tie(t, leaves); err != nil {

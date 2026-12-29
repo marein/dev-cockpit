@@ -1,5 +1,5 @@
 import { missedServerEvent, onServerEvent } from "@dc/events";
-import { getText } from "@dc/http";
+import { getText, PULL } from "@dc/http";
 import { openFormModal } from "dc-form-modal";
 
 class ShareLinks extends HTMLElement {
@@ -31,7 +31,7 @@ class ShareLinks extends HTMLElement {
     }
     this.inFlight = true;
     const signal = this.ac?.signal;
-    getText(window.location.pathname, { signal })
+    getText(window.location.pathname, { signal, headers: PULL })
       .then((html) => {
         if (!this.ac) return;
         const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("dc-share-links [data-share-list]");

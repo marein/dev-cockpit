@@ -27,7 +27,9 @@ const { logSince, TAB, until, postTo, connectAndBind, assistants, transcript, ne
 // second Approve refused; a bot's mention starting nothing, Decline
 // answering once in its thread, the same event handed again asking nothing;
 // a restart keeping open questions and waiting requests working and showing
-// a waiting approval expired; a long request and a long tool approval shown
+// a waiting approval expired; a click on questions taken while their post is
+// under way, a restart while an approval's post is, showing it expired;
+// a long request and a long tool approval shown
 // whole over several sections with Approve, ones too long for a message of
 // Slack or cut by the cockpit at 64 KiB offering Decline alone; deleting the asking assistant showing its
 // approval withdrawn and its questions not answered, a click from a client
@@ -323,6 +325,49 @@ L.runFeature("slack-team", async ({ page, run, mobilePage }) => {
       await fetch(`${fake.base}/control/redeliver`, { method: "POST", body: JSON.stringify({ event_id: bot.event_id }) });
       await sleep(2000);
       assert(requests(fake).length === count, "a bot's message handed again after the restart asked again");
+    });
+
+    // A post shows in Slack before Slack's answer to it reaches the bot.
+    const hold = (part) => fetch(`${fake.base}/control/state`, { method: "POST", body: JSON.stringify({ holdPost: part }) });
+    const underWay = async (raise, action) => {
+      const older = new Set(botPosts(fake, top.ts).map((m) => m.ts));
+      await hold(action);
+      await raise();
+      return until(`the new post with ${action}`, () => botPosts(fake, top.ts).find((m) => !older.has(m.ts) && hasAction(m, action)), 30000);
+    };
+
+    await run("a click on questions counts while their post is still under way", async () => {
+      const refused = () => notes(fake, OWNER, "These questions are no longer open.").length;
+      const before = refused();
+      try {
+        const asked = await underWay(() => say(fake, OWNER, askOf("Tidy up?"), top.ts), "ask-send");
+        click(fake, OWNER, asked.ts, "ask-pick-0-1");
+        await sleep(500);
+        await hold("");
+        await until("the pick on the questions", () => refused() > before || blocks(message(fake, asked.ts)).includes("✓ No"), 15000);
+        assert(refused() === before, "the click was told the questions are closed");
+        await until("the turn ends", async () => !(await transcript(page, tied.id)).some((m) => m.state === "streaming" || m.state === "queued"), 30000);
+      } finally {
+        await hold("");
+      }
+    });
+
+    await run("a restart while an approval's post is under way shows it expired", async () => {
+      try {
+        const waiting = await underWay(() => asAssistant(tied.id, `/assistants/${victims[2]}`, { form: "delete" }), "approval-approve");
+        const stops = () => ownLog().split("shutting down").length;
+        const before = stops();
+        const restart = fake.post(OWNER, "RESTART_CHAT");
+        await until("the cockpit stopping", () => stops() > before, 15000);
+        await sleep(500);
+        await hold("");
+        await until("the answer after the restart", () => botPosts(fake, restart.ts, DM).find((m) => m.text.includes("and after it")), 90000);
+        await until("the cockpit again", async () => { try { return await assistants(page); } catch { return null; } }, 30000);
+        await until("the approval shows expired", () => { const b = blocks(message(fake, waiting.ts)); return b.includes("Expired.") && !b.includes("approval-approve"); }, 30000);
+        assert((await assistants(page)).some((a) => a.id === victims[2]), "the expired delete ran");
+      } finally {
+        await hold("");
+      }
     });
 
     await run("a long request and a long approval show all Approve hands over, or offer no Approve", async () => {

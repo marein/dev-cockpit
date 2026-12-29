@@ -44,6 +44,9 @@ const path = require("path");
 //   form the check builds itself,
 // - the host may run an ollama of its own on the default port, so nothing is
 //   asserted about the server lines before the host is saved,
+// - the phone's sheet scrolls to the active row once its modules stand, and
+//   in whole pixels, so the row may lie up to one pixel over the edge of the
+//   list,
 // - the claude fake sleeps forever in interactive mode, which is what a
 //   started coder looks like, and the stop goes through the strip's close
 //   control because the desktop head carries none.
@@ -221,16 +224,19 @@ L.runFeature("OLLAMA", async ({ page, run, mobilePage }) => {
       await mp.tap('.dc-tabbar button[data-ctx-area="cockpit"]');
       const row = 'dc-ctx-sheet:not([hidden]) [data-settings-nav] a[href="/settings/coders/ollama"]';
       await mp.waitForSelector(row, { state: "visible", timeout: 8000 });
-      await sleep(400);
-      const placed = await mp.evaluate((sel) => {
+      const place = () => mp.evaluate((sel) => {
+        const room = 1;
         const link = document.querySelector(sel);
-        const sheet = link.closest("dc-ctx-sheet");
         const r = link.getBoundingClientRect();
-        const s = sheet.getBoundingClientRect();
-        return { active: link.classList.contains("active"), inside: r.top >= s.top && r.bottom <= s.bottom && r.height > 0, row: [r.top, r.bottom], sheet: [s.top, s.bottom] };
+        const boxes = [link.closest("dc-ctx-sheet"), link.closest(".dc-ctx-body")].map((el) => el.getBoundingClientRect());
+        const seen = [Math.max(...boxes.map((b) => b.top)), Math.min(...boxes.map((b) => b.bottom))];
+        return { active: link.classList.contains("active"), inside: r.top >= seen[0] - room && r.bottom <= seen[1] + room && r.height > 0, row: [r.top, r.bottom], seen };
       }, row);
+      for (let i = 0; i < 40 && !(await place()).inside; i += 1) await sleep(200);
+      await sleep(400);
+      const placed = await place();
       assert(placed.active, `the Ollama row is not active in the sheet: ${JSON.stringify(placed)}`);
-      assert(placed.inside, `the Ollama row is not inside the sheet's viewport: ${JSON.stringify(placed)}`);
+      assert(placed.inside, `the Ollama row is not inside the part of the list the sheet shows: ${JSON.stringify(placed)}`);
       await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     });
 
