@@ -224,9 +224,14 @@ func (s *Server) page(c *gin.Context, title, activeTab string) render.Page {
 		return s.guestPage(c, g, title, activeTab)
 	}
 	sess := ginsessions.Default(c)
-	message, _ := sess.Get(flashMessageKey).(string)
-	level, _ := sess.Get(flashLevelKey).(string)
-	flashProject, _ := sess.Get(flashProjectKey).(string)
+	var message, level, flashProject string
+	// A page's own pull on an action's event can come before the page that
+	// action redirects to, which is where its flash belongs.
+	if c.GetHeader(pullHeader) == "" {
+		message, _ = sess.Get(flashMessageKey).(string)
+		level, _ = sess.Get(flashLevelKey).(string)
+		flashProject, _ = sess.Get(flashProjectKey).(string)
+	}
 	if message != "" || level != "" || flashProject != "" {
 		sess.Delete(flashMessageKey)
 		sess.Delete(flashLevelKey)

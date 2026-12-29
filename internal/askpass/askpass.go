@@ -595,18 +595,6 @@ func (a *Action) Decide(id string, decision Decision) bool {
 	return true
 }
 
-// AskApproval parks the approval question and waits for its decision or the
-// action's end, the way a helper waits for its line. decided is false where
-// the action ended before anybody decided, which is what a timeout looks
-// like; a denial is a decision, with Approved false.
-func (a *Action) AskApproval() (decision Decision, decided bool) {
-	if a.approval == nil {
-		return Decision{}, false
-	}
-	got, ok := a.park(*a.approval)
-	return got.decision, ok && !got.ended
-}
-
 // Cancelled reports whether somebody pressed cancel on a question of this
 // action, which is what turns the refusal message into its honest sentence.
 func (a *Action) Cancelled() bool {
@@ -692,17 +680,19 @@ func (a *Action) Ask(q Question) (string, bool) {
 	}
 	q.Project = a.key
 	q.External = a.external
-	got, ok := a.park(q)
+	got, ok := a.park(q)()
 	if !ok || got.deny {
 		return "", false
 	}
 	return got.text, true
 }
 
-// park puts one question up and waits for what comes back: the answer, or
-// the end of the action, which counts as a denial. It is the one waiting for
-// both kinds of question; the id, the key and the order are written here.
-func (a *Action) park(q Question) (answer, bool) {
+// park puts one question up and answers the wait for what comes back: the
+// answer, or the end of the action, which counts as a denial. It is the one
+// door for both kinds of question; the id, the key and the order are written
+// here.
+func (a *Action) park(q Question) (wait func() (answer, bool)) {
+	refused := func() (answer, bool) { return answer{}, false }
 	q.ID = randomToken()
 	q.Key = a.key
 	parked := &question{
@@ -715,12 +705,12 @@ func (a *Action) park(q Question) (answer, bool) {
 		// A second asker while one question stands would interleave two
 		// dialogs; deny it, the action is already in trouble.
 		a.mu.Unlock()
-		return answer{}, false
+		return refused
 	}
 	select {
 	case <-a.done:
 		a.mu.Unlock()
-		return answer{}, false
+		return refused
 	default:
 	}
 	a.pending = parked
@@ -735,11 +725,13 @@ func (a *Action) park(q Question) (answer, bool) {
 	// before this question was parked, in which case nobody is left to deny
 	// it and waiting on the reply alone would block until the helper's own
 	// budget runs out, minutes after the action it belonged to.
-	select {
-	case got := <-parked.reply:
-		return got, true
-	case <-a.done:
-		return answer{}, false
+	return func() (answer, bool) {
+		select {
+		case got := <-parked.reply:
+			return got, true
+		case <-a.done:
+			return answer{}, false
+		}
 	}
 }
 

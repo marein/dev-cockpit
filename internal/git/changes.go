@@ -26,6 +26,7 @@ type Changes struct {
 	Repo     bool             `json:"repo"`
 	Branch   BranchInfo       `json:"branch"`
 	Worktree []WorktreeChange `json:"worktree"`
+	State    string           `json:"-"`
 }
 
 // Changes lists what the working copy changed. A directory without a
@@ -50,6 +51,7 @@ func (r *Repo) Changes(ctx context.Context) (Changes, error) {
 	if err != nil {
 		return out, err
 	}
+	out.State = stateOf(status)
 	out.Branch = parseBranch(status)
 	// The working copy against HEAD carries the numbers for everything git
 	// tracks. An untracked file is in no diff at all, so it keeps zeroes and the

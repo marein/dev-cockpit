@@ -322,11 +322,11 @@ L.runFeature("TERMINAL-TABS", async ({ engine, browser, page, run, mobilePage })
         const r = carried.getBoundingClientRect();
         const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
         const z = parseInt(getComputedStyle(carried).zIndex, 10) || 0;
-        const top = Math.max(...[...document.querySelectorAll("*")].map((e) => parseInt(getComputedStyle(e).zIndex, 10) || 0));
+        // The loading bar lies over the whole page by design, and it stands only after a slow load.
+        const top = Math.max(...[...document.querySelectorAll(":not(.dc-page-progress)")].map((e) => parseInt(getComputedStyle(e).zIndex, 10) || 0));
         return {
           covered: !carried.contains(hit),
-          z,
-          top,
+          z, top,
           bg: getComputedStyle(carried).backgroundColor,
           target: target.classList.contains("terminal-tab-group-target"),
           frame: getComputedStyle(target).boxShadow,
@@ -928,7 +928,7 @@ L.runFeature("TERMINAL-TABS", async ({ engine, browser, page, run, mobilePage })
       const newName = `ctx-renamed-${tag}`;
       await openTabMenu(tabSel(ids[2]));
       await menuItem("Rename").click();
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 4000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 4000 });
       await page.fill(".swal2-input", newName);
       await page.click(".swal2-confirm");
       await page.waitForFunction(

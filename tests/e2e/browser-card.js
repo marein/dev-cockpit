@@ -344,6 +344,60 @@ async function desktop({ page, run, fx, engine }) {
     await chat.waitForFunction(() => !document.querySelector("dc-assistant")?.hasAttribute("running") && ![...document.querySelectorAll('[data-assistant-message][data-state="streaming"]')].length, null, { timeout: 30000 }).catch(() => {});
   });
 
+  await run("a card and a quote unfolded while an answer runs stay unfolded when the page takes its thread anew after it", async () => {
+    const id = fx.assistant;
+    const text = Array.from({ length: 14 }, (_, i) => `Line ${i} of a quote longer than its card shows.`).join("\n");
+    const quoted = await postAs(page, `/assistants/${id}`, { form: "message", message: `Quoted ${TAG}`, quotes: JSON.stringify([{ messageId: (await card(fx.chat)).id, text, comment: "", whole: false }]) });
+    assert(quoted.ok, `the quote answered ${quoted.status}: ${quoted.text.slice(0, 200)}`);
+    const over = async () => {
+      const running = () => page.evaluate(async (path) => /<dc-assistant\b[^>]*\srunning[\s>]/.test(await (await fetch(path)).text()), `/assistants/${id}`);
+      for (let i = 0; await running(); i += 1) {
+        assert(i < 150, "the answer never ended");
+        await sleep(200);
+      }
+    };
+    await over();
+    const busy = await postAs(page, `/assistants/${id}`, { form: "message", message: `SLOW ${TAG} anew` });
+    assert(busy.ok, `the slow message answered ${busy.status}`);
+    const chat = await page.context().newPage();
+    wire(chat, fx.bag);
+    let release;
+    const held = new Promise((done) => { release = done; });
+    try {
+      // The page hears of the answer's end by its own question alone.
+      await chat.route((url) => url.pathname === `/assistants/${id}/stream`, async (route) => {
+        await held;
+        await route.continue().catch(() => {});
+      });
+      await openThread(chat, id);
+      await tapHead(chat);
+      await waitCard(chat, (c) => c.open, "the card did not unfold");
+      const quote = () => chat.evaluate(() => {
+        const card = [...document.querySelectorAll("[data-assistant-log] [data-quote-card]")].pop();
+        const toggle = card.querySelector("[data-quote-toggle]");
+        return { high: Math.round(card.querySelector("[data-quote-body]").getBoundingClientRect().height), says: toggle.textContent, expanded: toggle.getAttribute("aria-expanded"), old: !!document.querySelector("dc-assistant").dataset.old };
+      });
+      const folded = await quote();
+      await chat.locator("[data-assistant-log] [data-quote-toggle]").last().click();
+      const open = await quote();
+      assert(open.high > folded.high && open.says === "Show less", `the quote did not unfold: ${JSON.stringify([folded, open])}`);
+      await chat.evaluate(() => { document.querySelector("dc-assistant").dataset.old = "1"; });
+      const cancel = await postAs(page, `/assistants/${id}`, { form: "cancel" });
+      assert(cancel.ok, `the cancel answered ${cancel.status}`);
+      await over();
+      release();
+      await chat.waitForFunction(() => { const s = document.querySelector("dc-assistant[ready]"); return s && !s.dataset.old && !s.hasAttribute("running"); }, null, { timeout: 15000 });
+      await sleep(400);
+      const after = await quote();
+      const card2 = await card(chat);
+      assert(card2.open && card2.expanded === "true", "the card folded shut");
+      assert(after.high === open.high && after.says === "Show less" && after.expanded === "true", `the quote folded shut: ${JSON.stringify([open, after])}`);
+    } finally {
+      release();
+      await chat.close();
+    }
+  });
+
   await run("every other message renders as before, a card that does not fit its message is refused", async () => {
     const chat = fx.chat;
     const raw = `Typed ${TAG}\n\n## Picked in the Browser\n\nOne element.`;

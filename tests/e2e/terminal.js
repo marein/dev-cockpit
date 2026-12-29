@@ -1,5 +1,6 @@
 const L = require("./lib");
 const altChecks = require("./terminal-alt");
+const dropChecks = require("./terminal-drop");
 const { assert, sleep } = L;
 
 // Terminal: the shared attach interaction for sessions and shells. Both attach pages
@@ -623,6 +624,7 @@ L.runFeature("TERMINAL", async ({ engine, browser, page, run, mobilePage, bag })
     }, { soft: true });
 
     await altChecks({ engine, browser, page, run, project, tag, bag });
+    await dropChecks({ engine, browser, page, run, project });
   } finally {
     if (shellUrl3) await L.deleteShell(page, shellUrl3).catch(() => {});
     if (shellUrl2) await L.deleteShell(page, shellUrl2).catch(() => {});

@@ -23,7 +23,7 @@ func TestEditorGitCompareTakesTheWorkingCopyOnlyByItsOwnParameter(t *testing.T) 
 	if err := os.WriteFile(filepath.Join(dir, "loose.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{projects: project.NewRepository(root, nil)}
+	s := &Server{projects: project.NewRepository(root, nil), gitWatchers: newGitWatchers()}
 	r := gin.New()
 	r.GET("/projects/:name/editor/git/compare", s.handleEditorGitCompare)
 	get := func(query string) (int, []byte) {

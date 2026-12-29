@@ -1,4 +1,5 @@
 const L = require("./lib");
+const { answered } = require("./routes");
 const { assert, sleep, BASE } = L;
 
 // Not a runner of its own: assistant-templates.js runs these for assistant.js.
@@ -188,7 +189,7 @@ async function pickerChecks({ page, run, mobilePage, id, helpers: { openAssistan
     assert(state.focus === "box" && !state.open && state.sent === sent, `after the pick ${JSON.stringify(state)}`);
     const grown = await mp.$eval(BOX, (el) => el.getBoundingClientRect().height);
     assert(grown > 44, `the box did not grow, ${grown}px`);
-    await mp.waitForFunction(async ([assistant, text]) => (await (await fetch(`/assistants/${assistant}/draft`, { headers: { Accept: "application/json" } })).json()).text === text, [id, want], { timeout: 8000, polling: 300 });
+    await answered(mp, async ([assistant, text]) => (await (await fetch(`/assistants/${assistant}/draft`, { headers: { Accept: "application/json" } })).json()).text === text, [id, want]);
     const listed = await read(page);
     assert(listed[0].slug === look && listed[0].recent, `the server's order starts with ${listed[0].title}`);
     await empty(mp);
@@ -351,8 +352,7 @@ async function pickerChecks({ page, run, mobilePage, id, helpers: { openAssistan
     assert(!(await composer(page)).open, "the picker stayed open under the sheet");
     await page.keyboard.type(`${TAG} from the box`);
     await page.click("#templates-new button[type=submit]");
-    const saved = await page.waitForFunction(async (title) => (await (await fetch("/assistants/templates", { headers: { Accept: "application/json" } })).json()).find((t) => t.title === title)?.slug, `${TAG} from the box`, { timeout: 8000 });
-    made.push(await saved.jsonValue());
+    made.push(await answered(page, async (title) => (await (await fetch("/assistants/templates", { headers: { Accept: "application/json" } })).json()).find((t) => t.title === title)?.slug, `${TAG} from the box`));
     await closeSheet(page);
     await page.focus(BOX);
     await page.keyboard.press("Control+Alt+KeyP");

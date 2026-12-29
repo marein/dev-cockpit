@@ -1,4 +1,4 @@
-import { api, el, everyPage, GROUPS, PANEL_CLOSED, POPUP } from "./api.js";
+import { api, el, everyPage, fill, GROUPS, PANEL_CLOSED, POPUP } from "./api.js";
 import { contextCard, contextMarkdown, entryCount, label, logText, MAX_ASSISTANT_BYTES, MAX_CARD_BYTES, MAX_CODER_BYTES, MAX_ITEMS } from "./browser-context.js";
 import { call, CockpitError, DOWNLOAD_PATH, fit, HANDSHAKE, NO_CONTROL, onSetupSaved, readSetup, VERSION } from "./cockpit.js";
 import { ConsoleList } from "./panel-console.js";
@@ -61,6 +61,7 @@ let shortcut = "";
 let noteTimer = 0;
 let noteSent = "";
 let control = { on: false, problem: "", expires: "" };
+let controlTold = false;
 let switching = false;
 let offersControl = true;
 
@@ -139,12 +140,14 @@ function chipTitle(one) {
   return one.gone ? `${one.item.selector}\nNot on this page any more, the pick stays.` : one.item.selector;
 }
 
+const linked = (link) => (link ? [" ", link.cloneNode(true)] : []);
+
 function alerts() {
   const lines = [];
   if (control.problem && setup?.control) lines.push([control.problem]);
   if (tray.problem) lines.push([tray.problem]);
   if (!setup) lines.push(["Set up the cockpit's address and a token first, under Setup."]);
-  if (checked.text) lines.push(checked.link ? [checked.text, " ", checked.link] : [checked.text]);
+  if (checked.text) lines.push([checked.text, ...linked(checked.link)]);
   return lines;
 }
 
@@ -179,9 +182,9 @@ function renderControl() {
 function render() {
   renderControl();
   const lines = alerts();
-  ui.alert.replaceChildren(...lines.map((line) => el("div", null, ...line)));
+  fill(ui.alert, lines.map((line) => el("div", null, ...line)));
   ui.alert.hidden = !lines.length;
-  ui.notice.replaceChildren(...(notice.text ? [notice.text, " ", notice.link] : []));
+  fill(ui.notice, notice.text ? [el("span", null, notice.text, ...linked(notice.link))] : []);
   ui.notice.hidden = !notice.text;
   ui.pick.setAttribute("aria-pressed", pick.on ? "true" : "false");
   ui.pick.textContent = pick.on ? "Picking" : "Pick";
@@ -190,7 +193,7 @@ function render() {
   ui.parent.disabled = !live || !entry.parent;
   ui.child.disabled = !live || !entry.child;
   const count = tray.items.length;
-  ui.chips.replaceChildren(...tray.items.map((one) => {
+  fill(ui.chips, tray.items.map((one) => {
     const text = label(one.item);
     const kind = one.item.kind === "log" ? ` log ${one.item.all ? "all" : one.item.entries[0].kind === "request" ? "error" : one.item.entries[0].level}` : "";
     return el("span", { class: `chip${kind}${one.key === tray.current ? " active" : ""}${one.gone ? " gone" : ""}`, role: "listitem", dataset: { key: one.key } },
@@ -246,6 +249,9 @@ async function readShown() {
 
 // Session storage hands this page a change before the answer to a read that
 // began earlier, so a change of the shown tab during a load loads it again.
+// Local storage keeps the order, so a load reads it last and shows it at once.
+// The user may be in the note, the menu or a picture by the second load, so
+// those stay until the tab changes.
 let loading = null;
 
 api.storage.onChanged.addListener((changes, area) => {
@@ -255,19 +261,21 @@ api.storage.onChanged.addListener((changes, area) => {
 async function load() {
   const changed = new Set();
   loading = changed;
+  const before = tabId;
   const tab = ownTab >= 0 ? await api.tabs.get(ownTab).catch(() => null) : (await api.tabs.query({ active: true, currentWindow: true }))[0];
   tabId = typeof tab?.id === "number" ? tab.id : -1;
   windowId = typeof tab?.windowId === "number" ? tab.windowId : -1;
   web = /^https?:/.test(tab?.url || "");
   readAddress(tab);
-  const kept = tabId < 0 ? {} : { ...(await api.storage.local.get([`tray:${tabId}`, `log:${tabId}`])), ...(await api.storage.session.get([`pick:${tabId}`, `draw:${tabId}`])) };
+  const kept = tabId < 0 ? {} : { ...(await api.storage.session.get([`pick:${tabId}`, `draw:${tabId}`])), ...(await api.storage.local.get([`tray:${tabId}`, `log:${tabId}`])) };
   tray = { ...emptyTray(), ...(kept[`tray:${tabId}`] || {}) };
   pick = { on: false, doc: "", ...(kept[`pick:${tabId}`] || {}) };
   if (loading === changed) loading = null;
-  ui.note.value = tray.note;
-  noteSent = tray.note;
-  menu.close();
-  draw.closePreview();
+  if (tabId !== before) {
+    ui.note.value = tray.note;
+    noteSent = tray.note;
+    menu.close();
+  }
   draw.setState(kept[`draw:${tabId}`]);
   consoleList.set(kept[`log:${tabId}`], every, web);
   showStatus();
@@ -561,7 +569,10 @@ function readControl(kept) {
 }
 
 api.storage.onChanged.addListener((changes, area) => {
-  if (area === "session" && changes.control) readControl(changes.control.newValue);
+  if (area === "session" && changes.control) {
+    controlTold = true;
+    readControl(changes.control.newValue);
+  }
   if ((area !== "local" && area !== "session") || tabId < 0) return;
   const local = area === "local";
   const trayChange = local && changes[`tray:${tabId}`];
@@ -638,7 +649,7 @@ api.commands?.getAll?.().then((commands) => {
 }).catch(() => {});
 if (!POPUP && !PANEL_CLOSED && ownTab >= 0) holdPort(`panel:tab:${ownTab}`);
 else if (!POPUP && !PANEL_CLOSED) api.windows.getCurrent().then((current) => holdPort(`panel:window:${current.id}`), () => {});
-api.storage.session.get("control").then((kept) => readControl(kept.control), () => {});
+api.storage.session.get("control").then((kept) => controlTold || readControl(kept.control), () => {});
 void load();
 void check();
 void readAccess();

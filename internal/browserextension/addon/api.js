@@ -46,3 +46,27 @@ export function el(tag, attrs, ...children) {
   }
   return node;
 }
+
+// A click is lost when its node goes between press and release, so a node
+// that did not change stays.
+export function fill(parent, nodes) {
+  let at = parent.firstChild;
+  for (const node of nodes) {
+    let same = at;
+    while (same && !same.isEqualNode(node)) same = same.nextSibling;
+    if (!same) {
+      parent.insertBefore(node, at);
+      continue;
+    }
+    while (at !== same) {
+      at = at.nextSibling;
+      at.previousSibling.remove();
+    }
+    at = at.nextSibling;
+  }
+  while (at) {
+    const next = at.nextSibling;
+    at.remove();
+    at = next;
+  }
+}

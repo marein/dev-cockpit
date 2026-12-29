@@ -21,6 +21,8 @@ class ShareForm extends HTMLElement {
       if (unpick) this.unpick(unpick);
     }, { signal });
     this.querySelectorAll("[data-share-remove]").forEach((box) => this.syncRemoved(box));
+    // A pick can come before this element has loaded.
+    this.querySelectorAll("[data-picker-value]").forEach((box) => this.syncPicked(box));
     this.syncExpiry();
   }
 

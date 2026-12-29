@@ -143,7 +143,9 @@ module.exports.baseChecks = async function baseChecks({ run, page, mobilePage, g
     assert(d.drawn, `${file} shows ${JSON.stringify(d.note)} against the pick`);
     await mp.waitForFunction(() => document.querySelector('[data-editor-revdiff-name="from"]')?.textContent.trim() === "origin/develop", null, { timeout: 15000 })
       .catch(() => { throw new Error("the phone's open compare did not follow the pick"); });
-    assert(await mp.evaluate(() => window.__noReload === 1 && /^\d+ changes/.test(document.querySelector("[data-editor-revdiff-summary]").textContent.trim())), "the phone's compare reloaded or answered nothing");
+    await mp.waitForFunction(() => /^\d+ changes/.test(document.querySelector("[data-editor-revdiff-summary]")?.textContent.trim() || ""), null, { timeout: 15000 })
+      .catch(() => { throw new Error("the phone's compare answered nothing"); });
+    assert(await mp.evaluate(() => window.__noReload === 1), "the phone's compare reloaded");
     await backToCards(page);
     const title = await page.getAttribute(`${PANE} [data-assistant-project="${REPO}"] [data-assistant-project-changes]`, "title");
     assert(title === "Working copy since origin/develop, the picked base", `the card's title reads ${title}`);

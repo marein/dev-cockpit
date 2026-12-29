@@ -4,6 +4,8 @@ import os
 import sys
 import time
 
+from instance import same_instance
+
 
 def acp_servers(script_path):
     me = os.path.realpath(script_path)
@@ -12,10 +14,10 @@ def acp_servers(script_path):
         try:
             with open("/proc/%s/cmdline" % pid, "rb") as f:
                 argv = [a.decode() for a in f.read().split(b"\0") if a]
+            if "acp" in argv and any(os.path.realpath(a) == me for a in argv if a.endswith("agy")) and same_instance(pid):
+                count += 1
         except (OSError, ValueError):
             continue
-        if "acp" in argv and any(os.path.realpath(a) == me for a in argv if a.endswith("agy")):
-            count += 1
     return count
 
 

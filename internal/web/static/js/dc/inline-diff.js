@@ -9,6 +9,31 @@ const collapseMargin = 3;
 
 export const collapseOption = (collapse) => (collapse ? { margin: collapseMargin } : undefined);
 
+const MERGE = "@codemirror/merge";
+let merging = null;
+let misses = 0;
+
+async function fetchMerge(tries = 2) {
+  try {
+    return await import(misses ? `${import.meta.resolve(MERGE)}#${misses}` : MERGE);
+  } catch (err) {
+    misses += 1;
+    if (tries > 1) return fetchMerge(tries - 1);
+    throw err;
+  }
+}
+
+// Chromium never asks again for a module that failed to load, one closed
+// connection to the CDN would end every diff until the page is loaded again.
+// A new fragment is a new module to it.
+export function loadMerge() {
+  merging ??= fetchMerge().catch((err) => {
+    merging = null;
+    throw err;
+  });
+  return merging;
+}
+
 export function unifiedDiff(merge, original, collapse) {
   return merge.unifiedMergeView({
     original,
@@ -33,7 +58,7 @@ export async function inlineDiff(original, doc, { onLine } = {}) {
   const [view, state, merge, theme] = await Promise.all([
     import("@codemirror/view"),
     import("@codemirror/state"),
-    import("@codemirror/merge"),
+    loadMerge(),
     import("@codemirror/theme-one-dark"),
   ]);
   const { BlockType, EditorView, ViewPlugin, lineNumbers } = view;

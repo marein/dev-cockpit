@@ -389,6 +389,8 @@ async function gfmPreviewChecks({ browser, page, run, bag, project, tag, tabSel,
         const r = host.getBoundingClientRect();
         return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
       }, [PANE, tag]);
+      // The file tree slides out over the preview once the window is this narrow.
+      await page.waitForFunction(([x, y, t]) => document.elementFromPoint(x, y)?.closest(".dc-mermaid")?.textContent.includes(`Wide${t}`), [at.x, at.y, tag], { timeout: 6000 });
       await page.mouse.move(at.x, at.y);
       await page.mouse.wheel(240, 0);
       await page.waitForFunction(([s, t]) => [...document.querySelectorAll(`${s} .dc-mermaid`)].find((d) => d.textContent.includes(`Wide${t}`)).scrollLeft > 0, [PANE, tag], { timeout: 4000 }).catch(() => {});

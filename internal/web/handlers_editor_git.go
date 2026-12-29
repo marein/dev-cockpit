@@ -27,6 +27,7 @@ func (s *Server) handleEditorGitChanges(c *gin.Context) {
 		c.JSON(http.StatusBadGateway, gin.H{"error": "The changes could not be read."})
 		return
 	}
+	s.gitWatchers.saw(p.Name, changes.State)
 	c.JSON(http.StatusOK, changes)
 }
 

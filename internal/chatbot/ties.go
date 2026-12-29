@@ -102,6 +102,37 @@ func (c *Core) Untie(assistant, note string) error {
 	return nil
 }
 
+// dropNotes takes the last note of every thread that had another tie since,
+// the note tells its reader to do what they did. list are the ties, leaving
+// the untied ones in their order. The caller holds mu.
+func (c *Core) dropNotes(leaving, list []Tie) {
+	dropped := false
+	for i, t := range leaving {
+		if t.Note != "" && hasTie(slices.Concat(leaving[i+1:], list), t.key()) {
+			leaving[i].Note, dropped = "", true
+		}
+	}
+	if !dropped {
+		return
+	}
+	if err := c.writeTies(untied, leaving); err != nil {
+		c.logf("the untied threads could not be stored: %v", err)
+	}
+}
+
+// goesOn says the thread key has a tie again. open says a message there may
+// still make one.
+func (c *Core) goesOn(key string) (tied, open bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	list, err := c.readTies(threads)
+	return hasTie(list, key), err != nil || c.hearing[key] > 0
+}
+
+func hasTie(list []Tie, key string) bool {
+	return slices.ContainsFunc(list, func(t Tie) bool { return t.key() == key })
+}
+
 // letGo writes list and hands the ties gone to the forwarder to close. The
 // caller holds mu.
 func (c *Core) letGo(list, gone []Tie) error {

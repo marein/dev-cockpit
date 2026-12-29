@@ -86,6 +86,8 @@ class SongPlayer extends HTMLElement {
     this.addEventListener("hidden.bs.dropdown", () => this.halt(), { signal });
     this.fill();
     signal.addEventListener("abort", onChange(() => this.render()));
+    // Words typed before this module loaded win over the remembered ones.
+    if (this.filter.value) set(FILTER_KEY, this.filter.value);
     this.restore();
     this.render();
   }

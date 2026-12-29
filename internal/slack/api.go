@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/marein/dev-cockpit/internal/chatbot"
 	"github.com/marein/dev-cockpit/internal/netguard"
 )
 
@@ -31,6 +32,12 @@ func (e *apiError) Error() string { return "Slack answered " + e.code + "." }
 type limited struct{ wait time.Duration }
 
 func (e *limited) Error() string { return "Slack asks to wait before the next call." }
+
+// limitedBy is the refusal of an answer that asks to wait, with the wait it names.
+func limitedBy(resp *http.Response) error {
+	wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+	return &limited{wait: chatbot.WaitOf(wait)}
+}
 
 var errUnreachable = errors.New("Slack cannot be reached.")
 
@@ -110,6 +117,9 @@ func (c *client) upload(ctx context.Context, address string, body io.Reader, siz
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxAnswerBytes))
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return limitedBy(resp)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return &apiError{code: "status " + strconv.Itoa(resp.StatusCode)}
 	}
@@ -140,8 +150,7 @@ func (c *client) scoped(ctx context.Context, method, token string, fields url.Va
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests {
-		wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
-		return nil, &limited{wait: time.Duration(min(max(wait, 1), 60)) * time.Second}
+		return nil, limitedBy(resp)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, &apiError{code: "status " + strconv.Itoa(resp.StatusCode)}
@@ -158,7 +167,11 @@ func (c *client) scoped(ctx context.Context, method, token string, fields url.Va
 		return nil, &apiError{code: "something that is no JSON"}
 	}
 	if !head.OK {
-		return nil, &apiError{code: errorCode(head.Error)}
+		code := errorCode(head.Error)
+		if code == "ratelimited" || code == "rate_limited" {
+			return nil, limitedBy(resp)
+		}
+		return nil, &apiError{code: code}
 	}
 	if out != nil {
 		if err := json.Unmarshal(body, out); err != nil {

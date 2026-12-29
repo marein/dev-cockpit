@@ -1,18 +1,19 @@
-import { postForm, ensureOk, getText, getJSON, csrfHeaders } from "@dc/http";
+import { postForm, ensureOk, getText, getJSON, csrfHeaders, PULL } from "@dc/http";
 import { notifyError, showToast } from "@dc/toast";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { countText, growTextarea, jumpTextEdge, keepGrown, markWorking } from "@dc/dom";
 import { DoubleTap } from "@dc/doubletap";
 import { resolveHostlessLinks } from "@dc/docker";
 import { SwipeNav, isCurrentPage, swipeBlockedAt, watchSwipe } from "@dc/swipe";
-import { ChatStream, appendLive, keepState, showTool as showToolLine, writeLive } from "@dc/chat-stream";
+import { ChatStream, appendLive, keepState, pullMessage, showTool as showToolLine, writeLive } from "@dc/chat-stream";
 import { ChatFollow, carrySizes } from "@dc/chat-follow";
 import { ChatEarlier, pullPath, threadMoved } from "@dc/chat-earlier";
-import { compactConversation, compactReady, setContext, syncCompact } from "@dc/assistant-ring";
+import { compactConversation, compactReady, setContext, syncCompact, takeContext } from "@dc/assistant-ring";
 import { startWave } from "@dc/talk-wave";
 import { watchQuote, writeUserText } from "@dc/chat-quote";
 import { QuoteTray, buildUserBubble, serializeQuotes } from "@dc/chat-quote-tray";
 import { ChatPins } from "@dc/chat-pins";
+import { drawHeld } from "@dc/chat-held";
 import { paintSendFace } from "@dc/send-face";
 import { Attachments, renderAttachment } from "@dc/assistant-attach";
 
@@ -94,7 +95,6 @@ class Assistant extends HTMLElement {
     this.restoreDraft();
 
     this.running = this.hasAttribute("running");
-    this.pending = null;
     this.follow = this.scroller ? new ChatFollow(this.scroller, { button: this.querySelector("[data-chat-end]"), hears: () => this.hearsKeys(), shown: () => this.pullHeld(), signal }) : null;
     this.earlier = this.follow ? new ChatEarlier(this, this.log, this.follow, signal, () => this.onThreadEnd()) : null;
     this.pins = new ChatPins(this, this.log, this.postUrl, signal, this.earlier);
@@ -237,7 +237,7 @@ class Assistant extends HTMLElement {
 
   // swapIn puts a fresh render of this assistant in its place. The aside
   // comes along, it holds what the reader put where, and so does the reading
-  // place and the editor's mark.
+  // place, what stands unfolded in the messages and the editor's mark.
   async swapIn(fresh) {
     const app = this.closest(".dc-app");
     const next = document.adoptNode(fresh);
@@ -245,7 +245,9 @@ class Assistant extends HTMLElement {
     // gone, and the place would be read off a reflowed thread.
     next.carried = this.follow?.carry(this.earlier.readingPlace());
     carrySizes(this, next);
-    this.earlier?.carry(next, next.querySelector("[data-assistant-log]"));
+    const log = next.querySelector("[data-assistant-log]");
+    for (const node of log?.children ?? []) keepState(this.bubble(node.getAttribute("data-message-id")), node);
+    this.earlier?.carry(next, log);
     const aside = this.querySelector("[data-assistant-aside]");
     if (aside) next.querySelector("[data-assistant-aside]")?.replaceWith(aside);
     next.toggleAttribute("active", this.hasAttribute("active"));
@@ -282,10 +284,10 @@ class Assistant extends HTMLElement {
   // repeats a turn that still runs and stays silent otherwise. The page asks
   // the server once whether the turn it was rendered with still runs.
   async confirmRunning() {
-    if (!this.running || this.pending || this.pendingMessageId) return;
+    if (!this.running || this.pendingMessageId) return;
     try {
-      const html = await getText(this.pullUrl(), { headers: { "X-DC-Pull": "1" } });
-      if (!this.running || this.pending || this.pendingMessageId || !this.isConnected) return;
+      const html = await getText(this.pullUrl(), { headers: PULL });
+      if (!this.running || this.pendingMessageId || !this.isConnected) return;
       const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("dc-assistant");
       if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id") || fresh.hasAttribute("running")) return;
       this.setRunning(false);
@@ -295,17 +297,20 @@ class Assistant extends HTMLElement {
     }
   }
 
+  // The signal of an answer's end and its end frame come over two connections
+  // in either order, so one that comes while an answer runs is kept until it is
+  // over (syncKept).
   async syncFromServer() {
-    if (this.syncing) {
+    if (this.syncing || this.running) {
       this.syncAgain = true;
       return;
     }
-    if (this.running || !this.isConnected) return;
+    if (!this.isConnected) return;
     this.syncing = true;
     this.syncAgain = false;
     let next = null;
     try {
-      const html = await getText(this.pullUrl(), { headers: { "X-DC-Pull": "1" } });
+      const html = await getText(this.pullUrl(), { headers: PULL });
       const doc = window.pe.parse(html);
       const fresh = doc.querySelector("dc-assistant");
       if (!fresh || fresh.getAttribute("assistant-id") !== this.getAttribute("assistant-id")) return;
@@ -317,6 +322,9 @@ class Assistant extends HTMLElement {
       const title = this.querySelector("[data-assistant-title]");
       const name = fresh.querySelector("[data-assistant-title]")?.textContent;
       if (title && name && title.textContent !== name) title.textContent = name;
+      // An end frame lost with the connection took the ring's reading along.
+      takeContext(this, doc);
+      syncCompact(this, this.running);
       this.toggleAttribute("auto-submit", fresh.hasAttribute("auto-submit"));
       this.syncSendFace();
       const whole = this.earlier?.ended() !== false;
@@ -350,6 +358,10 @@ class Assistant extends HTMLElement {
         void (next?.isConnected ? next : this).syncFromServer?.();
       }
     }
+  }
+
+  syncKept() {
+    if (this.syncAgain) void this.syncFromServer();
   }
 
   pullHeld() {
@@ -660,7 +672,9 @@ class Assistant extends HTMLElement {
     const away = this.earlier?.ended() === false;
     switch (frame.kind) {
       case "start":
-        this.pending = { runId: frame.runId, messageId: frame.messageId };
+        // The end of an answer asked for on another device can be lost with the
+        // connection too.
+        this.startWatchdog(frame.messageId);
         this.setRunning(true, frame.since);
         if (away) break;
         // A new answer is followed when the reader stands at the end, or a
@@ -699,7 +713,6 @@ class Assistant extends HTMLElement {
       case "end":
         this.endedMessageId = frame.messageId;
         this.setRunning(false);
-        this.pending = null;
         this.pendingMessageId = null;
         this.stopWatchdog();
         setContext(this, frame.context, frame.contextPending);
@@ -714,7 +727,7 @@ class Assistant extends HTMLElement {
         // The settled state arrives with the finished message, not before it:
         // the streamed text is still the partial one until the fragment lands,
         // and a bubble that says "complete" over half an answer is a lie.
-        void this.replaceMessage(frame.messageId, frame.state || "complete");
+        void this.replaceMessage(frame.messageId, frame.state || "complete").then(() => this.syncKept());
         // Voice mode: a finished answer reads itself aloud. The play stands
         // on the unlock the push to talk press bought; a refused autoplay
         // stays quiet, the speaker on the answer is the way to it then.
@@ -824,12 +837,8 @@ class Assistant extends HTMLElement {
     if (this.earlier?.ended() === false && !this.bubble(messageId)) return;
     if (!this.heldEntry(messageId) && !hold) this.reserveBubble(messageId);
     try {
-      const html = await getText(this.messageUrl + encodeURIComponent(messageId));
-      const holder = document.createElement("div");
-      holder.innerHTML = html;
-      const fresh = holder.firstElementChild;
-      if (!fresh) throw new Error("empty message fragment");
-      resolveHostlessLinks(fresh);
+      const fresh = await pullMessage(this.messageUrl + encodeURIComponent(messageId));
+      if (!fresh) throw new Error("the message is gone");
       // A note arriving while an answer streams is held back, and so is the
       // answer a reaction pushed, which arrives the same way: its place in
       // the transcript is under the streaming answer, and a text growing
@@ -889,102 +898,8 @@ class Assistant extends HTMLElement {
     this.renderHeld();
   }
 
-  // The bar above the composer: the headline of every held note, up to two
-  // of them as rows of their own, from three on one line with the count and
-  // an unfold. A tap on a headline opens the whole note there, as it will
-  // stand in the thread. It is not in the scroller, so the answer above
-  // keeps its place; only the scroller's box shrinks, and a follower is
-  // brought back to the end of it.
   renderHeld() {
-    const held = this.held || [];
-    if (!held.length) {
-      this.heldBar?.remove();
-      this.heldBar = null;
-      return;
-    }
-    if (!this.heldBar) {
-      this.heldBar = document.createElement("div");
-      this.heldBar.className = "border-top bg-body px-3 py-2";
-      this.heldBar.setAttribute("data-assistant-held", "");
-      this.heldBar.setAttribute("role", "status");
-      this.heldBar.setAttribute("aria-live", "polite");
-      this.heldBar.addEventListener("click", (event) => {
-        const row = event.target.closest("[data-assistant-held-note]");
-        if (row) {
-          event.preventDefault();
-          const full = this.heldBar.querySelector(`[data-assistant-held-full="${CSS.escape(row.dataset.assistantHeldNote)}"]`);
-          if (full) {
-            full.hidden = !full.hidden;
-            row.setAttribute("aria-expanded", full.hidden ? "false" : "true");
-          }
-          return;
-        }
-        const more = event.target.closest("[data-assistant-held-more]");
-        if (more) {
-          event.preventDefault();
-          const list = this.heldBar.querySelector("[data-assistant-held-list]");
-          if (list) {
-            list.hidden = !list.hidden;
-            more.setAttribute("aria-expanded", list.hidden ? "false" : "true");
-          }
-        }
-      });
-      if (this.footer) this.footer.before(this.heldBar);
-      else this.append(this.heldBar);
-    }
-    const open = new Set(Array.from(this.heldBar.querySelectorAll("[data-assistant-held-full]:not([hidden])")).map((full) => full.dataset.assistantHeldFull));
-    const listOpen = this.heldBar.querySelector("[data-assistant-held-list]")?.hidden === false;
-    const rows = document.createElement("div");
-    rows.className = "d-flex flex-column gap-1";
-    rows.setAttribute("data-assistant-held-rows", "");
-    for (const entry of held) {
-      const head = entry.node.querySelector("[data-assistant-note], [data-assistant-origin]");
-      const badge = head?.querySelector(".badge")?.cloneNode(true);
-      const headline = head?.querySelector("[data-assistant-note-headline]")?.textContent || "";
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "btn btn-sm btn-ghost-secondary d-flex align-items-center gap-2 w-100 px-2 text-start";
-      row.setAttribute("data-assistant-held-note", entry.id);
-      row.setAttribute("aria-expanded", open.has(entry.id) ? "true" : "false");
-      if (badge) row.append(badge);
-      const text = document.createElement("span");
-      text.className = "text-truncate flex-fill fw-medium";
-      text.textContent = headline;
-      row.append(text);
-      const chevron = document.createElement("i");
-      chevron.className = "ti ti-chevron-down flex-shrink-0";
-      chevron.setAttribute("aria-hidden", "true");
-      row.append(chevron);
-      rows.append(row);
-      // The whole text, and only the text: the row above is the headline.
-      const wrap = document.createElement("div");
-      wrap.className = "px-2 pb-1 text-secondary";
-      wrap.setAttribute("data-assistant-held-full", entry.id);
-      wrap.hidden = !open.has(entry.id);
-      for (const part of entry.node.querySelectorAll("[data-assistant-text]")) {
-        const copy = part.cloneNode(true);
-        copy.removeAttribute("data-assistant-text");
-        copy.classList.add("text-break");
-        wrap.append(copy);
-      }
-      rows.append(wrap);
-    }
-    const fresh = document.createElement("div");
-    if (held.length >= 3) {
-      const more = document.createElement("button");
-      more.type = "button";
-      more.className = "btn btn-sm btn-ghost-secondary d-flex align-items-center gap-2 w-100 px-2 text-start";
-      more.setAttribute("data-assistant-held-more", "");
-      more.setAttribute("aria-expanded", listOpen ? "true" : "false");
-      more.innerHTML = `<span class="badge bg-secondary-lt flex-shrink-0">${held.length}</span><span class="text-truncate flex-fill fw-medium">${held.length} notes arrived</span><i class="ti ti-chevron-down flex-shrink-0" aria-hidden="true"></i>`;
-      rows.hidden = !listOpen;
-      rows.setAttribute("data-assistant-held-list", "");
-      fresh.append(more, rows);
-    } else {
-      fresh.append(rows);
-    }
-    this.heldBar.replaceChildren(...fresh.childNodes);
-    window.app?.loadElements?.(this.heldBar);
+    this.heldBar = drawHeld(this.heldBar, this.held || [], (bar) => (this.footer ? this.footer.before(bar) : this.append(bar)));
   }
 
   // landHeld puts the held notes into the thread, under the answer they
@@ -1056,21 +971,26 @@ class Assistant extends HTMLElement {
     if (!messageId || this.catching) return;
     this.catching = true;
     try {
-      const html = await getText(this.messageUrl + encodeURIComponent(messageId));
-      const holder = document.createElement("div");
-      holder.innerHTML = html;
-      const fresh = holder.firstElementChild;
-      if (!fresh || fresh.getAttribute("data-state") === "streaming") return;
-      resolveHostlessLinks(fresh);
-      if (this.pendingMessageId !== messageId) return;
+      const fresh = await pullMessage(this.messageUrl + encodeURIComponent(messageId));
+      if (fresh?.getAttribute("data-state") === "streaming") return;
+      // The next answer can run by now, this one is over all the same.
+      const latest = this.pendingMessageId === messageId;
       const node = this.bubble(messageId);
-      keepState(node, fresh);
-      if (node) node.replaceWith(fresh);
-      else this.toEnd(fresh);
-      window.app?.loadElements?.(fresh);
+      if (!node && !latest) return;
+      if (fresh) {
+        keepState(node, fresh);
+        if (node) node.replaceWith(fresh);
+        else this.toEnd(fresh);
+        window.app?.loadElements?.(fresh);
+      } else {
+        node?.remove();
+        this.syncAgain = true;
+      }
+      if (!latest) return;
       this.pendingMessageId = null;
       this.stopWatchdog();
       this.setRunning(false);
+      this.syncKept();
     } catch {
       void 0;
     } finally {
@@ -1409,7 +1329,8 @@ class Assistant extends HTMLElement {
 
   async startTalk() {
     if (this.talkHeld || this.recorder || this.transcribing) return;
-    this.talkHeld = true;
+    const held = {};
+    this.talkHeld = held;
     let stream;
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -1418,8 +1339,9 @@ class Assistant extends HTMLElement {
       notifyError("The microphone is not available.");
       return;
     }
-    // Released while the permission prompt stood: nothing to record.
-    if (!this.talkHeld) {
+    // Released while the permission prompt stood: nothing to record. A press
+    // after that asked for a microphone of its own.
+    if (this.talkHeld !== held) {
       stream.getTracks().forEach((track) => track.stop());
       return;
     }
@@ -1447,6 +1369,7 @@ class Assistant extends HTMLElement {
     });
     recorder.addEventListener("stop", () => {
       stream.getTracks().forEach((track) => track.stop());
+      if (this.recorder !== recorder) return;
       this.wave?.stop();
       this.wave = null;
       const type = recorder.mimeType || "audio/webm";
@@ -1473,6 +1396,8 @@ class Assistant extends HTMLElement {
     this.renderTalk();
   }
 
+  // A recording thrown away is over at once. The browser reports its stop a
+  // moment later, and a press in between starts the next one.
   stopTalk(abort) {
     this.talkHeld = false;
     this.talkMode = "";
@@ -1483,7 +1408,12 @@ class Assistant extends HTMLElement {
     }
     this.talkSend = !abort;
     if (this.recorder.state !== "inactive") this.recorder.stop();
-    if (!abort) this.setTalkState("busy");
+    if (abort) {
+      this.recorder = null;
+      this.wave?.stop();
+      this.wave = null;
+    }
+    this.setTalkState(abort ? "" : "busy");
   }
 
   // setTalkState moves the recording through its states, recording, busy
@@ -1799,6 +1729,7 @@ class Assistant extends HTMLElement {
       this.beginPending(payload.messageId);
     } catch (error) {
       this.setRunning(false);
+      this.syncKept();
       notifyError(error.message || "The message could not be sent again.");
     }
   }

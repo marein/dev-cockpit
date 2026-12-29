@@ -133,6 +133,7 @@ export function createTextarea(host, hooks, settings) {
     setComments() {},
     canChanges: false,
     comparing: () => false,
+    compareState: (tab) => tab.compare,
     compareValue: () => "",
     captureCompare() {},
     applyEditorConfig(ec) {

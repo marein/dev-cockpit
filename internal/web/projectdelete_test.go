@@ -121,6 +121,7 @@ func deletionServer(t *testing.T, stateDir string, projects *project.Repository)
 		notifier:     notifier,
 		docker:       docker.NewService(stateDir, func() string { return "" }),
 		bus:          eventbus.New(),
+		gitWatchers:  newGitWatchers(),
 		quickOpen:    filesystem.NewQuickOpenCache(),
 		commitDrafts: newCommitDrafts(stateDir),
 		searchDrafts: newSearchDrafts(stateDir),

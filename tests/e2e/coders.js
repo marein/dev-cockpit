@@ -89,6 +89,12 @@ L.runFeature("SESSIONS", async ({ page, run, mobilePage }) => {
       }
     });
 
+    await run("a project picked while the form still loads stays picked", async () => {
+      const early = `zzearly-${tag}`;
+      await L.createProject(page, early);
+      await require("./pick-early").pickedEarly({ page, path: `/coders/new?project=${encodeURIComponent(project)}`, modules: ["project-select"], select: "#project", option: early }).finally(() => L.deleteProject(page, early));
+    });
+
     // The dialog element upgrades lazily like every custom element, and a click
     // that beats it lands on the form page, which is the fallback and not what
     // these checks are about.

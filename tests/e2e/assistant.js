@@ -1731,8 +1731,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     try {
       let before = await userCount();
       let at = await center();
-      await touch("touchStart", [{ x: at.x, y: at.y }]);
-      await touch("touchEnd", []);
+      await Promise.all([touch("touchStart", [{ x: at.x, y: at.y }]), touch("touchEnd", [])]);
       await mp.waitForFunction(() => document.querySelector("[data-assistant-talk-hint-text]")?.textContent.includes("Hold to record"), null, { timeout: 5000 });
       await sleep(1200);
       assert((await userCount()) === before, "a tap sent a message");
@@ -1782,8 +1781,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       assert((await mp.locator("[data-assistant-send]").getAttribute("aria-label")) === "Send the recording", "the recording did not stay locked after the finger left");
       await sleep(800);
       at = await center();
-      await touch("touchStart", [{ x: at.x, y: at.y }]);
-      await touch("touchEnd", []);
+      await Promise.all([touch("touchStart", [{ x: at.x, y: at.y }]), touch("touchEnd", [])]);
       await sentSpoken(spoken);
       await waitSettled(mp);
       await resting();
@@ -2396,7 +2394,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
       const held = new Promise((done) => { release = done; });
       const slowed = (url) => url.pathname.startsWith("/assistants/") && url.pathname !== `/assistants/${chatID}`
         && ids.includes(url.pathname.slice("/assistants/".length));
-      await p.route(slowed, async (route) => {
+      await require("./routes").routeLive(p, slowed, async (route) => {
         await held;
         await route.continue().catch(() => {});
       });
@@ -2471,7 +2469,7 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     await page.click(`[data-assistant-rows] [data-assistant-instance="${id}"] [data-assistant-menu]`);
     await page.waitForSelector(".dc-context-menu", { timeout: 8000 });
     await page.click('.dc-context-menu .dropdown-item:has-text("Rename")');
-    await page.waitForSelector(".swal2-input", { timeout: 8000 });
+    await page.waitForSelector(".swal2-input:focus", { timeout: 8000 });
     await page.fill(".swal2-input", "zztc renamed");
     await page.click(".swal2-confirm");
     await page.waitForFunction(
@@ -2570,9 +2568,8 @@ L.runFeature("assistant", async ({ engine, browser, ctx, page, run, mobilePage, 
     // One that is taken back again, and one that stays.
     await page.fill("[data-assistant-input]", "this one is taken back");
     await page.click("[data-assistant-send]");
-    await page.waitForSelector('[data-assistant-message][data-state="queued"]', { timeout: 15000 });
-    assert(await page.locator("[data-assistant-queued]").first().isVisible(),
-      "a waiting message wears no badge");
+    // The page marks its own bubble at once, the badge comes with the server's.
+    await page.waitForSelector('[data-assistant-message][data-state="queued"] [data-assistant-queued]', { state: "visible", timeout: 15000 });
     await page.click("[data-assistant-discard]");
     await page.waitForFunction(
       () => document.querySelectorAll('[data-assistant-message][data-state="queued"]').length === 0,

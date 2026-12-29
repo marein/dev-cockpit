@@ -44,6 +44,7 @@ func newSharedAssistant(t *testing.T) *sharedAssistant {
 	s.trust = trust.New(t.TempDir())
 	s.workspaceFiles = newWorkspaceFiles()
 	s.quickOpen = filesystem.NewQuickOpenCache()
+	s.gitWatchers = newGitWatchers()
 	stateDir := t.TempDir()
 	turns := t.TempDir()
 	assistants, workspace, err := assistant.New(stateDir, sessionTurnCoder{dir: turns}, assistant.Cockpit{StateDir: stateDir})

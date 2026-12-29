@@ -677,17 +677,15 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
     });
 
     await run(`${form}: a full load of a message's address paints every frame on that message`, async () => {
-      const ids = await page.evaluate(async (u) => {
-        const doc = new DOMParser().parseFromString(await (await fetch(u)).text(), "text/html");
-        return [...doc.querySelectorAll("[data-assistant-log] [data-message-id]")].map((n) => n.dataset.messageId);
-      }, ownerURL);
+      const ids = (await threadIDs(page, ownerURL)).slice(-20);
       fx.target = ids[4];
       assert(fx.target, "the window holds too few messages");
       const { ctx, page: p } = await opened(browser, engine, bag, options, { hold: true });
       try {
         const list = (await landed(p, `${ownerURL}#message-${fx.target}`, READY.owner)).filter((f) => f.probe !== null);
-        assert(list.length && list.some((f) => !f.defined), "no frame was painted before the element upgraded");
-        off(list, (f) => Math.abs(f.probe) <= 4, "stood off the message");
+        assert(list.some((f) => !f.defined && f.count === ids.length), "no frame held the whole window before the element upgraded");
+        // While the page still parses, too little can stand below the message to bring it up to the top.
+        off(list, (f) => Math.abs(f.probe) <= 4 || (!f.defined && f.count < ids.length && f.rest <= 2 && f.probe > 0), "stood off the message");
         return `${list.length} frames on the message`;
       } finally {
         await ctx.close();
@@ -930,7 +928,7 @@ L.runFeature("assistant-follow", async ({ engine, browser, page, run, bag }) => 
   }
 
   const helpers = { opened, landed, stall, READY, off, move, still, frames, sampling, say, postJSON, postAs, waitIdle, threadIDs, TAG };
-  for (const [name, checks] of [["whole", "wholeChecks"], ["paging", "pagingChecks"], ["window", "windowChecks"]]) await require(`./assistant-follow-${name}`)[checks]({ browser, engine, bag, page, run, forms: [["desktop", DESKTOP], ["phone", PHONE]], ownerURL, h: helpers });
+  for (const [name, checks] of [["whole", "wholeChecks"], ["paging", "pagingChecks"], ["window", "windowChecks"], ["races", "raceChecks"], ["lost", "lostChecks"]]) await require(`./assistant-follow-${name}`)[checks]({ browser, engine, bag, page, run, forms: [["desktop", DESKTOP], ["phone", PHONE]], ownerURL, h: helpers });
 
   // Headless Chromium hides its scrollbars, this one shows them, so the thumb
   // can be dragged like a reader drags it.

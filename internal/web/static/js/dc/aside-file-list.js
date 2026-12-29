@@ -159,10 +159,11 @@ export function asideFileList(node, { filter, rows, signal, kept, scroller, draw
   }
 
   // ready answers once the list built the batch it was put back with, or as
-  // soon as reached says the rows that stand are enough.
+  // soon as reached says the rows that stand in its element are enough.
   function ready(reached) {
-    if (!grows || reached()) return Promise.resolve();
-    return new Promise((resolve) => waiting.add({ reached, resolve }));
+    const stands = () => reached(listEl);
+    if (!grows || stands()) return Promise.resolve();
+    return new Promise((resolve) => waiting.add({ reached: stands, resolve }));
   }
 
   paintGroup();

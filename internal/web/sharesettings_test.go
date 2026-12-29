@@ -22,12 +22,13 @@ import (
 // sharingSession is the owner signed in to a server with the router's own
 // routes, the projects shop, blog and other and no link yet. post sends a
 // sharing form to a path with the session's CSRF token, get reads a page of
-// the owner's.
+// the owner's and pull reads it the way the page pulls itself again.
 type sharingSession struct {
 	s    *Server
 	send func(*http.Request) *httptest.ResponseRecorder
 	post func(string, url.Values) *httptest.ResponseRecorder
 	get  func(string) string
+	pull func(string) string
 }
 
 func newSharingSession(t *testing.T) *sharingSession {
@@ -45,6 +46,18 @@ func newSharingSession(t *testing.T) *sharingSession {
 		}
 	}
 	send, token := ownerSession(t, s)
+	read := func(path string, pull bool) string {
+		path, _, _ = strings.Cut(path, "#")
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		if pull {
+			req.Header.Set(pullHeader, "1")
+		}
+		rec := send(req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d", path, rec.Code)
+		}
+		return rec.Body.String()
+	}
 	return &sharingSession{
 		s:    s,
 		send: send,
@@ -54,14 +67,8 @@ func newSharingSession(t *testing.T) *sharingSession {
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			return send(req)
 		},
-		get: func(path string) string {
-			path, _, _ = strings.Cut(path, "#")
-			rec := send(httptest.NewRequest(http.MethodGet, path, nil))
-			if rec.Code != http.StatusOK {
-				t.Fatalf("GET %s: %d", path, rec.Code)
-			}
-			return rec.Body.String()
-		},
+		get:  func(path string) string { return read(path, false) },
+		pull: func(path string) string { return read(path, true) },
 	}
 }
 
@@ -147,6 +154,28 @@ func TestALinkCannotBeRenamed(t *testing.T) {
 	got, err := ss.s.shares.Lookup(token)
 	if err != nil || got.Name != "Anna" || !slices.Equal(got.Targets(share.KindProject), []string{"shop", "blog"}) {
 		t.Fatalf("the link = %+v, %v", got, err)
+	}
+}
+
+// A page's own pull on the event of an action can come before the page that
+// action redirects to: it shows no flash and leaves it to that page.
+func TestAPullLeavesTheFlashToThePageItBelongsTo(t *testing.T) {
+	ss := newSharingSession(t)
+	for _, pulled := range []string{settingsSharingPath, "/ctx/projects?path=/settings/sharing", "/projects/shop/editor/terminals"} {
+		sh, _, err := ss.s.shares.Create("Anna", linkTo("shop"), time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := ss.post(shareEditPath(sh.ID), url.Values{"form": {"save"}, "project": {"blog"}})
+		if rec.Code != http.StatusSeeOther {
+			t.Fatalf("the save answered %d", rec.Code)
+		}
+		if strings.Contains(ss.pull(pulled), "Link saved.") {
+			t.Errorf("the pull of %s showed the save's flash", pulled)
+		}
+		if !strings.Contains(ss.get(rec.Header().Get("Location")), "Link saved.") {
+			t.Errorf("the pull of %s took the save's flash", pulled)
+		}
 	}
 }
 

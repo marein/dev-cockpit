@@ -387,7 +387,9 @@ export function changeList({ listEl, filterEl, countEl, clearBtn, picks, kindOf,
       batch.push(buildRow(spec));
       built += 1;
     }
-    shown = Math.max(shown, builtFiles);
+    // The whole batch counts, so a list grown to its end has room for the
+    // next changes.
+    shown = Math.max(shown, builtFiles, goal);
     const tail = blocksOf(batch);
     if (built < list.length) {
       moreEl = moreEnd(specFiles - builtFiles);

@@ -29,11 +29,35 @@ type Bot struct {
 	first    bool
 	askAgain time.Time
 	told     map[string]bool
+	// unheard are the approvals that closed while no connection stood, behind
+	// is how many ties an earlier scan could not let go yet.
+	unheard map[string]bool
+	behind  int
+	// posting is taken from a post until the bot noted it. The platform shows
+	// a post before the bot knows it, so whoever needs that settles first.
+	posting chan struct{}
 }
 
 func (c *Core) Bot(ctx context.Context, p Platform) *Bot {
-	return &Bot{c: c, p: p, ctx: ctx, kick: make(chan struct{}, 1), stamps: map[string]string{}, first: true, told: map[string]bool{}}
+	return &Bot{c: c, p: p, ctx: ctx, kick: make(chan struct{}, 1), stamps: map[string]string{}, first: true, told: map[string]bool{}, unheard: map[string]bool{}, posting: make(chan struct{}, 1)}
 }
+
+// settleWait bounds what a platform that does not answer holds up.
+const settleWait = 5 * time.Second
+
+// Settle waits until the post under way is noted and holds back the next one
+// until release: a click on it finds it, and a bot that ends here knows it
+// after the next start.
+func (b *Bot) Settle() (release func()) {
+	select {
+	case b.posting <- struct{}{}:
+		return b.posted
+	case <-time.After(settleWait):
+		return func() {}
+	}
+}
+
+func (b *Bot) posted() { <-b.posting }
 
 // Kick tells the bot that an assistant's thread moved. It takes no lock and
 // never blocks: it is called while the bot sends into an assistant.
@@ -63,8 +87,9 @@ type delivery struct {
 	messages []Message
 }
 
-// Forward brings the tied threads to the platform: on a kick the ones that
-// moved, once a minute all, so what a failed post held back goes on.
+// Forward brings the tied threads to the platform: on a kick and when a wait
+// the platform asked for is over the ones that moved, once a minute all, so
+// what a failed post held back goes on.
 func (b *Bot) Forward() {
 	b.scan(true)
 	tick := time.NewTicker(time.Minute)
@@ -74,6 +99,8 @@ func (b *Bot) Forward() {
 		case <-b.ctx.Done():
 			return
 		case <-b.kick:
+			b.scan(false)
+		case <-b.c.nextEnd():
 			b.scan(false)
 		case <-tick.C:
 			b.scan(true)
@@ -85,26 +112,22 @@ func (b *Bot) Forward() {
 // under, so a message a member sent from the platform is known as theirs
 // before it is read here, and posts it without the lock. A thread whose
 // assistant is gone, that a removal cut loose or that the cockpit untied is
-// let go, so a reply there starts a new one.
+// let go, so a reply there starts a new one. A thread the platform asked to
+// wait keeps what it is owed until then, the others go on.
 func (b *Bot) scan(all bool) {
-	defer func() { b.first = false }()
 	c, team := b.c, b.p.Team()
+	again := c.endPauses() || all
 	waiting := c.apps.Approvals()
 	c.mu.Lock()
 	list, err := c.readTies(threads)
-	was, untiedErr := c.readTies(untied)
+	leaving, untiedErr := c.readTies(untied)
 	if err != nil || untiedErr != nil {
 		c.mu.Unlock()
 		c.logf("the threads could not be read: %v", errors.Join(err, untiedErr))
 		return
 	}
-	leaving := slices.DeleteFunc(slices.Clone(was), func(t Tie) bool { return t.Team != team })
-	if len(leaving) > 0 {
-		if err := c.writeTies(untied, slices.DeleteFunc(was, func(t Tie) bool { return t.Team == team })); err != nil {
-			c.logf("the untied threads could not be stored: %v", err)
-			leaving = nil
-		}
-	}
+	defer func() { b.first = false }()
+	c.dropNotes(leaving, list)
 	stamps := c.apps.Stamps()
 	var kept, gone, unasked []Tie
 	var work []delivery
@@ -113,6 +136,11 @@ func (b *Bot) scan(all bool) {
 		if t.Team != team {
 			kept = append(kept, t)
 			continue
+		}
+		for _, p := range t.Approvals {
+			if b.first && !slices.ContainsFunc(waiting, func(a Approval) bool { return a.ID == p.ID }) {
+				b.unheard[p.ID] = true
+			}
 		}
 		if t.Wait != nil && !t.Cut {
 			kept = append(kept, t)
@@ -137,34 +165,33 @@ func (b *Bot) scan(all bool) {
 		kept = append(kept, t)
 		live[t.key()] = true
 	}
-	if len(gone) > 0 {
-		if err := c.writeTies(threads, kept); err != nil {
-			c.logf("the threads could not be stored: %v", err)
-			gone = nil
-		}
+	if len(gone) > 0 && c.letGo(kept, gone) != nil {
+		gone = nil
 	}
 	c.mu.Unlock()
 	for _, t := range gone {
-		b.close(t)
-		if t.Wait != nil {
+		switch {
+		case t.Wait != nil:
 			c.logf("a message of %s that waited for its coder is let go, %s acts with the bot no more", t.Wait.By, t.With)
-			continue
-		}
-		if t.Cut {
+		case t.Cut:
 			c.logf("the %s %s of the assistant %s is cut loose, %s acts with the bot no more", c.name, c.thread, t.Assistant, t.With)
-			continue
-		}
-		c.logf("the assistant %s is gone, its %s %s starts a new one", t.Assistant, c.name, c.thread)
-	}
-	for _, t := range leaving {
-		b.close(t)
-		if t.Note == "" {
-			continue
-		}
-		if _, err := b.p.Post(t, Piece{Text: t.Note}); err != nil {
-			c.logf("the last note of an untied %s %s could not be posted: %v", c.name, c.thread, err)
+		default:
+			c.logf("the assistant %s is gone, its %s %s starts a new one", t.Assistant, c.name, c.thread)
 		}
 	}
+	at := 0
+	for i, t := range append(leaving, gone...) {
+		unheard := noLongerOpen
+		// A delete withdraws what its assistant still asks, this scan may see
+		// the assistant gone before it did.
+		if _, alive := stamps[t.Assistant]; !alive && !t.Cut && !b.first {
+			unheard = closedWords["withdrawn"]
+		}
+		if t.Team != team || i < b.behind && !again || !b.leave(at, t, unheard) {
+			at++
+		}
+	}
+	b.behind = at
 	for _, t := range unasked {
 		if !b.askCoder(t) {
 			return
@@ -186,27 +213,87 @@ func (b *Bot) scan(all bool) {
 			continue
 		}
 		if i := slices.IndexFunc(work, func(d delivery) bool { return d.tie.key() == t.key() }); i >= 0 {
-			b.followAsks(t, work[i].messages)
+			b.followAsks(&t, work[i].messages)
 		}
-		b.followApprovals(t, waiting, false)
+		b.followApprovals(&t, waiting, "")
 	}
 	b.askMembers()
 }
 
-// close ends what a thread that is let go shows.
-func (b *Bot) close(t Tie) {
+// leave closes a thread that is let go, the tie at the place at of untied, and
+// posts its last note, unless the thread goes on by now. While a message there
+// is on its way to an assistant the note waits for how that ends. leave answers
+// true once the tie is out of the file, what failed stays there for a later
+// scan. Only this goroutine takes ties out and new ones join at the end, so the
+// place holds.
+func (b *Bot) leave(at int, t Tie, unheard string) bool {
+	if b.c.paused(t.key(), true) {
+		return false
+	}
+	b.close(&t, unheard)
+	if t.Note != "" && !b.c.paused(t.key(), false) {
+		b.posting <- struct{}{}
+		defer b.posted()
+		switch tied, open := b.c.goesOn(t.key()); {
+		case tied:
+			t.Note = ""
+		case !open:
+			_, err := b.p.Post(t, Piece{Text: t.Note})
+			if err != nil {
+				b.c.logf("the last note of an untied %s %s could not be posted: %v", b.c.name, b.c.thread, err)
+			}
+			if err == nil || b.over(t, err, false) {
+				t.Note = ""
+			}
+		}
+	}
+	return b.c.left(at, t)
+}
+
+// left stores what is left to do for t at the place at of untied, or takes the
+// tie out where nothing is.
+func (c *Core) left(at int, t Tie) bool {
+	done := t.Wait == nil && t.Working == "" && t.Note == "" && len(t.Approvals) == 0 && !slices.ContainsFunc(t.Asks, func(a Shown) bool { return !a.Done })
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	list, err := c.readTies(untied)
+	if err == nil && at < len(list) {
+		if list[at] = t; done {
+			list = slices.Delete(list, at, at+1)
+		}
+		err = c.writeTies(untied, list)
+	}
+	if err != nil {
+		c.logf("the untied threads could not be stored: %v", err)
+	}
+	return done && err == nil
+}
+
+// close ends what a thread that is let go shows and takes it off t, unheard as
+// followApprovals takes it.
+func (b *Bot) close(t *Tie, unheard string) {
 	if t.Wait != nil {
-		if t.Wait.Ask != "" {
-			_ = b.p.ShowClosed(t, t.Wait.Ask, CoderQuestion, "No longer open.")
+		if t.Wait.Ask == "" || b.edit(*t, func() error { return b.p.ShowClosed(*t, t.Wait.Ask, CoderQuestion, noLongerOpen) }) {
+			t.Wait = nil
 		}
 		return
 	}
 	delete(b.stamps, t.Assistant)
-	if t.Working != "" {
-		_ = b.p.Mark(t, t.Working, false)
+	if t.Working != "" && b.edit(*t, func() error { return b.p.Mark(*t, t.Working, false) }) {
+		t.Working = ""
 	}
 	b.followAsks(t, nil)
-	b.followApprovals(t, nil, true)
+	b.followApprovals(t, nil, unheard)
+}
+
+// edit runs a call that changes a post of a thread, false while the thread
+// waits and where a later try may mend it.
+func (b *Bot) edit(t Tie, call func() error) bool {
+	if b.c.paused(t.key(), true) {
+		return false
+	}
+	err := call()
+	return err == nil || b.over(t, err, true)
 }
 
 // pending is what follows the last message sent, in the order of the thread.
@@ -237,10 +324,11 @@ func pending(t Tie, messages []Message) []Message {
 }
 
 // deliver posts what a thread is owed, false when a post failed on the way
-// and the rest waits. The files of a message follow its text, then the names of
-// those not sent, then its questions. An answer to questions shows in their
-// message. A deleted file does not change the number of steps, so a retry goes
-// on where the last try stopped.
+// and all threads wait. Where the platform named a wait only this one does. The
+// files of a message follow its text, then the names of those not sent, then
+// its questions. An answer to questions shows in their message. A deleted file
+// does not change the number of steps, so a retry goes on where the last try
+// stopped.
 func (b *Bot) deliver(d delivery) bool {
 	key := d.tie.key()
 	for i, m := range d.todo {
@@ -276,11 +364,19 @@ func (b *Bot) deliver(d delivery) bool {
 		for k := from; k < steps; k++ {
 			var ref string
 			var err error
-			switch {
-			case k < len(pieces) && (k >= text || len(pieces[k].Files) > 0):
-				if m.Kind == KindTyped && i == len(d.todo)-1 {
-					b.mark(key, d.working)
+			files := k < len(pieces) && (k >= text || len(pieces[k].Files) > 0)
+			if files && m.Kind == KindTyped && i == len(d.todo)-1 {
+				b.mark(key, d.working)
+			}
+			if b.c.paused(key, false) {
+				if d.working && d.stands(i, k) {
+					b.mark(key, true)
 				}
+				return true
+			}
+			b.posting <- struct{}{}
+			switch {
+			case files:
 				var names []string
 				if names, err = b.share(d.tie, pieces[k].Files); len(attached) > 0 {
 					behind = append(behind, names...)
@@ -295,10 +391,9 @@ func (b *Bot) deliver(d delivery) bool {
 				}
 			}
 			if err != nil {
-				if fault := b.judge(d.tie, err); fault == FaultLost {
-					return true
-				} else if fault != FaultRefused {
-					return false
+				if fault := b.judge(d.tie, err); fault != FaultRefused {
+					b.posted()
+					return fault == FaultLost || b.c.paused(key, false)
 				}
 			}
 			if k == 0 {
@@ -309,12 +404,30 @@ func (b *Bot) deliver(d delivery) bool {
 					t.Part, t.PartOf, t.Behind = k+1, m.ID, behind
 					t.prompted(m, first)
 				})
+			} else {
+				b.sent(key, m, first)
 			}
+			b.posted()
 		}
-		b.sent(key, m, first)
+		if from == steps {
+			b.sent(key, m, first)
+		}
 	}
 	b.mark(key, d.working)
-	b.stamps[d.tie.Assistant] = d.stamp
+	if !b.c.paused(key, true) {
+		b.stamps[d.tie.Assistant] = d.stamp
+	}
+	return true
+}
+
+// stands says the message the running turn answers is on the platform while
+// the thread waits before the piece k of its owed message i.
+func (d delivery) stands(i, k int) bool {
+	for j := len(d.todo) - 1; j >= i; j-- {
+		if m := d.todo[j]; m.Kind == KindTyped {
+			return slices.Contains(d.tie.Skip, m.ID) || j == i && k > 0
+		}
+	}
 	return true
 }
 
@@ -334,7 +447,7 @@ func links(m Message) []File {
 
 // share sends the first MaxFiles of files inside the assistant's workspace, by
 // their real path. behind are the names of those not sent, all of them when the
-// call failed.
+// call failed. The caller holds posting.
 func (b *Bot) share(t Tie, files []File) (behind []string, err error) {
 	var paths []string
 	named := map[string]string{}
@@ -352,7 +465,10 @@ func (b *Bot) share(t Tie, files []File) (behind []string, err error) {
 	if len(paths) == 0 {
 		return behind, nil
 	}
+	// An upload may take minutes, nobody waits for it.
+	b.posted()
 	stayed, err := b.p.Share(t, paths)
+	b.posting <- struct{}{}
 	if err != nil {
 		return names(files), err
 	}
@@ -398,7 +514,8 @@ func (t *Tie) prompted(m Message, ref string) {
 }
 
 // judge acts on a failed post: a refused credential stops the connection, a
-// lost thread is cut loose, a refused piece passed over, the rest retried.
+// lost thread is cut loose, a refused piece passed over, the rest retried, after
+// the wait the platform named where it named one.
 func (b *Bot) judge(t Tie, err error) Fault {
 	c := b.c
 	fault, wait := b.p.Judge(err)
@@ -415,22 +532,17 @@ func (b *Bot) judge(t Tie, err error) Fault {
 	case FaultRefused:
 		c.logf("a message of the assistant %s is passed over: %v", t.Assistant, err)
 	default:
-		if wait == 0 {
-			wait = retryAfter
+		if wait > 0 {
+			c.pause(t.key(), wait, false)
+			break
 		}
-		time.AfterFunc(wait, func() {
+		time.AfterFunc(retryAfter, func() {
 			if b.ctx.Err() == nil {
 				b.Kick()
 			}
 		})
 	}
 	return fault
-}
-
-// refused says the platform refused a call for good: no retry mends it.
-func (b *Bot) refused(err error) bool {
-	fault, _ := b.p.Judge(err)
-	return fault == FaultLost || fault == FaultRefused
 }
 
 // mark puts the working mark on the message the running turn answers.
@@ -440,18 +552,14 @@ func (b *Bot) mark(key string, working bool) {
 	if working {
 		want = t.Prompt
 	}
-	if !ok || want == t.Working {
+	if !ok || want == t.Working || b.c.paused(key, true) {
 		return
 	}
-	if t.Working != "" {
-		if err := b.p.Mark(t, t.Working, false); err != nil {
-			return
-		}
+	if t.Working != "" && !b.edit(t, func() error { return b.p.Mark(t, t.Working, false) }) {
+		return
 	}
-	if want != "" {
-		if err := b.p.Mark(t, want, true); err != nil {
-			want = ""
-		}
+	if want != "" && !b.edit(t, func() error { return b.p.Mark(t, want, true) }) {
+		want = ""
 	}
 	b.c.change(key, func(t *Tie) { t.Working = want })
 }

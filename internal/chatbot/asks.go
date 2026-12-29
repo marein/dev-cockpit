@@ -1,6 +1,7 @@
 package chatbot
 
 import (
+	"cmp"
 	"errors"
 	"slices"
 	"strconv"
@@ -25,6 +26,7 @@ func (b *Bot) Clicked(c Click) {
 		b.TellOnce("click:"+c.User, "a click of "+c.User+" decides nothing, only the clicks of members do")
 		return
 	}
+	b.Settle()()
 	switch c.Act {
 	case ActGrant, ActRefuse:
 		b.decideRequest(c, by, c.Act == ActGrant)
@@ -148,7 +150,8 @@ func (b *Bot) pick(t Tie, message string, ask Ask, which string) error {
 	return b.c.apps.Keep(t.Assistant, message, picks)
 }
 
-// postAsk posts the questions of an answer and follows them.
+// postAsk posts the questions of an answer and follows them. The caller holds
+// posting.
 func (b *Bot) postAsk(t Tie, m Message) (string, error) {
 	ref, shape, err := b.p.ShowAsk(t, "", m.ID, *m.Ask, "")
 	if err != nil {
@@ -168,16 +171,16 @@ func (b *Bot) postAsk(t Tie, m Message) (string, error) {
 // followAsks puts the questions a thread posted in place again where what
 // they show changed, on either side. Questions whose answer is gone show
 // they were not answered.
-func (b *Bot) followAsks(t Tie, messages []Message) {
+func (b *Bot) followAsks(t *Tie, messages []Message) {
 	for _, posted := range t.Asks {
-		if posted.Done {
+		if posted.Done || b.c.paused(t.key(), true) {
 			continue
 		}
 		i := slices.IndexFunc(messages, func(m Message) bool { return m.ID == posted.ID })
 		if i < 0 || messages[i].Ask == nil {
-			if err := b.p.ShowClosed(t, posted.TS, posted.Line, "Not answered."); err != nil {
+			if err := b.p.ShowClosed(*t, posted.TS, posted.Line, "Not answered."); err != nil {
 				b.c.logf("the questions of the assistant %s could not be put in place: %v", t.Assistant, err)
-				if !b.refused(err) {
+				if !b.over(*t, err, true) {
 					continue
 				}
 			}
@@ -185,10 +188,10 @@ func (b *Bot) followAsks(t Tie, messages []Message) {
 			continue
 		}
 		ask := *messages[i].Ask
-		_, now, err := b.p.ShowAsk(t, posted.TS, posted.ID, ask, posted.Shape)
+		_, now, err := b.p.ShowAsk(*t, posted.TS, posted.ID, ask, posted.Shape)
 		if err != nil {
 			b.c.logf("the questions of the assistant %s could not be put in place: %v", t.Assistant, err)
-			if b.refused(err) {
+			if b.over(*t, err, true) {
 				b.askShown(t, posted.ID, posted.Shape, true)
 			}
 			continue
@@ -199,15 +202,18 @@ func (b *Bot) followAsks(t Tie, messages []Message) {
 	}
 }
 
-// askShown notes the look of the questions of message, done at their end.
-func (b *Bot) askShown(t Tie, message, now string, done bool) {
-	b.c.change(t.key(), func(t *Tie) {
+// askShown notes the look of the questions of message, done at their end, on t
+// and where its thread is stored.
+func (b *Bot) askShown(t *Tie, message, now string, done bool) {
+	note := func(t *Tie) {
 		for i := range t.Asks {
 			if t.Asks[i].ID == message {
 				t.Asks[i].Shape, t.Asks[i].Done = now, done
 			}
 		}
-	})
+	}
+	note(t)
+	b.c.change(t.key(), note)
 }
 
 // askOf is the post of the questions of message in a thread.
@@ -232,50 +238,62 @@ var closedWords = map[string]string{
 	"withdrawn": "Withdrawn.",
 }
 
+const noLongerOpen = "No longer open."
+
 // followApprovals posts the approvals of a thread's assistant that wait and
-// shows how each posted one closed. One that closed while no connection
-// stood is unheard of, the first scan shows that it no longer waits.
-func (b *Bot) followApprovals(t Tie, waiting []Approval, gone bool) {
+// shows how each posted one closed. unheard is what one shows that closed
+// without a word of how, empty leaves it as it is until the word comes, which
+// never does for one that closed while no connection stood. t keeps those that
+// still stand.
+func (b *Bot) followApprovals(t *Tie, waiting []Approval, unheard string) {
 	for _, a := range waiting {
 		if a.Assistant != t.Assistant || slices.ContainsFunc(t.Approvals, func(p Shown) bool { return p.ID == a.ID }) {
 			continue
 		}
-		ref, err := b.p.PostApproval(t, a)
+		if b.c.paused(t.key(), false) {
+			break
+		}
+		b.posting <- struct{}{}
+		ref, err := b.p.PostApproval(*t, a)
 		if err != nil {
 			b.c.logf("an approval of the assistant %s could not be posted: %v", t.Assistant, err)
-			if !b.refused(err) {
-				continue
-			}
 		}
-		post := Shown{ID: a.ID, TS: ref, Line: Cut(a.What, HeadlineRunes)}
-		b.c.change(t.key(), func(t *Tie) { t.Approvals = append(t.Approvals, post) })
-		t.Approvals = append(t.Approvals, post)
+		if err == nil || b.over(*t, err, false) {
+			post := Shown{ID: a.ID, TS: ref, Line: Cut(a.What, HeadlineRunes)}
+			b.c.change(t.key(), func(t *Tie) { t.Approvals = append(t.Approvals, post) })
+			t.Approvals = append(t.Approvals, post)
+		}
+		b.posted()
 	}
-	for _, posted := range t.Approvals {
+	for _, posted := range slices.Clone(t.Approvals) {
 		if slices.ContainsFunc(waiting, func(a Approval) bool { return a.ID == posted.ID }) {
 			continue
 		}
 		b.c.mu.Lock()
-		answer, heard := b.c.closed.Get(posted.ID)
+		answer, _ := b.c.closed.Get(posted.ID)
 		b.c.mu.Unlock()
-		words := closedWords[answer]
-		switch {
-		case heard && words != "":
-		case b.first || gone:
-			words = "No longer open."
-		default:
+		words := cmp.Or(closedWords[answer], unheard)
+		if words == "" && b.unheard[posted.ID] {
+			words = noLongerOpen
+		}
+		if words == "" {
 			continue
 		}
 		if posted.TS != "" {
-			if err := b.p.ShowClosed(t, posted.TS, posted.Line, words); err != nil {
+			if b.c.paused(t.key(), true) {
+				return
+			}
+			if err := b.p.ShowClosed(*t, posted.TS, posted.Line, words); err != nil {
 				b.c.logf("an approval of the assistant %s could not be put in place: %v", t.Assistant, err)
-				if !b.refused(err) {
+				if !b.over(*t, err, true) {
 					continue
 				}
 			}
 		}
-		b.c.change(t.key(), func(t *Tie) {
+		closed := func(t *Tie) {
 			t.Approvals = slices.DeleteFunc(t.Approvals, func(p Shown) bool { return p.ID == posted.ID })
-		})
+		}
+		closed(t)
+		b.c.change(t.key(), closed)
 	}
 }

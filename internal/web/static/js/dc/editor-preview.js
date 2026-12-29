@@ -346,7 +346,6 @@ export function previewEntry(tab) {
 }
 
 export function restorePreview(tab, entry) {
-  if (entry.type !== "file" || tab.kind) return;
   tab.previewShare = entry.previewShare;
   if (!entry.preview || tab.diffRev) return;
   tab.previewOn = true;

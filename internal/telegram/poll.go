@@ -18,6 +18,9 @@ import (
 const (
 	backoffFloor = time.Second
 	backoffCeil  = time.Minute
+	// limitCeil bounds what a poll waits when Telegram asks to: the owner's
+	// messages come in through it.
+	limitCeil = 5 * time.Minute
 	// pollSeconds is how long one getUpdates waits for an update. The call
 	// gets pollWait, so a quiet poll always answers before its own deadline.
 	pollSeconds = 50
@@ -80,7 +83,9 @@ func newSession(s *Service, token string) *session {
 }
 
 func (r *session) stop() {
+	release := r.bot.Settle()
 	r.cancel()
+	release()
 	<-r.done
 }
 
@@ -198,7 +203,7 @@ func (r *session) failed(err error, wait *time.Duration, show bool) bool {
 	}
 	delay := *wait
 	if e := refusal(err); e != nil && e.wait > 0 {
-		delay = max(delay, e.wait)
+		delay = max(delay, min(e.wait, limitCeil))
 	}
 	*wait = min(*wait*2, backoffCeil)
 	return r.wait(delay + time.Duration(rand.Int64N(int64(delay/5)+1)))
