@@ -5,8 +5,7 @@
      cannot send. A note's textarea opens with a newline the parser drops, so
      a note that starts with one keeps it. The options are radios drawn as buttons, checkboxes where the question takes
      several, so a page whose script never ran still reads them, a pick
-     included; dc-assistant-choices only answers an open block. The hint tells
-     how many a question takes and goes once nobody can pick here. An option
+     included; dc-assistant-choices only answers an open block. An option
      breaks anywhere, a path has no space to wrap at. The card is the inputs'
      containing block: an input stands absolutely positioned, and outside the
      thread's scroller it would grow the page. */}}
@@ -20,10 +19,11 @@
           <div class="fw-medium text-break" id="choices-{{$.MessageID}}-{{$q}}" data-choices-text>{{.Text}}</div>
           {{if $.PostURL}}<div class="small text-secondary" id="choices-{{$.MessageID}}-{{$q}}-hint" data-choices-hint>{{if .Multi}}Pick one or more{{else}}Pick one{{end}}</div>{{end}}
         </div>
+        {{$off := "circle"}}{{$on := "circle-dot"}}{{if .Multi}}{{$off = "square"}}{{$on = "square-check"}}{{end}}
         <div class="d-flex flex-wrap gap-2">
           {{range $o, $option := .Options}}
           <input type="{{if $question.Multi}}checkbox{{else}}radio{{end}}" class="btn-check" name="{{if $question.Multi}}picks{{else}}pick{{end}}-{{$q}}" value="{{$o}}" id="choices-{{$.MessageID}}-{{$q}}-{{$o}}" autocomplete="off"{{if .Picked}} checked{{end}}>
-          <label class="btn btn-sm btn-outline-primary align-items-start text-wrap text-break text-start" for="choices-{{$.MessageID}}-{{$q}}-{{$o}}" data-choices-option><i class="ti ti-{{if $question.Multi}}square{{else}}circle{{end}} me-1" aria-hidden="true" data-choices-off></i><i class="ti ti-{{if $question.Multi}}square-check{{else}}circle-dot{{end}} me-1" aria-hidden="true" data-choices-on></i>{{.Text}}</label>
+          <label class="btn btn-sm btn-outline-primary align-items-start text-wrap text-break text-start" for="choices-{{$.MessageID}}-{{$q}}-{{$o}}" data-choices-option><i class="ti ti-{{$off}} me-1" aria-hidden="true" data-choices-off></i><i class="ti ti-{{$on}} me-1" aria-hidden="true" data-choices-on></i>{{.Text}}</label>
           {{end}}
         </div>
         {{if $.PostURL}}

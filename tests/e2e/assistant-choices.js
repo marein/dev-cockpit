@@ -112,6 +112,14 @@ async function waitStored(page, id, messageID, want) {
   throw new Error(`the draft holds ${JSON.stringify(got)} for ${messageID}, want ${JSON.stringify(want)}`);
 }
 
+// userWords reads the user's last message the way the assistant got it.
+function userWords(page, id) {
+  return page.evaluate(async (instance) => {
+    const read = await (await fetch(`/assistants/instances/${instance}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json();
+    return read.messages.filter((m) => m.role === "user").pop()?.content || "";
+  }, id);
+}
+
 // blockState reads one block as the page shows it, or as html serves it.
 function blockState(page, messageID, html = "") {
   return page.evaluate(([sel, id, served]) => {
@@ -413,9 +421,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     assert(row && row.role === "user" && row.answered && row.words === 0 && row.text === `You · ${row.time} · answered` && Math.abs(row.at - sentAt) < 60000,
       `the answered row is not right under the block: ${JSON.stringify(row)}`);
     assert(row.height < 40 && row.stripe === row.userStripe, `the row is not slim in the user's stripe: ${JSON.stringify(row)}`);
-    const transcript = await page.evaluate(async (instance) => (await fetch(`/assistants/instances/${instance}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json(), id);
-    const stored = transcript.messages.filter((m) => m.role === "user");
-    sentText = stored[stored.length - 1]?.content || "";
+    sentText = await userWords(page, id);
     const want = [
       "Which database should the app use?",
       "Answer: PostgreSQL",
@@ -666,9 +672,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     await waitStored(page, id, mixedID, []);
     await idle(page);
     assert(sends() === 1, "Ctrl+Enter did not send the answers once");
-    const transcript = await page.evaluate(async (instance) => (await fetch(`/assistants/instances/${instance}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json(), id);
-    const stored = transcript.messages.filter((m) => m.role === "user");
-    const text = stored[stored.length - 1]?.content || "";
+    const text = await userWords(page, id);
     const want = "Which checks should run before the deploy?\n- [x] Unit tests\n- [ ] Lint\n- [x] End to end\nNote: Before Friday\n\nDeploy right away?\nAnswer: Yes";
     assert(text === want, `the assistant reads ${JSON.stringify(text)}`);
     const over = await page.evaluate(([sel, asked]) => {
@@ -757,7 +761,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     return read;
   });
 
-  await require("./assistant-choices-kinds").kindChecks({ page, run, mobilePage, helpers: { ...helpers, assistant: () => id, waitStored, countAnswers, ask: (target) => ask(target, idle, MIXED_PROMPT) } });
+  await require("./assistant-choices-kinds").kindChecks({ page, run, mobilePage, helpers: { ...helpers, assistant: () => id, waitState, waitStored, countAnswers, blockState, userWords, ask: (target) => ask(target, idle, MIXED_PROMPT) } });
 
   await require("./assistant-grow").growChecks({ page, run, mobilePage, helpers: { ...helpers, ask: (target) => ask(target, idle) } });
 

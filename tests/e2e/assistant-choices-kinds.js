@@ -1,5 +1,5 @@
 const L = require("./lib");
-const { assert, sleep } = L;
+const { assert } = L;
 
 // Not a runner of its own: assistant-choices.js runs these on its assistant.
 // A block that mixes a question of several picks with one of a single pick
@@ -37,29 +37,25 @@ function readKinds(page) {
 }
 
 async function kindChecks({ page, run, mobilePage, helpers }) {
-  const { openAssistant, idle, closePanel, ask, waitStored, countAnswers } = helpers;
+  const { openAssistant, idle, closePanel, ask, waitState, waitStored, countAnswers, blockState, userWords } = helpers;
   const input = (q, o) => page.locator(BLOCK).last().locator("[data-choices-question]").nth(q).locator("input").nth(o);
-  const marks = async (target, q) => (await readKinds(target))[q].options.join(" ");
   const expectMarks = async (target, q, want, what) => {
-    const got = await marks(target, q);
+    const got = (await readKinds(target))[q].options.join(" ");
     assert(got === want, `${what}: ${got}, want ${want}`);
   };
-  const openMixed = async () => {
-    const id = helpers.assistant();
-    await openAssistant(page, id);
-    await ask(page);
-    return { id, block: await page.locator(BLOCK).last().getAttribute("message-id") };
-  };
-  let at = null;
+  const id = helpers.assistant();
+  let asked = "";
 
   await run("a mixed block tells its kinds apart before a click, Pick one or more with boxes and Pick one with circles, on the desktop and a phone", async () => {
-    at = await openMixed();
+    await openAssistant(page, id);
+    await ask(page);
+    asked = await page.locator(BLOCK).last().getAttribute("message-id");
     const want = [
       { role: "group", name: "Which checks should run before the deploy?", description: "Pick one or more", hint: "Pick one or more", options: Array(3).fill("ti-square:checkbox:false") },
       { role: "radiogroup", name: "Deploy right away?", description: "Pick one", hint: "Pick one", options: Array(2).fill("ti-circle:radio:false") },
     ];
     const mp = await mobilePage();
-    await openAssistant(mp, at.id);
+    await openAssistant(mp, id);
     for (const target of [page, mp]) {
       const got = await readKinds(target);
       assert(JSON.stringify(got) === JSON.stringify(want), `the kinds read ${JSON.stringify(got)}`);
@@ -83,30 +79,24 @@ async function kindChecks({ page, run, mobilePage, helpers }) {
     await expectMarks(page, 1, "ti-circle:radio:false ti-circle-dot:radio:true", "the arrow did not move the pick");
     await page.keyboard.press("Space");
     await expectMarks(page, 1, "ti-circle:radio:false ti-circle:radio:false", "Space did not take the single pick back");
-    await waitStored(page, at.id, at.block, [[-1, [0], ""], [-1, ""]]);
+    await waitStored(page, id, asked, [[-1, [0], ""], [-1, ""]]);
     await page.keyboard.press("Space");
     await expectMarks(page, 1, "ti-circle:radio:false ti-circle-dot:radio:true", "Space did not pick the option again");
     const sends = countAnswers(page);
-    await page.keyboard.press("Enter");
-    await input(0, 0).focus();
-    await page.keyboard.press("Enter");
-    await sleep(500);
-    const state = () => page.locator(BLOCK).last().getAttribute("data-choices-state");
-    assert(await state() === "open", "Enter on an option sent the answers");
+    // A send disables the fields within the key press.
+    for (const [q, o] of [[1, 1], [0, 0]]) {
+      await input(q, o).focus();
+      await page.keyboard.press("Enter");
+      assert(await input(q, o).isEnabled(), `Enter on option ${q}/${o} sent the answers`);
+    }
     await page.keyboard.press("Control+Enter");
-    await page.waitForFunction(([sel, id]) => document.querySelector(`${sel}[message-id="${id}"]`)?.getAttribute("data-choices-state") === "answered", [BLOCK, at.block], { timeout: 20000 });
-    const count = sends();
-    assert(count === 1, `the answers went out ${count} times`);
+    await waitState(page, "answered");
+    assert(sends() === 1, `the answers went out ${sends()} times`);
     await idle(page);
-    const over = await page.locator(`${BLOCK}[message-id="${at.block}"]`).evaluate((block) => ({
-      hints: block.querySelectorAll("[data-choices-hint]").length,
-      checked: [...block.querySelectorAll("input:checked")].map((i) => `${i.name}=${i.value}`).join(" "),
-    }));
-    assert(over.hints === 0 && over.checked === "picks-0=0 pick-1=1", `the answered block reads ${JSON.stringify(over)}`);
-    const text = await page.evaluate(async (id) => {
-      const read = await (await fetch(`/assistants/instances/${id}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json();
-      return read.messages.filter((m) => m.role === "user").pop()?.content;
-    }, at.id);
+    const over = await blockState(page, asked);
+    const hints = await page.locator(`${BLOCK}[message-id="${asked}"] [data-choices-hint]`).count();
+    assert(hints === 0 && over.checked.join(" ") === "picks-0=0 pick-1=1", `the answered block reads ${JSON.stringify(over)} with ${hints} hints`);
+    const text = await userWords(page, id);
     const want = "Which checks should run before the deploy?\n- [x] Unit tests\n- [ ] Lint\n- [ ] End to end\n\nDeploy right away?\nAnswer: No";
     assert(text === want, `the assistant reads ${JSON.stringify(text)}`);
     return `sent once, by Ctrl+Enter: ${JSON.stringify(text)}`;

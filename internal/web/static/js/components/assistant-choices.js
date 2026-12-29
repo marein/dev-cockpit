@@ -10,7 +10,7 @@ const DRAFT_DEBOUNCE_MS = 200;
 
 // The questions of one answer while the page may still answer them; the
 // server renders every state, this only answers an open block. Send waits
-// until every question has a pick or words, a second tap or Space takes a pick back,
+// until every question has a pick or words, a second tap takes a pick back,
 // where a question takes several its checkboxes toggle on their own, and
 // once the answers went out, or a message of the user stands under the
 // answer, the block reloads itself and the server renders it over. What is
@@ -70,16 +70,11 @@ class AssistantChoices extends HTMLElement {
   onClick(event) {
     const radio = event.target.closest('input[type="radio"]');
     if (!radio) return;
-    if (this.picked.get(radio.name) === radio.value) {
-      this.takeBack(radio);
+    if (this.picked.get(radio.name) !== radio.value) {
+      this.picked.set(radio.name, radio.value);
       return;
     }
-    this.picked.set(radio.name, radio.value);
-    this.sync();
-    this.queueSave();
-  }
-
-  takeBack(radio) {
+    // Unchecking by script fires no input event, so this syncs and saves itself.
     radio.checked = false;
     this.picked.delete(radio.name);
     this.sync();
@@ -88,7 +83,7 @@ class AssistantChoices extends HTMLElement {
 
   // Enter on an option would submit the form and send answers nobody meant to
   // send yet. Space on a picked radio clicks it in some browsers only, so both
-  // halves of the key are taken and it takes the pick back in all of them.
+  // halves of the key are taken and it is one click in all of them.
   onKeydown(event) {
     this.spaced = null;
     if (isModEnter(event)) {
@@ -105,7 +100,7 @@ class AssistantChoices extends HTMLElement {
   onKeyup(event) {
     if (event.key !== " " || !this.spaced) return;
     event.preventDefault();
-    if (this.spaced === event.target) this.takeBack(this.spaced);
+    if (this.spaced === event.target) this.spaced.click();
     this.spaced = null;
   }
 
