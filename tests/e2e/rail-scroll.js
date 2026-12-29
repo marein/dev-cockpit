@@ -139,20 +139,20 @@ L.runFeature("rail-scroll", async ({ ctx, page, run, bag }) => {
   await page.emulateMedia({ colorScheme: "light" });
 
   await run("a page change and a reload keep the scroll position", async () => {
-    await page.setViewportSize({ width: 1280, height: 440 });
-    await open(page, "/terminals");
+    await page.setViewportSize(FLAT);
+    await open(page, "/assistants");
     const kept = await page.evaluate((sel) => {
       const el = document.querySelector(sel);
-      return Math.ceil(el.querySelector('[href="/assistants"]').getBoundingClientRect().bottom - el.getBoundingClientRect().bottom) + 24;
+      return Math.ceil(el.querySelector('[href="/terminals"]').getBoundingClientRect().bottom - el.getBoundingClientRect().bottom) + 24;
     }, RAIL);
     assert(kept > 24 && kept < (await rail(page)).end - 4, `${kept} is not between the top and the end`);
     await wheelTo(page, kept);
-    await boosted(page, `${RAIL} a[href="/assistants"]`, "/assistants");
+    await boosted(page, `${RAIL} a[href="/terminals"]`, "/terminals");
     let s = await rail(page);
     assert(Math.abs(s.at - kept) <= 1, `the page change moved the rail from ${kept} to ${s.at}`);
     await page.reload({ waitUntil: "load" });
     await ready(page);
-    s = await waitRail(page, "after the reload Assistants is not active or the top does not fade", (r) => r.active === "/assistants" && r.top > 0);
+    s = await waitRail(page, "after the reload Terminals is not active or the top does not fade", (r) => r.active === "/terminals" && r.top > 0);
     assert(Math.abs(s.at - kept) <= 1, `the reload moved the rail from ${kept} to ${s.at}`);
     await boosted(page, '.dc-rail-foot a[href="/docs"]', "/docs", "");
     s = await rail(page);

@@ -1223,7 +1223,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
       // The mark is in the page and dark, which is what makes the assertion
       // below about the compose run and not about a missing element.
       await page.waitForFunction(() => {
-        const dot = document.querySelector(".dc-rail [data-notify-any], .dc-tabbar [data-notify-any]");
+        const dot = document.querySelector(`.dc-rail [data-notify-any="terminal"], .dc-tabbar [data-notify-any="terminal"]`);
         return dot && dot.classList.contains("d-none");
       }, null, { timeout: 8000 });
 
@@ -1241,7 +1241,7 @@ L.runFeature("DOCKER", async ({ engine, browser, page, run, mobilePage, bag }) =
       // lights late would otherwise pass here.
       await sleep(2000);
       const state = await page.evaluate(() => {
-        const dot = document.querySelector(".dc-rail [data-notify-any], .dc-tabbar [data-notify-any]");
+        const dot = document.querySelector(`.dc-rail [data-notify-any="terminal"], .dc-tabbar [data-notify-any="terminal"]`);
         const bell = document.querySelector(".dc-notify-badge:not(.d-none)");
         return { dot: dot ? dot.className : null, bell: bell ? bell.textContent : null };
       });

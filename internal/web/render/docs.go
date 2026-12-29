@@ -81,6 +81,7 @@ const DocsLead = "Shortcuts use Ctrl, and Cmd on a Mac where it is supported. So
 // DocsTopics returns the documentation content.
 func DocsTopics() []DocsTopic {
 	return []DocsTopic{
+		docsConceptsTopic(),
 		{
 			Key:   "navigation",
 			Title: "Navigation",
@@ -91,7 +92,7 @@ func DocsTopics() []DocsTopic {
 					Title:    "The list sheet",
 					Tag:      "Phone and tablet",
 					TagClass: "bg-blue-lt",
-					Desc:     `On a phone, Projects, Terminals and Assistants in the tab bar open the area's list as a sheet; a row opens its page and closes the sheet. Each list filters, projects also sort <i class="ti ti-arrows-sort align-text-bottom" aria-hidden="true"></i>, and a filter stays until you clear it. <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> holds a row's actions, the grip <i class="ti ti-grip-vertical align-text-bottom" aria-hidden="true"></i> drags it into a new order, and a split view lists its members under it.`,
+					Desc:     `On a phone, Projects, Assistants and Terminals in the tab bar open the area's list as a sheet; a row opens its page and closes the sheet. Each list filters, projects also sort <i class="ti ti-arrows-sort align-text-bottom" aria-hidden="true"></i>, and a filter stays until you clear it. <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> holds a row's actions, the grip <i class="ti ti-grip-vertical align-text-bottom" aria-hidden="true"></i> drags it into a new order, and a split view lists its members under it.`,
 				},
 				{
 					Title:    "Cockpit",
@@ -153,7 +154,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The list column keeps its width and place",
-					Desc:  `On a desktop the list next to the rail drags wider or narrower at its right edge, a double click puts the default back. Width and scroll position are kept per area on this device, the scroll position in the sheets of a phone too. A list scrolls by itself only to show the entry you open or switch to. Terminals, Assistants and Global triggers keep the rows in view in place while they update. The rail scrolls when its entries do not fit and keeps its position, its edge fades where more are hidden. In a low window Settings and Docs show their icons without labels.`,
+					Desc:  `On a desktop the list next to the rail drags wider or narrower at its right edge, a double click puts the default back. Width and scroll position are kept per area on this device, the scroll position in the sheets of a phone too. A list scrolls by itself only to show the entry you open or switch to. Assistants, Terminals and Global triggers keep the rows in view in place while they update. The rail scrolls when its entries do not fit and keeps its position, its edge fades where more are hidden. In a low window Settings and Docs show their icons without labels.`,
 				},
 				{
 					Title:    "Fold the list column",
@@ -682,6 +683,10 @@ func DocsTopics() []DocsTopic {
 			LinkURL:  "/setup",
 			LinkText: "Open settings",
 			Items: []DocsItem{
+				{
+					Title: "The login",
+					Desc:  `The start flags <code>--auth-user</code>, <code>--auth-password-hash</code> and <code>--session-cookie-key</code> set it. <code>dev-cockpit hash-password</code> makes the hash. The key is any long random text. Without them the login is the public default, <code>admin</code> and <code>password</code>. The log says so at the start, <em>Getting started</em> too.`,
+				},
 				{
 					Title:    "Light and dark mode",
 					Tag:      "Rail",

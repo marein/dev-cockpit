@@ -130,11 +130,14 @@ class ProjectList extends HTMLElement {
     // The forge badge stands in the row's title line, which the section swap
     // carries.
     onServerEvent("forge", (event) => this.refreshProjects(event.detail?.project ? [event.detail.project] : null), { signal: this.ac.signal });
+    // Only Getting started depends on the assistants, and they signal often.
+    const gettingStarted = () => this.querySelector("[data-getting-started]");
+    onServerEvent("assistant", () => { if (gettingStarted()) this.refreshProjects(null); }, { signal: this.ac.signal });
     // This module often loads after the connect snapshot and after a project
     // made meanwhile, signals no listener heard. A deleted project the device
     // still keeps something of pulls too, only the pulled list forgets it.
     if (missedServerEvent("projects") || heldProjects()(this.dataset.projectEntries).length) this.refreshProjectList();
-    else if (missedServerEvent("terminals") || missedServerEvent("docker") || missedServerEvent("forge")) this.refreshProjects(null);
+    else if (missedServerEvent("terminals") || missedServerEvent("docker") || missedServerEvent("forge") || (gettingStarted() && missedServerEvent("assistant"))) this.refreshProjects(null);
   }
 
   disconnectedCallback() {
@@ -506,6 +509,7 @@ class ProjectList extends HTMLElement {
     // A navigation may have swapped this list away while the pull was in
     // flight; the fold wiring listens on a torn down element's gone signal.
     if (!this.ac || !this.isConnected) return;
+    if (!doc.querySelector("[data-getting-started]")) this.querySelector("[data-getting-started]")?.remove();
     this.querySelectorAll("[data-sessions-body]").forEach((body) => {
       const section = body.closest("[id^='project-']");
       if (!section || (wanted && !wanted.has(section.id))) return;

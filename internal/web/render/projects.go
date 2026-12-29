@@ -602,7 +602,17 @@ type ProjectsListData struct {
 	ForgePolled map[string]forge.Polled
 	// Examples are what the page and the phone's sheet offer while there is
 	// no project.
-	Examples []Example
+	Examples       []Example
+	GettingStarted GettingStarted
+}
+
+// GettingStarted is the panel of the first steps above the board. The zero
+// value shows none.
+type GettingStarted struct {
+	FirstSteps bool
+	// UsesDefaultLogin says the password or the cookie key is still the
+	// public default, which the panel warns about.
+	UsesDefaultLogin bool
 }
 
 // TagsInUse is every tag the projects carry, what the tag filter offers.

@@ -13,22 +13,28 @@ import (
 	"github.com/marein/dev-cockpit/internal/tmux"
 )
 
-// A coder is served when its CLI is installed and left out when it is not,
-// so no picker offers one that could not start.
-func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
+func hostWithoutCoders(t *testing.T) (install func(tool, script string)) {
+	t.Helper()
 	bin := t.TempDir()
-	install := func(tool string) {
+	install = func(tool, script string) {
 		t.Helper()
-		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, tool := range tmux.RequiredTools {
-		install(tool)
+		install(tool, "")
 	}
-	install("copilot")
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
+	return install
+}
+
+// A coder is served when its CLI is installed and left out when it is not,
+// so no picker offers one that could not start.
+func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
+	install := hostWithoutCoders(t)
+	install("copilot", "")
 	registry := coder.NewRegistry(codercopilot.New(nil), codercodex.New(nil), coderantigravity.New("", nil))
 	ids := func() []string {
 		t.Helper()
@@ -46,11 +52,11 @@ func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
 	if got := ids(); len(got) != 1 || got[0] != "copilot" {
 		t.Fatalf("served = %v, want copilot alone while codex and agy are not installed", got)
 	}
-	install("codex")
+	install("codex", "")
 	if got := ids(); len(got) != 2 || got[1] != "codex" {
 		t.Fatalf("served = %v, want codex beside copilot once it is installed", got)
 	}
-	install("agy")
+	install("agy", "")
 	if got := ids(); len(got) != 3 || got[2] != "antigravity" {
 		t.Fatalf("served = %v, want antigravity once agy is installed", got)
 	}
@@ -59,19 +65,8 @@ func TestACoderWithoutItsCLIIsNotServed(t *testing.T) {
 // An installed CLI the cockpit cannot run is left out with its reason, and the
 // reason is what a host with no other coder reads at the start.
 func TestATooOldOpencodeIsNotServedAndSaysWhy(t *testing.T) {
-	bin := t.TempDir()
-	install := func(tool, script string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\n"+script), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, tool := range tmux.RequiredTools {
-		install(tool, "")
-	}
+	install := hostWithoutCoders(t)
 	install("opencode", "echo 1.19.0\n")
-	t.Setenv("PATH", bin)
-	t.Setenv("HOME", t.TempDir())
 	registry := coder.NewRegistry(codercopilot.New(nil), coderopencode.New("", nil))
 	want := "OpenCode 1.19.0 is too old. The cockpit needs 2.6.4 or newer. Update OpenCode and restart the cockpit."
 	if _, _, err := selectProviders(registry); err == nil || err.Error() != want {
@@ -96,5 +91,14 @@ func TestCoderNewHelpNamesTheCodersThatTakeAnAgent(t *testing.T) {
 	usage := newCoderCommand(&inspectOptions{}).Flags().Lookup("agent").Usage
 	if usage != "agent the session starts with, for antigravity, claude, copilot and opencode" {
 		t.Fatalf("the --agent line reads %q", usage)
+	}
+}
+
+func TestAHostWithoutACoderReadsWhatToInstall(t *testing.T) {
+	hostWithoutCoders(t)
+	_, _, err := selectProviders(coder.NewRegistry(knownCoders(t.TempDir(), nil, nil)...))
+	want := "no coder CLI found, install one of these and log in to it: agy, claude, codex, copilot, opencode"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }

@@ -1452,11 +1452,12 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       assert((await L.waitUpgraded(target, ["dc-form-modal"], 8000)).length === 0, "dc-form-modal not upgraded");
       // The create button lives in the list column, which a phone shows as a
       // sheet on demand.
-      if (await target.locator(".dc-tabbar").isVisible()) {
+      const phone = await target.locator(".dc-tabbar").isVisible();
+      if (phone) {
         await target.click('.dc-tabbar button[data-ctx-area="projects"]');
         await target.waitForSelector("dc-ctx-sheet:not([hidden]) a[href='/projects/new']", { timeout: 8000 });
       }
-      await target.click('a[href="/projects/new"]:visible');
+      await target.click(`${phone ? "dc-ctx-sheet " : ""}a[href="/projects/new"]:visible`);
       await target.waitForSelector("[data-form-modal].show form", { timeout: 8000 });
       await sleep(600);
       await target.selectOption('[data-form-modal] select[name="create"]', `worktree:${asker}`);

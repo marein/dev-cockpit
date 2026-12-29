@@ -41,6 +41,7 @@
 {{end}}
   <div class="dc-work-body dc-work-pad">
     {{template "flash.gohtml" .}}
+{{if .GettingStarted.FirstSteps}}{{template "projects_getting_started.gohtml" .}}{{end}}
 {{if .Projects}}
 <div class="dc-board projects-card">
   <div class="list-group">
@@ -199,4 +200,35 @@
   </div>
 </dc-project-list>
 {{template "app_close.gohtml" .}}
+{{end}}
+
+{{define "projects_getting_started.gohtml"}}
+<section class="card mb-3" data-getting-started aria-labelledby="getting-started-title">
+  <div class="card-header">
+    <h2 class="card-title" id="getting-started-title">Getting started</h2>
+    <form method="post" action="/projects/getting-started" class="card-actions">
+      <input type="hidden" name="csrf_token" value="{{.CSRFToken}}">
+      <button type="submit" class="btn btn-sm btn-ghost-secondary" data-getting-started-hide><i class="ti ti-x me-1" aria-hidden="true"></i>Hide</button>
+    </form>
+  </div>
+  <div class="card-body">
+    <ol class="row g-3 list-unstyled ms-n2 mb-0">
+      <li class="col-md-6">
+        <div class="fw-medium mb-1"><span class="badge {{if .Projects}}bg-success-lt{{else}}bg-primary-lt{{end}} me-2" data-getting-started-mark>{{if .Projects}}<i class="ti ti-check" aria-hidden="true"></i><span class="visually-hidden">Done: </span>{{else}}1{{end}}</span>Create or clone a project</div>
+        <div class="text-secondary">A project is a folder in the projects directory, mostly a git repository. <a href="/docs#concepts">About projects</a></div>
+        {{if .Projects}}<a href="/projects/new" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="project"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
+      </li>
+      <li class="col-md-6">
+        <div class="fw-medium mb-1"><span class="badge bg-primary-lt me-2">2</span>Start an assistant</div>
+        <div class="text-secondary">Tell it what you want done. It starts coders for the work and reports when they are done or stuck. <a href="/docs#assistants">About assistants</a></div>
+        <a href="/assistants" class="btn btn-sm btn-primary mt-2" data-getting-started-step="assistant"><i class="ti ti-sparkles me-1" aria-hidden="true"></i>Open Assistants</a>
+      </li>
+    </ol>
+    <div class="text-secondary small mt-3" data-getting-started-direct>Or work directly: start {{if .Projects}}<a href="/coders/new?return=/projects" data-getting-started-step="coder">a coder</a> or <a href="/shells/new?return=/projects" data-getting-started-step="shell">a shell</a>{{else}}a coder or a shell{{end}} on a project.</div>
+  </div>
+  {{if .GettingStarted.UsesDefaultLogin}}<div class="card-footer d-flex align-items-start gap-2" data-default-login>
+    <i class="ti ti-alert-triangle text-warning mt-1" aria-hidden="true"></i>
+    <div>The password or the cookie key is still the public default. Anyone who reaches this address can get in. <a href="/docs#settings">Change the login</a></div>
+  </div>{{end}}
+</section>
 {{end}}

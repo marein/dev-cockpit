@@ -117,15 +117,16 @@ func (s *Server) renderProjects(c *gin.Context, status int, refused string) {
 		page.Flash = render.Flash{Message: refused, Level: "error"}
 	}
 	c.HTML(status, "projects_list.gohtml", render.ProjectsListData{
-		Page:          page,
-		Projects:      projects,
-		Entries:       s.projects.Entries(),
-		Docker:        s.dockerByProject(projects),
-		DockerActions: render.DockerButtons(s.composeActions()),
-		Deleting:      s.deletes.view(projects),
-		Forges:        forges,
-		ForgePolled:   s.forgePolled(projects, forges),
-		Examples:      s.projectExampleRows(c, projects),
+		Page:           page,
+		Projects:       projects,
+		Entries:        s.projects.Entries(),
+		Docker:         s.dockerByProject(projects),
+		DockerActions:  render.DockerButtons(s.composeActions()),
+		Deleting:       s.deletes.view(projects),
+		Forges:         forges,
+		ForgePolled:    s.forgePolled(projects, forges),
+		Examples:       s.projectExampleRows(c, projects),
+		GettingStarted: s.gettingStarted(),
 	})
 }
 

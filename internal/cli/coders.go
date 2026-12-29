@@ -122,7 +122,12 @@ func selectProviders(registry *coder.Registry) (selected []coder.Coder, unusable
 		if len(reasons) > 0 {
 			return nil, nil, errors.New(strings.Join(reasons, " "))
 		}
-		return nil, nil, fmt.Errorf("no coder CLI found (looked for: %s)", strings.Join(registry.IDs(), ", "))
+		var tools []string
+		for _, p := range registry.All() {
+			tools = append(tools, p.RequiredTools()...)
+		}
+		slices.Sort(tools)
+		return nil, nil, fmt.Errorf("no coder CLI found, install one of these and log in to it: %s", strings.Join(slices.Compact(tools), ", "))
 	}
 	return selected, unusable, nil
 }

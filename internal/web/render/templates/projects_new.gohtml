@@ -31,6 +31,7 @@
         {{range .Forges}}<option value="{{.Choice}}"{{if eq .Choice $.Create}} selected{{end}}>From {{.Label}}</option>{{end}}
         {{range .Sources}}<option value="{{worktreeChoice .Name}}"{{if eq .Name $.Source}} selected{{end}} data-project-name="{{.Name}}" data-project-active="{{if .Active}}true{{else}}false{{end}}" data-project-used="{{.LastUsedUnix}}">{{.Name}} (new worktree)</option>{{end}}
       </select>
+      {{if not .Source}}<div class="form-hint" data-project-source-hint>{{if .Create}}Clones the repository into the projects directory.{{else}}Makes an empty folder in the projects directory.{{end}}</div>{{end}}
     </dc-project-select>
     {{if eq .Create "clone"}}
     <div class="mb-3">

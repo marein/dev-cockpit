@@ -312,7 +312,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       assert(new URL(gp.url()).pathname === `${fx.base}/projects/${PROJECT}/editor`, `landed on ${gp.url()}`);
       await gp.waitForSelector(".editor-file", { timeout: 15000 });
       const rail = await gp.$$eval(".dc-rail a", (els) => els.map((el) => `${el.textContent.trim()} ${el.getAttribute("href")}`));
-      assert(rail.length === 3 && rail.every((r) => r.includes(fx.base)) && rail[2].startsWith("Assistants"), `the rail holds ${JSON.stringify(rail)}`);
+      assert(rail.length === 3 && rail.every((r) => r.includes(fx.base)) && ["Editor", "Assistants", "Terminals"].every((name, i) => rail[i].startsWith(name)), `the rail holds ${JSON.stringify(rail)}`);
       await gp.click(`.dc-rail a[href="${fx.base}/assistants"]`);
       await gp.waitForURL((u) => u.pathname === `${fx.base}/assistants/${fx.a}`, { timeout: 10000 });
       await gp.waitForSelector("dc-share-chat [data-share-log]", { state: "attached", timeout: 10000 });
@@ -754,7 +754,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
         await mp.tap("#assistant-aside [data-bs-dismiss=\"offcanvas\"]");
         await mp.waitForSelector("#assistant-aside", { state: "hidden", timeout: 10000 });
         const bar = await mp.$$eval(".dc-tabbar .dc-tabbar-btn", (els) => els.map((el) => el.textContent.trim()));
-        assert(bar.join(",") === "Editor,Terminals,Assistants", `the tab bar holds ${bar}`);
+        assert(bar.join(",") === "Editor,Assistants,Terminals", `the tab bar holds ${bar}`);
         await mp.tap('.dc-tabbar [data-ctx-area="assistants"]');
         await mp.waitForSelector(`[data-ctx-sheet]:not([hidden]) [data-assistant-instance="${fx.a}"]`, { timeout: 10000 });
         assert(!(await mp.$("[data-ctx-sheet] [data-assistant-menu], [data-ctx-sheet] [data-assistant-grip]")), "the sheet's row carries a menu or a grip");

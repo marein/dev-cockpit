@@ -757,3 +757,51 @@ func TestProjectsActionsSlotStandsLeftOfTheCreateButton(t *testing.T) {
 		t.Fatalf("the slot renders %d times, the column is the one place it belongs", n)
 	}
 }
+
+// The first steps stand above the board only while the handler says so, and
+// their Hide posts with the session's token.
+func TestTheGettingStartedPanelFollowsTheFlag(t *testing.T) {
+	data := projectsData(nil)
+	if out := renderProjects(t, data); strings.Contains(out, "data-getting-started") {
+		t.Fatal("the panel shows without the flag")
+	}
+	data.GettingStarted.FirstSteps = true
+	data.CSRFToken = "tok"
+	out := renderProjects(t, data)
+	for _, want := range []string{"data-getting-started", ">Getting started<", `action="/projects/getting-started"`, `value="tok"`, "Create or clone a project", "Start an assistant", "Or work directly: start ", `href="/docs#concepts">About projects<`, `href="/docs#assistants">About assistants<`, `data-getting-started-step="project"`, `data-getting-started-step="assistant"`, `data-getting-started-step="coder"`, `data-getting-started-step="shell"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the panel misses %q", want)
+		}
+	}
+	if strings.Contains(out, "data-default-login") {
+		t.Error("the panel warns of a default login that was changed")
+	}
+	if strings.Count(out, "Done: ") != 1 {
+		t.Error("the project step is not ticked beside a project")
+	}
+	data.GettingStarted.UsesDefaultLogin = true
+	if out := renderProjects(t, data); !strings.Contains(out, "data-default-login") || !strings.Contains(out, `href="/docs#settings"`) {
+		t.Error("the panel does not warn of the default login")
+	}
+	data.Projects = nil
+	out = renderProjects(t, data)
+	if strings.Contains(out, "Done: ") || !strings.Contains(out, "start a coder or a shell on a project.") {
+		t.Error("without a project the panel ticks the project step or misses the direct way")
+	}
+	for _, step := range []string{"project", "coder", "shell"} {
+		if strings.Contains(out, `data-getting-started-step="`+step+`"`) {
+			t.Errorf("without a project the panel offers the %s step", step)
+		}
+	}
+}
+
+func TestCreateFormSaysWhatEachChoiceMakes(t *testing.T) {
+	for want, data := range map[string]ProjectNewData{
+		"Makes an empty folder": {},
+		"Clones the repository": {Create: "clone"},
+	} {
+		if out := renderProjectNew(t, data); !strings.Contains(out, want) {
+			t.Errorf("the form for %q does not say %q", data.Create, want)
+		}
+	}
+}
