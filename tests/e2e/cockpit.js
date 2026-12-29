@@ -143,7 +143,7 @@ L.runFeature("COCKPIT", async ({ page, run, mobilePage }) => {
       active: el.classList.contains("active"),
     })));
     const labels = tabs.map((t) => t.area).join(",");
-    assert(labels === "projects,terminals,/editor,assistants,cockpit", `tab bar ${labels}`);
+    assert(labels === "projects,assistants,terminals,/editor,cockpit", `tab bar ${labels}`);
     assert(tabs[4].active, "Cockpit does not stand active on a settings page");
     assert(tabs[4].label === "Cockpit", `the last tab reads ${tabs[4].label}`);
     assert(!(await mp.$('.dc-tabbar [data-ctx-area="settings"]')), "the Settings tab is still there");

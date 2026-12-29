@@ -433,7 +433,7 @@ L.runFeature("NOTIFICATIONS", async ({ page, run, mobilePage, bag }) => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(`#project-${project} .status-dot-animated.status-blue`, { state: "attached", timeout: 6000 });
       await page.waitForFunction(() => {
-        const dot = document.querySelector(".dc-rail [data-notify-any], .dc-tabbar [data-notify-any]");
+        const dot = document.querySelector(`.dc-rail [data-notify-any="terminal"], .dc-tabbar [data-notify-any="terminal"]`);
         return dot && !dot.classList.contains("d-none");
       }, null, { timeout: 6000 });
       // The tab bar and its sheet stand below lg only.
@@ -487,7 +487,7 @@ L.runFeature("NOTIFICATIONS", async ({ page, run, mobilePage, bag }) => {
       await sleep(600);
       assert(await page.evaluate(() => window.__peProbe === true), "navigation was a full reload, probe lost");
       await page.waitForFunction(() => {
-        const dot = document.querySelector(".dc-rail [data-notify-any], .dc-tabbar [data-notify-any]");
+        const dot = document.querySelector(`.dc-rail [data-notify-any="terminal"], .dc-tabbar [data-notify-any="terminal"]`);
         return dot && !dot.classList.contains("d-none");
       }, null, { timeout: 4000 });
       assert(/^\(\d+/.test(await page.title()), `title counter lost: ${await page.title()}`);
