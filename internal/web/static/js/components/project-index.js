@@ -1,5 +1,5 @@
 import * as projectActions from "@dc/project-actions";
-import { menuJustClosed, openMenu, wireRowMenus } from "@dc/contextmenu";
+import { menuJustClosed, wireRowMenus } from "@dc/contextmenu";
 
 // The project index, the list column beside the board and the phone's sheet:
 // every row carries the project's menu behind its three dots, on a right click
@@ -35,31 +35,18 @@ class ProjectIndex extends HTMLElement {
     this.ac = null;
   }
 
-  // A drill in of the compose menu (a container with several addresses)
-  // reopens the menu at the same place with those addresses, and its Back
-  // entry is this menu built again.
   openRowMenu(row, x, y) {
     if (!row) return false;
-    const open = (items) => openMenu({ x, y, items: items || this.rowItems(row, open) });
-    open(null);
-    return true;
-  }
-
-  rowItems(row, onDrill) {
-    const name = row.dataset.indexProject || "";
-    return projectActions.projectMenuItems({
-      name,
+    projectActions.openProjectMenu({
+      name: row.dataset.indexProject,
       path: row.dataset.indexPath,
-      openURL: row.getAttribute("href"),
       tagsURL: row.dataset.indexTagsUrl,
       deleteNote: row.dataset.indexDeleteNote,
-      git: row.dataset.gitProject ? row : null,
+      gitHolder: row.dataset.gitProject ? row : null,
       gitIcon: row.querySelector("[data-index-menu] .ti"),
-      docker: row.dataset.dockerProject ? row : null,
-      // The container rows stand on the board, when the board is on this page.
-      section: document.getElementById(`project-${name}`),
-      onDrill,
-    });
+      composeHolder: row.dataset.dockerProject ? row : null,
+    }, { x, y });
+    return true;
   }
 }
 

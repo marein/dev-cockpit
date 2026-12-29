@@ -1,5 +1,6 @@
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { createPull } from "@dc/pull";
+import { withoutTip } from "@dc/tooltip";
 
 // The Setup ring in the status line. Its parts are swapped in place, so an open
 // menu stays open when an item changes elsewhere.
@@ -29,7 +30,7 @@ class SetupRing extends HTMLElement {
   }
 
   swap(part, fresh) {
-    if (part.innerHTML === fresh.innerHTML) return;
+    if (withoutTip(() => part.innerHTML) === fresh.innerHTML) return;
     const rows = () => [...part.querySelectorAll(".dropdown-item")];
     const held = rows().indexOf(document.activeElement);
     part.replaceChildren(...fresh.childNodes);

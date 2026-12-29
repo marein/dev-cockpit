@@ -325,6 +325,7 @@ function initTerminalInput(host) {
       repeater.start();
       suppressClick = true;
     };
+    button.dataset.ownHold = "";
     listen(button, "pointerdown", start);
     listen(button, "pointerup", repeater.stop);
     listen(button, "pointerleave", repeater.stop);

@@ -1,5 +1,7 @@
 import { el } from "@dc/dom";
 
+export const LONG_PRESS = 500;
+
 let current = null;
 let closedAt = 0;
 let touchOpenAt = 0;
@@ -273,7 +275,7 @@ export function wireRowMenus(container, rowSelector, openFor, { signal } = {}) {
           pressMenuAt = Date.now();
           openedByTouch = armed.fromTouch;
         }
-      }, 500),
+      }, LONG_PRESS),
     };
     press = armed;
   };

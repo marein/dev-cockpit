@@ -190,7 +190,7 @@ export async function retryPipeline(holder, icon = holder.querySelector(".ti")) 
 // containers is deleted in the background, its stacks go down first, and its
 // row then renders as working until the projects event says it is gone, so
 // that answer only says what was started. Every surface listens for that
-// event, none of them reloads. Answers whether the server took it.
+// event, none of them reloads.
 async function deleteProject(name) {
   try {
     const response = await postForm("/projects/delete", { project: name });
@@ -198,22 +198,26 @@ async function deleteProject(name) {
     const data = await response.json().catch(() => null);
     if (data && data.deleting) notifyInfo(`Deleting project "${name}"…`);
     else notifySuccess(`Project "${name}" deleted.`);
-    return true;
   } catch (error) {
     notifyError(error.message);
-    return false;
   }
 }
 
-// projectMenuItems is a project's whole menu, the same behind the index row's
-// three dots and the board card's: what the surface carries is passed in, git
-// and compose read their entries off the holders the surface renders.
-export function projectMenuItems({ name, path, openURL, tagsURL, deleteNote, git, gitIcon, docker, section, onDrill }) {
+// openProjectMenu opens a project's whole menu, the same behind the index row's
+// three dots and the board card's. The surface passes what it carries: git and
+// compose read their entries off the holders it renders, null where the project
+// has none.
+export function openProjectMenu(facts, { x, y, signal }) {
+  const open = (items) => openMenu({ x, y, signal, items: items || projectMenuItems(facts, open) });
+  open(null);
+}
+
+function projectMenuItems({ name, path, tagsURL, deleteNote, gitHolder, gitIcon, composeHolder }, onDrill) {
   const project = encodeURIComponent(name);
   // The create forms return here on Cancel, the page the menu stands on.
   const back = encodeURIComponent(window.location.pathname + window.location.search);
   const items = [
-    { label: "Open project", icon: "ti-folder", href: openURL },
+    { label: "Open project", icon: "ti-folder", href: `/projects#project-${name}` },
     { label: "Open editor", icon: "ti-code", href: `/projects/${project}/editor` },
     { label: "New coder", icon: "ti-robot", href: `/coders/new?project=${project}&return=${back}` },
     { label: "New shell", icon: "ti-terminal-2", action: () => void startShell(path) },
@@ -221,10 +225,12 @@ export function projectMenuItems({ name, path, openURL, tagsURL, deleteNote, git
   if (tagsURL) items.push({ label: "Edit tags", icon: "ti-tags", href: tagsURL });
   items.push({ label: "Share", icon: "ti-share", href: `/settings/sharing?project=${project}` });
   items.push({ divider: true });
-  if (git) items.push(...gitMenuItems(git, { icon: gitIcon }));
-  if (docker) {
+  if (gitHolder) items.push(...gitMenuItems(gitHolder, { icon: gitIcon }));
+  if (composeHolder) {
+    // The container rows stand on the board, when the board is on this page.
+    const section = document.getElementById(`project-${name}`);
     items.push({ divider: true });
-    items.push(...composeMenuItems(docker, { section, onDrill }));
+    items.push(...composeMenuItems(composeHolder, { section, onDrill }));
   }
   items.push({ divider: true });
   items.push({ label: "Delete project", icon: "ti-trash", danger: true, action: () => void askDeleteProject(name, deleteNote) });
@@ -238,9 +244,7 @@ async function startShell(path) {
     const response = await postForm("/shells/new", { project: path || "" });
     await ensureOk(response, "Could not start the shell.");
     const url = await landingURL(response);
-    if (!url) return;
-    if (window.app?.navigate) window.app.navigate(url);
-    else window.location.assign(url);
+    if (url) docker.navigate(url);
   } catch (error) {
     notifyError(error.message);
   }

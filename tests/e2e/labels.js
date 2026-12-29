@@ -13,13 +13,7 @@ const { assert, BASE } = L;
 
 const PROJECT = `dclab-${Date.now().toString(36)}`;
 
-const shown = (page, selector) => page.evaluate((sel) => {
-  const el = document.querySelector(sel);
-  if (!el) return false;
-  const style = getComputedStyle(el);
-  const box = el.getBoundingClientRect();
-  return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0;
-}, selector);
+const shown = (page, selector) => page.locator(selector).first().isVisible();
 
 L.runFeature("LABELS", async ({ page, run, mobilePage }) => {
   const shells = [];

@@ -1,3 +1,5 @@
+import { LONG_PRESS } from "@dc/contextmenu";
+import { el as make } from "@dc/dom";
 import { isMac } from "@dc/terminal-keys";
 
 // The cockpit's one tooltip. The browser's own title tooltip comes late, never
@@ -6,22 +8,22 @@ import { isMac } from "@dc/terminal-keys";
 // at once on keyboard focus, after a held finger on touch. The text is the
 // element's aria-label, its title where that says more, and the shortcut from
 // aria-keyshortcuts or a trailing "(Ctrl+K)" in the title. While a pointer
-// shows for a resting mouse the element's title is taken off, so the browser
+// shows for a resting mouse the element's title is emptied, so the browser
 // shows nothing of its own, and put back when the pointer leaves; a title the
 // page writes meanwhile is taken over. As with the browser's own, a click
 // keeps the tip away until the pointer leaves the element.
 
 const TIP_ID = "dc-tip";
 const HOVER_DELAY = 300;
-// Longer than the row menus' long press (@dc/contextmenu), so a held row opens
-// its menu and no tip.
-const HOLD_DELAY = 550;
+// A held row opens its menu and no tip.
+const HOLD_DELAY = LONG_PRESS + 50;
 const HOLD_SHOWN = 1500;
 const WARM = 300;
 const CONTROL = "button, a[href], summary, [role=button], [role=tab], [role=menuitem], dc-head-fold";
 
 let node = null;
 let shownFor = null;
+let shownHow = "";
 let pending = null;
 let borrowed = null;
 let described = null;
@@ -34,10 +36,11 @@ let swallowClickUntil = 0;
 let quiet = null;
 let rest = null;
 const titles = new MutationObserver(() => {
-  if (!borrowed?.el.hasAttribute("title")) return;
-  borrowed.title = borrowed.el.getAttribute("title");
-  borrowed.el.removeAttribute("title");
-  if (shownFor === borrowed.el) show(shownFor, node.dataset.how);
+  const title = borrowed?.el.getAttribute("title");
+  if (!title) return;
+  borrowed.title = title;
+  borrowed.el.setAttribute("title", "");
+  show(borrowed.el, "hover");
 });
 
 const hasText = (el) => el.textContent.trim() !== "";
@@ -52,7 +55,6 @@ function titleOf(el) {
 // title, or an icon only control with its aria-label.
 function targetOf(start) {
   for (let el = start instanceof Element ? start : null; el && el !== document.body; el = el.parentElement) {
-    if (el.closest(".dc-tip")) return null;
     if (titleOf(el).trim() || iconControl(el)) return el;
   }
   return null;
@@ -81,10 +83,9 @@ function textOf(el) {
 }
 
 function borrow(el) {
-  if (borrowed?.el === el || !el.hasAttribute("title")) return;
-  giveBack();
+  if (!el.getAttribute("title")) return;
   borrowed = { el, title: el.getAttribute("title") };
-  el.removeAttribute("title");
+  el.setAttribute("title", "");
   titles.observe(el, { attributes: true, attributeFilter: ["title"] });
 }
 
@@ -93,16 +94,12 @@ function giveBack() {
   titles.disconnect();
   const { el, title } = borrowed;
   borrowed = null;
-  if (!el.hasAttribute("title")) el.setAttribute("title", title);
+  if (el.getAttribute("title") === "") el.setAttribute("title", title);
 }
 
 function tipNode() {
   if (node?.isConnected) return node;
-  node = document.createElement("div");
-  node.id = TIP_ID;
-  node.className = "dc-tip";
-  node.setAttribute("popover", "manual");
-  node.setAttribute("role", "tooltip");
+  node = make("div", { id: TIP_ID, class: "dc-tip", popover: "manual", role: "tooltip" });
   document.body.appendChild(node);
   node.showPopover();
   return node;
@@ -125,6 +122,19 @@ function undescribe() {
   described = null;
 }
 
+// withoutTip reads the page as it is without what a shown tip wrote onto its
+// element, for a refresh that compares live markup with a fresh render.
+export function withoutTip(read) {
+  const from = borrowed?.el;
+  const about = described;
+  giveBack();
+  undescribe();
+  const result = read();
+  if (from) borrow(from);
+  if (about) describe(about);
+  return result;
+}
+
 function place(tip, el) {
   const at = el.getBoundingClientRect();
   const gap = 6;
@@ -144,23 +154,9 @@ function show(el, how) {
   const { main, more, key } = textOf(el);
   if (!main) return;
   const tip = tipNode();
-  tip.replaceChildren();
-  const line = document.createElement("div");
-  line.className = "dc-tip-main";
-  line.textContent = main;
-  if (key) {
-    const kbd = document.createElement("kbd");
-    kbd.textContent = key;
-    line.append(kbd);
-  }
-  tip.append(line);
-  if (more) {
-    const extra = document.createElement("div");
-    extra.className = "dc-tip-more";
-    extra.textContent = more;
-    tip.append(extra);
-  }
-  tip.dataset.how = how;
+  tip.replaceChildren(make("div", { class: "dc-tip-main" }, main, key ? make("kbd", {}, key) : null));
+  if (more) tip.append(make("div", { class: "dc-tip-more" }, more));
+  shownHow = how;
   if (how === "hover") borrow(el);
   describe(el);
   place(tip, el);
@@ -178,6 +174,7 @@ function hide(left = false) {
   pending = null;
   if (shownFor && left) lastHidden = Date.now();
   shownFor = null;
+  shownHow = "";
   node?.remove();
   undescribe();
   giveBack();
@@ -191,11 +188,17 @@ function hoverOn(el) {
   timer = setTimeout(() => show(el, "hover"), delay);
 }
 
-function holdStart(event) {
+function dropHold() {
+  clearTimeout(hold?.timer);
   hold = null;
+}
+
+function holdStart(event) {
+  dropHold();
+  swallowClickUntil = 0;
   if (event.touches.length !== 1) return;
   const el = targetOf(event.target);
-  if (!el || !iconControl(el)) return;
+  if (!el || !iconControl(el) || el.closest("[data-own-hold]")) return;
   const touch = event.touches[0];
   hold = {
     el,
@@ -203,7 +206,7 @@ function holdStart(event) {
     y: touch.clientY,
     shown: false,
     timer: setTimeout(() => {
-      if (!hold || hold.el !== el || document.querySelector(".dc-context-menu")) return;
+      if (document.querySelector(".dc-context-menu")) return;
       hold.shown = true;
       show(el, "touch");
     }, HOLD_DELAY),
@@ -212,22 +215,19 @@ function holdStart(event) {
 
 function holdEnd(event) {
   if (!hold) return;
-  clearTimeout(hold.timer);
   const { shown } = hold;
-  hold = null;
+  dropHold();
   if (!shown) return;
-  if (event.cancelable) event.preventDefault();
-  swallowClickUntil = Date.now() + 500;
+  if (event.type === "touchend") {
+    if (event.cancelable) event.preventDefault();
+    swallowClickUntil = Date.now() + 500;
+  }
   clearTimeout(hideTimer);
   hideTimer = setTimeout(hide, HOLD_SHOWN);
 }
 
-let installed = false;
-
 // installTooltips wires the document once; app.js calls it.
 export function installTooltips() {
-  if (installed) return;
-  installed = true;
   const capture = { capture: true, passive: true };
   // A move, not pointerover, asks for a tip: content that comes under a
   // resting pointer (a reload, a swap, a panel opening) fires pointerover too.
@@ -260,14 +260,14 @@ export function installTooltips() {
   }, capture);
   document.addEventListener("keydown", (event) => {
     if (event.key === "Tab") quiet = null;
-    if (event.key === "Escape" || node?.dataset.how === "hover") hide();
+    if (["Escape", "Enter", " "].includes(event.key) || shownHow === "hover") hide();
   }, capture);
   document.addEventListener("touchstart", holdStart, capture);
   document.addEventListener("touchmove", (event) => {
     const touch = event.touches[0];
     if (hold && touch && Math.hypot(touch.clientX - hold.x, touch.clientY - hold.y) > 10) {
-      clearTimeout(hold.timer);
-      hold = null;
+      if (hold.shown) hide();
+      dropHold();
     }
   }, capture);
   document.addEventListener("touchend", holdEnd, { capture: true, passive: false });

@@ -118,12 +118,12 @@
     {{if .SttURL}}
     <div class="position-relative flex-shrink-0">
       <span class="badge bg-secondary-lt text-secondary rounded-pill position-absolute bottom-100 start-50 translate-middle-x mb-3 d-inline-flex flex-column align-items-center gap-1 py-2 px-2 d-none" data-assistant-talk-lock aria-hidden="true"><i class="ti ti-lock-open"></i><i class="ti ti-chevron-up"></i></span>
-      <button type="submit" class="btn btn-icon btn-primary" aria-label="Send message" data-assistant-send>
+      <button type="submit" class="btn btn-icon btn-primary" aria-label="Send message" data-assistant-send data-own-hold>
         <i class="ti ti-send"></i>
       </button>
     </div>
     {{else}}
-    <button type="submit" class="btn btn-icon btn-primary flex-shrink-0" aria-label="Send message" data-assistant-send>
+    <button type="submit" class="btn btn-icon btn-primary flex-shrink-0" aria-label="Send message" data-assistant-send data-own-hold>
       <i class="ti ti-send"></i>
     </button>
     {{end}}

@@ -5,9 +5,10 @@ const { assert, BASE, sleep } = L;
 // control shows its words after 300ms and the browser's own title tooltip
 // never, content that comes under a resting pointer shows none, a click keeps
 // it away until the pointer leaves, keyboard focus shows them at once, a held
-// finger shows them on touch without the control's own click, and a shortcut
-// stands beside the words. The text is the aria-label of an icon only
-// control, its title where that says more, and the title of anything else. The
+// finger shows them on touch without the control's own click unless the control
+// has a hold of its own (data-own-hold), and a shortcut stands beside the
+// words. Reading the page's markup (withoutTip) sees nothing of a shown tip. The
+// text is the aria-label of an icon only control, its title where that says more, and the title of anything else. The
 // tip stands in the top layer and describes its control (aria-describedby)
 // while it shows, unless it only repeats the name.
 // Runs on /projects with a project of its own (the card's options button
@@ -65,13 +66,18 @@ L.runFeature("TOOLTIP", async ({ engine, page, run, mobilePage }) => {
     });
 
     await run("a title is the tip's, the browser shows none while the tip shows, and it comes back after", async () => {
+      const markup = () => page.locator(FOLD).evaluate((el) => el.outerHTML);
+      const before = await markup();
       await page.hover(FOLD);
       const state = await waitTip(page, true, 600);
-      assert(await page.locator(FOLD).getAttribute("title") === null, "the title stays while the tip shows");
+      assert(await page.locator(FOLD).getAttribute("title") === "", "the title stays while the tip shows");
+      const read = await page.evaluate(async (sel) => (await import("@dc/tooltip")).withoutTip(() => document.querySelector(sel).outerHTML), FOLD);
+      assert(read === before, `a refresh reads ${read} instead of ${before}`);
+      assert((await tipState(page)).shown && await page.locator(FOLD).getAttribute("title") === "", "reading the markup ended the tip");
       assert(state.text === "Hide the list" && state.more === "", `the tip reads ${JSON.stringify(state)}`);
       await page.mouse.move(5, 400);
       await waitTip(page, false, 600);
-      assert(await page.locator(FOLD).getAttribute("title") === "Hide the list", "the title did not come back");
+      assert(await markup() === before, `the tip left ${await markup()} instead of ${before}`);
     });
 
     await run("content that comes under a resting pointer shows no tip, the next move does", async () => {
@@ -97,6 +103,11 @@ L.runFeature("TOOLTIP", async ({ engine, page, run, mobilePage }) => {
       assert(state.text === `Options for project ${PROJECT}`, `the focused tip reads "${state.text}"`);
       await page.keyboard.press("Escape");
       await waitTip(page, false, 300);
+      await page.locator(FOLD).focus();
+      await waitTip(page, true, 150);
+      await page.keyboard.press("Enter");
+      await waitTip(page, false, 300);
+      await page.keyboard.press("Enter");
       await page.locator(OPTIONS).click();
       await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 3000 });
       await page.keyboard.press("Escape");
@@ -135,15 +146,31 @@ L.runFeature("TOOLTIP", async ({ engine, page, run, mobilePage }) => {
       const box = await button.boundingBox();
       const point = { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2) };
       const cdp = await mp.context().newCDPSession(mp);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] });
+      const touch = (type, at) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: at ? [at] : [] });
+      await touch("touchStart", point);
       await sleep(250);
       assert(!(await tipState(mp)).shown, "the tip came before the hold");
       const state = await waitTip(mp, true, 1200);
       assert(state.text === `Options for project ${PROJECT}`, `the held tip reads "${state.text}"`);
-      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await touch("touchEnd");
       await sleep(300);
       assert(await mp.locator(".dc-context-menu").count() === 0, "the hold opened the menu as well");
       await waitTip(mp, false, 2500);
+      await touch("touchStart", point);
+      await waitTip(mp, true, 1200);
+      await touch("touchMove", { x: point.x - 40, y: point.y });
+      await waitTip(mp, false, 300);
+      await touch("touchEnd");
+      await button.evaluate((el) => { el.dataset.ownHold = ""; });
+      await touch("touchStart", point);
+      await sleep(800);
+      assert(!(await tipState(mp)).shown, "a control with a hold of its own shows a tip");
+      await touch("touchEnd");
+      await button.evaluate((el) => { delete el.dataset.ownHold; });
+      await mp.keyboard.press("Escape");
+      await touch("touchStart", point);
+      await waitTip(mp, true, 1200);
+      await touch("touchEnd");
       await button.tap();
       await mp.waitForSelector(".dc-context-menu", { state: "visible", timeout: 3000 });
       assert(!(await tipState(mp)).shown, "a tap showed a tip");

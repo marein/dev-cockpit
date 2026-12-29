@@ -11,6 +11,7 @@ import { menuJustClosed, openMenu, wireRowMenus } from "@dc/contextmenu";
 import { inactiveCoderRenameItem, renameCoder, renameShell } from "@dc/rename";
 import { releaseCoder, steerCoder, steeredByItem } from "@dc/steer";
 import { narrow, swapBar, tagFilter } from "@dc/tags";
+import { withoutTip } from "@dc/tooltip";
 
 const FILTER_KEY = "dc-project-filter";
 const TAGS_KEY = "dc-project-tag-filter";
@@ -20,7 +21,7 @@ const CHIP_LIMIT = 8;
 // it since, the fold and the pressed tags.
 function tagLineShape(line) {
   const chips = Array.from(line.querySelectorAll("[data-tag-toggle]"), (chip) => `${chip.dataset.tagToggle}:${chip.className.replace(/\s*d-none/, "")}:${chip.textContent}`);
-  return `${chips.join("|")}|${line.querySelector("[data-project-tags-edit]")?.outerHTML}`;
+  return `${chips.join("|")}|${withoutTip(() => line.querySelector("[data-project-tags-edit]")?.outerHTML)}`;
 }
 function filterHaystack(card) {
   return [card.dataset.projectName, card.dataset.projectWorktreeOf, card.dataset.projectTags].filter(Boolean).join(" ");
@@ -345,32 +346,17 @@ class ProjectList extends HTMLElement {
     projectActions.openComposeMenu(button, { section: button.closest("[id^='project-']"), signal: this.ac.signal });
   }
 
-  // The card's three dots carry the index row's menu; a compose drill in
-  // reopens it at the same place, its Back entry is the menu built again.
   openProjectMenu(button) {
     const row = button.closest("[data-project-name]");
-    if (!row) return;
-    const name = row.dataset.projectName;
-    const git = row.querySelector("[data-git-project-menu]");
     const rect = button.getBoundingClientRect();
-    const open = (items) => openMenu({
-      x: Math.round(rect.right),
-      y: Math.round(rect.bottom),
-      signal: this.ac.signal,
-      items: items || projectActions.projectMenuItems({
-        name,
-        path: button.dataset.projectPath,
-        openURL: `/projects#project-${name}`,
-        tagsURL: button.dataset.projectTagsUrl,
-        deleteNote: button.dataset.projectDeleteNote,
-        git,
-        gitIcon: git?.querySelector(".ti"),
-        docker: row.querySelector("[data-docker-project-menu]"),
-        section: row,
-        onDrill: open,
-      }),
-    });
-    open(null);
+    projectActions.openProjectMenu({
+      name: row.dataset.projectName,
+      path: button.dataset.projectPath,
+      tagsURL: button.dataset.projectTagsUrl,
+      deleteNote: button.dataset.projectDeleteNote,
+      gitHolder: row.querySelector("[data-git-project-menu]"),
+      composeHolder: row.querySelector("[data-docker-project-menu]"),
+    }, { x: Math.round(rect.right), y: Math.round(rect.bottom), signal: this.ac.signal });
   }
 
   openGitMenu(button) {
@@ -538,13 +524,13 @@ class ProjectList extends HTMLElement {
       // for nothing.
       const freshActions = fresh.querySelector(".btn-list");
       const actions = section.querySelector(".btn-list");
-      if (freshActions && actions && freshActions.outerHTML !== actions.outerHTML) {
+      if (freshActions && actions && freshActions.outerHTML !== withoutTip(() => actions.outerHTML)) {
         actions.replaceWith(freshActions);
         syncAnimations(freshActions);
       }
       const freshMeta = fresh.querySelector("[data-project-meta]");
       const meta = section.querySelector("[data-project-meta]");
-      if (freshMeta && meta && freshMeta.outerHTML !== this.staticMeta(meta)) {
+      if (freshMeta && meta && freshMeta.outerHTML !== withoutTip(() => this.staticMeta(meta))) {
         meta.replaceWith(freshMeta);
         syncAnimations(freshMeta);
       }

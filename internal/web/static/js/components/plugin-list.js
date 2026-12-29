@@ -2,6 +2,7 @@ import * as dialog from "@dc/dialog";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { getText } from "@dc/http";
 import { formView } from "@dc/prompt-view";
+import { withoutTip } from "@dc/tooltip";
 
 // The rows of Settings › Plugins, pulled again on every plugins event. The
 // pull sends X-DC-Pull and gets the rows alone, so it does not consume the
@@ -59,7 +60,7 @@ class PluginList extends HTMLElement {
         if (!this.ac) return;
         const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-plugin-list]");
         const list = this.querySelector("[data-plugin-list]");
-        if (fresh && list && fresh.innerHTML !== list.innerHTML) list.replaceWith(fresh);
+        if (fresh && list && fresh.innerHTML !== withoutTip(() => list.innerHTML)) list.replaceWith(fresh);
       })
       .catch(() => {})
       .finally(() => {
