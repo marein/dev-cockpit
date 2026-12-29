@@ -65,7 +65,10 @@ export function savedEntries(saved, headRev) {
     }
     if (e && typeof e === "object" && e.type === "compare" && typeof e.left === "string" && typeof e.right === "string") return e;
     if (e && typeof e === "object" && e.type === "revdiff" && typeof e.left === "string" && typeof e.right === "string"
-      && typeof e.leftRev === "string" && typeof e.rightRev === "string") return e;
+      && typeof e.leftRev === "string" && typeof e.rightRev === "string") {
+      const label = (text, rev) => (typeof text === "string" ? text : rev.slice(0, 7));
+      return { ...e, leftLabel: label(e.leftLabel, e.leftRev), rightLabel: label(e.rightLabel, e.rightRev) };
+    }
     if (e && typeof e === "object" && (e.type === "terminal" || e.type === "assistant") && typeof e.id === "string" && e.id) {
       return { type: e.type, id: e.id, launch: typeof e.launch === "string" ? e.launch : undefined };
     }

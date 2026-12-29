@@ -1,4 +1,5 @@
 import { ChatStream, appendLive, keepState, showTool, writeLive } from "@dc/chat-stream";
+import { PULL } from "@dc/http";
 import { compactConversation, syncCompact, takeContext } from "@dc/assistant-ring";
 import { ChatFollow } from "@dc/chat-follow";
 import { ChatEarlier, placeLine, pullPath } from "@dc/chat-earlier";
@@ -188,7 +189,7 @@ class ShareChat extends HTMLElement {
     }
     this.pulling = true;
     try {
-      const response = await fetch(pullPath(this.getAttribute("page-url"), this.getAttribute("pull-from")), { cache: "no-store", headers: { Accept: "text/html", "X-DC-Pull": "1" }, signal: this.ac?.signal });
+      const response = await fetch(pullPath(this.getAttribute("page-url"), this.getAttribute("pull-from")), { cache: "no-store", headers: { Accept: "text/html", ...PULL }, signal: this.ac?.signal });
       if (!response.ok) {
         this.end();
         return;
@@ -222,6 +223,10 @@ class ShareChat extends HTMLElement {
     const fresh = doc.querySelector("[data-share-log]");
     if (!fresh) return;
     const head = doc.querySelector("[data-share-head-icon]");
+    // The first message names the assistant.
+    const title = this.querySelector("[data-share-title]");
+    const name = doc.querySelector("[data-share-title]")?.textContent;
+    if (title && name && title.textContent !== name) title.textContent = name;
     takeContext(this, doc);
     // The end of a turn is told a moment before the server counts it as over.
     if (head) this.busy(this.over ? 0 : Number(head.dataset.workingSince) || 0);

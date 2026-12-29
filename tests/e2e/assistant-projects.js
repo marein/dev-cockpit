@@ -470,10 +470,12 @@ L.runFeature("assistant-projects", async ({ page, run, mobilePage }) => {
       const stripIcon = `terminal-tabs .terminal-tab[href="/coders/${worker}"] .dc-term-icon`;
       await page.goto(`${BASE}/coders/${worker}`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(stripIcon, { state: "visible", timeout: 10000 });
-      const strip = await page.$eval(stripIcon, (el) => {
-        const s = getComputedStyle(el);
-        return { steered: el.classList.contains("steered") && el.classList.contains("running"), paint: `${s.color} on ${s.backgroundColor}` };
-      });
+      // The strip is redrawn on every event, a row that just left has no style.
+      const strip = await (await page.waitForFunction((selector) => {
+        const el = document.querySelector(selector);
+        const s = el && getComputedStyle(el);
+        return s?.color ? { steered: el.classList.contains("steered") && el.classList.contains("running"), paint: `${s.color} on ${s.backgroundColor}` } : null;
+      }, stripIcon, { timeout: 10000 })).jsonValue();
       assert(strip.steered, "the steered coder's tab is not purple");
       await openPage(page, owner);
       let got = await untilIcons(page, worker, (g) => alike(g) && g.card.marks === "running steered", "the steered coder's rows do not wear its tab's icon");

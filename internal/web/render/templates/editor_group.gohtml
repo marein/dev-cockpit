@@ -102,6 +102,10 @@
   {{with .Editor.Workspace}}<div class="d-flex align-items-start gap-2 px-3 py-2 border-bottom small text-secondary" data-editor-generated-bar hidden>
     <i class="ti ti-lock mt-1" aria-hidden="true"></i><span>{{.Note}}</span>
   </div>{{end}}
+  <div class="d-flex align-items-center gap-2 px-3 py-2 border-bottom small text-secondary" data-editor-diff-lost hidden>
+    <span>The diff could not be loaded.</span>
+    <button type="button" class="btn btn-sm" data-editor-diff-again><i class="ti ti-refresh me-1" aria-hidden="true"></i>Try again</button>
+  </div>
   <div class="editor-surface" data-editor-surface>
     <div class="editor-placeholder text-secondary" data-editor-placeholder>
       <i class="ti ti-files fs-1 d-block mb-2"></i>

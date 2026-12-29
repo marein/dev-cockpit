@@ -529,10 +529,11 @@ L.runFeature("assistant-lightbox-clips", async ({ engine, browser, page, run, ba
         const sought = await viewer(phone);
         assert(sought.open && sought.counter === start.counter && sought.time > duration * 0.4, `a drag along the seek bar read ${JSON.stringify(sought)} of ${duration}s`);
         await markClip(phone);
-        await phone.evaluate(() => window.__clip.play());
+        // From near its end the clip would stop by itself and not by the swipe.
+        await phone.evaluate(() => { window.__clip.currentTime = 0.1; return window.__clip.play(); });
         await drag([x + width * 0.85, y + height / 2], [x + width * 0.1, y + height / 2]);
         const next = await viewer(phone);
-        const left = await phone.evaluate(() => window.__clip.paused);
+        const left = await phone.evaluate(() => window.__clip.paused && !window.__clip.ended);
         await drag([40, 422], [350, 422]);
         const back = await playing(phone);
         assert(next.counter === `2 / ${fx.order.length}` && next.kind === "picture" && left, `a swipe over the clip walked to ${next.counter} ${next.kind} and left it playing: ${!left}`);

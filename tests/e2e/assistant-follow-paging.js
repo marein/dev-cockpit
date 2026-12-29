@@ -254,6 +254,10 @@ async function fling(live, v, travel) {
   await live.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 }
 
+// STALLED is how many messages from the one an address names stand parsed when
+// the parse stalls.
+const STALLED = 12;
+
 async function pagingChecks({ browser, engine, bag, page, run, forms, ownerURL, h }) {
   const fx = {};
   await run("the owner builds a thread of five batches that starts with an answered question, a picture and a clip", async () => {
@@ -445,8 +449,8 @@ async function pagingChecks({ browser, engine, bag, page, run, forms, ownerURL, 
           h.off(list, (f) => Math.abs(f.screen - screen) <= 2, `moved the message read off ${screen}px`);
           const after = await ids(p, v);
           assert(JSON.stringify(after.slice(0, loaded.length)) === JSON.stringify(loaded) && after.length === loaded.length + 2, `the thread holds ${after.length} messages after the sync, want the ${loaded.length} loaded and two new`);
-          assert(pulls.length && pulls.every((pull) => /^\?from=[0-9a-f]+$/.test(pull.query) && pull.messages <= 24), `the pulls read ${JSON.stringify(pulls)}`);
           fx.ids = [...fx.ids, ...after.slice(-2)];
+          assert(pulls.length && pulls.every((pull) => /^\?from=[0-9a-f]+$/.test(pull.query) && pull.messages <= 24), `the pulls read ${JSON.stringify(pulls)}`);
           return `${list.length} frames still, ${pulls.length} pulls of ${pulls.map((pull) => pull.messages).join(", ")} messages`;
         } finally {
           await ctx.close();
@@ -497,7 +501,7 @@ async function pagingChecks({ browser, engine, bag, page, run, forms, ownerURL, 
           const target = foreign ?? fx.ids[at];
           const query = foreign === undefined ? `?from=${target}` : "";
           const { ctx, page: p } = await h.opened(browser, engine, bag, options, { ...v.options, hold: true });
-          if (foreign === undefined) await h.stall(p, v.path, target, 12);
+          if (foreign === undefined) await h.stall(p, v.path, target, STALLED);
           if (foreign === "") await h.stall(p, v.path, "", 10);
           const batches = [];
           const refused = [];
@@ -520,7 +524,12 @@ async function pagingChecks({ browser, engine, bag, page, run, forms, ownerURL, 
               out.push(`${name} at the end on ${list.length} frames`);
               continue;
             }
-            h.off(list, (f) => f.probe !== null && Math.abs(f.probe) <= 4 && f.blank === 0, `${name}: stood off the message or left one undrawn on screen`);
+            // The browser may paint before the parse reached the stall. Without
+            // the message there is nothing to stand on yet, and with less than a
+            // screen under it the message stands as high as the thread scrolls.
+            const parsing = (f) => !f.defined && f.count < STALLED && (f.probe === null ? f.count === 0 : f.rest <= 2);
+            assert(list.some((f) => !f.defined && f.probe !== null), `${name}: no frame held the message before the element upgraded`);
+            h.off(list, (f) => parsing(f) || (f.probe !== null && Math.abs(f.probe) <= 4 && f.blank === 0), `${name}: stood off the message or left one undrawn on screen`);
             assert(!batches.length, `${name}: the batches asked ${JSON.stringify(batches)}`);
             const end = fx.ids.length - at > BOUND ? at + BATCH : fx.ids.length;
             assert(JSON.stringify(await ids(p, v)) === JSON.stringify(fx.ids.slice(at, end)), `${name}: the thread holds ${(await ids(p, v)).length} messages, want the ${end - at} from the message on`);
@@ -645,8 +654,12 @@ async function pagingChecks({ browser, engine, bag, page, run, forms, ownerURL, 
         let moving = 0;
         let frames = 0;
         let flings = 0;
-        for (; flings < 60 && await line(p, v); flings += 1) {
-          await probe(p, (await reading(p, v)).id);
+        for (let last = null; await line(p, v); flings += 1) {
+          // How far a fling runs is up to the host, so they go on for as long as the reader moves.
+          const at = await reading(p, v);
+          if (at.top === last) break;
+          last = at.top;
+          await probe(p, at.id);
           await fling(opening, v, 600);
           await sleep(1300);
           for (let i = 0; i < 200 && log.flying; i += 1) await sleep(50);

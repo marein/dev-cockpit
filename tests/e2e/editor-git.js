@@ -2776,7 +2776,7 @@ L.runFeature("EDITOR GIT", async ({ engine, ctx, page, run, bag, mobilePage }) =
         .find((el) => /^Fetch/.test(el.textContent.trim())).focus());
       let releaseFetch = null;
       const heldFetch = new Promise((resolve) => { releaseFetch = resolve; });
-      await page.route("**/git/fetch", async (route) => {
+      await require("./routes").routeLive(page, "**/git/fetch", async (route) => {
         await heldFetch;
         await route.continue().catch(() => {});
       });
@@ -3037,7 +3037,8 @@ L.runFeature("EDITOR GIT", async ({ engine, ctx, page, run, bag, mobilePage }) =
       // reaches the transport.
       await writeHere("ask-probe.txt", "probe\n");
       assert(await runInShell(`git add ask-probe.txt && git ${author} commit -qm "ask probe"\r`) === 200, "the shell refused the commit");
-
+      // Before the page knows of the commit the probe file can come in as a new row nobody picked.
+      await waitArrow(page, "↑1");
       // A commit that is ready to go is what makes the lock check below say
       // anything: a message plus the picked rows is the one state in which the
       // commit button is live, so seeing it dead during the push is the claim
@@ -3048,8 +3049,7 @@ L.runFeature("EDITOR GIT", async ({ engine, ctx, page, run, bag, mobilePage }) =
       await page.fill("[data-editor-commit-message]", "would commit");
       // The rows arrive with a status round, so this waits for the button to
       // be live rather than assuming it already is.
-      await page.waitForFunction(() => !document.querySelector("[data-editor-commit-button]").disabled,
-        null, { timeout: 30000 });
+      await page.waitForFunction(() => !document.querySelector("[data-editor-commit-button]").disabled, null, { timeout: 30000 });
 
       await openGitSheet(page);
       await sheetAction(page, /^Push/).first().click();
@@ -4854,7 +4854,7 @@ L.runFeature("EDITOR GIT", async ({ engine, ctx, page, run, bag, mobilePage }) =
       while (Date.now() < deadline) {
         blame = await page.evaluate(([b, f]) =>
           fetch(`${b}/git/blame?path=${f}`, { headers: { Accept: "application/json" } }).then((r) => r.json()).catch(() => null), [editorBase, sameday]);
-        if (blame && (blame.commits || []).length === 3) break;
+        if (blame && (blame.commits || []).length === 3 && blame.commits.some((c) => c.summary === "z z")) break;
         await sleep(500);
       }
       assert(blame && blame.commits.length === 3, `the fixture never reached three commits: ${JSON.stringify(blame).slice(0, 200)}`);

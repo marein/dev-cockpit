@@ -1,5 +1,6 @@
 const L = require("./lib");
 const splitSheet = require("./split-sheet");
+const splitLate = require("./split-late");
 const { assert, sleep, confirmSwal } = L;
 
 // Split view: several live terminals grouped into one tab, rendered in columns
@@ -69,6 +70,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
 
   const renameShell = async (url, name) => {
     await page.goto(url, { waitUntil: "domcontentloaded" });
+    await L.waitUpgraded(page, ["dc-inline-rename"]);
     await page.click("[data-rename-label]");
     await page.waitForSelector("[data-rename-input]:not(.d-none)", { timeout: 4000 });
     await page.fill("[data-rename-input]", name);
@@ -110,6 +112,11 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
   // The floating sheet is the primary navigation below lg only: from 992px
   // up the assistant's corner button replaces it, so its checks need a window
   // that still carries it. Fine pointer either way, the drags stay mouse driven.
+
+  // The strip carries the drags, menus and keys of a split. It loads after its
+  // markup, and what comes before it stands is lost.
+  const load = page.goto.bind(page);
+  page.goto = async (...args) => { await load(...args); assert((await L.waitUpgraded(page, ["terminal-tabs"])).length === 0, "terminal-tabs not upgraded"); };
 
   try {
     await L.createProject(page, project);
@@ -262,6 +269,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
     });
 
     await splitSheet({ run, engine, mobilePage, page, project, shellUrls, ids, gid, groupTabSel, steadyBox, postIds, groupVia });
+    await splitLate({ page, run, ids, gid });
 
     // The create form stands in a dialog now, so cancelling never leaves the
     // page: the split stays open behind it and keeps the pane it had focused.
@@ -365,14 +373,14 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
     await run("news in a visible inactive pane is auto-read, the local changed dot stays until activation", async () => {
       await page.click(`terminal-attach[terminal-id="${ids[1]}"]`);
       await sleep(200);
-      await page.keyboard.type("sleep 2", { delay: 15 });
+      // A finished command is news only past two seconds as the server sees
+      // them. A bell always is, and it rings once the other pane is active.
+      await page.keyboard.type("read; printf '\\a'", { delay: 15 });
       await page.keyboard.press("Enter");
       await page.click(`.attach-split-pane[data-pane-id="${ids[0]}"] [data-pane-head]`);
-      await page.waitForFunction(
-        (id) => document.querySelector(`.attach-split-pane[data-pane-id="${id}"] [data-notify-target].changed`),
-        ids[1],
-        { timeout: 20000 },
-      );
+      await page.waitForSelector(`terminal-attach[terminal-id="${ids[0]}"][active]`, { state: "attached", timeout: 4000 });
+      await page.$eval(`terminal-attach[terminal-id="${ids[1]}"]`, (el) => el.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { raw: "\r" } })));
+      await page.waitForSelector(`.attach-split-pane[data-pane-id="${ids[1]}"] [data-notify-target].changed`, { state: "attached", timeout: 20000 });
       await sleep(1500);
       assert(!(await page.$(`.attach-split-pane[data-pane-id="${ids[1]}"] [data-notify-target].news`)), "visible pane kept global news");
       assert(!(await page.$("terminal-tabs .terminal-tab-split .dc-term-icon.news")), "group tab shows news for a visible pane");
@@ -400,7 +408,11 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       const urls = [];
       for (let i = 0; i < 6; i += 1) urls.push(await L.createShell(page, project));
       const size = page.viewportSize();
-      const seen = () => page.$eval(`.dc-app > .dc-ctx ${groupTabSel.split(" ").pop()}`, (r) => r.getBoundingClientRect().bottom > r.closest(".dc-ctx-body").getBoundingClientRect().top + 1);
+      // The pane switch swaps the rows, so the row is found and measured in one step.
+      const seen = () => page.evaluate((sel) => {
+        const row = document.querySelector(sel);
+        return row.getBoundingClientRect().bottom > row.closest(".dc-ctx-body").getBoundingClientRect().top + 1;
+      }, `.dc-app > .dc-ctx ${groupTabSel.split(" ").pop()}`);
       try {
         await page.setViewportSize({ width: size.width, height: 330 });
         await page.goto(`${L.BASE}/splits/${gid}?focus=${ids[1]}`, { waitUntil: "domcontentloaded" });
@@ -525,11 +537,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       await page.goto(`${L.BASE}/splits/${gid}`, { waitUntil: "domcontentloaded" });
       await page.waitForSelector(tabSel(thirdId), { state: "attached", timeout: 8000 });
       await groupVia([ids[0], ids[1], thirdId]);
-      await page.waitForFunction(
-        () => document.querySelectorAll("terminal-attach[terminal-id]").length === 3,
-        undefined,
-        { timeout: 15000 },
-      );
+      await page.waitForFunction(() => document.querySelectorAll("terminal-attach[terminal-id]").length === 3, null, { timeout: 15000 });
       await page.waitForSelector(".attach-split-pane .xterm-screen canvas", { timeout: 20000 });
       await sleep(2000);
       const before = await layout();
@@ -618,23 +626,23 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       }, [path, body]);
       await page.addInitScript(() => {
         const orig = EventSource.prototype.addEventListener;
-        window.__sizeHandlers = [];
+        window.__streams = new Set();
         EventSource.prototype.addEventListener = function (type, fn, opts) {
-          if (type === "terminal-size") window.__sizeHandlers.push({ url: this.url, fn });
+          if (type === "terminal-size") window.__streams.add(this);
           return orig.call(this, type, fn, opts);
         };
+        window.__boxes = () => [...document.querySelectorAll(".attach-split-pane terminal-attach")].map((host) => {
+          const cs = getComputedStyle(host);
+          const screen = host.querySelector(".xterm-screen");
+          return {
+            id: host.getAttribute("terminal-id").slice(0, 8), overflow: cs.overflow, x: cs.overflowX, y: cs.overflowY,
+            sw: host.scrollWidth, cw: host.clientWidth, sh: host.scrollHeight, ch: host.clientHeight,
+            barX: host.offsetHeight - host.clientHeight, barY: host.offsetWidth - host.clientWidth,
+            screenW: Math.round(screen?.getBoundingClientRect().width || 0), screenH: Math.round(screen?.getBoundingClientRect().height || 0),
+          };
+        });
       });
-      const boxes = () => page.$$eval(".attach-split-pane terminal-attach", (hosts) => hosts.map((host) => {
-        const cs = getComputedStyle(host);
-        const screen = host.querySelector(".xterm-screen");
-        return {
-          id: host.getAttribute("terminal-id").slice(0, 8),
-          overflow: cs.overflow, x: cs.overflowX, y: cs.overflowY,
-          sw: host.scrollWidth, cw: host.clientWidth, sh: host.scrollHeight, ch: host.clientHeight,
-          barX: host.offsetHeight - host.clientHeight, barY: host.offsetWidth - host.clientWidth,
-          screenW: Math.round(screen?.getBoundingClientRect().width || 0), screenH: Math.round(screen?.getBoundingClientRect().height || 0),
-        };
-      }));
+      const boxes = () => page.evaluate(() => window.__boxes());
       const noBars = (list, label) => {
         for (const b of list) {
           assert(b.sw === b.cw && b.barY === 0 && b.barX === 0, `${label}: a pane shows a scrollbar: ${JSON.stringify(b)}`);
@@ -645,14 +653,11 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
         for (const m of members) await page.waitForSelector(`terminal-attach[terminal-id="${m}"] .xterm-screen canvas`, { timeout: 20000 });
         await sleep(1800);
       };
+      // A pane takes its size back 120 ms after the feed, so one task feeds and reads.
       const oversize = () => page.evaluate(() => {
-        const seen = new Set();
-        for (const h of [...window.__sizeHandlers].reverse()) {
-          if (seen.has(h.url)) continue;
-          seen.add(h.url);
-          h.fn({ data: JSON.stringify({ cols: 300, rows: 120 }) });
-        }
-        return seen.size;
+        const live = [...window.__streams].filter((stream) => stream.readyState !== EventSource.CLOSED);
+        for (const stream of live) stream.dispatchEvent(new MessageEvent("terminal-size", { data: JSON.stringify({ cols: 300, rows: 120 }) }));
+        return { fed: live.length, grown: window.__boxes() };
       });
       const checkState = async (members, label) => {
         await open(members.gid, members.ids);
@@ -663,9 +668,8 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
           assert(b.sh <= b.ch && b.screenH <= b.ch && b.screenW <= b.cw, `${label}: the canvas does not fit its box: ${JSON.stringify(b)}`);
         }
         noBars(plain, label);
-        const fed = await oversize();
+        const { fed, grown } = await oversize();
         assert(fed === members.ids.length, `${label}: oversize fed to ${fed} islands`);
-        const grown = await boxes();
         assert(grown.some((b) => b.sh > b.ch || b.sw > b.cw), `${label}: the oversize did not reach the canvas: ${JSON.stringify(grown)}`);
         for (const b of grown) {
           assert(b.barX === 0 && b.barY === 0, `${label}: a pane shows a scrollbar under the oversize: ${JSON.stringify(b)}`);
@@ -747,7 +751,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       assert(labels.some((l) => l.includes("Remove from split view")), `menu misses remove: ${labels}`);
       assert(labels.includes("Delete"), `menu misses delete: ${labels}`);
       await item.click();
-      await page.waitForSelector(".swal2-input", { timeout: 4000 });
+      await page.waitForSelector(".swal2-input:focus", { timeout: 4000 });
       await page.fill(".swal2-input", "bravo2");
       await page.click(".swal2-confirm");
       await page.waitForFunction(
@@ -768,7 +772,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
     await run("rename split view via the tab context menu, empty name restores the derived label", async () => {
       const item = await contextItem(groupTabSel, "Rename split view");
       await item.click();
-      await page.waitForSelector(".swal2-input", { timeout: 4000 });
+      await page.waitForSelector(".swal2-input:focus", { timeout: 4000 });
       await page.fill(".swal2-input", `duo-${tag.slice(-4)}`);
       await page.click(".swal2-confirm");
       await sleep(1000);
@@ -782,7 +786,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
       );
       const again = await contextItem(groupTabSel, "Rename split view");
       await again.click();
-      await page.waitForSelector(".swal2-input", { timeout: 4000 });
+      await page.waitForSelector(".swal2-input:focus", { timeout: 4000 });
       await page.fill(".swal2-input", "");
       await page.click(".swal2-confirm");
       await page.waitForFunction(
@@ -1100,11 +1104,7 @@ L.runFeature("SPLIT VIEW", async ({ browser, page, run, mobilePage, engine }) =>
         return response.status;
       }, { url, jsonBody, formBody });
       await api("/terminal-tabs/group", { ids: [ids[0], ids[1], extraId] });
-      await page.waitForFunction(
-        () => document.querySelectorAll("terminal-attach[terminal-id]").length === 3,
-        undefined,
-        { timeout: 15000 },
-      );
+      await page.waitForFunction(() => document.querySelectorAll("terminal-attach[terminal-id]").length === 3, null, { timeout: 15000 });
       await api(`/shells/${extraId}/rename`, null, { name: "livename" });
       await page.waitForFunction(
         (id) => document.querySelector(`.attach-split-pane[data-pane-id="${id}"] [data-pane-label]`)?.textContent === "livename",

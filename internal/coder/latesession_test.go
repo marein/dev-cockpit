@@ -132,6 +132,18 @@ func TestAPaneWhoseSessionMovedIsAnnouncedOnce(t *testing.T) {
 	}
 }
 
+// A first message can move a session before the watch saw its pane at all.
+func TestAPaneFirstSeenAfterItsMoveIsAnnouncedOnce(t *testing.T) {
+	running := map[string]Running{"record-1": {Identifier: "record-1", TmuxSession: "minted-key"}, "stays": {Identifier: "stays", TmuxSession: "stays"}}
+	moved, panes := movedPanes(map[string]string{}, running)
+	if len(moved) != 1 || moved[0].Identifier != "record-1" {
+		t.Fatalf("moved = %+v, want the session that landed on its record", moved)
+	}
+	if moved, _ = movedPanes(panes, running); len(moved) != 0 {
+		t.Fatalf("moved = %+v, want it announced once", moved)
+	}
+}
+
 type plainCoder struct{ Coder }
 
 func (plainCoder) SessionRepository() SessionRepository { return nil }

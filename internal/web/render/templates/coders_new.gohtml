@@ -31,7 +31,7 @@
     </div>
     <dc-project-select class="d-block mb-3">
       <label class="form-label required" for="project">Project</label>
-      <select class="form-select" id="project" name="project" required>
+      <select class="form-select" id="project" name="project" autocomplete="off" required>
         {{range .Projects}}<option value="{{.Path}}" {{if eq .Path $.DefaultPath}}selected{{end}} data-project-name="{{.Name}}" data-project-active="{{if .Active}}true{{else}}false{{end}}" data-project-used="{{.LastUsedUnix}}">{{.Name}}</option>{{end}}
       </select>
     </dc-project-select>

@@ -100,6 +100,10 @@ export function postJSON(url, body) {
   });
 }
 
+// PULL marks a page pulling itself or a part of it again. Nobody navigated, so
+// the server leaves the flash of the last action to the page it leads to.
+export const PULL = { "X-DC-Pull": "1" };
+
 // headers is for the one value a caller may not put in the URL: the access log
 // writes the query out, so anything that names a running action of one browser
 // travels as a header instead.

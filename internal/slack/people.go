@@ -146,7 +146,7 @@ func (r *session) readPeople() error {
 		err := r.api.call(r.ctx, "users.list", r.tokens.Bot, fields, &page)
 		for waits := 0; err != nil && waits < pageWaits; waits++ {
 			var slow *limited
-			if !errors.As(err, &slow) || !r.wait(slow.wait) {
+			if !errors.As(err, &slow) || !r.wait(min(slow.wait, backoffCeil)) {
 				break
 			}
 			err = r.api.call(r.ctx, "users.list", r.tokens.Bot, fields, &page)

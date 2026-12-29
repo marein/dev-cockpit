@@ -360,6 +360,22 @@ function syncQuoteCard(card) {
   toggle.hidden = !overflows;
 }
 
+function unfoldCard(card, on) {
+  card.toggleAttribute("data-quote-expanded", on);
+  const toggle = card.querySelector("[data-quote-toggle]");
+  toggle.setAttribute("aria-expanded", String(on));
+  toggle.textContent = on ? "Show less" : "Show more";
+}
+
+// keepUnfolded unfolds in a fresh render of a message the quotes that stand
+// unfolded in the old one.
+export function keepUnfolded(old, fresh) {
+  const cards = fresh.querySelectorAll("[data-quote-card]");
+  old?.querySelectorAll("[data-quote-card]").forEach((card, i) => {
+    if (cards[i] && card.hasAttribute("data-quote-expanded")) unfoldCard(cards[i], true);
+  });
+}
+
 export function watchQuoteCards(host, { log, scroller, earlier, signal }) {
   if (!host || !log || !scroller || !earlier) return;
   const keepFollow = (change) => {
@@ -418,9 +434,7 @@ export function watchQuoteCards(host, { log, scroller, earlier, signal }) {
       const card = toggle.closest("[data-quote-card]");
       if (!card) return;
       event.preventDefault();
-      const expanded = card.toggleAttribute("data-quote-expanded");
-      toggle.setAttribute("aria-expanded", String(expanded));
-      toggle.textContent = expanded ? "Show less" : "Show more";
+      unfoldCard(card, !card.hasAttribute("data-quote-expanded"));
       return;
     }
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;

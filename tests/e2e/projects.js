@@ -29,7 +29,7 @@ async function addIdleChips(page, row, n) {
 // as [data-chip] entries inside [data-sessions-body]; running ones never fold,
 // inactive coders past 8 chips fold behind a [data-chips-toggle] chip.
 
-L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
+L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
   const tag = `proj-${Date.now().toString(36)}`;
   const project = `zztc-${tag}`;
   const source = `zzwt-${tag}`;
@@ -244,7 +244,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
       await chip.click({ button: "right" });
       await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 5000 });
       await page.click('.dc-context-menu .dropdown-item:has-text("Rename")');
-      await page.waitForSelector(".swal2-input", { state: "visible", timeout: 5000 });
+      await page.waitForSelector(".swal2-input:focus", { state: "visible", timeout: 5000 });
       const newName = `ren-${tag.slice(-4)}`;
       await page.fill(".swal2-input", newName);
       await confirmSwal(page);
@@ -1922,6 +1922,10 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
     await require("./projects-tags").tagChecks({ page, run, mobilePage, project, source, tag });
     await require("./projects-forget").forgetChecks({ page, run, project, source, tag });
 
+    await run("words typed into the board's filter while the page still loads stand once it did, over the remembered ones", () => require("./filter-early").typedEarly({ ctx: page.context(), bag, path: "/projects", tag: "dc-project-list", module: "project-list", key: "dc-project-filter", field: "[data-project-filter]", row: "[data-project-name]" }));
+
+    await run("a choice made while the create form still loads stays and reshapes the form", () => require("./pick-early").pickedEarly({ page, path: "/projects/new", modules: ["project-select", "project-new"], select: "#create", option: "An existing repository", then: () => page.waitForSelector("#clone_url", { timeout: 8000 }).then(() => {}) }));
+
     await run("delete project from the card's options menu shows a toast and removes the card without a redirect", async () => {
       for (const u of shellUrls.splice(0)) await L.deleteShell(page, u).catch(() => {});
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
@@ -1937,11 +1941,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
     // The worktrees go before the repository they belong to: deleting the
     // source takes them with it, and a runner must leave nothing either way.
     for (const name of worktrees) await L.deleteProject(page, name).catch(() => {});
-    await L.deleteProject(page, source).catch(() => {});
-    await L.deleteProject(page, remote).catch(() => {});
-    await L.deleteProject(page, solo).catch(() => {});
-    await L.deleteProject(page, asker).catch(() => {});
-    await L.deleteProject(page, `zzidx-${tag}`).catch(() => {});
+    for (const name of [source, remote, solo, asker, `zzidx-${tag}`]) await L.deleteProject(page, name).catch(() => {});
     await require("./projects-tags").removeRunTags(page, tag).catch((e) => console.log(`tags left behind: ${e.message}`));
   }
 });

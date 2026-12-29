@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -85,6 +86,24 @@ type fakeSlack struct {
 	// text, refuseFile is the name of a file whose upload is refused.
 	stall      map[string]string
 	refuseFile string
+	// nudge runs before a 429 of stall goes out, tries are all calls,
+	// slowUploads how many uploads Slack answers with 429 first. asks writes the
+	// request to wait of stall in a shape of its own.
+	nudge       func()
+	asks        http.HandlerFunc
+	tries       []try
+	slowUploads int
+	// late is a part of the next post whose answer waits for held, so the
+	// post shows before the bot hears of it.
+	late string
+	held chan struct{}
+}
+
+// try is a call of the bot, refused where the fake asked it to wait.
+type try struct {
+	method, body string
+	at           time.Time
+	refused      bool
 }
 
 func newFakeSlack(t *testing.T) *fakeSlack {
@@ -123,8 +142,17 @@ func (f *fakeSlack) api(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(answer)
 		return
 	}
+	f.tries = append(f.tries, try{method: method, body: r.PostForm.Encode(), at: time.Now()})
 	if part, ok := f.stall[method]; ok && strings.Contains(r.PostForm.Encode(), url.QueryEscape(part)) {
 		delete(f.stall, method)
+		f.tries[len(f.tries)-1].refused = true
+		if f.nudge != nil {
+			f.nudge()
+		}
+		if f.asks != nil {
+			f.asks(w, r)
+			return
+		}
 		w.Header().Set("Retry-After", "1")
 		w.WriteHeader(http.StatusTooManyRequests)
 		return
@@ -213,6 +241,13 @@ func (f *fakeSlack) api(w http.ResponseWriter, r *http.Request) {
 		ts := fmt.Sprintf("1800000000.%06d", f.clock)
 		f.posts = append(f.posts, posted{Channel: r.PostForm.Get("channel"), Thread: r.PostForm.Get("thread_ts"), Text: r.PostForm.Get("text"), Blocks: r.PostForm.Get("blocks"), Mrkdwn: r.PostForm.Get("mrkdwn"), TS: ts})
 		answer["ts"] = ts
+		if part := f.late; part != "" && strings.Contains(r.PostForm.Get("text")+r.PostForm.Get("blocks"), part) {
+			held := f.held
+			f.late = ""
+			f.mu.Unlock()
+			<-held
+			f.mu.Lock()
+		}
 	case "chat.update":
 		if f.refuseBlocks && r.PostForm.Get("blocks") != "[]" {
 			answer = map[string]any{"ok": false, "error": "invalid_blocks"}
@@ -272,6 +307,12 @@ func (f *fakeSlack) upload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no token here", http.StatusBadRequest)
 		return
 	}
+	if f.slowUploads > 0 {
+		f.slowUploads--
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(http.StatusTooManyRequests)
+		return
+	}
 	f.uploads[strings.TrimPrefix(r.URL.Path, "/upload/")] = data
 	_, _ = io.WriteString(w, "OK")
 }
@@ -325,12 +366,12 @@ func (f *fakeSlack) waitConnected(t *testing.T) *websocket.Conn {
 	return nil
 }
 
-var envelopes int
+var envelopes atomic.Int64
 
 // dm sends a direct message event over ws and answers its ts.
 func dm(t *testing.T, ws *websocket.Conn, user, text, ts, thread string, extra map[string]any) {
 	t.Helper()
-	envelopes++
+	envelope := envelopes.Add(1)
 	ev := map[string]any{"type": "message", "channel": "D0" + user, "channel_type": "im", "user": user, "text": text, "ts": ts}
 	if thread != "" {
 		ev["thread_ts"] = thread
@@ -338,12 +379,12 @@ func dm(t *testing.T, ws *websocket.Conn, user, text, ts, thread string, extra m
 	for k, v := range extra {
 		ev[k] = v
 	}
-	payload := map[string]any{"type": "event_callback", "team_id": testTeam, "event_id": fmt.Sprintf("Ev%d", envelopes), "event": ev}
+	payload := map[string]any{"type": "event_callback", "team_id": testTeam, "event_id": fmt.Sprintf("Ev%d", envelope), "event": ev}
 	if id, ok := extra["event_id"]; ok {
 		payload["event_id"] = id
 		delete(ev, "event_id")
 	}
-	if err := websocket.JSON.Send(ws, map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("env%d", envelopes), "payload": payload}); err != nil {
+	if err := websocket.JSON.Send(ws, map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("env%d", envelope), "payload": payload}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
@@ -352,12 +393,12 @@ func dm(t *testing.T, ws *websocket.Conn, user, text, ts, thread string, extra m
 // channel's thread over ws.
 func click(t *testing.T, ws *websocket.Conn, user, channel, ts, thread, action, value string) {
 	t.Helper()
-	envelopes++
-	payload := map[string]any{"type": "block_actions", "team": map[string]string{"id": testTeam}, "user": map[string]string{"id": user}, "trigger_id": fmt.Sprintf("trig%d", envelopes),
+	envelope := envelopes.Add(1)
+	payload := map[string]any{"type": "block_actions", "team": map[string]string{"id": testTeam}, "user": map[string]string{"id": user}, "trigger_id": fmt.Sprintf("trig%d", envelope),
 		"container": map[string]any{"type": "message", "channel_id": channel, "message_ts": ts, "thread_ts": thread},
 		"message":   map[string]any{"ts": ts, "thread_ts": thread},
 		"actions":   []map[string]string{{"action_id": action, "value": value}}}
-	if err := websocket.JSON.Send(ws, map[string]any{"type": "interactive", "envelope_id": fmt.Sprintf("env%d", envelopes), "payload": payload}); err != nil {
+	if err := websocket.JSON.Send(ws, map[string]any{"type": "interactive", "envelope_id": fmt.Sprintf("env%d", envelope), "payload": payload}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
@@ -365,14 +406,14 @@ func click(t *testing.T, ws *websocket.Conn, user, channel, ts, thread, action, 
 // submit sends a form of user over ws: its place and the words per block.
 func submit(t *testing.T, ws *websocket.Conn, user, place string, words map[string]string) {
 	t.Helper()
-	envelopes++
+	envelope := envelopes.Add(1)
 	values := map[string]any{}
 	for id, text := range words {
 		values[id] = map[string]any{"words": map[string]string{"type": "plain_text_input", "value": text}}
 	}
 	payload := map[string]any{"type": "view_submission", "team": map[string]string{"id": testTeam}, "user": map[string]string{"id": user},
 		"view": map[string]any{"callback_id": "ask-form", "private_metadata": place, "state": map[string]any{"values": values}}}
-	if err := websocket.JSON.Send(ws, map[string]any{"type": "interactive", "envelope_id": fmt.Sprintf("env%d", envelopes), "payload": payload}); err != nil {
+	if err := websocket.JSON.Send(ws, map[string]any{"type": "interactive", "envelope_id": fmt.Sprintf("env%d", envelope), "payload": payload}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
@@ -395,13 +436,13 @@ func inGroup(t *testing.T, ws *websocket.Conn, kind, user, text, ts, thread stri
 // mention sends a mention of the bot in a channel over ws.
 func mention(t *testing.T, ws *websocket.Conn, user, text, ts, thread string) {
 	t.Helper()
-	envelopes++
+	envelope := envelopes.Add(1)
 	ev := map[string]any{"type": "app_mention", "channel": "C0GENERAL", "user": user, "text": text, "ts": ts}
 	if thread != "" {
 		ev["thread_ts"] = thread
 	}
-	payload := map[string]any{"type": "event_callback", "team_id": testTeam, "event_id": fmt.Sprintf("Ev%d", envelopes), "event": ev}
-	if err := websocket.JSON.Send(ws, map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("env%d", envelopes), "payload": payload}); err != nil {
+	payload := map[string]any{"type": "event_callback", "team_id": testTeam, "event_id": fmt.Sprintf("Ev%d", envelope), "event": ev}
+	if err := websocket.JSON.Send(ws, map[string]any{"type": "events_api", "envelope_id": fmt.Sprintf("env%d", envelope), "payload": payload}); err != nil {
 		t.Fatalf("send: %v", err)
 	}
 }
@@ -443,6 +484,8 @@ type fakeApps struct {
 	// coderOf the coder each assistant was made on.
 	coders  []chatbot.Coder
 	coderOf map[string]string
+	// starting holds New back until it hands over how the start ends.
+	starting chan error
 }
 
 func newFakeApps() *fakeApps {
@@ -452,12 +495,38 @@ func newFakeApps() *fakeApps {
 
 func (a *fakeApps) New(coder string) (string, error) {
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	a.next++
 	id := fmt.Sprintf("a%d", a.next)
 	a.threads[id] = &chatbot.Thread{}
 	a.coderOf[id] = coder
-	return id, nil
+	starting := a.starting
+	a.mu.Unlock()
+	if starting == nil {
+		return id, nil
+	}
+	return id, <-starting
+}
+
+// holdStart lets every start wait until end says how it ends.
+func (a *fakeApps) holdStart(t *testing.T) (end func(error)) {
+	starting := make(chan error, 1)
+	a.mu.Lock()
+	a.starting = starting
+	a.mu.Unlock()
+	end = func(err error) {
+		select {
+		case starting <- err:
+		default:
+		}
+	}
+	t.Cleanup(func() { end(nil) })
+	return end
+}
+
+func (a *fakeApps) count() int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return len(a.threads)
 }
 
 func (a *fakeApps) Coders() []chatbot.Coder {

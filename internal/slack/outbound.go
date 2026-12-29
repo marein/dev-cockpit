@@ -26,7 +26,7 @@ func (r *session) Judge(err error) (chatbot.Fault, time.Duration) {
 	case code == "channel_not_found", code == "not_in_channel", code == "is_archived", code == "restricted_action", code == "cannot_reply_to_message":
 		return chatbot.FaultLost, 0
 	case code != "" && !strings.HasPrefix(code, "status 5") && code != "internal_error" && code != "fatal_error" &&
-		code != "service_unavailable" && code != "request_timeout" && code != "ratelimited":
+		code != "service_unavailable" && code != "request_timeout":
 		return chatbot.FaultRefused, 0
 	case errors.As(err, &slow):
 		return chatbot.FaultAgain, slow.wait
@@ -106,6 +106,7 @@ func (r *session) Note(c chatbot.Click, words string) {
 	}
 	if err := r.api.call(r.ctx, "chat.postEphemeral", r.tokens.Bot, fields, nil); err != nil {
 		log.Printf("slack: a note to one person could not be posted: %v", err)
+		r.bot.Failed(c.Channel, c.Thread, err)
 	}
 }
 

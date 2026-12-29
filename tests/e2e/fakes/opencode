@@ -39,6 +39,9 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+sys.dont_write_bytecode = True
+from instance import same_instance
+
 SELF = os.path.realpath(__file__)
 DEFAULT_MODEL = "opencode/big-pickle"
 WINDOW = 200000
@@ -91,12 +94,12 @@ def servers_left():
             continue
         try:
             argv = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+            words = [a.decode(errors="replace") for a in argv]
+            mine = any(w.endswith("opencode") and os.path.realpath(w) == SELF for w in words)
+            if mine and "serve" in words and same_instance(pid):
+                count += 1
         except OSError:
             continue
-        words = [a.decode(errors="replace") for a in argv]
-        mine = any(w.endswith("opencode") and os.path.realpath(w) == SELF for w in words)
-        if mine and "serve" in words:
-            count += 1
     return count
 
 

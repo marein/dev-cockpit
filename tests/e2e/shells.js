@@ -1,4 +1,5 @@
 const L = require("./lib");
+const { pickedEarly } = require("./pick-early");
 const { assert, sleep, confirmSwal, BASE } = L;
 
 // Shells: plain throwaway terminals, the safe target. Custom elements terminal-attach,
@@ -12,6 +13,7 @@ const { assert, sleep, confirmSwal, BASE } = L;
 L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
   const tag = `shell-${Date.now().toString(36)}`;
   const project = `zztc-${tag}`;
+  const other = `zzpick-${tag}`;
   let shellUrl = null;
   try {
     await L.createProject(page, project);
@@ -45,6 +47,57 @@ L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
       }
     });
 
+    // A click on the strip's close needs the strip, and a shell left behind
+    // becomes the next page, which uses its project again.
+    const end = async (url) => {
+      await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+      const status = await page.evaluate(async (path) => (await fetch(path, { method: "POST", headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content, Accept: "application/json" } })).status, `${new URL(url).pathname}/delete`);
+      assert(status === 200, `the delete of ${url} answered ${status}`);
+    };
+
+    // Opened from a project the form comes back to it, opened from none to the
+    // project used last, which is the one the first shell started in.
+    await run("a project picked while the form still loads stays picked and the shell starts there, opened from a project or from none", async () => {
+      const early = `zzearly-${tag}`;
+      await L.createProject(page, early);
+      const pick = (path, option, sort) => pickedEarly({ page, path, modules: ["project-select"], select: "#project", option, sort, then: async () => {
+        await page.click('form[action="/shells/new"] button[type="submit"]');
+        await page.waitForURL(/\/shells\/(?!new)[^/]+$/, { timeout: 15000 });
+        const home = await page.textContent('.dc-work-head a[title^="Back to "]');
+        await end(page.url());
+        assert(home === option, `${option} was picked, the shell started in ${home}`);
+      } });
+      try {
+        await pick(`/shells/new?project=${encodeURIComponent(project)}`, early);
+        await pick("/shells/new", project, "recent");
+      } finally {
+        await L.deleteProject(page, early).catch(() => {});
+      }
+    });
+
+    await run("an untouched form the browser comes back to stands on the project used last, not on the one it showed before", async () => {
+      // Not the first by name: the browser's value says nothing there.
+      const last = `zzused-${tag}`;
+      await L.createProject(page, last);
+      const chosen = async () => { await L.waitUpgraded(page, ["dc-project-select"], 8000); await sleep(300); return page.$eval("#project", (el) => el.selectedOptions[0].dataset.projectName); };
+      try {
+        await end(await L.createShell(page, last));
+        await page.evaluate(() => localStorage.setItem("dc-project-sort", "recent"));
+        await page.goto(`${BASE}/shells/new`, { waitUntil: "domcontentloaded" });
+        assert((await chosen()) === last, `the form opened on ${await chosen()}, not on ${last}`);
+        const side = await page.context().newPage();
+        await page.goto(`${BASE}/health`);
+        const used = await L.createShell(side, project).finally(() => side.close());
+        await page.goBack({ waitUntil: "domcontentloaded" });
+        assert((await chosen()) === project, `back on the form ${await chosen()} is selected, ${project} was used last`);
+        await end(used);
+      } finally {
+        await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
+        await page.evaluate(() => localStorage.removeItem("dc-project-sort"));
+        await L.deleteProject(page, last).catch(() => {});
+      }
+    });
+
     await run("create shell -> attach page + dc-inline-rename upgraded", async () => {
       shellUrl = await L.createShell(page, project);
       assert(/\/shells\/(?!new)[^/]+$/.test(shellUrl), `bad url ${shellUrl}`);
@@ -64,6 +117,41 @@ L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
       await page.keyboard.press("Enter"); await sleep(800);
       await page.reload({ waitUntil: "domcontentloaded" });
       assert((await page.textContent("[data-rename-label]")).trim() === name, "rename not persisted");
+    });
+
+    await run("a name typed while the terminal still loads stays open and is saved whole, the terminal takes the focus where nobody types", async () => {
+      const name = `typed-${tag.slice(-5)}`;
+      let open;
+      const gate = new Promise((resolve) => { open = resolve; });
+      const late = /\/js\/components\/terminal-attach\.[0-9a-f]+\.js$/;
+      await page.route(late, async (route) => { await gate; await route.continue(); });
+      try {
+        await page.goto(shellUrl, { waitUntil: "domcontentloaded" });
+        assert((await L.waitUpgraded(page, ["dc-inline-rename"])).length === 0, "dc-inline-rename not upgraded");
+        const before = (await page.textContent("[data-rename-label]")).trim();
+        await page.click("[data-rename-label]");
+        await page.waitForSelector("[data-rename-input]:not(.d-none)", { timeout: 4000 });
+        await page.keyboard.press("Control+a");
+        await page.keyboard.type(name.slice(0, 5));
+        assert(!(await page.$("#terminal .xterm")), "the terminal stood before the name was typed");
+        open();
+        await page.waitForSelector("#terminal .xterm-screen canvas", { timeout: 15000 });
+        await sleep(600);
+        const now = await page.evaluate(() => {
+          const input = document.querySelector("[data-rename-input]");
+          return { open: input.getClientRects().length > 0 && document.activeElement === input, value: input.value, label: document.querySelector("[data-rename-label]").textContent.trim() };
+        });
+        assert(now.open && now.value === name.slice(0, 5) && now.label === before, `the field once the terminal stood: ${JSON.stringify(now)}`);
+        await page.keyboard.type(name.slice(5));
+        await page.keyboard.press("Enter");
+        await page.waitForFunction((want) => { const label = document.querySelector("[data-rename-label]"); return label.getClientRects().length > 0 && label.textContent.trim() === want; }, name, { timeout: 6000 });
+      } finally {
+        open();
+        await page.unroute(late);
+      }
+      await page.reload({ waitUntil: "domcontentloaded" });
+      assert((await page.textContent("[data-rename-label]")).trim() === name, "the whole name was not saved");
+      await page.waitForFunction(() => document.activeElement?.matches("#terminal .xterm-helper-textarea"), null, { timeout: 15000 });
     });
 
     // The dialog element upgrades lazily like every custom element, and a click
@@ -170,20 +258,27 @@ L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
       return state.error;
     });
 
-    await run("dialog: a create lands on the new shell's page", async () => {
+    // The dialog opens with the project of the page under it, so the pick is
+    // another one, and the new shell's page names the directory tmux reports.
+    await run("dialog: a shell starts in the project picked over the one it opened with, the create lands on its page", async () => {
+      await L.createProject(page, other);
       await page.goto(shellUrl, { waitUntil: "domcontentloaded" });
       await dialogReady(page);
       await page.click("terminal-tabs .terminal-tabs-new-btn");
       await page.click('terminal-tabs .dropdown-menu.show a[href^="/shells/new"]');
       await page.waitForSelector("[data-form-modal].show form", { timeout: 8000 });
       await sleep(400);
-      await page.selectOption('[data-form-modal] select[name="project"]', { label: project });
+      const select = '[data-form-modal] select[name="project"]';
+      const set = await page.$eval(select, (el) => el.selectedOptions[0].dataset.projectName);
+      assert(set === project, `the dialog opened with ${set}, not with ${project}`);
+      await page.selectOption(select, { label: other });
       // The page under the dialog is a shell page already, so the landing is
       // the move to a different one.
       const from = new URL(page.url()).pathname;
       await page.click('[data-form-modal] button[type="submit"]');
       await page.waitForURL((u) => /\/shells\/(?!new)[^/]+$/.test(u.pathname) && u.pathname !== from, { timeout: 15000 });
       const created = page.url();
+      const id = new URL(created).pathname.split("/").pop();
       // The dialog takes its fade to close, so the landing is what is waited
       // for and the empty dialog is read after it.
       await page.waitForFunction(() => !document.querySelector("[data-form-modal] form"), null, { timeout: 6000 });
@@ -193,12 +288,15 @@ L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
         locked: document.body.classList.contains("modal-open"),
       }));
       assert(left.open === 0 && left.backdrops === 0 && !left.locked, `the dialog stayed behind: ${JSON.stringify(left)}`);
+      await page.waitForSelector(`#terminal[terminal-id="${id}"]`, { timeout: 8000 });
+      const started = await page.textContent('.dc-work-head a[title^="Back to "]');
+      assert(started === other, `${other} was picked, the shell started in ${started}`);
       // Cleanup through the route: deleting from the strip has its own check
       // right below, and its handle goes stale under WebKit now and then, which
       // would fail this check for something it is not about.
-      await page.evaluate(async (id) => {
-        await fetch(`/shells/${id}/delete`, { method: "POST", headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content } });
-      }, new URL(created).pathname.split("/").pop());
+      await page.evaluate(async (path) => {
+        await fetch(path, { method: "POST", headers: { "X-CSRF-Token": document.querySelector('meta[name="csrf-token"]').content } });
+      }, `/shells/${id}/delete`);
       await sleep(600);
       return created;
     });
@@ -208,6 +306,7 @@ L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
     await run("delete shell from the tab strip redirects + cleans up, no ended toast", async () => {
       await page.goto(shellUrl, { waitUntil: "domcontentloaded" });
       const id = new URL(shellUrl).pathname.split("/").pop();
+      assert((await L.waitUpgraded(page, ["terminal-tabs"])).length === 0, "terminal-tabs not upgraded");
       await page.click(`terminal-tabs .terminal-tab[data-tab-id="${id}"] [data-tab-close]`);
       await confirmSwal(page);
       await page.waitForURL((u) => !new RegExp(new URL(shellUrl).pathname + "$").test(u.toString()), { timeout: 10000 });
@@ -255,6 +354,6 @@ L.runFeature("SHELLS", async ({ page, run, mobilePage }) => {
     });
   } finally {
     if (shellUrl) await L.deleteShell(page, shellUrl).catch(() => {});
-    await L.deleteProject(page, project).catch(() => {});
+    for (const name of [other, project]) await L.deleteProject(page, name).catch(() => {});
   }
 });

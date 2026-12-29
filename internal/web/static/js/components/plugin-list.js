@@ -1,6 +1,6 @@
 import * as dialog from "@dc/dialog";
 import { missedServerEvent, onServerEvent } from "@dc/events";
-import { getText } from "@dc/http";
+import { getText, PULL } from "@dc/http";
 import { formView } from "@dc/prompt-view";
 import { withoutTip } from "@dc/tooltip";
 
@@ -55,7 +55,7 @@ class PluginList extends HTMLElement {
       return;
     }
     this.inFlight = true;
-    getText(window.location.pathname, { signal: this.ac?.signal, headers: { "X-DC-Pull": "1" } })
+    getText(window.location.pathname, { signal: this.ac?.signal, headers: PULL })
       .then((html) => {
         if (!this.ac) return;
         const fresh = new DOMParser().parseFromString(html, "text/html").querySelector("[data-plugin-list]");

@@ -8,9 +8,11 @@ const { assert, sleep, BASE } = L;
 // on the desktop land in the message box after what stands there, focused
 // with the caret at the end, sent by nobody and saved as the draft; a finger
 // held on the send face and Alt Alt over words record more onto the text,
-// while a tap on that send still sends. An empty transcript inserts and sends
-// nothing either way, and back on a recording is sent again. The recorder runs
-// on lib.js's WebAudio tone and the runner answers /stt itself.
+// while a tap on that send still sends. A recording thrown away by a tap or by
+// the trash is over at once, a press right after it starts the next one, and
+// no microphone stays open. An empty transcript inserts and sends nothing
+// either way, and back on a recording is sent again. The recorder runs on
+// lib.js's WebAudio tone and the runner answers /stt itself.
 
 const BOX = "dc-assistant [data-assistant-input]";
 const SEND = "dc-assistant [data-assistant-send]";
@@ -99,6 +101,8 @@ async function talkChecks({ page, run, mobilePage, helpers }) {
     await mp.route("**/stt", L.answerSTT);
     const cdp = await mp.context().newCDPSession(mp);
     const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    // Both ends leave together: 400 ms between them make a hold of the tap.
+    const tap = (point) => Promise.all([touch("touchStart", [point]), touch("touchEnd", [])]);
     const center = async () => {
       const b = await mp.locator(SEND).boundingBox();
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
@@ -107,8 +111,7 @@ async function talkChecks({ page, run, mobilePage, helpers }) {
       await mp.fill(BOX, "");
       await mp.waitForSelector(`${SEND}[aria-label="Hold to record"]`, { timeout: 8000 });
       let at = await center();
-      await touch("touchStart", [at]);
-      await touch("touchEnd", []);
+      await tap(at);
       await mp.waitForFunction(() => document.querySelector("[data-assistant-talk-hint-text]")?.textContent === "Hold to record, release to insert", null, { timeout: 5000 });
       const before = await userCount(mp);
 
@@ -131,8 +134,7 @@ async function talkChecks({ page, run, mobilePage, helpers }) {
       assert((await mp.inputValue(BOX)) === `${SPOKEN} ${SPOKEN}`, `the draft came back as ${JSON.stringify(await mp.inputValue(BOX))}`);
 
       at = await center();
-      await touch("touchStart", [at]);
-      await touch("touchEnd", []);
+      await tap(at);
       await mp.waitForFunction((n) => document.querySelectorAll('[data-role="user"]').length > n, before, { timeout: 15000 });
       assert((await mp.inputValue(BOX)) === "", "a tap on the send left the words in the box");
       await idle(mp);
@@ -171,6 +173,71 @@ async function talkChecks({ page, run, mobilePage, helpers }) {
       await page.unroute("**/stt");
     }
     return "locked lands with the check, Alt Alt over words adds after them";
+  });
+
+  // The browser reports the stop of a recorder a moment after it was asked for,
+  // and a phone's microphone comes a moment after the press.
+  await run("a recording thrown away is over at once: a hold right after a tap records, a click right after the trash starts anew, no microphone stays open", async () => {
+    const watched = async (target, wait) => {
+      await openConversation(target, id);
+      await idle(target);
+      await L.stubMicrophone(target);
+      await target.fill(BOX, "");
+      await target.evaluate((wait) => {
+        window.mics = [];
+        const real = navigator.mediaDevices.getUserMedia;
+        navigator.mediaDevices.getUserMedia = async (asked) => {
+          if (wait) await new Promise((done) => setTimeout(done, wait));
+          const stream = await real(asked);
+          window.mics.push(stream);
+          return stream;
+        };
+      }, wait);
+      await target.waitForSelector(`${SEND}[aria-label="Hold to record"]`, { timeout: 8000 });
+    };
+    const mics = (target) => target.evaluate(() => ({ asked: window.mics.length, open: window.mics.filter((stream) => stream.getTracks().some((track) => track.readyState === "live")).length }));
+    const over = async (target, label) => {
+      assert(!(await target.locator("dc-assistant").evaluate((n) => n.talkActive())), `${label}: a recording runs on by itself`);
+      const now = await mics(target);
+      assert(now.asked === 2 && now.open === 0, `${label}: ${now.open} of ${now.asked} microphones stay open`);
+    };
+    const cdp = await mp.context().newCDPSession(mp);
+    const touch = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
+    for (const target of [mp, page]) await target.route("**/stt", L.answerSTT);
+    try {
+      for (const [label, wait] of [["a hold right after a tap", 0], ["a hold right after a tap on a slow microphone", 500]]) {
+        await watched(mp, wait);
+        const before = await userCount(mp);
+        const b = await mp.locator(SEND).boundingBox();
+        const at = [{ x: b.x + b.width / 2, y: b.y + b.height / 2 }];
+        await Promise.all([touch("touchStart", at), touch("touchEnd", []), touch("touchStart", at)]);
+        await sleep(1300 + 2 * wait);
+        await touch("touchEnd", []);
+        await landed(mp, SPOKEN, before, label);
+        await over(mp, label);
+        await mp.fill(BOX, "");
+      }
+      await watched(page, 0);
+      const before = await userCount(page);
+      await page.click(SEND);
+      await page.waitForSelector(`${SEND}[aria-label="Insert the recording"]`, { timeout: 8000 });
+      await sleep(1100);
+      await page.evaluate((send) => {
+        document.querySelector("[data-assistant-talk-discard]").click();
+        document.querySelector(send).click();
+      }, SEND);
+      await sleep(1100);
+      assert((await page.inputValue(BOX)) === "", `the recording in the trash landed as ${JSON.stringify(await page.inputValue(BOX))}`);
+      assert((await mics(page)).open === 1, "no recording runs after the click behind the trash");
+      await page.click(SEND);
+      await landed(page, SPOKEN, before, "the recording after the trash");
+      await over(page, "the recording after the trash");
+      await page.fill(BOX, "");
+    } finally {
+      for (const target of [mp, page]) await target.unroute("**/stt");
+      await cdp.detach().catch(() => {});
+    }
+    return "the hold after a tap and the recording after the trash count, both microphones closed";
   });
 
   await run("an empty transcript inserts nothing and sends nothing, with auto submit off and on", async () => {

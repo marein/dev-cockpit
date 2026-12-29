@@ -48,9 +48,7 @@
   {{range .Rows}}
   <div class="card list-group-item project-row{{if .Grouped}} project-row-worktree{{end}}" id="project-{{.Name}}" data-project-name="{{.Name}}"{{if .GitWorktreeOf}} data-project-worktree-of="{{.GitWorktreeOf}}"{{end}}{{if .Grouped}} data-project-grouped hidden{{end}}{{if .Worktrees}} data-project-worktrees="{{len .Worktrees}}"{{end}}{{with .SearchTags}} data-project-tags="{{join . " "}}"{{end}} data-project-active="{{if .Active}}true{{else}}false{{end}}" data-project-used="{{.LastUsedUnix}}">
     {{$delete := index $.Deleting .Name}}
-    {{if $delete.Failed}}
-    {{template "notice.gohtml" (dict "Level" "error" "Message" $delete.Failed "Dismiss" false)}}
-    {{end}}
+    <div data-project-delete-failed>{{if $delete.Failed}}{{template "notice.gohtml" (dict "Level" "error" "Message" $delete.Failed "Dismiss" false)}}{{end}}</div>
     {{if and (eq $.FlashProject .Name) $.Flash.Message}}
     {{template "notice.gohtml" (dict "Level" $.Flash.Level "Message" $.Flash.Message "Dismiss" true)}}
     {{end}}

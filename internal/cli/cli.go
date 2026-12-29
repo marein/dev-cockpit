@@ -15,6 +15,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime/debug"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -494,6 +495,7 @@ func runServe(opts serveOptions) error {
 		bus.Publish(eventbus.Event{Type: "voice-warming", Data: map[string]string{"engine": engineID}})
 	})
 	voiceService.SweepStale()
+	var serving atomic.Pointer[web.Server]
 	stop := make(chan os.Signal, 2)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	go func() {
@@ -506,6 +508,9 @@ func runServe(opts serveOptions) error {
 			log.Printf("received %s again, exiting now", sig)
 			os.Exit(1)
 		}()
+		if srv := serving.Load(); srv != nil {
+			srv.SettleBots()
+		}
 		removeManagedSkills(selected, instance)
 		pluginHost.Close()
 		intel.Close()
@@ -536,6 +541,7 @@ func runServe(opts serveOptions) error {
 	// lists and reaches the chat bots. Neither hook may run while the service
 	// holds its lock, both are called after it is released.
 	bots := newChatBots(cfg.StateDir, version == "dev", disabledChatPlatforms, srv, conversations, notifier.Add)
+	serving.Store(srv)
 	conversations.OnReport(notifier.AddOnce)
 	conversations.OnTriggerAnswer(func(trigger, answer string) { notifier.AddOnce(notify.TriggerTarget(trigger), answer) })
 	srv.SetPostScriptFailed(func(name string, run project.PostScriptRun) {

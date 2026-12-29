@@ -434,3 +434,52 @@ export function decodeChunk(encoded) {
   }
   return bytes;
 }
+
+// The size a page asked for last. The server tells a size only once its pane
+// has settled, so an earlier one still comes in while the last is under way.
+export class AskedSize {
+  cols = 0;
+  rows = 0;
+  earlier = [];
+  waiting = 0;
+  over = null;
+
+  is(size) {
+    return size.cols === this.cols && size.rows === this.rows;
+  }
+
+  // over is the size that was too large for the window, if that is why it asks.
+  ask(cols, rows, over = null) {
+    this.earlier.push({ cols: this.cols, rows: this.rows });
+    this.cols = cols;
+    this.rows = rows;
+    this.over = over;
+  }
+
+  told(size) {
+    if (this.is(size)) this.over = null;
+    return size;
+  }
+
+  // refused says the terminal stands at over although size was asked for
+  // because of it, a client outside the cockpit can hold it there. Once the
+  // terminal had size, over is the doing of another window and size is asked
+  // for again.
+  refused(size, over) {
+    return this.is(size) && over.cols === this.over?.cols && over.rows === this.over?.rows;
+  }
+
+  async answered(request) {
+    this.waiting += 1;
+    try {
+      return await request;
+    } finally {
+      this.waiting -= 1;
+      if (!this.waiting) this.earlier = [];
+    }
+  }
+
+  late(size) {
+    return this.waiting > 0 && !this.is(size) && this.earlier.some((one) => one.cols === size.cols && one.rows === size.rows);
+  }
+}

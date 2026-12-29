@@ -12,6 +12,7 @@ const REST_MS = 150;
 // The aside waits invisible while it lands, at most as long as its style
 // alone lets it wait (assistant-aside.css).
 const WAIT_MS = 2000;
+const TAKES = ["pointerdown", "touchstart", "wheel", "keydown"];
 const LANDING = "dc-aside-landing";
 // What the lists of an open project's Changes keep stays small: a place holds
 // one project, and its lists hold a filter, their newest folded folders and a
@@ -55,7 +56,7 @@ export function assistantPlace(list, restore) {
     const saved = recall(id);
     place = { aside, id, saved, top: saved?.scroll || 0, landing: 0, timer: 0, wait: 0, shown: false };
     places.set(aside, place);
-    if (saved) place.wait = window.setTimeout(() => show(place), WAIT_MS);
+    if (saved) place.wait = window.setTimeout(() => showEarly(place), WAIT_MS);
     else show(place);
   }
   if (restore.lists) place.lists = restore.lists;
@@ -128,14 +129,29 @@ function land(place, list, restore) {
   else settle();
 }
 
-// show ends the landing, once every list put its part back or after WAIT_MS.
-// What is still out then comes as it arrives without the scroll it was left
-// at, the aside is the reader's from here.
+// show ends the landing, once every list put its part back or the reader took
+// the aside. What is still out then comes as it arrives without the scroll it
+// was left at, the aside is the reader's from here.
 function show(place) {
   window.clearTimeout(place.wait);
   place.shown = true;
   place.landing = 0;
+  uncover(place);
+}
+
+function uncover(place) {
   place.aside.querySelector(".dc-assistant-aside-body")?.classList.remove(LANDING);
+}
+
+// showEarly shows the aside after WAIT_MS while its place still lands. It
+// lands once it stands, unless the reader takes the aside first.
+function showEarly(place) {
+  if (!place.landing) {
+    show(place);
+    return;
+  }
+  uncover(place);
+  for (const type of TAKES) place.aside.addEventListener(type, () => show(place), { capture: true, passive: true, once: true });
 }
 
 function lists(place) {

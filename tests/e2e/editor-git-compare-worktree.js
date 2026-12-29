@@ -151,6 +151,9 @@ async function worktreeChecks({ page, run, tag, author, editorBase, project, run
       if (files.some((f) => f.path === `${wc}/loose.txt`) && files.some((f) => f.path === `${wc}/new.txt`)) break;
       await sleep(500);
     }
+    // loose.txt comes last in the fixture. The answer that first lists it may
+    // have read HEAD before the fixture's commits, one asked now cannot.
+    answer = await ask("from=HEAD~1&worktree=1&mode=since");
     const byPath = Object.fromEntries((answer.data.files || []).map((f) => [f.path, f]));
     assert(answer.status === 200 && answer.data.worktree === true && answer.data.to.name === "" && answer.data.to.sha === "",
       `the working copy answered ${JSON.stringify({ status: answer.status, worktree: answer.data.worktree, to: answer.data.to })}`);

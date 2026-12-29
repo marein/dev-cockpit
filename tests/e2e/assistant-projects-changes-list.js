@@ -21,8 +21,11 @@ const { assert, BASE, sleep } = L;
 // shown a pull keeps every row and what stands above the list, a new file
 // builds its own row and the folder rows over it alone, a reload builds the
 // list back in steps and lands at the scroll, on a phone too while the rest
-// grows below, and the first unfold of a diff holds the page no longer than
-// 600 ms. A reload brings each list
+// grows below. It shows the rows left from its first frame on, never those of
+// the list below while the first one still grows. No task of the first unfold
+// of a row's diff restyles the list more than five times or works longer than
+// one restyle beside that, nor does the unfold hold the page for six restyles
+// on the clock. A reload brings each list
 // back with its filter, folded folders and batch from the aside's place
 // (dc-assistant-aside:<id>, no key of the list's own), at the aside's scroll,
 // and Back drops them with the project. On the desktop the
@@ -79,6 +82,79 @@ module.exports.listChecks = async function listChecks({ run, page, mobilePage, g
       await sleep(200);
     }
     throw new Error(`${what}: ${JSON.stringify({ ...last, rows: last?.rows.slice(0, 12) })}`);
+  };
+
+  // unfoldCost takes the unfold of a row apart into the tasks that held the
+  // page: how often one restyled the whole list, and what else it did in
+  // restyles of the list. The trace reads the page's own thread clock, which
+  // stands while a busy host runs other processes.
+  const unfoldCost = async (own) => {
+    const browser = page.context().browser();
+    await browser.startTracing(page, { categories: ["-*", "toplevel", "devtools.timeline", "blink.user_timing"] });
+    let trace = [];
+    try {
+      for (const size of ["13.01px", "", "13.01px", ""]) {
+        await page.evaluate(({ selector, size }) => {
+          const el = document.querySelector(selector);
+          performance.mark("dc-restyle");
+          el.style.fontSize = size;
+          el.getBoundingClientRect();
+        }, { selector: `${box} [data-assistant-changed-files]`, size });
+      }
+      await page.evaluate(() => performance.mark("dc-unfold"));
+      await page.click(`${own} > [data-assistant-changed-toggle]`);
+      await page.waitForSelector(`${own} > [data-assistant-fold].show .cm-editor`, { state: "attached", timeout: 15000 });
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(() => done(performance.mark("dc-unfolded") && null))))));
+    } finally {
+      trace = JSON.parse((await browser.stopTracing()).toString()).traceEvents.sort((a, b) => a.ts - b.ts);
+    }
+    const start = trace.find((e) => e.name === "dc-unfold");
+    const end = trace.find((e) => e.name === "dc-unfolded");
+    const thread = trace.filter((e) => e.ph === "X" && e.pid === start.pid && e.tid === start.tid);
+    const styles = thread.filter((e) => e.name === "UpdateLayoutTree");
+    const one = trace.filter((e) => e.name === "dc-restyle").map((mark) => styles.find((e) => e.ts >= mark.ts)).sort((a, b) => a.tdur - b.tdur)[1];
+    const whole = styles.filter((e) => e.args.elementCount > one.args.elementCount / 2);
+    const tasks = thread.filter((e) => e.name === "ThreadControllerImpl::RunTask" && e.ts >= start.ts && e.ts < end.ts).map((task) => {
+      const mine = whole.filter((e) => e.ts >= task.ts && e.ts < task.ts + task.dur);
+      return { restyles: mine.length, rest: ((task.tdur ?? task.dur) - mine.reduce((sum, e) => sum + e.tdur, 0)) / one.tdur };
+    });
+    assert(tasks.some((t) => t.restyles) && one.args.elementCount > 20000, `the trace shows no unfold of the list: ${tasks.length} tasks, ${one.args.elementCount} elements`);
+    return { restyles: Math.max(...tasks.map((t) => t.restyles)), rest: Math.max(...tasks.map((t) => t.rest)), one: Math.round(one.tdur / 1000) };
+  };
+
+  const fold = async (own) => {
+    await page.click(`${own} > [data-assistant-changed-toggle]`);
+    await page.waitForSelector(`${own} > [data-assistant-fold]:not(.show):not(.collapsing)`, { state: "attached", timeout: 15000 });
+  };
+
+  // unfoldHold is the longest task of a row's first unfold on the clock, in
+  // restyles of the list. It sees a page that waits without working, a
+  // synchronous request for one, which costs no CPU time. A busy host stretches
+  // it too, but not on every row, so the best of a few rows counts.
+  const unfoldHold = async (own) => {
+    const one = await page.evaluate((selector) => {
+      const el = document.querySelector(selector);
+      const took = ["13.01px", "", "13.01px"].map((size) => {
+        const start = performance.now();
+        el.style.fontSize = size;
+        el.getBoundingClientRect();
+        return performance.now() - start;
+      }).sort((a, b) => a - b);
+      el.style.fontSize = "";
+      el.getBoundingClientRect();
+      return took[1];
+    }, `${box} [data-assistant-changed-files]`);
+    await sleep(300);
+    await page.evaluate(() => {
+      window.dcHeld = [];
+      window.dcTasks ||= new PerformanceObserver((l) => window.dcHeld.push(...l.getEntries().map((e) => Math.round(e.duration))));
+      window.dcTasks.observe({ type: "longtask" });
+    });
+    await page.click(`${own} > [data-assistant-changed-toggle]`);
+    await page.waitForSelector(`${own} > [data-assistant-fold].show .cm-editor`, { state: "attached", timeout: 15000 });
+    const held = Math.max(0, ...(await page.evaluate(() => window.dcHeld))) / one;
+    await fold(own);
+    return held;
   };
 
   const folder = (label) => `${box} [data-assistant-changed-files] > [data-editor-commit-block] > [data-dir="${label}"] [data-editor-commit-fold]`;
@@ -252,7 +328,7 @@ module.exports.listChecks = async function listChecks({ run, page, mobilePage, g
     let v = await built();
     assert(!v.rows.length && v.around === "kept", `a pull that changed no file built ${JSON.stringify(v.rows.slice(0, 5))}, renewed above the list: ${v.around}`);
     const mid = "bulk/area4/mod4/zz-mid.txt";
-    let held = 0;
+    let held = "";
     try {
       fs.writeFileSync(path.join(dir, mid), "mid\n");
       await page.waitForSelector(row(mid), { state: "attached", timeout: 45000 });
@@ -265,22 +341,19 @@ module.exports.listChecks = async function listChecks({ run, page, mobilePage, g
       const left = await list(page);
       await page.reload({ waitUntil: "domcontentloaded" });
       await L.dismissUpdate(page);
-      const back = await untilList(page, (w) => !w.more && w.files === left.files, "the reload did not bring the whole list back", 45000);
+      const back = await untilList(page, (w) => !w.more && w.files === left.files, `the reload did not bring the ${left.files} files back`, 45000);
       await sleep(500);
       const landed = await list(page);
       assert(Math.abs(landed.top - left.top) <= 2 && left.top > 20000 && back.rows.includes("D area1 300"), `the reload landed at ${landed.top}, left at ${left.top}`);
-      const toggle = `${row("bulk/area7/mod5/file3.txt")} > [data-assistant-changed-toggle]`;
-      const fold = `${row("bulk/area7/mod5/file3.txt")} > [data-assistant-fold]`;
-      await page.evaluate(() => {
-        window.dcHeld = [];
-        new PerformanceObserver((l) => window.dcHeld.push(...l.getEntries().map((e) => Math.round(e.duration)))).observe({ type: "longtask" });
-      });
-      await page.click(toggle);
-      await page.waitForSelector(`${fold}.show .cm-editor`, { state: "attached", timeout: 15000 });
-      held = Math.max(0, ...(await page.evaluate(() => window.dcHeld)));
-      assert(held < 600, `the first unfold of a diff held the page ${held} ms`);
-      await page.click(toggle);
-      await page.waitForSelector(`${fold}:not(.show):not(.collapsing)`, { state: "attached", timeout: 15000 });
+      const own = row("bulk/area7/mod5/file3.txt");
+      const cost = await unfoldCost(own);
+      held = `${cost.restyles} restyles of ${cost.one} ms and ${cost.rest.toFixed(2)} beside`;
+      assert(cost.restyles <= 5 && cost.rest < 1, `a task of the first unfold of a diff held the page for ${held}`);
+      const holds = [];
+      for (const file of ["file4.txt", "file5.txt", "file6.txt"]) holds.push(await unfoldHold(row(`bulk/area7/mod5/${file}`)));
+      assert(Math.min(...holds) < 6, `the unfold of a diff held the page for ${holds.map((h) => h.toFixed(1)).join(", ")} restyles of the list on the clock`);
+      held += `, ${Math.min(...holds).toFixed(1)} on the clock`;
+      await fold(own);
     } finally {
       fs.rmSync(path.join(dir, mid), { force: true });
     }
@@ -288,7 +361,7 @@ module.exports.listChecks = async function listChecks({ run, page, mobilePage, g
     await page.fill(`${box} [data-assistant-changes-filter]`, "x");
     await page.click(`${box} [data-assistant-changes-filter-clear]`);
     await untilList(page, (w) => w.files === 500 && w.filter === "", "the batch did not fold back");
-    return `${all.files} files, the unfold held ${held} ms`;
+    return `${all.files} files, the unfold held ${held}`;
   });
 
   await run("a reload brings each list back from the aside's place with its filter, folded folders and batch, at its scroll", async () => {
@@ -319,6 +392,67 @@ module.exports.listChecks = async function listChecks({ run, page, mobilePage, g
     await page.click(`${PANE} [data-assistant-project="${NAME}"] [data-assistant-project-changes]`);
     const fresh = await untilList(page, (w) => w.files === 500, "the project did not open again");
     assert(fresh.filter === "" && fresh.rows.some((r) => r.startsWith("F bulk/area0/")) && (await list(page, "files")).filter === "", "the lists opened again with what Back left");
+  });
+
+  // inSteps builds each batch put back in a task and frames of its own until
+  // the reader's row, sel, stands, so an aside that shows too early is seen,
+  // and the rest in one task. dcFrames keeps what the aside shows in its middle
+  // on every frame.
+  const inSteps = (sel) => {
+    const growing = () => !!document.querySelector(".dc-changes-growing");
+    const early = () => !document.querySelector(sel);
+    const later = window.setTimeout;
+    const now = performance.now.bind(performance);
+    let ahead = 0;
+    let still = 0;
+    window.setTimeout = (fn, ms, ...rest) => later(fn, ms || (growing() ? 50 : 0), ...rest);
+    performance.now = () => {
+      if (!growing()) return now() + ahead;
+      if (!early()) return (still ||= now() + ahead);
+      ahead += 13;
+      return now() + ahead;
+    };
+    window.dcFrames = [];
+    const look = () => {
+      const body = document.querySelector(".dc-assistant-aside-body");
+      if (body && getComputedStyle(body).opacity !== "0" && body.scrollTop > 0) {
+        const at = body.getBoundingClientRect();
+        const hit = document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2)?.closest("[data-assistant-changed-file]");
+        const shows = `${Math.round(body.scrollTop)} ${hit ? `${hit.closest("[data-assistant-changes-list]").dataset.assistantChangesList} ${hit.dataset.assistantChangedFile}` : "no row"}`;
+        if (window.dcFrames.at(-1) !== shows) window.dcFrames.push(shows);
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  };
+
+  await run("a reload into the later rows of the first list shows them from its first frame on, never the second list's, and stays there", async () => {
+    const own = await page.context().newPage();
+    const at = "bulk/area7/mod5/file3.txt";
+    try {
+      await own.goto(`${BASE}/health`, { waitUntil: "domcontentloaded" });
+      await open(own);
+      await own.goto(`${BASE}/assistants/${owner}`, { waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(own);
+      await own.waitForSelector(`${PANE} [data-assistant-project="${NAME}"] [data-assistant-project-changes]`, { state: "visible", timeout: 30000 });
+      await own.click(`${PANE} [data-assistant-project="${NAME}"] [data-assistant-project-changes]`);
+      await untilList(own, (w) => w.files === 500, "the list did not stand");
+      for (let i = 0; i < 10 && (await list(own)).more; i++) await own.click(`${box} [data-editor-commit-show-more]`);
+      const all = await untilList(own, (w) => !w.more, "the list did not grow whole");
+      await own.evaluate((sel) => document.querySelector(sel).scrollIntoView({ block: "center" }), row(at));
+      await sleep(800);
+      const left = await list(own);
+      await own.addInitScript(inSteps, row(at));
+      await own.reload({ waitUntil: "domcontentloaded" });
+      await L.dismissUpdate(own);
+      await untilList(own, (w) => !w.more && w.files === all.files, "the reload did not bring the whole list back", 45000);
+      await sleep(500);
+      const seen = await own.evaluate(() => window.dcFrames);
+      const landed = await list(own);
+      assert(seen.length === 1 && seen[0] === `${left.top} uncommitted ${at}` && Math.abs(landed.top - left.top) <= 2, `left at ${left.top} on ${at}, the reload showed ${JSON.stringify(seen.slice(0, 5))} and landed at ${landed.top}`);
+    } finally {
+      await own.close();
+    }
   });
 
   await run("on the desktop the arrows walk the rows from the filter and Enter unfolds a diff", async () => {

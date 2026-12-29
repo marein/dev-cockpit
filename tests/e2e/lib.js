@@ -195,7 +195,7 @@ async function askCardDelete(page, name) {
 }
 
 async function createShell(page, project) {
-  await page.goto(`${BASE}/shells/new`, { waitUntil: "domcontentloaded" });
+  await page.goto(`${BASE}/shells/new?project=${encodeURIComponent(project)}`, { waitUntil: "domcontentloaded" });
   const f = page.locator('form:has(select[name="project"])').first();
   await f.locator('select[name="project"]').selectOption(project).catch(async () => { await f.locator('select[name="project"]').selectOption({ label: project }); });
   await Promise.all([page.waitForURL(/\/shells\/(?!new)[^/]+$/, { timeout: 15000 }), f.locator('button[type="submit"]').first().click()]);
@@ -557,17 +557,17 @@ function matchesCheck(name) {
 
 // ---- engines + contexts ---------------------------------------------------
 const { chromium, webkit } = require("playwright-core");
+// Chromium adds this variable itself while its threads read the environment. That
+// can move the environment under them and crash the browser at its start. A
+// variable that is there already moves nothing.
+process.env.FC_FONTATIONS ||= "1";
 const ENGINES = { chromium, webkit };
 
 // Which browser engines a run covers. Default chromium for fast iteration; set
 // ENGINE=webkit or ENGINE=chromium,webkit for the cross-browser pass.
-function engineList() {
-  return (process.env.ENGINE || "chromium").split(",").map((s) => s.trim()).filter((s) => ENGINES[s]);
-}
-function launch(engineName) {
-  // --no-sandbox is Chromium only; webkit rejects unknown args.
-  return ENGINES[engineName].launch(engineName === "chromium" ? { args: ["--no-sandbox"] } : {});
-}
+const engineList = () => (process.env.ENGINE || "chromium").split(",").map((s) => s.trim()).filter((s) => ENGINES[s]);
+// --no-sandbox is Chromium only; webkit rejects unknown args.
+const launch = async (engineName) => require("./routes").steady(await ENGINES[engineName].launch(engineName === "chromium" ? { args: ["--no-sandbox"] } : {}));
 async function newDesktop(browser, engineName) {
   const ctx = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1360, height: 900 } });
   if (engineName === "chromium") { try { await ctx.grantPermissions(["clipboard-read", "clipboard-write"], { origin: BASE }); } catch {} }

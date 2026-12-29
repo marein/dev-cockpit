@@ -3,6 +3,7 @@ const os = require("os");
 const path = require("path");
 const L = require("./lib");
 const X = require("./browser-extension-fixture");
+const R = require("./browser-extension-races");
 const { assert, sleep } = L;
 
 // The extension's side panel per tab (internal/browserextension addon.go,
@@ -258,6 +259,73 @@ async function main() {
       await s.c.page.bringToFront();
       await s.c.page.keyboard.press("Escape");
       await X.until(() => X.panelState(picking), (p) => !p.picking, "Escape did not end picking in C");
+    });
+
+    await run("a press counts although the panel draws itself anew before it ends: on a chip, on an entry's + while the page logs on, on a chip's ×", async () => {
+      const e = await open(s.ext, `${SITE_A}/plain?press`);
+      const panel = keep(await X.openPanel(s.ext, e.page));
+      await panel.click("[data-pick]");
+      for (const [n, selector] of ["#buy", "h1"].entries()) {
+        await X.until(() => X.panelState(panel), (p) => p.picking, "Pick did not start");
+        await X.pickAt(e.page, selector);
+        await X.until(() => X.chips(panel), (c) => c.length === n + 1 && c.at(-1).active, `the pick of ${selector} made no chip`);
+      }
+      const [first, second] = await X.chips(panel);
+      await R.pressOver(panel, `[data-key="${first.key}"] [data-chip-show]`);
+      await X.until(() => X.chips(panel), (c) => c[0].active && !c[1].active, "the press on the chip was lost", 3000);
+      await e.page.evaluate(() => console.error("Before the press"));
+      await R.untilLogged(panel, "Before the press");
+      await R.pressOver(panel, "[data-log-id] [data-log-add]", async () => {
+        await e.page.evaluate(() => console.error("During the press"));
+        await R.untilLogged(panel, "During the press");
+      });
+      await X.until(() => X.chips(panel), (c) => c.length === 3 && c[2].title === "Before the press", "the press on the entry's + was lost", 3000);
+      await R.pressOver(panel, `[data-key="${second.key}"] [data-chip-remove]`);
+      const left = await X.until(() => X.chips(panel), (c) => c.length === 2, "the press on the chip's × was lost", 3000);
+      assert(left[0].key === first.key && left[1].title === "Before the press", JSON.stringify(left));
+    });
+
+    await run("an entry the page logs while its panel loads stays listed", async () => {
+      const e = await open(s.ext, `${SITE_A}/plain?load`);
+      const panel = keep(await X.openPanel(s.ext, e.page));
+      await e.page.evaluate(() => console.error("Before the load"));
+      await R.untilLogged(panel, "Before the load");
+      await R.loadOver(panel, async () => {
+        await e.page.evaluate(() => console.error("During the load"));
+        await R.untilLogged(panel, "During the load");
+      });
+      const list = await R.logged(panel);
+      assert(list.join() === "Before the load,During the load", `the console lists ${JSON.stringify(list)}`);
+    });
+
+    await run("a picture, a note and the Send menu opened while the panel loads a second time stay", async () => {
+      const e = await open(s.ext, `${SITE_A}/draw?twice`);
+      const panel = keep(await startDrawing(s.ext, e));
+      await panel.click("[data-picture-add]");
+      await X.until(() => X.chips(panel), (c) => c.length === 1, "the drawing made no chip");
+      const draw = async (on) => {
+        await panel.eval((id) => { void chrome.runtime.sendMessage({ op: "draw", tabId: id.tab, on: id.on }); }, { tab: e.id, on });
+        await X.until(() => stored(s.ext, `draw:${e.id}`), (d) => d && d.on === on, `drawing did not go ${on ? "on" : "off"}`);
+      };
+      const shown = () => panel.eval(() => ({
+        picture: !document.querySelector("[data-preview]").hidden && Boolean(document.querySelector("[data-preview-image]")?.naturalWidth),
+        note: document.querySelector("[data-note]").value,
+        menu: [...document.querySelectorAll("[data-menu]")].some((menu) => !menu.hidden && menu.getBoundingClientRect().height > 0),
+      }));
+      await R.loadTwice(panel, () => draw(false), async () => {
+        await panel.click("[data-chip-show]");
+        await X.until(shown, (now) => now.picture, "the click on the chip opened no picture");
+        await panel.click("[data-note]");
+        await panel.type("still typing");
+      });
+      const typed = await shown();
+      assert(typed.picture && typed.note === "still typing", `after the second load: ${JSON.stringify(typed)}`);
+      await R.loadTwice(panel, () => draw(true), async () => {
+        await panel.click("[data-send]");
+        await X.until(shown, (now) => now.menu, "Send opened no menu");
+      });
+      const sending = await shown();
+      assert(sending.menu && sending.note === "still typing", `after the second load: ${JSON.stringify(sending)}`);
     });
 
     await run("another extension's side panel taking a tab's place ends picking in that tab alone, its page takes clicks again", async () => {

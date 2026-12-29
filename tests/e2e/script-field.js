@@ -268,6 +268,8 @@ L.runFeature("script-field", async ({ browser, page, run, mobilePage, bag }) => 
     const attrs = await phone.locator(editorOf(SCRIPT)).evaluate((el) => ["autocorrect", "autocapitalize", "spellcheck", "writingsuggestions"].map((name) => el.getAttribute(name)).join());
     assert(attrs === "off,off,false,false", `the phone may correct: ${attrs}`);
     await phone.keyboard.press("Control+Home");
+    // The editor follows the caret in a later frame. Read before that, the script still stands at its end.
+    await phone.waitForFunction((sel) => document.querySelector(`${sel} + dc-script-field .cm-scroller`).scrollTop === 0, SCRIPT);
     const places = () => phone.evaluate((sel) => {
       const scroller = document.querySelector(`${sel} + dc-script-field .cm-scroller`);
       return { inner: Math.round(scroller.scrollTop), end: scroller.scrollHeight - scroller.clientHeight, form: Math.round(document.querySelector(".modal.show .modal-body").scrollTop), wide: document.querySelector(".modal.show .modal-body").scrollWidth };

@@ -16,7 +16,8 @@ const { assert, sleep, BASE } = L;
 // memory's, the bounds refused by the server at their field with what was
 // typed kept, the same title twice as two templates, the edit in place and
 // its Escape, Ctrl+Enter and Cmd+Enter saving the add form and an edit from
-// any field here as in the memory's sheet, a delete that asks first with the
+// any field here as in the memory's sheet, a second press before the list is
+// back saving nothing twice, a delete that asks first with the
 // memory's bare question and an Escape on that question that keeps the sheet,
 // a row that looks like a memory's in reading and in its edit on both widths, the
 // JSON read for the composer's picker in its order, no template in the
@@ -118,6 +119,8 @@ async function look(page, kind, title, { tap = false } = {}) {
   const row = `${sheet} [${attr}="${slug}"]`;
   const read = (part) => page.evaluate(([sheet, row, kind, part]) => {
     const entry = document.querySelector(row);
+    // A button read inside a transition shows a colour between two looks.
+    for (const button of entry.querySelectorAll(".btn")) for (const move of button.getAnimations()) move.finish();
     const size = (el) => { const r = el.getBoundingClientRect(); return `${Math.round(r.width)}x${Math.round(r.height)}`; };
     const type = (el) => { const s = getComputedStyle(el); return `${s.fontSize}/${s.lineHeight} ${s.fontWeight} ${s.fontFamily.split(",")[0]} ${s.color}`; };
     const controls = (within) => {
@@ -149,6 +152,9 @@ async function look(page, kind, title, { tap = false } = {}) {
   const view = await read("view");
   await press(`${row} [data-${kind}-edit-open]`);
   await page.waitForSelector(`${row} [data-${kind}-edit]:not([hidden])`, { timeout: 5000 });
+  // The check comes up under the resting mouse, which marks it a frame later or
+  // not yet, so the mouse goes there itself.
+  if (!tap) await page.hover(`${row} [data-${kind}-edit] .btn`);
   const edit = await read("edit");
   await press(`${row} [data-${kind}-edit-cancel]`);
   await page.waitForSelector(`${row} [data-${kind}-edit]`, { state: "hidden", timeout: 5000 });
@@ -277,6 +283,59 @@ async function keyed(page, kind) {
       await page.click(`${s.sheet} .btn-close`);
       await page.waitForFunction((sel) => { const el = document.querySelector(sel); return !el.classList.contains("show") && !el.classList.contains("showing"); }, s.sheet, { timeout: 8000 });
     }
+  }
+}
+
+// pressedAgain saves an entry in the add form of the memory's or the
+// templates' sheet and presses again once the save answered, while the list
+// that brings it is held back.
+async function pressedAgain(page, kind, how, press) {
+  const s = SHEETS[kind];
+  const title = `${TAG} again ${kind} ${how}`;
+  const at = (u) => u.pathname === s.url;
+  let posts = 0;
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  const pull = (r, method) => new URL(r.url()).pathname === s.url && r.request().method() === method;
+  const count = () => page.evaluate(async ([url, kind, title]) => [...new DOMParser().parseFromString(await (await fetch(url)).text(), "text/html").querySelectorAll(`[data-${kind}-entry]`)].filter((el) => el.querySelector(".fw-medium")?.textContent === title).length, [s.url, kind, title]);
+  const pulled = page.waitForResponse((r) => pull(r, "GET"), { timeout: 10000 });
+  await page.click(s.opener);
+  await page.waitForSelector(`${s.sheet}.show`, { timeout: 8000 });
+  await pulled;
+  await page.waitForSelector(`${s.sheet} ${s.form}`, { state: "attached", timeout: 10000 });
+  await sleep(300);
+  if (!(await shown(page, `${s.sheet} ${s.title}`))) {
+    await page.click(`${s.sheet} [data-${kind}-add]`);
+    await page.waitForSelector(`${s.sheet} ${s.form}.show`, { timeout: 8000 });
+  }
+  await page.fill(`${s.sheet} ${s.title}`, title);
+  await page.fill(`${s.sheet} ${s.text}`, "once");
+  const hold = async (route) => {
+    if (route.request().method() === "POST") posts += 1;
+    else await gate;
+    await route.continue().catch(() => {});
+  };
+  await page.route(at, hold);
+  try {
+    const answered = page.waitForResponse((r) => pull(r, "POST"), { timeout: 10000 });
+    await press(s);
+    await answered;
+    await sleep(200);
+    await press(s);
+    await sleep(300);
+    release();
+    await page.waitForFunction(([sel, t]) => [...document.querySelectorAll(sel)].some((el) => el.querySelector(".fw-medium")?.textContent === t), [`${s.sheet} [data-${kind}-entry]`, title], { timeout: 10000 });
+    await sleep(300);
+    const kept = await count();
+    assert(posts === 1 && kept === 1, `${how} twice in the ${kind}'s add form posted ${posts} and saved ${kept}`);
+    const ready = await page.$eval(`${s.sheet} ${s.form} button[type=submit]`, (el) => !el.disabled);
+    assert(ready, `the ${kind}'s Save stays disabled`);
+  } finally {
+    release();
+    await page.unroute(at, hold);
+    for (let left = await saved(page, kind, title).catch(() => null); left; left = await saved(page, kind, title)) await post(page, s.url, { form: "delete", slug: left.slug });
+    await page.click(`${s.sheet} .btn-close`);
+    await page.waitForFunction((sel) => { const el = document.querySelector(sel); return !el.classList.contains("show") && !el.classList.contains("showing"); }, s.sheet, { timeout: 8000 });
   }
 }
 
@@ -415,6 +474,18 @@ async function templateChecks({ page, run, mobilePage, helpers: { openAssistant 
     const memory = await keyed(page, "memory");
     const template = await keyed(page, "template");
     return `${memory}; ${template}`;
+  });
+
+  await run("a second Ctrl+Enter or click on Save while the list is still out saves nothing twice, in the memory's sheet as in the templates'", async () => {
+    await openAssistant(page, id);
+    const presses = {
+      "Ctrl+Enter": async (s) => {
+        await page.focus(`${s.sheet} ${s.text}`);
+        await page.keyboard.press("Control+Enter");
+      },
+      "a click": async (s) => page.click(`${s.sheet} ${s.form} button[type=submit]`, { force: true }),
+    };
+    for (const kind of ["memory", "template"]) for (const [how, press] of Object.entries(presses)) await pressedAgain(page, kind, how, press);
   });
 
   await run("a template's row looks like a memory's, its pencil and bin, its check and x in the edit, sizes, gaps and type", async () => {

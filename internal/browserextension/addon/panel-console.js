@@ -1,4 +1,4 @@
-import { el } from "./api.js";
+import { el, fill } from "./api.js";
 import { clock, logText, logTitle } from "./browser-context.js";
 
 // Every value is the page's own text and shows as text.
@@ -48,7 +48,7 @@ export class ConsoleList {
     const rows = [];
     if (this.log?.left) rows.push(el("div", { class: "log-left muted small" }, `${this.log.left} more ${this.log.left === 1 ? "entry was" : "entries were"} not listed.`));
     for (const entry of entries) rows.push(this.row(entry));
-    this.list.replaceChildren(...rows);
+    fill(this.list, rows);
     if (follow) this.list.scrollTop = this.list.scrollHeight;
     let errors = 0;
     let warnings = 0;

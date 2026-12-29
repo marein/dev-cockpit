@@ -588,8 +588,8 @@ L.runFeature("assistant-projects-diff-comments", async ({ browser, page, run, mo
       await gp.setViewportSize({ width: 1360, height: 900 });
       await openPage(gp, `${BASE}${base}/assistants/${owner}`);
       await openChanges(gp);
-      const d = await unfold(gp);
-      assert(d.marks === "17o,18r,20o,21x,22r,23o,36o" && d.folds[0] === "16 unchanged lines · 1 thread", `the guest's diff marks ${d.marks} ${JSON.stringify(d.folds)}`);
+      await unfold(gp);
+      await untilDiff(gp, (d) => d.marks === "17o,18r,20o,21x,22r,23o,36o" && d.folds[0] === "16 unchanged lines · 1 thread", "the guest's diff does not carry the marks and the fold's thread");
       await press(gp, 20);
       const open = await untilDiff(gp, (x) => block(x, 20)?.threads.length === 1 && block(x, 20).under, "the guest's thread did not unfold under its line");
       assert(JSON.stringify(open.blocks[0].threads[0].notes) === JSON.stringify(["Owner: Why changed?", "Owner: It had to.", "Owner: Meanwhile"]) && open.blocks[0].threads[0].actions.length === 0, `the guest's thread reads ${JSON.stringify(open.blocks)}`);

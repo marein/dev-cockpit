@@ -201,11 +201,16 @@ func (c *client) result(resp *http.Response, out any) error {
 		} `json:"parameters"`
 	}
 	if json.Unmarshal(data, &answer) != nil {
-		return &apiError{code: resp.StatusCode, words: "status " + strconv.Itoa(resp.StatusCode) + " without JSON"}
+		refusal := &apiError{code: resp.StatusCode, words: "status " + strconv.Itoa(resp.StatusCode) + " without JSON"}
+		if refusal.code == http.StatusTooManyRequests {
+			wait, _ := strconv.Atoi(resp.Header.Get("Retry-After"))
+			refusal.wait = chatbot.WaitOf(wait)
+		}
+		return refusal
 	}
 	if !answer.OK {
 		code := answer.Code
-		if code == 0 {
+		if code == 0 || resp.StatusCode == http.StatusTooManyRequests {
 			code = resp.StatusCode
 		}
 		words := chatbot.OneLine(c.scrub(answer.Description), 200)
@@ -214,7 +219,7 @@ func (c *client) result(resp *http.Response, out any) error {
 		}
 		refusal := &apiError{code: code, words: words}
 		if code == http.StatusTooManyRequests {
-			refusal.wait = time.Duration(min(max(answer.Parameters.RetryAfter, 1), 300)) * time.Second
+			refusal.wait = chatbot.WaitOf(answer.Parameters.RetryAfter)
 		}
 		return refusal
 	}

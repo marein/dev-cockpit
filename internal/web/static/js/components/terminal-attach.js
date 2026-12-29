@@ -3,7 +3,7 @@ import { copyText } from "@dc/dom";
 import { appPath, ensureOk, getJSON, postForm, postJSON } from "@dc/http";
 import { get, set } from "@dc/store";
 import { linkHolds, markFileLinks, openFileLink } from "@dc/termlinks";
-import { AUTO_THEMES, decodeChunk, terminalTheme } from "@dc/terminal";
+import { AskedSize, AUTO_THEMES, decodeChunk, terminalTheme } from "@dc/terminal";
 import { terminalAddress } from "@dc/terminal-address";
 import { keyHandler } from "@dc/terminal-keys";
 import { isDark } from "@dc/theme";
@@ -200,7 +200,7 @@ function initTerminalAttach(host) {
       host.dispatchEvent(new CustomEvent("terminal-input", { bubbles: true, detail: { clipboard: text } }));
       followCursor();
     }, { capture: true });
-    if (host.hasAttribute("active") && !embedded) {
+    if (host.hasAttribute("active") && !embedded && !document.activeElement?.matches("input, [contenteditable], textarea:not(.xterm-helper-textarea)")) {
       term.focus();
     }
   }
@@ -754,7 +754,7 @@ function initTerminalAttach(host) {
   // text, instead of by making the pane taller than the window somebody has.
   let lastClientCols = 0;
   let lastFitRows = 0;
-  let asked = { cols: 0, rows: 0 };
+  const asked = new AskedSize();
   let measureElementObserver = null;
 
   // xterm appends offscreen measurement <div>s to document.body; reparent them
@@ -915,9 +915,7 @@ function initTerminalAttach(host) {
         }
       }, 8000);
     };
-    if (userRefresh) {
-      armReconnectTimer(() => !connected, "Refresh failed. Could not reconnect to the terminal.");
-    }
+    if (userRefresh) armReconnectTimer(() => !connected, "Refresh failed. Could not reconnect to the terminal.");
     source.onopen = () => {
       clearRefreshTimer();
       if (userRefresh && !connected) {
@@ -925,12 +923,14 @@ function initTerminalAttach(host) {
       } else if (lostConnection) {
         lostConnection = false;
         notifySuccess("Reconnected to the terminal.");
+        if (!follow) pushTheme();
       }
       connected = true;
+      source.addEventListener("terminal-size", (event) => asked.is(JSON.parse(event.data)) || scheduleResize(), { once: true });
     };
     source.addEventListener("terminal-size", (event) => {
-      const size = JSON.parse(event.data);
-      if (size.cols && size.rows && (term.cols !== size.cols || term.rows !== size.rows)) {
+      const size = asked.told(JSON.parse(event.data));
+      if (!asked.late(size) && size.cols && size.rows && (term.cols !== size.cols || term.rows !== size.rows)) {
         term.resize(size.cols, size.rows);
         if (follow) scheduleResize();
         else keepRows(size);
@@ -996,8 +996,8 @@ function initTerminalAttach(host) {
     const fit = await resolveClientSize();
     const cols = cap?.cols || fit.cols;
     const rows = cap ? Math.min(fit.rows, cap.rows) : fit.rows;
-    if (cap && cols === asked.cols && rows === asked.rows) return;
-    asked = { cols, rows };
+    if (cap && asked.refused({ cols, rows }, cap.over)) return;
+    asked.ask(cols, rows, cap?.over);
     const hadSource = Boolean(source);
     if (term.cols !== cols || term.rows !== rows) {
       term.resize(cols, rows);
@@ -1007,12 +1007,12 @@ function initTerminalAttach(host) {
       return;
     }
     const { bg, fg } = themeColors();
-    const response = await postForm(resizeUrl, {
+    const response = await asked.answered(postForm(resizeUrl, {
       cols: String(Math.max(term.cols, 2)),
       rows: String(Math.max(term.rows, 2)),
       bg,
       fg,
-    });
+    }));
     const responseText = await response.text();
     if (!response.ok) {
       let payload = {};
@@ -1066,7 +1066,7 @@ function initTerminalAttach(host) {
     if (source?.readyState === EventSource.CLOSED && await address.resumedElsewhere()) return window.app.navigate(address.page);
     if (follow) return connectStream(0, 0, true);
     const { cols, rows } = await resolveClientSize();
-    asked = { cols, rows };
+    asked.ask(cols, rows);
     if (term.cols !== cols || term.rows !== rows) {
       term.resize(cols, rows);
     }
@@ -1078,7 +1078,7 @@ function initTerminalAttach(host) {
     const rows = Math.max(2, lastFitRows);
     const wide = interactiveInput && size.cols > lastClientCols;
     if (size.rows <= rows && !wide) return;
-    scheduleResize({ cols: interactiveInput ? 0 : size.cols, rows: Math.min(size.rows, rows) });
+    scheduleResize({ cols: interactiveInput ? 0 : size.cols, rows: Math.min(size.rows, rows), over: size });
   };
 
   // ---- Wiring ----------------------------------------------------------------

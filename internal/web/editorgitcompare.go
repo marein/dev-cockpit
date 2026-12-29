@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"sync"
 
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/git"
@@ -39,6 +40,15 @@ func (s *Server) handleEditorGitCompare(c *gin.Context) {
 		return
 	}
 	repo := s.measuredGit(p)
+	if worktree == "1" {
+		var status sync.WaitGroup
+		defer status.Wait()
+		status.Go(func() {
+			if summary, ok := repo.Summary(c.Request.Context()); ok {
+				s.gitWatchers.saw(p.Name, summary.State)
+			}
+		})
+	}
 	since := c.Query("mode") != "direct"
 	got, err := repo.Compare(c.Request.Context(), git.CompareRequest{
 		From:     c.Query("from"),

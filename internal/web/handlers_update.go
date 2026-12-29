@@ -79,8 +79,15 @@ func (s *Server) handleUpdateApply(c *gin.Context) {
 	go func() {
 		time.Sleep(300 * time.Millisecond)
 		log.Printf("self-update applied, restarting %s", s.updater.ExePath())
-		if err := s.updater.Restart(); err != nil {
+		if err := s.reexec(); err != nil {
 			log.Printf("self-restart failed: %v", err)
 		}
 	}()
+}
+
+// reexec replaces this process and returns only where that failed.
+func (s *Server) reexec() error {
+	release := s.SettleBots()
+	defer release()
+	return s.updater.Restart()
 }

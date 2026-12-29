@@ -1,5 +1,5 @@
 import { missedServerEvent, onServerEvent } from "@dc/events";
-import { getText } from "@dc/http";
+import { getText, PULL } from "@dc/http";
 import { takeAttributes, takeOver } from "@dc/dom";
 
 // The steps of a chat bot's tab, Slack's or Telegram's, pulled again on every
@@ -32,7 +32,7 @@ class BotSteps extends HTMLElement {
     }
     this.inFlight = true;
     const signal = this.ac.signal;
-    getText(this.getAttribute("status-url"), { signal })
+    getText(this.getAttribute("status-url"), { signal, headers: PULL })
       .then(async (html) => {
         if (!this.ac || signal.aborted) return;
         // Parse in the live document so loadElements sees undefined custom elements before swap.

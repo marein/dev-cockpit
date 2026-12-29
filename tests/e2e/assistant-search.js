@@ -1,6 +1,7 @@
 const L = require("./lib");
 const { assert, BASE, sleep } = L;
 const { guestPage } = require("./project-share-guest");
+const { typedEarly } = require("./filter-early");
 
 // The search through the assistants' list filter (`ctx_filter.gohtml` with
 // Wide, `filterRows` in ctx-sheet.js, `dc-assistant-search`, `GET
@@ -95,10 +96,13 @@ async function send(page, text) {
   await idle(page);
 }
 
+// The module of the list column filters the rows, so the page is ready only
+// with it. filter-early.js types before it came.
 async function open(page, id) {
   await page.goto(`${BASE}/assistants/${id}`, { waitUntil: "domcontentloaded" });
   await L.dismissUpdate(page);
   await page.waitForSelector("dc-assistant[ready]", { timeout: 15000 });
+  assert(!(await L.waitUpgraded(page, ["dc-ctx-sheet"])).length, "the module of the list column never loaded");
 }
 
 // A view as it shows: the rows the filter leaves, then the messages, each
@@ -316,8 +320,12 @@ L.runFeature("assistant-search", async ({ browser, bag, engine, page, run, mobil
 
   await run("the filter matches a row's whole text as before, the messages that hold every word stand under the rows", async () => {
     await open(page, fx.recent);
-    const count = await search(page, DESK, "22 messages");
-    assert(count.rows.length === 1 && count.rows[0].href === `/assistants/${fx.old}` && count.hits.length === 0, `"22 messages" left ${JSON.stringify(count)}`);
+    // A row shows its last change too, so 22 alone is also a minute or a day
+    // of the other rows. 77 is neither.
+    const count = await search(page, DESK, "old 22 messages");
+    assert(count.rows.length === 1 && count.rows[0].href === `/assistants/${fx.old}` && count.hits.length === 0, `"old 22 messages" left ${JSON.stringify(count)}`);
+    const other = await search(page, DESK, "old 77 messages");
+    assert(other.rows.length === 0 && other.hits.length === 0, `"old 77 messages" left ${JSON.stringify(other)}`);
     const found = await search(page, DESK, TAG);
     assert(found.rows.length === 0 && found.hits.length === 2, `the word left ${JSON.stringify(found)}`);
     assert(fromItself(found.hits[0].href, fx.recent) && fromItself(found.hits[1].href, fx.old), `the hits link ${found.hits.map((h) => h.href)}`);
@@ -722,6 +730,8 @@ L.runFeature("assistant-search", async ({ browser, bag, engine, page, run, mobil
     return seen.join(", ");
   });
 
+  await run("words typed into the filter while the page still loads stand once it did, over the remembered ones", () => typedEarly({ ctx: page.context(), bag, path: `/assistants/${fx.recent}`, tag: "dc-ctx-sheet", module: "ctx-sheet", key: "dc-ctx-filter:assistants", field: field(DESK), row: `${DESK} [data-assistant-instance]` }));
+
   await run("a guest of a link filters the assistant rows on both views and asks for no message", async () => {
     if (engine !== "chromium") return "skipped, the guest runs on chromium";
     await open(page, fx.notes);
@@ -739,6 +749,7 @@ L.runFeature("assistant-search", async ({ browser, bag, engine, page, run, mobil
         const gp = guest.page;
         await gp.goto(fx.link, { waitUntil: "domcontentloaded" });
         await gp.waitForSelector("dc-share-chat", { state: "attached", timeout: 15000 });
+        await L.waitUpgraded(gp, ["dc-ctx-sheet"]);
         let root = DESK;
         if (options.isMobile) {
           await gp.tap('.dc-tabbar button[data-ctx-area="assistants"]');

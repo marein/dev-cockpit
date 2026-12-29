@@ -125,6 +125,19 @@ func (s *Server) kickBots() {
 	}
 }
 
+// SettleBots waits until the chat bots noted what they post right now and
+// holds them still until release. It runs before this process ends.
+func (s *Server) SettleBots() (release func()) {
+	slack, telegram := func() {}, func() {}
+	if s.slack != nil {
+		slack = s.slack.Settle()
+	}
+	if s.telegram != nil {
+		telegram = s.telegram.Settle()
+	}
+	return func() { slack(); telegram() }
+}
+
 // withShortID names an assistant or a coder in one line: names repeat, two
 // assistants may share a title and every untitled one reads the same, so the
 // short id stands behind the name and tells them apart.

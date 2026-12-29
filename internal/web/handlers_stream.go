@@ -68,7 +68,15 @@ func (s *Server) streamTerminal(c *gin.Context, src terminalStream, id string) {
 	}
 
 	query := c.Request.URL.Query()
-	attached, err := src.AttachStream(id, query.Get("cols"), query.Get("rows"))
+	cols, rows := query.Get("cols"), query.Get("rows")
+	// A browser that lost its connection comes back to the address of its
+	// page load and names the last event it got. The size in the address is
+	// old by then, so the pane keeps the one it has until the page asks for
+	// its own.
+	if c.GetHeader("Last-Event-ID") != "" {
+		cols, rows = "", ""
+	}
+	attached, err := src.AttachStream(id, cols, rows)
 	if err != nil {
 		_ = writeSSEvent(w, "terminal-error", userFacingError(c, err))
 		return
@@ -79,6 +87,9 @@ func (s *Server) streamTerminal(c *gin.Context, src terminalStream, id string) {
 	// shown is the attachment whose size the browser holds now, the one a
 	// change of the modes is sent with.
 	shown := attached
+	if _, err := fmt.Fprint(w, "id: attached\n"); err != nil {
+		return
+	}
 	if err := writeSSEvent(w, "terminal-size", sizePayload(attached)); err != nil {
 		return
 	}

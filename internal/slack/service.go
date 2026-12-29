@@ -101,6 +101,14 @@ func (s *Service) Start() {
 	s.restart(s.readTokens())
 }
 
+// Settle is the bot's before the process ends, see chatbot.Bot.
+func (s *Service) Settle() (release func()) {
+	if r := s.run.Load(); r != nil {
+		return r.bot.Settle()
+	}
+	return func() {}
+}
+
 // Kick tells the bot that an assistant's thread moved. It never blocks.
 func (s *Service) Kick() {
 	if r := s.run.Load(); r != nil {
@@ -320,7 +328,9 @@ func newSession(s *Service, t tokens) *session {
 }
 
 func (r *session) stop() {
+	release := r.bot.Settle()
 	r.cancel()
+	release()
 	<-r.done
 }
 

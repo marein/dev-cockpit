@@ -367,6 +367,15 @@ L.runFeature("assistant-media", async ({ engine, browser, page, run, bag }) => {
         const box = n.getBoundingClientRect();
         return { loading: n.loading, size: `${n.getAttribute("width")}x${n.getAttribute("height")}`, box: `${Math.round(box.width * 10) / 10}x${Math.round(box.height * 10) / 10}`, ratio: box.width / box.height, decoded: n.naturalWidth };
       }), fx.picture.name);
+      // While the page parses, the thread stays at its end so far. A parse that
+      // pauses behind the picture shows it there, and the browser loads it with
+      // reason. So the page stays hidden until it is parsed.
+      await p.addInitScript(() => {
+        const hidden = new CSSStyleSheet();
+        hidden.replaceSync("html { display: none }");
+        document.adoptedStyleSheets = [hidden];
+        document.addEventListener("readystatechange", () => { document.adoptedStyleSheets = []; }, { once: true });
+      });
       try {
         await L.login(p);
         await openThread(p);

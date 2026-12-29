@@ -22,7 +22,8 @@ const { assert, sleep } = L;
 // into a scroll up.
 // Frames are read the way assistant-follow.js reads them, a fresh
 // ResizeObserver per animation frame, delivered after the page's own and
-// before the paint.
+// before the paint. jumpCheck, on an assistant of the runner, covers the
+// button that leads a reader who scrolled up back to the end.
 
 function sampler(host) {
   const state = { on: true, frames: [] };
@@ -56,6 +57,26 @@ const collect = (p) => p.evaluate(() => {
   window.__place.on = false;
   return window.__place.frames;
 });
+
+async function jumpCheck({ page, run, id, hostSel, inputSel, waitAnswer, shown }) {
+  await run("desktop: the jump to end button brings a reader who scrolled up back to the end", async () => {
+    for (let i = 0; i < 4; i++) {
+      await page.fill(inputSel(id), `MAGIC filler ${i}\n` + "line\n".repeat(10));
+      await page.keyboard.press("Enter");
+      await waitAnswer(page, id, "AIRPORT");
+      await sleep(400);
+    }
+    // A real wheel, the answers still come in: the page hears of a scroll set
+    // by a script only a frame later, and an answer that ends in between
+    // brings the thread back to its end.
+    await page.hover(`${hostSel(id)} [data-assistant-scroll]`);
+    await page.mouse.wheel(0, -20000);
+    await page.waitForFunction((s) => { const b = document.querySelector(`${s} [data-chat-end]`); return b && !b.hidden && b.getBoundingClientRect().width > 0 && document.querySelector(`${s} [data-assistant-scroll]`).scrollTop === 0; }, hostSel(id), { timeout: 5000 });
+    await page.click(`${hostSel(id)} [data-chat-end]`);
+    await page.waitForFunction((s) => { const e = document.querySelector(`${s} [data-assistant-scroll]`); return e.scrollHeight - e.clientHeight - e.scrollTop <= 4; }, hostSel(id), { timeout: 5000 });
+    assert(!(await shown(page, `${hostSel(id)} [data-chat-end]`)), "the jump button stayed after the jump");
+  });
+}
 
 async function placeChecks({ browser, engine, bag, page, run, h, id }) {
   if (!id) return;
@@ -232,4 +253,4 @@ async function placeChecks({ browser, engine, bag, page, run, h, id }) {
   });
 }
 
-module.exports = { placeChecks };
+module.exports = { jumpCheck, placeChecks };

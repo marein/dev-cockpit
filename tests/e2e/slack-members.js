@@ -134,6 +134,7 @@ const headOf = (p, text, answered) => p.evaluate(([words, slim]) => {
     time: whole(time),
     answered: slim ? whole([...head.children].find((c) => c.textContent.trim() === "answered")) : null,
     pin: whole(head.querySelector("[data-assistant-pin], [data-pin-on]")),
+    folded: whole(head.querySelector("dc-head-fold")),
     width: document.documentElement.scrollWidth,
   };
 }, [text, answered]);
@@ -331,7 +332,17 @@ L.runFeature("slack-members", async ({ page, run, mobilePage, browser, bag }) =>
       assert(desk.every((h) => h.place === LONG_NAME && h.pin), `the desktop heads read ${JSON.stringify(desk)}`);
       const mp = await mobilePage();
       const phone = await check(mp, "the phone");
-      assert(phone.every((h) => h.place === "" && h.nameCut && h.pin), `the phone heads read ${JSON.stringify(phone)}`);
+      assert(phone.every((h) => h.place === "" && h.nameCut), `the phone heads read ${JSON.stringify(phone)}`);
+      // A head with Quote and Pin folds both into its dots where it is narrow,
+      // the answered row holds Pin alone.
+      assert(phone[0].folded && !phone[0].pin && phone[1].pin && !phone[1].folded, `the phone's controls read ${JSON.stringify(phone)}`);
+      await mp.locator('[data-role="user"]', { hasText: "Ship the release?" }).first().locator("dc-head-fold").tap();
+      await mp.waitForSelector(".dc-context-menu .dropdown-item", { state: "visible", timeout: 8000 });
+      const offered = await mp.$$eval(".dc-context-menu .dropdown-item", (els) => els.map((el) => el.textContent.trim()));
+      assert(offered.join() === "Pin,Quote", `the dots offer ${offered}`);
+      await mp.keyboard.press("Escape");
+      await mp.waitForSelector(".dc-context-menu", { state: "hidden", timeout: 8000 });
+      await sleep(400);
       await shot(mp, "phone-head");
       await mp.locator("[data-assistant-answered] [data-assistant-from]").tap();
       const dialog = await mp.waitForSelector(".swal2-popup", { state: "visible", timeout: 8000 });
