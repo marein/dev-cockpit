@@ -1,6 +1,6 @@
 {{/* A guest's areas of a link, the rail on a wide screen and the tab bar on
      a phone: the editor of the project the page belongs to, or of the link's
-     first one, the terminals and the assistants, under the link's address,
+     first one, the assistants and the terminals, under the link's address,
      each where the link carries one. Nothing of the owner's cockpit stands
      here. */}}
 {{define "guest_rail.gohtml"}}
@@ -8,16 +8,16 @@
   <dc-working hidden></dc-working>
   <span class="dc-rail-mark" title="Shared link" aria-label="Shared link"><i class="ti ti-share icon" aria-hidden="true"></i></span>
   {{if .Access.Projects}}<a class="dc-rail-btn{{if eq .ActiveTab "editor"}} active{{end}}" href="{{template "guest_editor_href" .}}"><i class="ti ti-code icon" aria-hidden="true"></i><span>Editor</span></a>{{end}}
-  <a class="dc-rail-btn{{if eq .ActiveTab "terminals"}} active{{end}}" href="{{.Access.Base}}/terminals"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i><span>Terminals</span></a>
   {{if .Access.Assistants}}<a class="dc-rail-btn{{if eq .ActiveTab "assistants"}} active{{end}}" href="{{.Access.Base}}/assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i></span><span>Assistants</span></a>{{end}}
+  <a class="dc-rail-btn{{if eq .ActiveTab "terminals"}} active{{end}}" href="{{.Access.Base}}/terminals"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i><span>Terminals</span></a>
 </nav>
 {{end}}
 
 {{define "guest_tabbar.gohtml"}}
 <nav class="dc-tabbar d-print-none" aria-label="Areas">
   {{if .Access.Projects}}<a class="dc-tabbar-btn{{if eq .ActiveTab "editor"}} active{{end}}" href="{{template "guest_editor_href" .}}"><i class="ti ti-code icon" aria-hidden="true"></i><span>Editor</span></a>{{end}}
-  <button type="button" class="dc-tabbar-btn{{if eq .ActiveTab "terminals"}} active{{end}}" data-ctx-area="terminals"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i><span>Terminals</span></button>
   {{if .Access.Assistants}}<button type="button" class="dc-tabbar-btn{{if eq .ActiveTab "assistants"}} active{{end}}" data-ctx-area="assistants"><span class="dc-term-icon assistant"><i class="ti ti-sparkles icon" aria-hidden="true"></i></span><span>Assistants</span></button>{{end}}
+  <button type="button" class="dc-tabbar-btn{{if eq .ActiveTab "terminals"}} active{{end}}" data-ctx-area="terminals"><i class="ti ti-terminal-2 icon" aria-hidden="true"></i><span>Terminals</span></button>
 </nav>
 {{end}}
 

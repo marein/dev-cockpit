@@ -754,7 +754,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
         await mp.tap("#assistant-aside [data-bs-dismiss=\"offcanvas\"]");
         await mp.waitForSelector("#assistant-aside", { state: "hidden", timeout: 10000 });
         const bar = await mp.$$eval(".dc-tabbar .dc-tabbar-btn", (els) => els.map((el) => el.textContent.trim()));
-        assert(bar.join(",") === "Editor,Terminals,Assistants", `the tab bar holds ${bar}`);
+        assert(bar.join(",") === "Editor,Assistants,Terminals", `the tab bar holds ${bar}`);
         await mp.tap('.dc-tabbar [data-ctx-area="assistants"]');
         await mp.waitForSelector(`[data-ctx-sheet]:not([hidden]) [data-assistant-instance="${fx.a}"]`, { timeout: 10000 });
         assert(!(await mp.$("[data-ctx-sheet] [data-assistant-menu], [data-ctx-sheet] [data-assistant-grip]")), "the sheet's row carries a menu or a grip");

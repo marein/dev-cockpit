@@ -137,12 +137,12 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
   owner = (await post(page, "/assistants/new", { form: "new", coder: "claude" })).body.id;
   assert(coder && owner, "no coder or no assistant to run with");
 
-  await run("Triggers is an area of its own, in the rail under Assistants and first of the pages in the Cockpit sheet", async () => {
+  await run("Triggers is an area of its own, in the rail under Editor and first of the pages in the Cockpit sheet", async () => {
     await page.goto(`${BASE}/assistants/${owner}`, { waitUntil: "domcontentloaded" });
     await seen(page.locator(`${COLUMN} [data-assistant-instance]`));
     assert(await page.locator(`${COLUMN} .dc-ctx-head .ti-bolt`).count() === 0, "the assistants' column carries the bolt");
     const rail = await page.$$eval(".dc-rail-areas > .dc-rail-btn", (els) => els.map((el) => el.innerText.trim().split("\n")[0]));
-    assert(rail.join() === "Projects,Terminals,Editor,Assistants,Triggers", `the rail holds ${rail}`);
+    assert(rail.join() === "Projects,Assistants,Terminals,Editor,Triggers", `the rail holds ${rail}`);
     await page.click(`.dc-rail a[href="${LIST}"]`);
     await page.waitForURL((url) => url.pathname === LIST);
     await seen(page.locator(".dc-work [data-global-triggers-empty]"));
@@ -157,7 +157,7 @@ L.runFeature("global-triggers-page", async ({ browser, page, run, mobilePage, ba
     assert(await phone.locator(`${SHEET} .dc-ctx-head .ti-bolt`).count() === 0, "the assistants' sheet carries the bolt");
     await closeList();
     const tabs = await phone.$$eval(".dc-tabbar .dc-tabbar-btn", (els) => els.map((el) => el.textContent.trim()));
-    assert(tabs.join() === "Projects,Terminals,Editor,Assistants,Cockpit", `the tab bar holds ${tabs}`);
+    assert(tabs.join() === "Projects,Assistants,Terminals,Editor,Cockpit", `the tab bar holds ${tabs}`);
     await openList();
     await seen(phone.locator(`${SHEET} [data-global-triggers-empty]`));
     assert(await phone.locator(`${SHEET} .dc-ctx-title`).innerText() === "Global triggers", "the sheet is not the triggers' list");

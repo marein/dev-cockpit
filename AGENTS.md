@@ -792,7 +792,7 @@ templates plus ES modules.
   rest, text an assistant's file needs too stands in `shared.md.tmpl`. A coder it starts is the user's, with no job and no
   owner, only what needs an assistant's thread is refused. They are an area of their own, `/triggers`
   (`globaltriggers.go`), where the CLI's `--global` posts and lists too. The
-  rail has it under Assistants, on a phone the Cockpit sheet opens its list
+  rail has it under Editor, on a phone the Cockpit sheet opens its list
   (`triggers_ctx.gohtml`, `/ctx/triggers`). Text a person reads calls them
   global triggers, only the rail's label is short. The user sorts their
   list by hand. The order is the order of the entries in their file. A new one
