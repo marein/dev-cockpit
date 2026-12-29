@@ -312,7 +312,7 @@ L.runFeature("assistant-share", async ({ browser, page, run, mobilePage, bag }) 
       assert(new URL(gp.url()).pathname === `${fx.base}/projects/${PROJECT}/editor`, `landed on ${gp.url()}`);
       await gp.waitForSelector(".editor-file", { timeout: 15000 });
       const rail = await gp.$$eval(".dc-rail a", (els) => els.map((el) => `${el.textContent.trim()} ${el.getAttribute("href")}`));
-      assert(rail.length === 3 && rail.every((r) => r.includes(fx.base)) && rail[2].startsWith("Assistants"), `the rail holds ${JSON.stringify(rail)}`);
+      assert(rail.length === 3 && rail.every((r) => r.includes(fx.base)) && ["Editor", "Assistants", "Terminals"].every((name, i) => rail[i].startsWith(name)), `the rail holds ${JSON.stringify(rail)}`);
       await gp.click(`.dc-rail a[href="${fx.base}/assistants"]`);
       await gp.waitForURL((u) => u.pathname === `${fx.base}/assistants/${fx.a}`, { timeout: 10000 });
       await gp.waitForSelector("dc-share-chat [data-share-log]", { state: "attached", timeout: 10000 });
