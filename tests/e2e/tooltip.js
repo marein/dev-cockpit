@@ -7,7 +7,9 @@ const { assert, BASE, sleep } = L;
 // it away until the pointer leaves, keyboard focus shows them at once, a held
 // finger shows them on touch without the control's own click, and a shortcut
 // stands beside the words. The text is the aria-label of an icon only
-// control, its title where that says more, and the title of anything else.
+// control, its title where that says more, and the title of anything else. The
+// tip stands in the top layer and describes its control (aria-describedby)
+// while it shows, unless it only repeats the name.
 // Runs on /projects with a project of its own (the card's options button
 // carries an aria-label and no title) and the list fold button (aria-label and
 // title). The touch hold goes through Chromium's CDP, so WebKit skips that one
@@ -27,6 +29,7 @@ const tipState = (page) => page.evaluate(() => {
     text: tip.querySelector(".dc-tip-main")?.textContent || "",
     more: tip.querySelector(".dc-tip-more")?.textContent || "",
     key: tip.querySelector("kbd")?.textContent || "",
+    top: tip.matches(":popover-open"),
     inView: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
   };
 });
@@ -55,6 +58,8 @@ L.runFeature("TOOLTIP", async ({ engine, page, run, mobilePage }) => {
       const state = await waitTip(page, true, 600);
       assert(state.text === `Options for project ${PROJECT}`, `the tip reads "${state.text}"`);
       assert(state.inView, "the tip runs past the window");
+      assert(state.top, "the tip is not in the top layer");
+      assert(await page.locator(OPTIONS).getAttribute("aria-describedby") === null, "a tip that repeats the name describes the control too");
       await page.mouse.move(5, 400);
       await waitTip(page, false, 600);
     });
@@ -103,7 +108,7 @@ L.runFeature("TOOLTIP", async ({ engine, page, run, mobilePage }) => {
     await run("the shortcut stands beside the words, from aria-keyshortcuts or the title's end", async () => {
       await page.evaluate(() => {
         const head = document.querySelector(".dc-work-head");
-        head.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-icon" id="tip-key-a" aria-label="Find" aria-keyshortcuts="Control+K Meta+K"><i class="ti ti-search"></i></button><button type="button" class="btn btn-icon" id="tip-key-b" aria-label="Terminals" title="Terminals (Ctrl+J)"><i class="ti ti-terminal"></i></button>');
+        head.insertAdjacentHTML("beforeend", '<button type="button" class="btn btn-icon" id="tip-key-a" aria-label="Find" aria-keyshortcuts="Control+K Meta+K"><i class="ti ti-search"></i></button><button type="button" class="btn btn-icon" id="tip-key-b" aria-describedby="tip-key-note" aria-label="Terminals" title="Terminals (Ctrl+J)"><i class="ti ti-terminal"></i></button>');
       });
       await page.hover("#tip-key-a");
       let state = await waitTip(page, true, 600);
@@ -112,7 +117,11 @@ L.runFeature("TOOLTIP", async ({ engine, page, run, mobilePage }) => {
       await sleep(80);
       state = await tipState(page);
       assert(state.shown && state.text === "TerminalsCtrl+J" && state.key === "Ctrl+J" && state.more === "", `the next tip reads ${JSON.stringify(state)}`);
+      const describedBy = () => page.locator("#tip-key-b").getAttribute("aria-describedby");
+      assert(await describedBy() === "tip-key-note dc-tip", `the control is described by ${await describedBy()}`);
       await page.mouse.move(5, 400);
+      await waitTip(page, false, 600);
+      assert(await describedBy() === "tip-key-note", `after the tip the control is described by ${await describedBy()}`);
       await page.evaluate(() => document.querySelectorAll("#tip-key-a, #tip-key-b").forEach((b) => b.remove()));
     });
 

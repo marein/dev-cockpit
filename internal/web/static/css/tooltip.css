@@ -1,8 +1,8 @@
-/* The one tooltip (@dc/tooltip): fixed over everything, dialogs and menus
-   included, inverted against the theme so it reads on both. */
+/* The one tooltip (@dc/tooltip): a popover, so the top layer keeps it over
+   everything, inverted against the theme so it reads on both. */
 .dc-tip {
-  position: fixed; z-index: 2000; max-width: min(320px, calc(100vw - 8px));
-  padding: 4px 8px; border-radius: var(--tblr-border-radius);
+  inset: auto; margin: 0; width: max-content; max-width: min(320px, calc(100vw - 8px));
+  padding: 4px 8px; border: 0; border-radius: var(--tblr-border-radius);
   background: var(--tblr-emphasis-color); color: var(--tblr-body-bg);
   font-size: 12px; line-height: 1.4; pointer-events: none;
   box-shadow: var(--tblr-box-shadow-dropdown);

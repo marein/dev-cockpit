@@ -11,6 +11,7 @@ import { isMac } from "@dc/terminal-keys";
 // page writes meanwhile is taken over. As with the browser's own, a click
 // keeps the tip away until the pointer leaves the element.
 
+const TIP_ID = "dc-tip";
 const HOVER_DELAY = 300;
 // Longer than the row menus' long press (@dc/contextmenu), so a held row opens
 // its menu and no tip.
@@ -23,6 +24,7 @@ let node = null;
 let shownFor = null;
 let pending = null;
 let borrowed = null;
+let described = null;
 let timer = 0;
 let hideTimer = 0;
 let watch = 0;
@@ -97,10 +99,30 @@ function giveBack() {
 function tipNode() {
   if (node?.isConnected) return node;
   node = document.createElement("div");
+  node.id = TIP_ID;
   node.className = "dc-tip";
+  node.setAttribute("popover", "manual");
   node.setAttribute("role", "tooltip");
   document.body.appendChild(node);
+  node.showPopover();
   return node;
+}
+
+// The tip describes its element while it shows, unless it only repeats the
+// name a screen reader reads anyway.
+function describe(el) {
+  undescribe();
+  if (node.textContent === (el.getAttribute("aria-label") || "").trim()) return;
+  described = el;
+  el.setAttribute("aria-describedby", [el.getAttribute("aria-describedby"), TIP_ID].filter(Boolean).join(" "));
+}
+
+function undescribe() {
+  if (!described) return;
+  const others = (described.getAttribute("aria-describedby") || "").split(/\s+/).filter((id) => id && id !== TIP_ID);
+  if (others.length) described.setAttribute("aria-describedby", others.join(" "));
+  else described.removeAttribute("aria-describedby");
+  described = null;
 }
 
 function place(tip, el) {
@@ -140,6 +162,7 @@ function show(el, how) {
   }
   tip.dataset.how = how;
   if (how === "hover") borrow(el);
+  describe(el);
   place(tip, el);
   shownFor = el;
   clearInterval(watch);
@@ -156,6 +179,7 @@ function hide(left = false) {
   if (shownFor && left) lastHidden = Date.now();
   shownFor = null;
   node?.remove();
+  undescribe();
   giveBack();
 }
 
