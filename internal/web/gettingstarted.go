@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
@@ -16,12 +18,14 @@ const gettingStartedKey = "getting-started"
 // gettingStarted tells whether the projects page shows its first steps, and
 // which of them are done. They stay until a coder and an assistant exist at
 // once. The first render that sees both marks them done, so a delete later
-// does not bring them back.
-func (s *Server) gettingStarted() render.GettingStarted {
+// does not bring them back. Only a coder in a project counts: the CLIs also
+// list what ran before the cockpit was installed.
+func (s *Server) gettingStarted(projects []project.Project) render.GettingStarted {
 	if s.settings.Get(gettingStartedKey) != "" {
 		return render.GettingStarted{}
 	}
-	coder, assistant := s.hasCoder(), s.assistants != nil && len(s.assistants.List()) > 0
+	coder := slices.ContainsFunc(projects, func(p project.Project) bool { return p.ActiveCoders+p.InactiveCoders > 0 })
+	assistant := s.assistants != nil && len(s.assistants.List()) > 0
 	if coder && assistant {
 		s.settings.Set(gettingStartedKey, "done")
 		return render.GettingStarted{}
@@ -32,16 +36,6 @@ func (s *Server) gettingStarted() render.GettingStarted {
 		AssistantStarted: assistant,
 		UsesDefaultLogin: s.cfg.UsesDefaultPassword() || s.cfg.UsesDefaultCookieKey(),
 	}
-}
-
-func (s *Server) hasCoder() bool {
-	for i := range s.coders {
-		snap := s.coders[i].Snapshot()
-		if len(snap.Running) > 0 || len(snap.Inactive) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Server) handleGettingStartedHide(c *gin.Context) {

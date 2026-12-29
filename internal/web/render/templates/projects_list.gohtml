@@ -204,10 +204,6 @@
 {{template "app_close.gohtml" .}}
 {{end}}
 
-{{/* The first steps, above the board until a coder and an assistant exist
-     (see gettingStarted). Hide ends them for good. The board's refresh swaps
-     their marks and takes them off once a fresh render no longer carries
-     them. */}}
 {{define "getting_started_mark"}}<span class="badge {{if .Done}}bg-success-lt{{else}}bg-primary-lt{{end}} me-2" data-getting-started-mark="{{.Number}}">{{if .Done}}<i class="ti ti-check" aria-hidden="true"></i><span class="visually-hidden">Done: </span>{{else}}{{.Number}}{{end}}</span>{{end}}
 
 {{define "projects_getting_started.gohtml"}}
@@ -221,7 +217,7 @@
   </div>
   <ol class="card-body row g-3 list-unstyled mb-0">
     <li class="col-md-4">
-      <div class="fw-medium mb-1"><span class="badge bg-primary-lt me-2">1</span>Pick a project</div>
+      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 1 "Done" false)}}Pick a project</div>
       <div class="text-secondary">A project is a folder in the projects directory. Create an empty one or clone a repository. <a href="/docs#concepts">About projects</a></div>
       {{if .Projects}}<a href="/projects/new" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="project"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
     </li>

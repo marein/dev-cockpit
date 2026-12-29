@@ -155,8 +155,10 @@ func TestTheStartNamesADefaultLoginUntilItIsChanged(t *testing.T) {
 
 func TestARefusedPortSaysHowToPickAnother(t *testing.T) {
 	refused := &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EACCES)}
-	if got := listenError("0.0.0.0:80", refused).Error(); !strings.Contains(got, "--addr 0.0.0.0:3000") {
-		t.Errorf("a port that needs root reads %q", got)
+	for addr, want := range map[string]string{"0.0.0.0:80": "0.0.0.0:3000", "127.0.0.1:80": "127.0.0.1:3000", "[::1]:80": "[::1]:3000", ":80": ":3000"} {
+		if got := listenError(addr, refused).Error(); !strings.HasSuffix(got, "--addr "+want) {
+			t.Errorf("a refused %s reads %q", addr, got)
+		}
 	}
 	taken := &net.OpError{Op: "listen", Err: os.NewSyscallError("bind", syscall.EADDRINUSE)}
 	if got := listenError("0.0.0.0:3000", taken); strings.Contains(got.Error(), "root") || !errors.Is(got, syscall.EADDRINUSE) {

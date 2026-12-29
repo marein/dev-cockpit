@@ -126,7 +126,7 @@ func (s *Server) renderProjects(c *gin.Context, status int, refused string) {
 		Forges:         forges,
 		ForgePolled:    s.forgePolled(projects, forges),
 		Examples:       s.projectExampleRows(c, projects),
-		GettingStarted: s.gettingStarted(),
+		GettingStarted: s.gettingStarted(projects),
 	})
 }
 

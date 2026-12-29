@@ -15,7 +15,8 @@ import (
 // default address of a first start runs into.
 func listenError(addr string, err error) error {
 	if errors.Is(err, fs.ErrPermission) {
-		return fmt.Errorf("failed to listen on %s: %w. Ports below 1024 usually need root, pick a higher one: --addr 0.0.0.0:3000", addr, err)
+		host, _, _ := net.SplitHostPort(addr)
+		return fmt.Errorf("failed to listen on %s: %w. Ports below 1024 usually need root, pick a higher one: --addr %s", addr, err, net.JoinHostPort(host, "3000"))
 	}
 	return fmt.Errorf("failed to listen on %s: %w", addr, err)
 }
