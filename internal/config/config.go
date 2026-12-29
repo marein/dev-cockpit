@@ -60,13 +60,15 @@ type Config struct {
 	SnapshotCacheTTL        time.Duration
 }
 
-// DefaultPassword tells whether the login still takes the password everybody
+// UsesDefaultPassword tells whether the login still takes the password everybody
 // can read in the README.
-func (c Config) DefaultPassword() bool { return c.AuthPasswordHash == DefaultAuthPasswordHash }
+func (c Config) UsesDefaultPassword() bool { return c.AuthPasswordHash == DefaultAuthPasswordHash }
 
-// DefaultCookieKey tells whether sessions are signed with the public default,
+// UsesDefaultCookieKey tells whether sessions are signed with the public default,
 // with which anybody can sign one.
-func (c Config) DefaultCookieKey() bool { return string(c.AuthCookieKey) == DefaultSessionCookieKey }
+func (c Config) UsesDefaultCookieKey() bool {
+	return string(c.AuthCookieKey) == DefaultSessionCookieKey
+}
 
 // Options carries the raw startup flag values before normalization.
 type Options struct {

@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
 // gettingStartedKey is set once the first steps on the projects page are
@@ -15,16 +17,21 @@ const gettingStartedKey = "getting-started"
 // which of them are done. They stay until a coder and an assistant exist at
 // once. The first render that sees both marks them done, so a delete later
 // does not bring them back.
-func (s *Server) gettingStarted() (show, coder, assistant bool) {
+func (s *Server) gettingStarted() render.GettingStarted {
 	if s.settings.Get(gettingStartedKey) != "" {
-		return false, false, false
+		return render.GettingStarted{}
 	}
-	coder, assistant = s.hasCoder(), s.assistants != nil && len(s.assistants.List()) > 0
+	coder, assistant := s.hasCoder(), s.assistants != nil && len(s.assistants.List()) > 0
 	if coder && assistant {
 		s.settings.Set(gettingStartedKey, "done")
-		return false, false, false
+		return render.GettingStarted{}
 	}
-	return true, coder, assistant
+	return render.GettingStarted{
+		FirstSteps:       true,
+		CoderStarted:     coder,
+		AssistantStarted: assistant,
+		UsesDefaultLogin: s.cfg.UsesDefaultPassword() || s.cfg.UsesDefaultCookieKey(),
+	}
 }
 
 func (s *Server) hasCoder() bool {

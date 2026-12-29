@@ -104,9 +104,8 @@ func selectProviders(registry *coder.Registry) (selected []coder.Coder, unusable
 		return nil, nil, fmt.Errorf("missing CLI tools: %v", missing)
 	}
 	unusable = map[string]string{}
-	var reasons, tools []string
+	var reasons []string
 	for _, p := range registry.All() {
-		tools = append(tools, p.RequiredTools()...)
 		if missing := clirun.MissingTools(p.RequiredTools()); len(missing) > 0 {
 			log.Printf("coder %s disabled, missing CLI tools: %v", p.ID(), missing)
 			continue
@@ -123,7 +122,12 @@ func selectProviders(registry *coder.Registry) (selected []coder.Coder, unusable
 		if len(reasons) > 0 {
 			return nil, nil, errors.New(strings.Join(reasons, " "))
 		}
-		return nil, nil, fmt.Errorf("no coder CLI found, install one of these and log in to it: %s", strings.Join(tools, ", "))
+		var tools []string
+		for _, p := range registry.All() {
+			tools = append(tools, p.RequiredTools()...)
+		}
+		slices.Sort(tools)
+		return nil, nil, fmt.Errorf("no coder CLI found, install one of these and log in to it: %s", strings.Join(slices.Compact(tools), ", "))
 	}
 	return selected, unusable, nil
 }

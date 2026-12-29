@@ -3,7 +3,6 @@ package cli
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/marein/dev-cockpit/internal/coder"
@@ -109,8 +108,9 @@ func TestAHostWithoutACoderReadsWhatToInstall(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
-	_, _, err := selectProviders(coder.NewRegistry(codercopilot.New(nil), coderantigravity.New("", nil)))
-	if err == nil || !strings.Contains(err.Error(), "copilot, agy") {
-		t.Fatalf("err = %v, want the commands to install", err)
+	_, _, err := selectProviders(coder.NewRegistry(knownCoders(t.TempDir(), nil, nil)...))
+	want := "no coder CLI found, install one of these and log in to it: agy, claude, codex, copilot, opencode"
+	if err == nil || err.Error() != want {
+		t.Fatalf("err = %v, want %q", err, want)
 	}
 }

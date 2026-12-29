@@ -23,10 +23,10 @@ func listenError(addr string, err error) error {
 // loginNotes is what the start says about a login nobody has set yet.
 func loginNotes(cfg config.Config) []string {
 	var notes []string
-	if cfg.DefaultPassword() {
+	if cfg.UsesDefaultPassword() {
 		notes = append(notes, fmt.Sprintf("log in as %q with the default password \"password\", change it with --auth-password-hash, dev-cockpit hash-password makes the hash", cfg.AuthUsername))
 	}
-	if cfg.DefaultCookieKey() {
+	if cfg.UsesDefaultCookieKey() {
 		notes = append(notes, "sessions are signed with the public default key, set a random one with --session-cookie-key")
 	}
 	return notes

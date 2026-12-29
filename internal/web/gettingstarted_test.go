@@ -13,6 +13,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/config"
 	"github.com/marein/dev-cockpit/internal/settings"
 	"github.com/marein/dev-cockpit/internal/tmux"
+	"github.com/marein/dev-cockpit/internal/web/render"
 )
 
 func gettingStartedServer(t *testing.T) *Server {
@@ -35,7 +36,7 @@ func startedCoders() []*coder.Manager {
 // back on the projects page.
 func TestGettingStartedShowsUntilHidden(t *testing.T) {
 	s := gettingStartedServer(t)
-	if show, coder, assistant := s.gettingStarted(); !show || coder || assistant {
+	if got := s.gettingStarted(); got != (render.GettingStarted{FirstSteps: true}) {
 		t.Fatal("a fresh install shows no first steps")
 	}
 	gin.SetMode(gin.TestMode)
@@ -46,7 +47,7 @@ func TestGettingStartedShowsUntilHidden(t *testing.T) {
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/projects" {
 		t.Fatalf("hide answered %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if show, _, _ := s.gettingStarted(); show {
+	if s.gettingStarted().FirstSteps {
 		t.Fatal("the first steps came back after Hide")
 	}
 }
@@ -55,8 +56,8 @@ func TestGettingStartedShowsUntilHidden(t *testing.T) {
 func TestGettingStartedStaysWithOnlyACoder(t *testing.T) {
 	s := gettingStartedServer(t)
 	s.coders = startedCoders()
-	if show, coder, assistant := s.gettingStarted(); !show || !coder || assistant {
-		t.Fatalf("with a coder alone got show=%v coder=%v assistant=%v", show, coder, assistant)
+	if got := s.gettingStarted(); got != (render.GettingStarted{FirstSteps: true, CoderStarted: true}) {
+		t.Fatalf("with a coder alone got %+v", got)
 	}
 	if got := s.settings.Get(gettingStartedKey); got != "" {
 		t.Fatalf("the settings hold %q, want nothing", got)
@@ -68,8 +69,8 @@ func TestGettingStartedStaysWithOnlyAnAssistant(t *testing.T) {
 	if _, err := s.assistants.Create("claude"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if show, coder, assistant := s.gettingStarted(); !show || coder || !assistant {
-		t.Fatalf("with an assistant alone got show=%v coder=%v assistant=%v", show, coder, assistant)
+	if got := s.gettingStarted(); got != (render.GettingStarted{FirstSteps: true, AssistantStarted: true}) {
+		t.Fatalf("with an assistant alone got %+v", got)
 	}
 	if got := s.settings.Get(gettingStartedKey); got != "" {
 		t.Fatalf("the settings hold %q, want nothing", got)
@@ -84,7 +85,7 @@ func TestGettingStartedEndsWithACoderAndAnAssistant(t *testing.T) {
 	if _, err := s.assistants.Create("claude"); err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if show, _, _ := s.gettingStarted(); show {
+	if s.gettingStarted().FirstSteps {
 		t.Fatal("the first steps stand beside a coder and an assistant")
 	}
 	if got := s.settings.Get(gettingStartedKey); got != "done" {
@@ -92,7 +93,7 @@ func TestGettingStartedEndsWithACoderAndAnAssistant(t *testing.T) {
 	}
 	s.coders = nil
 	s.assistants = nil
-	if show, _, _ := s.gettingStarted(); show {
+	if s.gettingStarted().FirstSteps {
 		t.Fatal("the first steps came back after both were deleted")
 	}
 }

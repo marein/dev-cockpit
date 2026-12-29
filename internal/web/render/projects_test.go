@@ -765,7 +765,7 @@ func TestTheGettingStartedPanelFollowsTheFlag(t *testing.T) {
 	if out := renderProjects(t, data); strings.Contains(out, "data-getting-started") {
 		t.Fatal("the panel shows without the flag")
 	}
-	data.GettingStarted = true
+	data.GettingStarted.FirstSteps = true
 	data.CSRFToken = "tok"
 	out := renderProjects(t, data)
 	for _, want := range []string{"data-getting-started", ">Getting started<", `action="/projects/getting-started"`, `value="tok"`, "Pick a project", "Start a coder", "Hand work to an assistant", `href="/docs#concepts">About projects<`, `href="/docs#concepts">About coders<`, `href="/docs#assistants">About assistants<`, `data-getting-started-step="project"`, `data-getting-started-step="coder"`, `data-getting-started-step="assistant"`} {
@@ -783,14 +783,14 @@ func TestTheGettingStartedPanelFollowsTheFlag(t *testing.T) {
 		coder, assistant bool
 		number           string
 	}{{true, false, "2"}, {false, true, "3"}} {
-		data.CoderStarted, data.AssistantStarted = step.coder, step.assistant
+		data.GettingStarted.CoderStarted, data.GettingStarted.AssistantStarted = step.coder, step.assistant
 		done := renderProjects(t, data)
 		if strings.Count(done, "Done: ") != 1 || !strings.Contains(done, `data-getting-started-mark="`+step.number+`"><i class="ti ti-check"`) {
 			t.Errorf("step %s alone is not ticked", step.number)
 		}
 	}
-	data.CoderStarted, data.AssistantStarted = false, false
-	data.DefaultLogin = true
+	data.GettingStarted.CoderStarted, data.GettingStarted.AssistantStarted = false, false
+	data.GettingStarted.UsesDefaultLogin = true
 	if out := renderProjects(t, data); !strings.Contains(out, "data-default-login") || !strings.Contains(out, `href="/docs#settings"`) {
 		t.Error("the panel does not warn of the default login")
 	}

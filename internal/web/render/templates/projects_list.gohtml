@@ -41,7 +41,7 @@
 {{end}}
   <div class="dc-work-body dc-work-pad">
     {{template "flash.gohtml" .}}
-{{if .GettingStarted}}{{template "projects_getting_started.gohtml" .}}{{end}}
+{{if .GettingStarted.FirstSteps}}{{template "projects_getting_started.gohtml" .}}{{end}}
 {{if .Projects}}
 <div class="dc-board projects-card">
   <div class="list-group">
@@ -226,17 +226,17 @@
       {{if .Projects}}<a href="/projects/new" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="project"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
     </li>
     <li class="col-md-4">
-      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 2 "Done" .CoderStarted)}}Start a coder</div>
+      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 2 "Done" .GettingStarted.CoderStarted)}}Start a coder</div>
       <div class="text-secondary">A coder is an AI coding CLI, like Claude Code, working in the project. {{if not .Projects}}It needs a project first. {{end}}<a href="/docs#concepts">About coders</a></div>
       {{if .Projects}}<a href="/coders/new?return=/projects" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="coder"><i class="ti ti-robot me-1" aria-hidden="true"></i>New coder</a>{{end}}
     </li>
     <li class="col-md-4">
-      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 3 "Done" .AssistantStarted)}}Hand work to an assistant</div>
+      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 3 "Done" .GettingStarted.AssistantStarted)}}Hand work to an assistant</div>
       <div class="text-secondary">An assistant takes a task, starts coders for it and reports when they are done or stuck. <a href="/docs#assistants">About assistants</a></div>
       <a href="/assistants" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="assistant"><i class="ti ti-sparkles me-1" aria-hidden="true"></i>Open Assistants</a>
     </li>
   </ol>
-  {{if .DefaultLogin}}<div class="card-footer d-flex align-items-start gap-2" data-default-login>
+  {{if .GettingStarted.UsesDefaultLogin}}<div class="card-footer d-flex align-items-start gap-2" data-default-login>
     <i class="ti ti-alert-triangle text-warning mt-1" aria-hidden="true"></i>
     <div>The password or the cookie key is still the public default. Anyone who reaches this address can get in. <a href="/docs#settings">Change the login</a></div>
   </div>{{end}}
