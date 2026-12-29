@@ -732,7 +732,11 @@ templates plus ES modules.
   (`isWorkspace`, `home.workspace`). It asks for the kind of owner only where
   the two differ. All roots share the file routes (`registerEditorFiles`).
   Everything else of a project is off in a workspace. What is kept per editor
-  goes by the root's key. `editorRoot.event` builds every signal that all
+  goes by the root's key. A browser forgets what it keeps of a deleted root
+  once it pulls the list of its kind (`keepEditors`, for projects
+  `heldProjects`), a new kind of key goes into `KEYS` of `@dc/editor-root`. A
+  list that may miss a living root forgets nothing, an empty one included.
+  `editorRoot.event` builds every signal that all
   roots send. A write route calls `editorRoot.mayWrite` with every entry it
   changes or makes, which refuses the files the cockpit writes
   (`assistant.GeneratedFiles`). The

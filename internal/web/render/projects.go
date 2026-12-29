@@ -580,6 +580,9 @@ func (d ProjectsListData) withRunState(r ProjectRow) ProjectRow {
 type ProjectsListData struct {
 	Page
 	Projects []project.Project
+	// Entries names all that stands in the projects root, see
+	// project.Repository.Entries.
+	Entries []string
 	// Docker holds each project's docker presence, keyed by project name,
 	// joined through the compose working directory. Nil while no daemon
 	// answers, the chip row then simply has no docker chips.

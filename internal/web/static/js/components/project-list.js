@@ -3,6 +3,7 @@ import * as projectSort from "@dc/project-sort";
 import * as projectActions from "@dc/project-actions";
 import { confirm, confirmForm } from "@dc/dialog";
 import { flash, syncAnimations } from "@dc/dom";
+import { heldProjects } from "@dc/editor-root";
 import { missedServerEvent, onServerEvent } from "@dc/events";
 import { matchesTokens } from "@dc/filter";
 import { applyFold } from "@dc/fold";
@@ -129,8 +130,9 @@ class ProjectList extends HTMLElement {
     // carries.
     onServerEvent("forge", (event) => this.refreshProjects(event.detail?.project ? [event.detail.project] : null), { signal: this.ac.signal });
     // This module often loads after the connect snapshot and after a project
-    // made meanwhile, signals no listener heard.
-    if (missedServerEvent("projects")) this.refreshProjectList();
+    // made meanwhile, signals no listener heard. A deleted project the device
+    // still keeps something of pulls too, only the pulled list forgets it.
+    if (missedServerEvent("projects") || heldProjects()(this.dataset.projectEntries).length) this.refreshProjectList();
     else if (missedServerEvent("terminals") || missedServerEvent("docker") || missedServerEvent("forge")) this.refreshProjects(null);
   }
 
@@ -559,6 +561,7 @@ class ProjectList extends HTMLElement {
       return;
     }
     this.inFlight = true;
+    const gone = heldProjects();
     fetch("/projects", { credentials: "same-origin" })
       .then((response) => (response.ok ? response.text() : Promise.reject(new Error("refresh failed"))))
       .then((html) => {
@@ -568,6 +571,7 @@ class ProjectList extends HTMLElement {
         const doc = new DOMParser().parseFromString(html, "text/html");
         const fresh = doc.querySelector("dc-project-list");
         if (!fresh) throw new Error("project list not found");
+        for (const key of gone(fresh.dataset.projectEntries)) store.remove(key);
         // Every connect asks for this as well, the snapshot names the project
         // set so a row that came or went while the socket was down is not
         // missed. When the rows are the same, rebuilding them would throw away

@@ -324,7 +324,7 @@ func DocsTopics() []DocsTopic {
 				{
 					Title: "Switch projects",
 					Keys:  []DocsKeys{{Caps: []string{"Ctrl", "Shift", "P"}}},
-					Desc:  `The project name above the file tree, or <em>Switch project</em> in the editor's menu, opens a palette: the last used projects first, then all of them, every row naming its repository and branch, a worktree as its name with its repository muted after it, over its branch, under its main by its own name. Type to narrow by name, repository or branch, and Enter on a fresh palette goes back to the last used project. A project comes back exactly as it was left, the open tabs with their cursor and scroll included.`,
+					Desc:  `The project name above the file tree, or <em>Switch project</em> in the editor's menu, opens a palette: the last used projects first, then all of them, every row naming its repository and branch, a worktree as its name with its repository muted after it, over its branch, under its main by its own name. Type to narrow by name, repository or branch, and Enter on a fresh palette goes back to the last used project. A project comes back exactly as it was left, the open tabs with their cursor and scroll included. After a project is deleted, a browser forgets all this the next time it shows the projects page with at least one project on it.`,
 				},
 				{
 					Title: "The file tree",

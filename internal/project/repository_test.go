@@ -3,6 +3,7 @@ package project
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -45,6 +46,31 @@ func listByName(t *testing.T, r *Repository) map[string]Project {
 		out[p.Name] = p
 	}
 	return out
+}
+
+func TestEntriesNamesWhatListLeavesOut(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "gone"), filepath.Join(root, "broken")); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(root, nil)
+	if list := repo.List(); len(list) != 1 {
+		t.Fatalf("listed %v", list)
+	}
+	if got := repo.Entries(); !slices.Equal(got, []string{"app", "broken"}) {
+		t.Fatalf("entries %v", got)
+	}
+}
+
+func TestEntriesOfAnUnreadableRootIsNil(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "file")
+	writeTestFile(t, root, "")
+	if got := NewRepository(root, nil).Entries(); got != nil {
+		t.Fatalf("entries %v", got)
+	}
 }
 
 func TestListDetectsLinkedWorktree(t *testing.T) {

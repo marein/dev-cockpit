@@ -1913,6 +1913,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage }) => {
     });
 
     await require("./projects-tags").tagChecks({ page, run, mobilePage, project, source, tag });
+    await require("./projects-forget").forgetChecks({ page, run, project, source, tag });
 
     await run("delete project shows a toast and removes the card without a redirect", async () => {
       for (const u of shellUrls.splice(0)) await L.deleteShell(page, u).catch(() => {});

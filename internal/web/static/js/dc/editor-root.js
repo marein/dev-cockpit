@@ -6,7 +6,7 @@ const OWNERS = {
   assistant: { label: "Assistant", icon: "ti-sparkles", list: "/assistants", writers: ASSISTANT_WRITERS },
   trigger: { label: "Global trigger", icon: "ti-bolt", list: "/triggers", writers: "the global trigger, an assistant or a coder" },
 };
-const KEYS = ["tabs", "tree", "tree-scroll", "tree-width", "tree-folded", "view"].map((name) => `dc-editor-${name}:`);
+const KEYS = ["tabs", "tree", "tree-scroll", "tree-width", "tree-folded", "view", "commit-msg", "commit-list", "revdiff", "revdiff-list"].map((name) => `dc-editor-${name}:`);
 
 // rootOf describes a project or the workspace of an assistant or a global
 // trigger. workspace is the kind and the id of the owner with a slash between
@@ -63,4 +63,19 @@ export function keepEditors(kind, living) {
       if (!ids.has(key.slice(prefix.length))) store.remove(key);
     }
   }
+}
+
+// heldProjects notes what the device keeps of projects and returns the function
+// that lists the keys of those missing in entries, the data-project-entries of
+// a projects page. They may be removed only when that page was asked for after
+// the note. So a project made meanwhile is not in it, and what its editor wrote
+// since is not listed. Empty entries, no project or a root that could not be
+// read, miss nothing.
+export function heldProjects() {
+  const held = KEYS.flatMap((prefix) => store.keys(prefix)).filter((key) => !key.includes("/")).map((key) => [key, store.get(key)]);
+  return (entries) => {
+    if (!entries) return [];
+    const names = new Set(entries.split("/"));
+    return held.filter(([key, value]) => !names.has(key.slice(key.indexOf(":") + 1)) && store.get(key) === value).map(([key]) => key);
+  };
 }

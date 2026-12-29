@@ -1,7 +1,7 @@
 {{define "projects_list.gohtml"}}
 {{template "app_start.gohtml" .}}
 {{template "projects_ctx.gohtml" .}}
-<dc-project-list class="dc-work" role="main">
+<dc-project-list class="dc-work" role="main"{{if .Projects}} data-project-entries="{{join .Entries "/"}}"{{end}}>
   <div class="dc-work-head">
     {{template "list_fold.gohtml"}}
 {{if .Projects}}

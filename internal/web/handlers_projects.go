@@ -119,6 +119,7 @@ func (s *Server) renderProjects(c *gin.Context, status int, refused string) {
 	c.HTML(status, "projects_list.gohtml", render.ProjectsListData{
 		Page:          page,
 		Projects:      projects,
+		Entries:       s.projects.Entries(),
 		Docker:        s.dockerByProject(projects),
 		DockerActions: render.DockerButtons(s.composeActions()),
 		Deleting:      s.deletes.view(projects),

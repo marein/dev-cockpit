@@ -193,6 +193,20 @@ func (r *Repository) SelectablePaths() []string {
 	return out
 }
 
+// Entries names everything in the projects root, so also a project List leaves
+// out because it could not be read. Nil when the root itself could not be.
+func (r *Repository) Entries() []string {
+	entries, err := os.ReadDir(r.resolvedRoot())
+	if err != nil {
+		return nil
+	}
+	names := make([]string, len(entries))
+	for i, e := range entries {
+		names[i] = e.Name()
+	}
+	return names
+}
+
 // List returns all selectable projects as Project records.
 func (r *Repository) List() []Project {
 	root := r.resolvedRoot()
