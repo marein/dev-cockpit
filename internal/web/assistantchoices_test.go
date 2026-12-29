@@ -288,17 +288,21 @@ func mixedThread(rest ...assistant.Message) []assistant.Message {
 	return append([]assistant.Message{asked}, rest...)
 }
 
-// A question that takes several picks stands as checkboxes drawn like the
-// radios of one that takes one, filled from every pick of the draft, and an
+// A question that takes several picks stands as checkboxes with a box on each
+// option, one that takes one as radios with a circle, and a hint beside each
+// says so while it is open. It is filled from every pick of the draft, and an
 // answered one shows every pick. A pick or words answer it.
 func TestAQuestionThatTakesSeveralPicksStandsAsCheckboxes(t *testing.T) {
 	html := renderChoices(t, choicesServer(t), mixedThread(), ownersAnswering(nil))
 	for _, want := range []string{
-		`role="group" aria-labelledby="choices-a1-0"`,
-		`role="radiogroup" aria-labelledby="choices-a1-1"`,
+		`role="group" aria-labelledby="choices-a1-0" aria-describedby="choices-a1-0-hint"`,
+		`role="radiogroup" aria-labelledby="choices-a1-1" aria-describedby="choices-a1-1-hint"`,
+		`id="choices-a1-0-hint" data-choices-hint>Pick one or more</div>`,
+		`id="choices-a1-1-hint" data-choices-hint>Pick one</div>`,
 		`<input type="checkbox" class="btn-check" name="picks-0" value="2" id="choices-a1-0-2" autocomplete="off">`,
 		`<input type="radio" class="btn-check" name="pick-1" value="0" id="choices-a1-1-0" autocomplete="off">`,
-		`class="btn btn-sm btn-outline-primary text-wrap text-break text-start" for="choices-a1-0-2" data-choices-option>e2e</label>`,
+		`for="choices-a1-0-2" data-choices-option><i class="ti ti-square me-1" aria-hidden="true" data-choices-off></i><i class="ti ti-square-check me-1" aria-hidden="true" data-choices-on></i>e2e</label>`,
+		`for="choices-a1-1-0" data-choices-option><i class="ti ti-circle me-1" aria-hidden="true" data-choices-off></i><i class="ti ti-circle-dot me-1" aria-hidden="true" data-choices-on></i>Yes</label>`,
 	} {
 		if !strings.Contains(html, want) {
 			t.Fatalf("want %q in %s", want, html)
@@ -325,6 +329,9 @@ func TestAQuestionThatTakesSeveralPicksStandsAsCheckboxes(t *testing.T) {
 	}
 	if strings.Count(html, " checked") != 3 {
 		t.Fatalf("want the three picks checked: %s", html)
+	}
+	if strings.Contains(html, "data-choices-hint") || strings.Contains(html, "aria-describedby") {
+		t.Fatalf("want no hint on a block that is over: %s", html)
 	}
 }
 

@@ -10,7 +10,7 @@ const DRAFT_DEBOUNCE_MS = 200;
 
 // The questions of one answer while the page may still answer them; the
 // server renders every state, this only answers an open block. Send waits
-// until every question has a pick or words, a second tap takes a pick back,
+// until every question has a pick or words, a second tap or Space takes a pick back,
 // where a question takes several its checkboxes toggle on their own, and
 // once the answers went out, or a message of the user stands under the
 // answer, the block reloads itself and the server renders it over. What is
@@ -43,13 +43,8 @@ class AssistantChoices extends HTMLElement {
       this.sync();
       this.queueSave();
     }, { signal });
-    this.form.addEventListener("keydown", (event) => {
-      if (!event.target.matches("textarea")) return;
-      if (isModEnter(event)) {
-        event.preventDefault();
-        void this.send();
-      }
-    }, { signal });
+    this.form.addEventListener("keydown", (event) => this.onKeydown(event), { signal });
+    this.form.addEventListener("keyup", (event) => this.onKeyup(event), { signal });
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.send();
@@ -76,13 +71,42 @@ class AssistantChoices extends HTMLElement {
     const radio = event.target.closest('input[type="radio"]');
     if (!radio) return;
     if (this.picked.get(radio.name) === radio.value) {
-      radio.checked = false;
-      this.picked.delete(radio.name);
-    } else {
-      this.picked.set(radio.name, radio.value);
+      this.takeBack(radio);
+      return;
     }
+    this.picked.set(radio.name, radio.value);
     this.sync();
     this.queueSave();
+  }
+
+  takeBack(radio) {
+    radio.checked = false;
+    this.picked.delete(radio.name);
+    this.sync();
+    this.queueSave();
+  }
+
+  // Enter on an option would submit the form and send answers nobody meant to
+  // send yet. Space on a picked radio clicks it in some browsers only, so both
+  // halves of the key are taken and it takes the pick back in all of them.
+  onKeydown(event) {
+    this.spaced = null;
+    if (isModEnter(event)) {
+      event.preventDefault();
+      void this.send();
+    } else if (event.key === "Enter" && event.target.matches("input")) {
+      event.preventDefault();
+    } else if (event.key === " " && event.target.matches('input[type="radio"]:checked')) {
+      event.preventDefault();
+      this.spaced = event.target;
+    }
+  }
+
+  onKeyup(event) {
+    if (event.key !== " " || !this.spaced) return;
+    event.preventDefault();
+    if (this.spaced === event.target) this.takeBack(this.spaced);
+    this.spaced = null;
   }
 
   readPicked() {
