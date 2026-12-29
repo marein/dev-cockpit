@@ -279,7 +279,8 @@ Extra instances:
   `HOME`, and its state directory mounted at the same path as `STATE_DIR`:
 
   ```bash
-  env -u TMUX TMUX_TMPDIR=/tmp/dcgs-tmux HOME=/tmp/dcgs-home \
+  mkdir -p /tmp/dcgs-tmux /tmp/dcgs-home
+  env -u TMUX -u TMUX_PANE TMUX_TMPDIR=/tmp/dcgs-tmux HOME=/tmp/dcgs-home \
     PATH="$PWD/tests/e2e/fakes:/usr/local/bin:/usr/bin:/bin" \
     ./dev-cockpit serve --addr 0.0.0.0:3091 --state-dir /tmp/dcgs-state ...
   docker run --rm --add-host=host.docker.internal:host-gateway -e BASE_URL=https://host.docker.internal:3091 \
