@@ -19,7 +19,7 @@ export async function codeView(text, options) {
   return Object.assign(made, { text: () => made.lines().join(lineEnd) });
 }
 
-async function codeMirror(text, { name, onChange, placeholder = "This file is empty.", keys = [] }) {
+async function codeMirror(text, { name, onChange, onCovered, placeholder = "This file is empty.", keys = [] }) {
   const [view, state, commands, language, search, theme] = await Promise.all([
     import("@codemirror/view"),
     import("@codemirror/state"),
@@ -114,7 +114,14 @@ async function codeMirror(text, { name, onChange, placeholder = "This file is em
     if (ac.signal.aborted) return;
     editor.dom.querySelector(".cm-cursor-primary")?.scrollIntoView({ block: "nearest" });
     const hidden = () => (editor.coordsAtPos(editor.state.selection.main.head)?.bottom || 0) + editor.defaultLineHeight / 2 - screen.offsetTop - screen.height;
-    for (let node = editor.scrollDOM; node && hidden() > 0; node = node.parentElement) node.scrollTop += hidden();
+    const uncover = () => {
+      for (let node = editor.scrollDOM; node && hidden() > 0; node = node.parentElement) node.scrollTop += hidden();
+    };
+    uncover();
+    // A page too short to scroll leaves the caret under the keyboard.
+    if (hidden() <= 0 || !onCovered) return;
+    onCovered(hidden());
+    uncover();
   }
   window.visualViewport?.addEventListener("resize", () => void showCaret(), { signal: ac.signal });
   const lineBelow = (px) => editor.state.doc.lineAt(editor.lineBlockAtHeight(editor.scrollDOM.scrollTop - editor.documentPadding.top + px).from);

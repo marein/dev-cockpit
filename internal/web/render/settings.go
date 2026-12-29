@@ -125,9 +125,13 @@ type SettingsDockerData struct {
 type SettingsProjectsData struct {
 	Page
 	SettingsNav SettingsNav
-	PostScript  string
-	Timeout     string
-	Env         []string
+	// Include is whether a new worktree gets the ignored files its project
+	// names.
+	Include        bool
+	IncludeTimeout string
+	PostScript     string
+	Timeout        string
+	Env            []string
 }
 
 // SettingsEditorData feeds the editor settings pages, one per tab. The values

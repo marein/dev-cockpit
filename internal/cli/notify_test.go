@@ -99,7 +99,16 @@ func TestEveryKindIsBuiltTheSameWayRound(t *testing.T) {
 		}},
 		{"setup done", "Setup is complete.", "", func() (string, string) { return setupNews(nil) }},
 		{"post script", "Post script failed.", "app-feature: exit status 3: c d e", func() (string, string) {
-			return postScriptNews("app-feature", project.PostScriptRun{Output: "a\nb\nc\nd\ne\n", Err: "exit status 3"})
+			return worktreeNews(web.WorktreeFailure{Project: "app-feature", PostScript: &project.PostScriptRun{Output: "a\nb\nc\nd\ne\n", Err: "exit status 3"}})
+		}},
+		{"worktree files", "Not every file was copied.", `app-feature: 3 of 5 files copied, permission denied: __a__\n*b*`, func() (string, string) {
+			return worktreeNews(web.WorktreeFailure{Project: "app-feature", Files: "3 of 5 files copied, permission denied: __a__\n*b*"})
+		}},
+		{"worktree files and post script", "Copy and post script failed.", "app-feature: stopped after 15s, 3 of 5 files copied. Post script: exit status 3: boom", func() (string, string) {
+			return worktreeNews(web.WorktreeFailure{Project: "app-feature", Files: "stopped after 15s, 3 of 5 files copied", PostScript: &project.PostScriptRun{Output: "boom\n", Err: "exit status 3"}})
+		}},
+		{"worktree cut off by a stop", "Copy and post script failed.", "app-feature: the cockpit stopped, 3 of 5 files copied. Post script: not started, the cockpit stopped", func() (string, string) {
+			return worktreeNews(web.WorktreeFailure{Project: "app-feature", Files: "the cockpit stopped, 3 of 5 files copied", PostScript: &project.PostScriptRun{Err: "not started, the cockpit stopped"}})
 		}},
 		{"long compose", "Compose failed.", "Compose up with a rebuild", run("Compose up with a rebuild", "exit 1")},
 		{"pipeline", "Pipeline failed.", "feature in shop, merge request !4: unit, lint", func() (string, string) {

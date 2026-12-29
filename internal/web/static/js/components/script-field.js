@@ -63,6 +63,7 @@ class ScriptField extends HTMLElement {
         fallback: false,
         placeholder: field.placeholder,
         onChange: () => this.write(),
+        onCovered: (px) => { this.host.style.maxHeight = `${this.host.clientHeight - Math.ceil(px)}px`; },
         // The key of a form, it edits nothing.
         keys: [{ key: "Mod-Enter", run: () => true }],
       });

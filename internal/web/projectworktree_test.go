@@ -483,7 +483,7 @@ func TestWorktreeCreateNamesItselfAndRunsThePostScript(t *testing.T) {
 	worktreeSourceRepo(t, root, "app")
 	s := &Server{cfg: config.Config{StateDir: t.TempDir()}, projects: worktreeProjects(t, root), gitWrites: newGitWrites(), bus: eventbus.New()}
 	var failed []string
-	s.SetPostScriptFailed(func(name string, run project.PostScriptRun) { failed = append(failed, name+": "+run.Err) })
+	s.SetWorktreeFailed(func(f WorktreeFailure) { failed = append(failed, f.Project+": "+f.PostScript.Err) })
 	script := func(content string) {
 		t.Helper()
 		if err := project.SavePostScript(s.postScriptPath(), content); err != nil {

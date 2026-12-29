@@ -148,6 +148,10 @@ func DocsTopics() []DocsTopic {
 					Desc:  `<em>Create project</em> with <em>An existing repository</em> clones the <em>Repository URL</em>, typed or pasted, into the new project. Each forge host with a token adds an entry of its own, <em>From GitHub</em>, <em>From GitLab</em> or <em>From</em> an added host's address, which searches that host alone: the repositories its token reaches, the account's own, its groups' and organizations' and those it collaborates on, the most recently active first, with private, internal, fork or archived where the forge says so. From three characters public repositories follow under <em>Public</em> when the forge answers, a slow or limited public search stays out. Picking one fills in its SSH address, the https one where the SSH host is none of the forge host's names, shows it under the field and suggests the project name. A host without a token is not offered.`,
 				},
 				{
+					Title: "Ignored files for a new worktree",
+					Desc:  `A <code>.worktreeinclude</code> file in the project's root names files git ignores, like <code>.env</code>, in <code>.gitignore</code> syntax. Every new worktree gets a copy of them before the post script runs. Tracked files, files the worktree already has and nested repositories are not copied. For files in a folder that is ignored as a whole, name the folder: <code>vendor/**/config.json</code>, not <code>**/config.json</code>. Small files are copied first. Copying is stopped after 15 seconds. A file that could not be copied notifies, the worktree stays. Settings &rarr; Projects &rarr; Worktrees turns it off.`,
+				},
+				{
 					Title: "Worktree post script",
 					Desc:  `Settings &rarr; Projects &rarr; Worktrees holds one script that runs in every new worktree, its first line names the interpreter. It is stopped after 15 seconds. A failure notifies, the worktree stays.`,
 				},
@@ -576,7 +580,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "In the browser",
-					Desc:  `The bell <i class="ti ti-bell align-text-bottom" aria-hidden="true"></i>, the blue marks on terminals and projects, the browser title, a toast and the jingle all show the same unread notifications; the bell opens the list, where single entries or everything can be marked read. News of a failure wears a red icon and toast, and the icon stays red once read: a compose run, pipeline, backup, post script or approved action that failed, and an assistant turn that broke off. The unread dot is blue for every entry, failed or not. On a phone the Cockpit tab shows a dot and its sheet holds the list. Sound needs one browser interaction first, its volume is stored per device.`,
+					Desc:  `The bell <i class="ti ti-bell align-text-bottom" aria-hidden="true"></i>, the blue marks on terminals and projects, the browser title, a toast and the jingle all show the same unread notifications; the bell opens the list, where single entries or everything can be marked read. News of a failure wears a red icon and toast, and the icon stays red once read: a compose run, pipeline, backup, post script or approved action that failed, a new worktree with missing files, and an assistant turn that broke off. The unread dot is blue for every entry, failed or not. On a phone the Cockpit tab shows a dot and its sheet holds the list. Sound needs one browser interaction first, its volume is stored per device.`,
 				},
 				{
 					Title:    "A steered coder stays quiet",
@@ -589,8 +593,8 @@ func DocsTopics() []DocsTopic {
 					Desc:  `A <code>dev-cockpit git</code> command waiting for a passphrase is news like any other, one entry per place, so it reaches you with no cockpit page open, phone included. Opening any page shows the dialog, and the entry marks itself read once the dialog stands in front of you. The editor's own git actions raise none of this, you started them on a page that already shows the dialog.`,
 				},
 				{
-					Title: "A failed worktree post script",
-					Desc:  `One entry per worktree project, with the reason and the last lines of output. A script that passes rings nothing. Opening or deleting the project reads it.`,
+					Title: "A new worktree with missing files or a failed post script",
+					Desc:  `One entry per worktree project, with how many files were copied and why not all, why the script failed and its last lines of output, or both. A worktree without a failure rings nothing. Opening or deleting the project reads it.`,
 				},
 				{
 					Title: "A failed pipeline",

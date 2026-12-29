@@ -20,6 +20,11 @@ const { assert, BASE, sleep } = L;
 // dialog shows the new content) unless the Worktree post script approval is
 // off.
 //
+// Before the script the cockpit copies the ignored files the project names in
+// `.worktreeinclude` (internal/project/worktreefiles.go), unless the switch
+// above the script is off. A file that could not be copied exits the CLI 1 and
+// notifies like a failed script, both failures in one notification.
+//
 // Tags belong to a main project, the tags feature has its own runner
 // (projects-tags.js). Here only what a worktree adds: it shows no tags on the
 // board, in the list column or in either switcher, offers no tag editing and
@@ -51,6 +56,7 @@ const SLOW = "#!/bin/sh\necho slow start\nsleep 20\necho slow end\n";
 const FAIL = "#!/bin/sh\necho \"setup in $(basename \"$PWD\")\"\necho \"setup broke\" >&2\nexit 3\n";
 const APPROVED = "#!/bin/sh\necho approved\n";
 const DIALOG = ".swal2-popup:not(.swal2-toast)";
+const FILES_SWITCH = "#worktree-include";
 const SCRIPT_SWITCH = '[data-approval-kind="worktree-post-script"] input[type="checkbox"]';
 const PYTHON = `#!/usr/bin/env python3
 import os
@@ -141,8 +147,7 @@ async function removeWhatTheRunMade(page) {
     },
     () => L.removeTags(page, (name) => name === TAG),
     async () => {
-      if (storedScript() === null) return;
-      await page.request.post(`${BASE}/settings/projects/worktrees`, { form: { csrf_token: await csrfOf(page), post_script: "" } });
+      await page.request.post(`${BASE}/settings/projects/worktrees`, { form: { csrf_token: await csrfOf(page), post_script: "", worktree_include: "on" } });
     },
     async () => {
       await page.goto(`${BASE}/settings/approvals`, { waitUntil: "domcontentloaded" });
@@ -248,6 +253,13 @@ async function worktreeChecks({ page, run, mobilePage }) {
     assert((await page.inputValue("#post-script")) === "", "a fresh instance already carries a script");
     assert(storedScript() === null, "a fresh instance already has the file");
     assert((await page.innerText("#settings-projects-worktrees")).includes("for up to 15s."), "the page does not name the 15s bound");
+    assert(await page.locator(FILES_SWITCH).isChecked(), "the ignored files are not copied by default");
+    const place = await page.evaluate(([files, script]) => {
+      const box = (sel) => document.querySelector(sel).getBoundingClientRect();
+      return { files: box(files).bottom, script: box(script).top, hint: document.querySelector("#worktree-include-hint").innerText };
+    }, [FILES_SWITCH, 'label[for="post-script"]']);
+    assert(place.files < place.script, `the switch stands at ${place.files}, the script at ${place.script}`);
+    assert(place.hint.includes(".worktreeinclude"), `the switch's hint reads "${place.hint}"`);
   });
 
   await run("settings: a bash script saves as 0700 with LF endings and survives a reload", async () => {
@@ -482,6 +494,97 @@ async function worktreeChecks({ page, run, mobilePage }) {
     assert(storedScript() === null, "an empty save left the file");
     const made = await cockpit(["project-worktree-new", MAIN, "plain", "--from", "master"]);
     assert(made.code === 0 && !made.stdout.includes("post script"), `stdout: ${made.stdout}${made.stderr}`);
+  });
+
+  const inTree = (branch, name) => path.join(PROJECTS, `${MAIN}-${branch}`, name);
+  const drop = async (branch) => {
+    await L.deleteProject(page, `${MAIN}-${branch}`);
+    for (let i = 0; i < 40 && fs.existsSync(inTree(branch, ".")); i += 1) await sleep(250);
+    assert(!fs.existsSync(inTree(branch, ".")), `${MAIN}-${branch} could not be deleted`);
+  };
+  const switchFiles = async (on) => {
+    await page.goto(SETTINGS, { waitUntil: "domcontentloaded" });
+    await page.locator(FILES_SWITCH).setChecked(on);
+    await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith("/settings/projects/worktrees") && r.request().method() === "POST", { timeout: 15000 }),
+      page.click('#settings-projects-worktrees button[type="submit"]'),
+    ]);
+    await page.waitForSelector(".alert", { state: "visible", timeout: 8000 });
+    await page.reload({ waitUntil: "domcontentloaded" });
+    assert((await page.locator(FILES_SWITCH).isChecked()) === on, `the switch is not ${on} after a reload`);
+  };
+
+  await run("files: a new worktree gets the ignored files .worktreeinclude names, modes and links kept, before the script runs", async () => {
+    fs.appendFileSync(path.join(REPO, ".git", "info", "exclude"), ".env\nnode_modules/\nconfig/\n");
+    fs.mkdirSync(path.join(REPO, "node_modules", ".bin"), { recursive: true });
+    fs.mkdirSync(path.join(REPO, "config"));
+    fs.writeFileSync(path.join(REPO, ".env"), "KEY=1\n", { mode: 0o600 });
+    fs.writeFileSync(path.join(REPO, "node_modules", "tool.js"), "#!/usr/bin/env node\n", { mode: 0o755 });
+    fs.writeFileSync(path.join(REPO, "node_modules", ".env"), "stray\n");
+    fs.writeFileSync(path.join(REPO, "config", "local.json"), "{}\n");
+    fs.symlinkSync("../tool.js", path.join(REPO, "node_modules", ".bin", "tool"));
+    fs.writeFileSync(path.join(REPO, ".worktreeinclude"), ".env\n");
+    await saveScript("#!/bin/sh\ncat .env > .setup-ran\n");
+    await createInForm("envonly");
+    assert(setupRan("envonly") === "KEY=1\n", `the script saw ${JSON.stringify(setupRan("envonly"))}`);
+    assert((fs.statSync(inTree("envonly", ".env")).mode & 0o777) === 0o600, "the secret lost its mode");
+    assert(!fs.existsSync(inTree("envonly", "node_modules")), "a plain .env line made a stray node_modules");
+    fs.writeFileSync(path.join(REPO, ".worktreeinclude"), ".env\nnode_modules/\n");
+    const made = await cockpit(["project-worktree-new", MAIN, "modules", "--from", "master"]);
+    assert(made.code === 0 && made.stdout.includes("ignored files copied: 4\npost script ran\n"), `${made.code} ${made.stdout}${made.stderr}`);
+    assert(fs.readlinkSync(inTree("modules", "node_modules/.bin/tool")) === "../tool.js", "the link is not the same");
+    assert((fs.statSync(inTree("modules", "node_modules/tool.js")).mode & 0o777) === 0o755, "the tool lost its mode");
+    for (const branch of ["envonly", "modules"]) {
+      assert(worktreeNews(`${MAIN}-${branch}`).length === 0, `${branch} notified`);
+      await drop(branch);
+    }
+  });
+
+  await run("files: what could not be copied fails the CLI and notifies once, together with a failed script", async () => {
+    git(["checkout", "-q", "-b", "taken"]);
+    fs.renameSync(path.join(REPO, "config"), path.join(AUX, `${MAIN}-config`));
+    fs.writeFileSync(path.join(REPO, "config"), "a file on this branch\n");
+    git(["add", "-f", "config"]);
+    git(["commit", "-qm", "config is a file"]);
+    git(["checkout", "-q", "master"]);
+    fs.renameSync(path.join(AUX, `${MAIN}-config`), path.join(REPO, "config"));
+    fs.writeFileSync(path.join(REPO, ".worktreeinclude"), ".env\nconfig/local.json\n");
+    await saveScript("");
+    const partly = await cockpit(["project-worktree-new", MAIN, "partly", "--from", "taken"]);
+    assert(partly.code === 1 && partly.stdout.includes("not every file was copied: 1 of 2 files copied, the target has a file or symlink where a folder belongs: config\n"), `${partly.code} ${partly.stdout}`);
+    assert(partly.stderr.includes("not every file was copied, the worktree project stands"), `stderr: ${partly.stderr}`);
+    assert(fs.readFileSync(inTree("partly", "config"), "utf8") === "a file on this branch\n" && fs.existsSync(inTree("partly", ".env")), "the branch's file or the .env is wrong");
+    let news = worktreeNews(`${MAIN}-partly`);
+    assert(news.length === 1 && news[0].title === "Not every file was copied." && news[0].detail === `${MAIN}-partly: 1 of 2 files copied, the target has a file or symlink where a folder belongs: config`, `the notification reads ${JSON.stringify(news)}`);
+    await saveScript(FAIL);
+    const both = await cockpit(["project-worktree-new", MAIN, "both", "--from", "taken"]);
+    assert(both.code === 1 && both.stdout.includes("not every file was copied: 1 of 2") && both.stdout.includes("post script failed: exit status 3\n"), `${both.code} ${both.stdout}`);
+    news = worktreeNews(`${MAIN}-both`);
+    assert(news.length === 1 && news[0].title === "Copy and post script failed." && news[0].detail.includes("1 of 2 files copied") && news[0].detail.includes("Post script: exit status 3") && news[0].detail.includes("setup broke"), `the notification reads ${JSON.stringify(news)}`);
+    for (const branch of ["partly", "both"]) await drop(branch);
+  });
+
+  await run("files: the switch off copies nothing, stays off when the script alone is saved, a refused script keeps what was picked", async () => {
+    await saveScript("");
+    await switchFiles(false);
+    const off = await cockpit(["project-worktree-new", MAIN, "nofiles", "--from", "master"]);
+    assert(off.code === 0 && !off.stdout.includes("copied") && !fs.existsSync(inTree("nofiles", ".env")), `${off.code} ${off.stdout}${off.stderr}`);
+    await drop("nofiles");
+    const status = await page.evaluate(async () => {
+      const body = new URLSearchParams({ csrf_token: document.querySelector('meta[name="csrf-token"]').content, post_script: "" });
+      return (await fetch("/settings/projects/worktrees", { method: "POST", body })).status;
+    });
+    assert(status === 200, `the save answered ${status}`);
+    await page.goto(SETTINGS, { waitUntil: "domcontentloaded" });
+    assert(!(await page.locator(FILES_SWITCH).isChecked()), "a post without the switch turned it on");
+    await page.locator(FILES_SWITCH).setChecked(true);
+    await writeScript(page, "#post-script", "echo no interpreter");
+    await page.click('#settings-projects-worktrees button[type="submit"]');
+    await page.waitForSelector('.alert:has-text("not saved")', { state: "visible", timeout: 8000 });
+    assert(await page.locator(FILES_SWITCH).isChecked(), "the refused form lost the pick");
+    await page.goto(SETTINGS, { waitUntil: "domcontentloaded" });
+    assert(!(await page.locator(FILES_SWITCH).isChecked()), "a refused form saved the switch");
+    await switchFiles(true);
   });
 
   await run("cli: a taken branch is refused in git's words and nothing is made", async () => {

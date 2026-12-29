@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/marein/dev-cockpit/internal/filesystem"
 	"github.com/marein/dev-cockpit/internal/git"
+	"github.com/marein/dev-cockpit/internal/plaintext"
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/web/render"
 )
@@ -320,9 +321,12 @@ type worktreeCreate struct {
 	// CatchUpErr is git's word on a catch up that was asked for and did not
 	// run.
 	CatchUpErr string
+	// Files is how the copying of the ignored files went, nil when there was
+	// nothing to copy or the setting is off.
+	Files *project.WorktreeFiles
 	// PostScript is the post script as it ran in the new working copy, nil
-	// when there is none. A failed one is no failed
-	// create either, the worktree stands and the caller reads why.
+	// when there is none or the cockpit stopped while it ran. A failed one is no
+	// failed create either, the worktree stands and the caller reads why.
 	PostScript *project.PostScriptRun
 }
 
@@ -381,34 +385,87 @@ func (s *Server) createWorktreeProject(c *gin.Context, form projectCreateForm) (
 		}
 		made.CaughtUp = onto
 	}
-	s.publishProjects()
 	return made, nil
+}
+
+// copyWorktreeFiles brings the ignored files the source names in its
+// .worktreeinclude into the new working copy. Like the post script it holds no
+// write lock and does not end with the request. It ends on its own timeout or
+// when the cockpit stops.
+func (s *Server) copyWorktreeFiles(ctx context.Context, made *worktreeCreate) {
+	if !s.worktreeInclude() {
+		return
+	}
+	made.Files = project.CopyWorktreeFiles(ctx, made.Source.Path, made.Plan.Dir, git.New(made.Source.Path).IgnoredMatching)
+	if files := made.Files; files != nil && files.Err != "" {
+		log.Printf("worktree files in %s: %s", made.Plan.Dir, plaintext.Visible(files.Err))
+	}
+}
+
+func (s *Server) worktreeInclude() bool {
+	return s.settings == nil || s.settings.Get(project.WorktreeIncludeSettingKey) != "off"
 }
 
 // runWorktreePostScript runs the post script inside the new working copy. It
 // runs after the repository's write lock is released, a script may take
 // minutes and nothing about it is a write of the source, and like a git write
-// it ends on its own timeout and not with the request.
-func (s *Server) runWorktreePostScript(c *gin.Context, made *worktreeCreate) {
-	made.PostScript = project.RunPostScript(gitWriteContext(c), s.postScriptPath(), made.Plan.Dir, project.PostScriptVars{
+// it ends on its own timeout and not with the request. When the cockpit stops,
+// which ends stopping, a running script goes on without it and its outcome stays
+// unknown.
+func (s *Server) runWorktreePostScript(ctx, stopping context.Context, made *worktreeCreate) {
+	path, dir := s.postScriptPath(), made.Plan.Dir
+	if stopping.Err() != nil {
+		if project.ReadPostScript(path) != "" {
+			made.PostScript = &project.PostScriptRun{Err: "not started, the cockpit stopped"}
+		}
+		return
+	}
+	vars := project.PostScriptVars{
 		Project:         made.Source.Name,
 		SourceDir:       made.Source.Path,
-		WorktreeDir:     made.Plan.Dir,
-		WorktreeProject: filepath.Base(made.Plan.Dir),
+		WorktreeDir:     dir,
+		WorktreeProject: filepath.Base(dir),
 		Branch:          made.Plan.Branch,
-	})
+	}
+	ran := make(chan *project.PostScriptRun, 1)
+	go func() { ran <- project.RunPostScript(ctx, path, dir, vars) }()
+	select {
+	case made.PostScript = <-ran:
+	case <-stopping.Done():
+	}
 	if run := made.PostScript; run != nil && run.Err != "" {
 		log.Printf("worktree post script in %s: %s", made.Plan.Dir, run.Err)
-		if s.postScriptFailed != nil {
-			s.postScriptFailed(filepath.Base(made.Plan.Dir), *run)
-		}
 	}
 }
 
-// SetPostScriptFailed hands every failed worktree post script to notify, with
-// the worktree project it ran for.
-func (s *Server) SetPostScriptFailed(notify func(project string, run project.PostScriptRun)) {
-	s.postScriptFailed = notify
+// tellWorktreeFailed rings once for a new worktree, whether its files, its
+// post script or both failed: one target holds one unread entry, a second one
+// would be swallowed.
+func (s *Server) tellWorktreeFailed(made worktreeCreate) {
+	failed := WorktreeFailure{Project: filepath.Base(made.Plan.Dir)}
+	if made.Files != nil {
+		failed.Files = made.Files.Err
+	}
+	if made.PostScript != nil && made.PostScript.Err != "" {
+		failed.PostScript = made.PostScript
+	}
+	if s.worktreeFailed != nil && (failed.Files != "" || failed.PostScript != nil) {
+		s.worktreeFailed(failed)
+	}
+}
+
+// WorktreeFailure is what went wrong in a new worktree project that stands:
+// why not every file was copied, empty when all were, and the post script that
+// failed, nil when none did.
+type WorktreeFailure struct {
+	Project    string
+	Files      string
+	PostScript *project.PostScriptRun
+}
+
+// SetWorktreeFailed hands what went wrong in a new worktree to notify.
+func (s *Server) SetWorktreeFailed(notify func(WorktreeFailure)) {
+	s.worktreeFailed = notify
 }
 
 func (s *Server) postScriptPath() string {

@@ -252,13 +252,14 @@ L.runFeature("setup-tips-use", async ({ browser, page, run, mobilePage }) => {
     await guest.close();
   });
 
-  await run("worktree-script: it runs in a new worktree and copies the .env file git leaves out", async () => {
+  await run("worktree-script: a new worktree gets the .env file named in .worktreeinclude, then the script runs in it", async () => {
     const dir = path.join(PROJECTS, PROJECT);
     fs.writeFileSync(path.join(dir, ".gitignore"), ".env\n");
     fs.writeFileSync(path.join(dir, ".env"), "KEY=1\n");
+    fs.writeFileSync(path.join(dir, ".worktreeinclude"), ".env\n");
     for (const args of [["init", "-q", "-b", "main"], ["add", "."], ["-c", "user.name=E2E", "-c", "user.email=e2e@example.test", "commit", "-qm", "one"]]) assert(spawnSync("git", ["-c", "safe.directory=*", "-C", dir, ...args]).status === 0, `git ${args[0]} failed`);
     await open(page, "/settings/projects/worktrees");
-    await page.fill("#post-script", '#!/bin/sh\ncp "$DC_SOURCE_DIR/.env" "$DC_WORKTREE_DIR/.env"\n');
+    await page.fill("#post-script", '#!/bin/sh\ncp .env seen-by-the-script\n');
     await page.click("#settings-projects-worktrees button[type=submit]");
     await page.waitForLoadState("domcontentloaded");
     const made = await page.evaluate(async (main) => {
@@ -266,7 +267,7 @@ L.runFeature("setup-tips-use", async ({ browser, page, run, mobilePage }) => {
       const res = await fetch("/projects?modal=1", { method: "POST", body, headers: { Accept: "application/json" } });
       return `${res.status} ${await res.text()}`;
     }, PROJECT);
-    await until(`the copied file (${made.slice(0, 200)})`, () => fs.existsSync(path.join(PROJECTS, `${PROJECT}-tree`, ".env")), 15000);
+    await until(`the copied file (${made.slice(0, 200)})`, () => fs.existsSync(path.join(PROJECTS, `${PROJECT}-tree`, "seen-by-the-script")), 15000);
   });
 
   await run("status-line: its page offers the context, the cost and the limits", async () => {

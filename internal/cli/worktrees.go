@@ -9,14 +9,16 @@ import (
 
 	"github.com/marein/dev-cockpit/internal/git"
 	"github.com/marein/dev-cockpit/internal/localapi"
+	"github.com/marein/dev-cockpit/internal/plaintext"
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/web/render"
 	"github.com/spf13/cobra"
 )
 
 // worktreeCreateTimeout bounds a worktree create: git's own bound for the
-// working copy, the post script's, and an action's for the rest.
-const worktreeCreateTimeout = git.WorktreeTimeout + project.PostScriptTimeout + actionTimeout
+// working copy, the bounds of the files and the post script, and an action's
+// for the rest.
+const worktreeCreateTimeout = git.WorktreeTimeout + project.WorktreeFilesTimeout + project.PostScriptTimeout + actionTimeout
 
 func newProjectWorktreeNewCommand(opts *inspectOptions) *cobra.Command {
 	var from, name string
@@ -31,9 +33,11 @@ func newProjectWorktreeNewCommand(opts *inspectOptions) *cobra.Command {
 			"origin/feature, which becomes the local branch feature that follows it. A branch " +
 			"another working copy holds is refused. With --from a new branch of that name " +
 			"starts at the given branch.\n\n" +
-			"The worktree post script from Settings › Projects runs in the new worktree, its " +
-			"output is printed. A failed script fails the command, the worktree stands; tell " +
-			"the user instead of making it again.",
+			"The ignored files the project names in .worktreeinclude are copied into the new " +
+			"worktree, unless Settings › Projects turns that off. Then the worktree post script " +
+			"from Settings › Projects runs in it, its output is printed. A file that could not be " +
+			"copied or a failed script fails the command, the worktree stands; tell the user " +
+			"instead of making it again.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runProjectWorktreeNew(cmd.OutOrStdout(), *opts, args[0], args[1], from, name, fastForward)
@@ -77,11 +81,17 @@ func runProjectWorktreeNew(out io.Writer, opts inspectOptions, source, branch, f
 	if failed, _ := made["fast_forward_error"].(string); failed != "" {
 		fmt.Fprintf(out, "not fast-forwarded: %s\n", failed)
 	}
-	output, ran := made["post_script_output"].(string)
-	if !ran {
-		return nil
+	missing, _ := made["files_error"].(string)
+	if missing != "" {
+		fmt.Fprintf(out, "not every file was copied: %s\n", plaintext.Visible(missing))
+	} else if line := copiedLine(made); line != "" {
+		fmt.Fprintln(out, line)
 	}
+	output, ran := made["post_script_output"].(string)
 	failed, _ := made["post_script_error"].(string)
+	if !ran {
+		return worktreeStands(missing, failed)
+	}
 	if failed != "" {
 		fmt.Fprintf(out, "post script failed: %s\n", failed)
 	} else {
@@ -93,7 +103,33 @@ func runProjectWorktreeNew(out io.Writer, opts inspectOptions, source, branch, f
 			fmt.Fprintln(out)
 		}
 	}
-	if failed != "" {
+	return worktreeStands(missing, failed)
+}
+
+// copiedLine says how many files were copied and left out, empty when there were
+// none.
+func copiedLine(made map[string]any) string {
+	copied, _ := made["files_copied"].(float64)
+	skipped, _ := made["files_skipped"].(float64)
+	if copied == 0 && skipped == 0 {
+		return ""
+	}
+	line := fmt.Sprintf("ignored files copied: %.0f", copied)
+	if skipped > 0 {
+		line += fmt.Sprintf(", nested repositories and special files left out: %.0f", skipped)
+	}
+	return line
+}
+
+// worktreeStands is the error for a worktree that was made but misses files or
+// whose post script failed, nil without either.
+func worktreeStands(missing, script string) error {
+	switch {
+	case missing != "" && script != "":
+		return errors.New("not every file was copied and the post script failed, the worktree project stands")
+	case missing != "":
+		return errors.New("not every file was copied, the worktree project stands")
+	case script != "":
 		return errors.New("the post script failed, the worktree project stands")
 	}
 	return nil

@@ -38,6 +38,7 @@ package git
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -110,6 +111,8 @@ func (d deadlineCause) Error() string { return "no answer within " + d.budget.St
 type Repo struct {
 	dir     string
 	timeout time.Duration
+	// maxOutput replaces MaxOutput when it is set.
+	maxOutput int
 	// prompt, when set, lets this one call ask the person in the browser
 	// through the askpass bridge; nil is the default and every question
 	// fails fast. Only the user-triggered actions ever set it.
@@ -361,7 +364,7 @@ func (r *Repo) exec(ctx context.Context, name string, argv []string, stderrCap i
 	// instead of orphaning an ssh that still waits for its passphrase.
 	cmd.WaitDelay = waitDelay
 	clirun.KillsWholeGroup(cmd)
-	out := &cappedBuffer{max: MaxOutput}
+	out := &cappedBuffer{max: cmp.Or(r.maxOutput, MaxOutput)}
 	errOut := &cappedBuffer{max: stderrCap}
 	cmd.Stdout = out
 	cmd.Stderr = errOut

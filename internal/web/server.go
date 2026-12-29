@@ -122,8 +122,10 @@ type Server struct {
 	// file line, so a pass over the code survives a reload and a device
 	// switch.
 	lineComments *linecomment.Service
-	// postScriptFailed rings the news of a failed worktree post script.
-	postScriptFailed func(project string, run project.PostScriptRun)
+	// worktreeFailed rings the news of a new worktree that misses files or
+	// whose post script failed.
+	worktreeFailed  func(WorktreeFailure)
+	worktreeCreates worktreeCreates
 	// guestComment rings the news of a note a guest wrote.
 	guestComment func(GuestComment)
 	guestMessage func(GuestMessage)

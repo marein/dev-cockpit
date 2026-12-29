@@ -14,6 +14,7 @@ import (
 	"github.com/marein/dev-cockpit/internal/docker"
 	"github.com/marein/dev-cockpit/internal/markdown"
 	"github.com/marein/dev-cockpit/internal/notify"
+	"github.com/marein/dev-cockpit/internal/plaintext"
 	"github.com/marein/dev-cockpit/internal/project"
 	"github.com/marein/dev-cockpit/internal/shell"
 	"github.com/marein/dev-cockpit/internal/web"
@@ -271,16 +272,24 @@ func composeNews(run docker.RunView) (title, detail string) {
 	return title, newsDetail(name, "")
 }
 
-// postScriptNews is what a failed worktree post script says, the worktree
-// project below it with the reason and the last lines of the output, which is
-// where a failure says why.
-func postScriptNews(name string, run project.PostScriptRun) (title, detail string) {
+// worktreeNews is the news of a new worktree that misses files or whose post
+// script failed. The detail names the worktree project and the reason, for a
+// script with the last lines of its output, which is where a failure says why.
+func worktreeNews(failed web.WorktreeFailure) (title, detail string) {
+	files, _ := markdown.Excerpt(markdown.Escape(plaintext.Visible(failed.Files)), assistant.PreviewRunes)
+	run := failed.PostScript
+	if run == nil {
+		return "Not every file was copied.", newsDetail(failed.Project, files)
+	}
 	lines := strings.Split(strings.TrimSpace(run.Output), "\n")
 	if len(lines) > 3 {
 		lines = lines[len(lines)-3:]
 	}
-	excerpt, _ := markdown.Excerpt(run.Err+": "+strings.Join(lines, " "), assistant.PreviewRunes)
-	return "Post script failed.", newsDetail(name, excerpt)
+	script, _ := markdown.Excerpt(strings.TrimSuffix(run.Err+": "+strings.Join(lines, " "), ": "), assistant.PreviewRunes)
+	if files == "" {
+		return "Post script failed.", newsDetail(failed.Project, script)
+	}
+	return "Copy and post script failed.", newsDetail(failed.Project, files+". Post script: "+script)
 }
 
 // setupNews names the items an update added to Setup, no names say that the last

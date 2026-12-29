@@ -463,13 +463,14 @@ func (s *Server) handleSettingsProjectsWorktrees(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"script": script})
 		return
 	}
-	s.renderSettingsProjectsWorktrees(c, script, s.page(c, "Settings", "settings"))
+	s.renderSettingsProjectsWorktrees(c, script, s.worktreeInclude(), s.page(c, "Settings", "settings"))
 }
 
-// handleSettingsProjectsWorktreesSave stores the worktree post script. It is a
+// handleSettingsProjectsWorktreesSave stores the switch for the ignored files,
+// when it was posted, and the worktree post script. The script is a
 // program the cockpit runs, so an assistant's write waits for the user's
-// approval. A refused script renders again with what was typed, a redirect
-// would lose it.
+// approval. A refused script renders again with what was typed and picked, a
+// redirect would lose it.
 func (s *Server) handleSettingsProjectsWorktreesSave(c *gin.Context) {
 	script := c.PostForm("post_script")
 	if s.localCall(c) {
@@ -479,10 +480,27 @@ func (s *Server) handleSettingsProjectsWorktreesSave(c *gin.Context) {
 	if err := project.SavePostScript(s.postScriptPath(), script); err != nil {
 		page := s.page(c, "Settings", "settings")
 		page.Flash = render.Flash{Message: "The post script was not saved, " + err.Error() + ".", Level: "error"}
-		s.renderSettingsProjectsWorktrees(c, script, page)
+		include, posted := postedWorktreeInclude(c)
+		s.renderSettingsProjectsWorktrees(c, script, include == "on" || !posted && s.worktreeInclude(), page)
 		return
 	}
+	if include, posted := postedWorktreeInclude(c); posted {
+		s.settings.Set(project.WorktreeIncludeSettingKey, include)
+	}
 	s.redirectWithFlash(c, "/settings/projects/worktrees", "Settings saved.", "")
+}
+
+// postedWorktreeInclude reads the switch. A hidden field makes an unticked box
+// a posted value.
+func postedWorktreeInclude(c *gin.Context) (value string, posted bool) {
+	values := c.PostFormArray("worktree_include")
+	if len(values) == 0 {
+		return "", false
+	}
+	if values[len(values)-1] == "on" {
+		return "on", true
+	}
+	return "off", true
 }
 
 // setPostScriptLocal is an assistant's write of the post script. It is
@@ -528,13 +546,15 @@ func (s *Server) setPostScriptLocal(c *gin.Context, script string) {
 	c.JSON(http.StatusOK, gin.H{"ok": true, "saved": saved})
 }
 
-func (s *Server) renderSettingsProjectsWorktrees(c *gin.Context, script string, page render.Page) {
+func (s *Server) renderSettingsProjectsWorktrees(c *gin.Context, script string, include bool, page render.Page) {
 	c.HTML(http.StatusOK, "settings_projects_worktrees.gohtml", render.SettingsProjectsData{
-		Page:        page,
-		SettingsNav: s.settingsNav("projects"),
-		PostScript:  script,
-		Timeout:     project.PostScriptTimeout.String(),
-		Env:         project.PostScriptEnv,
+		Page:           page,
+		SettingsNav:    s.settingsNav("projects"),
+		Include:        include,
+		IncludeTimeout: project.WorktreeFilesTimeout.String(),
+		PostScript:     script,
+		Timeout:        project.PostScriptTimeout.String(),
+		Env:            project.PostScriptEnv,
 	})
 }
 

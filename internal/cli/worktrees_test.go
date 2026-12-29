@@ -61,8 +61,37 @@ func TestProjectWorktreeNewPostsTheCreateForm(t *testing.T) {
 	if err := runProjectWorktreeNew(&out, inspectOptions{stateDir: dir}, "app", "feature", "", "", false); err != nil {
 		t.Fatalf("a script that ran must not fail: %v", err)
 	}
-	if !strings.Contains(out.String(), "post script ran\n") {
+	if !strings.Contains(out.String(), "post script ran\n") || strings.Contains(out.String(), "copied") {
 		t.Fatalf("unexpected output %q", out.String())
+	}
+}
+
+// A copy that came through costs one line, one that did not fails the command
+// and stands beside what the post script says.
+func TestProjectWorktreeNewSaysWhatWasCopied(t *testing.T) {
+	answer := map[string]any{}
+	dir := cockpit(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(answer)
+	})
+	for _, tc := range []struct {
+		name         string
+		answer       map[string]any
+		want, failed string
+	}{
+		{"all", map[string]any{"files_copied": 12, "files_skipped": 0, "files_error": ""}, "ignored files copied: 12\n", ""},
+		{"some left out", map[string]any{"files_copied": 12, "files_skipped": 2, "files_error": ""}, "ignored files copied: 12, nested repositories and special files left out: 2\n", ""},
+		{"not all", map[string]any{"files_copied": 3, "files_error": "3 of 5 files copied, permission denied: a\nb"}, "not every file was copied: 3 of 5 files copied, permission denied: a\\nb\n", "not every file was copied, the worktree project stands"},
+		{"not all beside a passing script", map[string]any{"files_error": "x", "post_script_output": "", "post_script_error": ""}, "not every file was copied: x\npost script ran\n", "not every file was copied, the worktree project stands"},
+		{"both", map[string]any{"files_error": "x", "post_script_output": "", "post_script_error": "exit status 2"}, "not every file was copied: x\npost script failed: exit status 2\n", "not every file was copied and the post script failed, the worktree project stands"},
+	} {
+		answer = tc.answer
+		var out strings.Builder
+		err := runProjectWorktreeNew(&out, inspectOptions{stateDir: dir}, "app", "feature", "", "", false)
+		_, after, _ := strings.Cut(out.String(), "\n")
+		if after != tc.want || (err == nil) != (tc.failed == "") || err != nil && err.Error() != tc.failed {
+			t.Fatalf("%s: printed %q and failed with %v, want %q and %q", tc.name, after, err, tc.want, tc.failed)
+		}
 	}
 }
 

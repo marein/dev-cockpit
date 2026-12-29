@@ -87,7 +87,7 @@ func (s *Server) handleUpdateApply(c *gin.Context) {
 
 // reexec replaces this process and returns only where that failed.
 func (s *Server) reexec() error {
-	release := s.SettleBots()
-	defer release()
+	defer s.SettleWorktrees()()
+	defer s.SettleBots()()
 	return s.updater.Restart()
 }

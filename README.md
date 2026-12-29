@@ -27,7 +27,7 @@ Each area of the cockpit is described below.
   ### Projects
 
   * **Management**: Create, open and delete projects, including git worktrees of an existing repository.
-    Branch pickers search local and remote branches.
+    Branch pickers search local and remote branches. A new worktree gets the ignored files named in `.worktreeinclude`.
   * **Overview**: Every project row shows its coders, shells and containers, with a menu for the editor,
     new terminals, git and compose actions.
   * **Upstream**: Fetch from the projects page and see how far the branch is from its upstream.
@@ -153,8 +153,8 @@ Each area of the cockpit is described below.
 
   ### Notifications
 
-  * **Sources**: A coder finishes or asks, a long shell command ends, a compose run ends, a worktree post script fails,
-    git needs a passphrase, or an assistant answers or needs an approval.
+  * **Sources**: A coder finishes or asks, a long shell command ends, a compose run ends, a new worktree
+    misses files or its post script fails, git needs a passphrase, or an assistant answers or needs an approval.
   * **In the browser**: Bell, marks on terminals and projects, toasts and a jingle.
   * **Off the page**: Web Push to phones and desktops, and webhooks (Slack compatible).
 </details>

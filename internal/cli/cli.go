@@ -509,6 +509,7 @@ func runServe(opts serveOptions) error {
 			os.Exit(1)
 		}()
 		if srv := serving.Load(); srv != nil {
+			srv.SettleWorktrees()
 			srv.SettleBots()
 		}
 		removeManagedSkills(selected, instance)
@@ -544,9 +545,10 @@ func runServe(opts serveOptions) error {
 	serving.Store(srv)
 	conversations.OnReport(notifier.AddOnce)
 	conversations.OnTriggerAnswer(func(trigger, answer string) { notifier.AddOnce(notify.TriggerTarget(trigger), answer) })
-	srv.SetPostScriptFailed(func(name string, run project.PostScriptRun) {
+	srv.SetWorktreeFailed(func(failed web.WorktreeFailure) {
+		name := failed.Project
 		info := notify.TargetInfo{Name: name, Project: name, URL: "/projects#project-" + name, Failed: true}
-		info.Title, info.Detail = postScriptNews(name, run)
+		info.Title, info.Detail = worktreeNews(failed)
 		notifier.AddResolved(notify.WorktreeTarget(name), info)
 	})
 	srv.SetGuestComment(func(note web.GuestComment) {

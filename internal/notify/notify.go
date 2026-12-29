@@ -155,8 +155,8 @@ func SSHKeyTargetID(targetID string) string {
 	return strings.TrimPrefix(targetID, SSHKeyTargetPrefix)
 }
 
-// WorktreeTarget is the target id a worktree project's failed post script
-// reports under.
+// WorktreeTarget is the target id a new worktree project's missing files and
+// failed post script report under.
 func WorktreeTarget(project string) string { return "worktree:" + project }
 
 // PipelineTarget is the target id a project's failed pipelines report under,

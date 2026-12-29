@@ -86,7 +86,7 @@ func TestTheHelpCarriesWhatTheInstructionsDelegate(t *testing.T) {
 		{"project-tag-edit", []string{"name", "color"}, []string{"Only the flags you pass change anything", "Changing only the casing of the same tag works", "`project-tag-merge`"}},
 		{"project-tag-merge", []string{"into"}, []string{"project-tag-merge <from> <into>", "project-tag-merge <from>... --into <into>", "waits for the user's approval", "Tag merge approval", "Settings › Approvals; you cannot", "With the question off the merge runs at once"}},
 		{"project-tag-delete", nil, []string{"waits for the user's approval", "Tag delete approval", "Settings › Approvals; you cannot", "With the question off the delete runs at once", "Several tags in one call are one question, one approval and one note"}},
-		{"project-worktree-new", []string{"from", "name", "fast-forward"}, []string{"named <project>-<branch>", "origin/feature", "A failed script fails the command, the worktree stands"}},
+		{"project-worktree-new", []string{"from", "name", "fast-forward"}, []string{"named <project>-<branch>", "origin/feature", "names in .worktreeinclude are copied", "A file that could not be copied or a failed script fails the command, the worktree stands"}},
 		{"project-worktree-list", nil, []string{"lists the worktrees of its main project", "Reads only, changes nothing"}},
 		{"project-worktree-script-show", nil, []string{"or say there is none", "time bound and environment", "Reads only, changes nothing"}},
 		{"project-worktree-script-set", nil, []string{"Replace the whole worktree post script", "`project-worktree-script-show` first", "read it, its directory, time bound and environment with", "Empty content deletes", "waits for the user's approval", "Worktree post script approval"}},

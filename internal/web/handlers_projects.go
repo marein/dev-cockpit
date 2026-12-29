@@ -429,12 +429,21 @@ func (s *Server) handleProjectCreate(c *gin.Context) {
 // and filled in one step, and a refusal goes back to the form it came from,
 // with the source still chosen, in git's own words.
 func (s *Server) createWorktree(c *gin.Context, form projectCreateForm) {
+	stopping, done, err := s.worktreeCreates.begin(gitWriteContext(c))
+	if err != nil {
+		s.formRefused(c, newProjectPath(form), err.Error())
+		return
+	}
+	defer done()
 	made, err := s.createWorktreeProject(c, form)
 	if err != nil {
 		s.formRefused(c, newProjectPath(form), err.Error())
 		return
 	}
-	s.runWorktreePostScript(c, &made)
+	s.copyWorktreeFiles(stopping, &made)
+	s.publishProjects()
+	s.runWorktreePostScript(gitWriteContext(c), stopping, &made)
+	s.tellWorktreeFailed(made)
 	name := filepath.Base(made.Plan.Dir)
 	if wantsJSON(c.Request) && !inFormModal(c) {
 		answer := gin.H{
@@ -444,6 +453,11 @@ func (s *Server) createWorktree(c *gin.Context, form projectCreateForm) {
 			"branch":             made.Plan.Branch,
 			"fast_forwarded":     made.CaughtUp,
 			"fast_forward_error": made.CatchUpErr,
+		}
+		if files := made.Files; files != nil {
+			answer["files_copied"] = files.Copied
+			answer["files_skipped"] = files.Skipped
+			answer["files_error"] = files.Err
 		}
 		if run := made.PostScript; run != nil {
 			answer["post_script_output"] = run.Output

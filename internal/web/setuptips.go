@@ -110,7 +110,7 @@ func (s *Server) setupTips() []setupTip {
 		tip("worktree-script", git.Available, render.SetupTip{
 			Icon:     "ti-git-fork",
 			Title:    "Prepare every new worktree",
-			Text:     template.HTML(fmt.Sprintf(`Your script runs in every new worktree, for at most %.0f seconds. It can copy files git ignores, like <code>.env</code>.`, project.PostScriptTimeout.Seconds())),
+			Text:     template.HTML(fmt.Sprintf(`Name files git ignores, like <code>.env</code>, in the project's <code>.worktreeinclude</code>. Every new worktree gets a copy of them. Then your script runs in it, for at most %.0f seconds.`, project.PostScriptTimeout.Seconds())),
 			Link:     "/settings/projects/worktrees#settings-projects-worktrees",
 			LinkText: "Open the script",
 		}),
