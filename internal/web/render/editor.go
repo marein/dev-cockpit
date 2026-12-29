@@ -45,7 +45,7 @@ type EditorData struct {
 	// opens that session as a tab.
 	Terminal string
 	// View is the panel the page opens on, "commit" or "compare", rendered
-	// for the same reason the terminal id is: the projects page's git menu
+	// for the same reason the terminal id is: the projects page's row menu
 	// links into a view, and the client reads it off the page, never the URL.
 	// Empty is the plain editor.
 	View string

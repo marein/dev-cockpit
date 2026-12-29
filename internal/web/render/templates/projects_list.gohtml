@@ -90,9 +90,7 @@
         {{end}}{{end}}
         {{if .GitRepo}}
         {{$editorURL := print "/projects/" .Name "/editor"}}
-        <button type="button" class="btn btn-sm btn-ghost-secondary" data-git-project-menu data-git-project="{{$projectName}}"{{if not .GitWorktree}} data-git-worktree="/projects/new?create={{urlquery (worktreeChoice .Name)}}"{{end}} data-git-fetch="/projects/{{.Name}}/fetch" data-git-commit="{{$editorURL}}?view=commit" data-git-compare="{{$editorURL}}?view=compare" data-git-forge="/projects/{{.Name}}/forge"{{with .ForgeBadge}}{{with .Retry}}{{if not .Blocked}} data-git-retry="/projects/{{$projectName}}/forge/retry" data-git-retry-label="{{.Label}}" data-git-retry-branch="{{.Branch}}" data-git-retry-head="{{.Head}}" data-git-retry-pipeline="{{.Pipeline}}"{{end}}{{end}}{{end}} aria-label="Git actions for project {{$projectName}}">
-          <i class="ti ti-brand-git icon me-1" aria-hidden="true"></i>Git
-        </button>
+        <span hidden data-git-holder data-git-project="{{$projectName}}"{{if not .GitWorktree}} data-git-worktree="/projects/new?create={{urlquery (worktreeChoice .Name)}}"{{end}} data-git-fetch="/projects/{{.Name}}/fetch" data-git-commit="{{$editorURL}}?view=commit" data-git-compare="{{$editorURL}}?view=compare" data-git-forge="/projects/{{.Name}}/forge"{{with .ForgeBadge}}{{with .Retry}}{{if not .Blocked}} data-git-retry="/projects/{{$projectName}}/forge/retry" data-git-retry-label="{{.Label}}" data-git-retry-branch="{{.Branch}}" data-git-retry-head="{{.Head}}" data-git-retry-pipeline="{{.Pipeline}}"{{end}}{{end}}{{end}}></span>
         {{end}}
         <a href="/projects/{{.Name}}/editor" class="btn btn-sm btn-ghost-secondary" aria-label="Open editor for project {{.Name}}">
           <i class="ti ti-code icon me-1" aria-hidden="true"></i>Editor

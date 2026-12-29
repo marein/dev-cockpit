@@ -73,8 +73,8 @@ L.runFeature("DOCS", async ({ page, run }) => {
     await page.goto(`${BASE}/docs`, { waitUntil: "domcontentloaded" });
     // One control per topic, each one named in the text beside its icon: the
     // coder's files button, the stream refresh, the editor's preview, and the
-    // git button on a project row.
-    for (const [topic, icon] of [["terminals", "ti-upload"], ["terminals", "ti-refresh"], ["editor", "ti-eye"], ["navigation", "ti-brand-git"]]) {
+    // row menu of a project.
+    for (const [topic, icon] of [["terminals", "ti-upload"], ["terminals", "ti-refresh"], ["editor", "ti-eye"], ["navigation", "ti-dots"]]) {
       assert(await page.locator(`#${topic} .list-group-item i.${icon}`).count() >= 1, `${icon} missing in ${topic}`);
     }
   });

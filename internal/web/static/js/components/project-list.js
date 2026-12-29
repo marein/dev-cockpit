@@ -93,13 +93,6 @@ class ProjectList extends HTMLElement {
         this.openProjectMenu(menuBtn);
         return;
       }
-      const gitBtn = event.target.closest("[data-git-project-menu]");
-      if (gitBtn && this.contains(gitBtn)) {
-        event.preventDefault();
-        if (menuJustClosed()) return;
-        this.openGitMenu(gitBtn);
-        return;
-      }
       const main = event.target.closest("[data-chip-main-menu]");
       if (!main || !this.contains(main)) return;
       const chip = main.closest("[data-chip]");
@@ -355,13 +348,10 @@ class ProjectList extends HTMLElement {
       path: button.dataset.projectPath,
       tagsURL: button.dataset.projectTagsUrl,
       deleteNote: button.dataset.projectDeleteNote,
-      gitHolder: row.querySelector("[data-git-project-menu]"),
+      gitHolder: row.querySelector("[data-git-holder]"),
+      gitIcon: button.querySelector(".ti"),
       composeHolder: row.querySelector("[data-docker-project-menu]"),
     }, { x: Math.round(rect.right), y: Math.round(rect.bottom), signal: this.ac.signal });
-  }
-
-  openGitMenu(button) {
-    projectActions.openGitMenu(button, { signal: this.ac.signal });
   }
 
   async openContainerShell(info, kind, filter) {

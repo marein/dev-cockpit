@@ -116,8 +116,8 @@ export function openComposeMenu(button, { section, signal } = {}) {
 }
 
 // gitMenuItems reads the destinations the server rendered onto the holder,
-// the git button or the index row; icon is what pulses while a fetch runs,
-// the holder's first icon unless the surface names another.
+// the board row's hidden span or the index row; icon is what pulses while a
+// fetch runs.
 function gitMenuItems(holder, { icon } = {}) {
   const items = [];
   if (holder.dataset.gitWorktree) {
@@ -133,12 +133,7 @@ function gitMenuItems(holder, { icon } = {}) {
   return items;
 }
 
-export function openGitMenu(button, { signal } = {}) {
-  const rect = button.getBoundingClientRect();
-  openMenu({ x: Math.round(rect.left), y: Math.round(rect.bottom), items: gitMenuItems(button), signal });
-}
-
-export async function fetchProject(holder, icon = holder.querySelector(".ti")) {
+async function fetchProject(holder, icon) {
   if (holder.getAttribute("aria-busy") === "true") return;
   const project = holder.dataset.gitProject || "";
   holder.disabled = true;

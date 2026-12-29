@@ -141,7 +141,7 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "Git from the projects page",
-					Desc:  `A repository row carries a <em>Git</em> button <i class="ti ti-brand-git align-text-bottom" aria-hidden="true"></i>. <em>New worktree</em> opens the create form with this project as the source, only on a main repository. <em>Fetch</em> reports in a toast how far the checked out branch stands from its upstream. <em>Commit changes</em> and <em>Compare</em> open the editor on that view; switching the branch, push and pull stay in the editor's git sheet. <em>Forge</em> shows the forge the project is bound to and changes the binding.`,
+					Desc:  `The menu of a repository row, behind its three dots <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>, carries the git entries. <em>New worktree</em> opens the create form with this project as the source, only on a main repository. <em>Fetch</em> pulses the dots while it runs and reports in a toast how far the checked out branch stands from its upstream. <em>Commit changes</em> and <em>Compare</em> open the editor on that view; switching the branch, push and pull stay in the editor's git sheet. <em>Forge</em> shows the forge the project is bound to and changes the binding.`,
 				},
 				{
 					Title: "Where a repository lives",
