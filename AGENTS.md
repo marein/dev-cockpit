@@ -571,7 +571,9 @@ templates plus ES modules.
   the device folded them. They hide nothing else.
 - **Shared Modules**: There is one `escapeHtml` (`@dc/dom`), one tooltip
   (`@dc/tooltip`, installed once by `app.js`, it speaks for every `title` and
-  every icon only control's `aria-label`), one test for
+  every icon only control's `aria-label`; a control held for its own purpose
+  carries `data-own-hold`, a refresh that compares live markup reads it
+  through `withoutTip`), one test for
   Ctrl or Cmd plus Enter (`isModEnter`, `@dc/dom`), one context
   menu with row menus and long press (`@dc/contextmenu`), one row drag
   (`@dc/rowdrag`), one way the user sorts a `dc-assistant-list` by hand with
