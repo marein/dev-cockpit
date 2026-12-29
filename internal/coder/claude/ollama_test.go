@@ -142,11 +142,11 @@ func TestAnOllamaNameTypedWithALeadingDashIsRefused(t *testing.T) {
 func TestEnvCarriesTheOllamaHostWhenConfigured(t *testing.T) {
 	store := settings.New(filepath.Join(t.TempDir(), "settings.json"))
 	r := runtime{launcher: ollama.New(store, "http://127.0.0.1:1/catalog", "")}
-	if env := r.Env(); env["OLLAMA_HOST"] != "" || env["CLAUDE_CODE_NO_FLICKER"] != "1" {
+	if env := r.Env(); env["OLLAMA_HOST"] != "" || env["CLAUDE_CODE_NO_FLICKER"] != "1" || env["CLAUDE_CODE_HORIZONTAL_SCROLL"] != "0" {
 		t.Fatalf("want no host without a setting, got %v", env)
 	}
 	store.Set(ollama.HostKey, "http://ollama.home:11434")
-	if env := r.Env(); env["OLLAMA_HOST"] != "http://ollama.home:11434" || env["CLAUDE_CODE_NO_FLICKER"] != "1" {
+	if env := r.Env(); env["OLLAMA_HOST"] != "http://ollama.home:11434" || env["CLAUDE_CODE_NO_FLICKER"] != "1" || env["CLAUDE_CODE_HORIZONTAL_SCROLL"] != "0" {
 		t.Fatalf("want the configured host beside the session environment, got %v", env)
 	}
 }

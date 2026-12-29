@@ -38,7 +38,12 @@ type runtime struct {
 func (runtime) UsesProvidedSessionID() bool { return true }
 
 func (r runtime) Env() map[string]string {
-	env := map[string]string{"CLAUDE_CODE_NO_FLICKER": "1"}
+	env := map[string]string{
+		"CLAUDE_CODE_NO_FLICKER": "1",
+		// Our terminal sends no horizontal wheel, so claude has to wrap wide
+		// tables and code blocks instead of cutting them off.
+		"CLAUDE_CODE_HORIZONTAL_SCROLL": "0",
+	}
 	if host := r.launcher.Host(); host != "" {
 		env[ollamaHostEnv] = host
 	}
