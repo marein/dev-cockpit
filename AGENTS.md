@@ -854,8 +854,6 @@ templates plus ES modules.
 
 ## Build/Run/Test
 
-- The README's Development section shows how to build, run and test on any
-  host. Keep its commands working.
 - The cockpit runs on the host, not in a container. Host specific build,
   run and restart steps are in `AGENTS.local.md` (gitignored). If it is
   missing or wrong, ask the user and update it.

@@ -6,7 +6,6 @@ __Table of contents__
 * [Features](#features): What the cockpit does, grouped by area.
 * [Deployment Guide](#deployment-guide): Requirements, installation, running and updating.
 * [Configuration](#configuration): Flags, settings and custom distributions.
-* [Development](#development): Build, run and test a change.
 
 ## Overview
 
@@ -540,56 +539,3 @@ a link local address, hosts in private networks are fine.
 deletes no release: every plugin keeps running the release its link points to, but shows as a folder plugin
 without updates until it is installed from its repository again. The switches return to their defaults,
 external plugins on and optional compiled ones off. A broken file is kept as `external-plugins.json.broken`.
-
-## Development
-
-The cockpit is one Go binary with server rendered templates. There is no frontend build step.
-You need Go 1.26 or Docker, and `tmux`. [`AGENTS.md`](AGENTS.md) holds the rules every change follows, for people and
-coding agents alike. Its [Code Layout](AGENTS.md#code-layout) says where things live.
-
-### Build and test
-
-```bash
-go build -o /tmp/dc-dev/dev-cockpit ./cmd/dev-cockpit
-gofmt -l .          # prints nothing when all is well
-go vet ./...
-go test ./...
-```
-
-Without Go on the host, run the same commands in a container. The binary lands in `/tmp/dc-dev` and runs on a Linux host.
-On macOS build it with Go on the host.
-
-```bash
-mkdir -p /tmp/dc-dev
-docker run --rm -u "$(id -u):$(id -g)" -e USER -e HOME=/tmp/dc-dev -e GOFLAGS=-buildvcs=false \
-  -v /etc/passwd:/etc/passwd:ro -v /tmp/dc-dev:/tmp/dc-dev -v "$PWD":/src -w /src golang:1.26 \
-  sh -c 'go build -o /tmp/dc-dev/dev-cockpit ./cmd/dev-cockpit && go vet ./... && go test ./...'
-```
-
-### Run your build
-
-Give your build its own state, projects, home and tmux server, so it never touches a cockpit you work with.
-`tests/e2e/fakes` holds stand-ins for the coder CLIs, no coder has to be installed or logged in.
-
-```bash
-mkdir -p /tmp/dc-dev/home /tmp/dc-dev/tmux
-env -u TMUX -u TMUX_PANE TMUX_TMPDIR=/tmp/dc-dev/tmux HOME=/tmp/dc-dev/home \
-  PATH="$PWD/tests/e2e/fakes:$PATH" /tmp/dc-dev/dev-cockpit serve --addr 0.0.0.0:3010 \
-  --state-dir /tmp/dc-dev/state --projects-dir /tmp/dc-dev/projects --session-cookie-name dc_dev
-```
-
-Open `http://localhost:3010` and log in with `admin` / `password`. Templates and assets are part of the binary, so
-build and restart after every change. A build without a version offers the latest release as an update. Choose
-<kbd>Cancel</kbd>, the update would replace your build.
-
-### Browser tests
-
-The Playwright runners in [`tests/e2e`](tests/e2e/README.md) run in Docker, one per feature, against a running build:
-
-```bash
-docker build -t dc-e2e:1.60.0 - < tests/e2e/Dockerfile   # once
-docker run --rm --add-host=host.docker.internal:host-gateway -e BASE_URL=http://host.docker.internal:3010 \
-  -v "$PWD/tests/e2e":/work -w /work dc-e2e:1.60.0 node docs.js
-```
-
-Some runners need an instance of their own, their README lists which.
