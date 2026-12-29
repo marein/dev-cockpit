@@ -14,8 +14,8 @@ const { assert, BASE, sleep } = L;
 // typed in an open block is the assistant's draft, beside the composer's
 // words: a second browser of the owner shows it live and after a reload, a
 // send there answers the block in the first and leaves the words typed there.
-// A question whose options stand behind "- [ ] " takes several picks, its
-// checkboxes drawn like the radios, and one block mixes both kinds. Answers
+// A question whose options stand behind "- [ ] " takes several picks, and one
+// block mixes both kinds, assistant-choices-kinds.js tells them apart. Answers
 // sent from above the end jump the thread to its end and follow the reply,
 // as a typed message does.
 // SHOTS_DIR with a mount takes the phone screenshots of an open block, of an
@@ -110,6 +110,14 @@ async function waitStored(page, id, messageID, want) {
     if (JSON.stringify(got) === JSON.stringify(want)) return;
   }
   throw new Error(`the draft holds ${JSON.stringify(got)} for ${messageID}, want ${JSON.stringify(want)}`);
+}
+
+// userWords reads the user's last message the way the assistant got it.
+function userWords(page, id) {
+  return page.evaluate(async (instance) => {
+    const read = await (await fetch(`/assistants/instances/${instance}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json();
+    return read.messages.filter((m) => m.role === "user").pop()?.content || "";
+  }, id);
 }
 
 // blockState reads one block as the page shows it, or as html serves it.
@@ -281,7 +289,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     const texts = await bubble.locator("[data-assistant-text]").allTextContents();
     assert(texts.length === 2 && texts[0].includes("Two things to decide first.") && texts[1].includes("Everything else waits for that."), `the text around the block is not in place: ${JSON.stringify(texts)}`);
     assert(await bubble.locator("code.language-ask").count() === 0, "the block also stands as code");
-    const questions = await page.locator(`${BLOCK} [data-choices-question] > .fw-medium`).allTextContents();
+    const questions = await page.locator(`${BLOCK} [data-choices-text]`).allTextContents();
     assert(JSON.stringify(questions) === JSON.stringify([QUESTIONS[0], QUESTIONS[3]]), `unexpected questions: ${JSON.stringify(questions)}`);
     for (const [q, o, label] of [[0, 0, "PostgreSQL"], [0, 1, "SQLite"], [1, 0, "Yes"], [1, 1, "No, after the review"]]) {
       assert((await option(page, q, o).textContent()).trim() === label, `option ${q}/${o} is not ${label}`);
@@ -413,9 +421,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     assert(row && row.role === "user" && row.answered && row.words === 0 && row.text === `You · ${row.time} · answered` && Math.abs(row.at - sentAt) < 60000,
       `the answered row is not right under the block: ${JSON.stringify(row)}`);
     assert(row.height < 40 && row.stripe === row.userStripe, `the row is not slim in the user's stripe: ${JSON.stringify(row)}`);
-    const transcript = await page.evaluate(async (instance) => (await fetch(`/assistants/instances/${instance}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json(), id);
-    const stored = transcript.messages.filter((m) => m.role === "user");
-    sentText = stored[stored.length - 1]?.content || "";
+    sentText = await userWords(page, id);
     const want = [
       "Which database should the app use?",
       "Answer: PostgreSQL",
@@ -600,14 +606,14 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
   const mixedNote = (p, q) => p.locator(`${BLOCK}[message-id="${mixedID}"] [data-choices-question]`).nth(q).locator("textarea");
   const twoPicks = ["picks-0=0", "picks-0=2", "pick-1=0"];
 
-  await run("a mixed block toggles several picks on their own and takes one back, drawn like the single ones, a hand built list that does not fit is refused", async () => {
+  await run("a mixed block toggles several picks on their own and takes one back, in the colors of the single ones, a hand built list that does not fit is refused", async () => {
     await openAssistant(page, id);
     await ask(page, idle, MIXED_PROMPT);
     mixedID = await page.locator(BLOCK).last().getAttribute("message-id");
     const kinds = await page.locator(`${BLOCK}[message-id="${mixedID}"] [data-choices-question]`).evaluateAll((qs) => qs.map((q) => [...q.querySelectorAll("input")].map((i) => i.type).join(",")));
     assert(JSON.stringify(kinds) === '["checkbox,checkbox,checkbox","radio,radio"]', `the questions are not one of several picks and one of one: ${JSON.stringify(kinds)}`);
     await page.mouse.move(0, 0);
-    assert(await look(mixedOption(page, 0, 0)) === await look(mixedOption(page, 1, 0)), "an option of several does not look like an option of one");
+    assert(await look(mixedOption(page, 0, 0)) === await look(mixedOption(page, 1, 0)), "an option of several wears other colors than an option of one");
     for (const o of [0, 1, 2]) await mixedOption(page, 0, o).click();
     const all = await blockState(page, mixedID);
     assert(JSON.stringify(all.checked) === '["picks-0=0","picks-0=1","picks-0=2"]' && all.count === "1 of 2 answered" && all.send, `three picks did not stand together: ${JSON.stringify(all)}`);
@@ -616,7 +622,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     await page.mouse.move(0, 0);
     const two = await blockState(page, mixedID);
     assert(JSON.stringify(two.checked) === JSON.stringify(twoPicks) && two.count === "2 of 2 answered" && !two.send, `taking one back left ${JSON.stringify(two)}`);
-    assert(await look(mixedOption(page, 0, 0)) === await look(mixedOption(page, 1, 0)), "a pick of several does not look like a pick of one");
+    assert(await look(mixedOption(page, 0, 0)) === await look(mixedOption(page, 1, 0)), "a pick of several wears other colors than a pick of one");
     await waitStored(page, id, mixedID, [[-1, [0, 2], ""], [0, ""]]);
     for (const extra of [[["picks-0", "1"], ["picks-0", "1"]], [["pick-0", "1"]], [["picks-1", "0"], ["picks-1", "1"]], [["picks-0", "3"]]]) {
       const bad = await postForm(page, id, [["form", "answers-draft"], ["message_id", mixedID], ...extra]);
@@ -666,9 +672,7 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     await waitStored(page, id, mixedID, []);
     await idle(page);
     assert(sends() === 1, "Ctrl+Enter did not send the answers once");
-    const transcript = await page.evaluate(async (instance) => (await fetch(`/assistants/instances/${instance}?full=1&entries=50`, { headers: { Accept: "application/json" } })).json(), id);
-    const stored = transcript.messages.filter((m) => m.role === "user");
-    const text = stored[stored.length - 1]?.content || "";
+    const text = await userWords(page, id);
     const want = "Which checks should run before the deploy?\n- [x] Unit tests\n- [ ] Lint\n- [x] End to end\nNote: Before Friday\n\nDeploy right away?\nAnswer: Yes";
     assert(text === want, `the assistant reads ${JSON.stringify(text)}`);
     const over = await page.evaluate(([sel, asked]) => {
@@ -756,6 +760,8 @@ async function choicesChecks({ page, run, mobilePage, helpers }) {
     await closePanel(mp);
     return read;
   });
+
+  await require("./assistant-choices-kinds").kindChecks({ page, run, mobilePage, helpers: { ...helpers, assistant: () => id, waitState, waitStored, countAnswers, blockState, userWords, ask: (target) => ask(target, idle, MIXED_PROMPT) } });
 
   await require("./assistant-grow").growChecks({ page, run, mobilePage, helpers: { ...helpers, ask: (target) => ask(target, idle) } });
 

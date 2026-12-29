@@ -14,12 +14,16 @@
   <form class="d-flex flex-column gap-2" data-choices-form novalidate>
     <fieldset class="d-flex flex-column gap-2 border-0 m-0 p-0 min-w-0"{{if not .PostURL}} disabled{{end}}>
       {{range $q, $question := .Questions}}
-      <div class="position-relative border rounded p-2" role="{{if .Multi}}group{{else}}radiogroup{{end}}" aria-labelledby="choices-{{$.MessageID}}-{{$q}}" data-choices-question>
-        <div class="fw-medium mb-2 text-break" id="choices-{{$.MessageID}}-{{$q}}">{{.Text}}</div>
+      <div class="position-relative border rounded p-2" role="{{if .Multi}}group{{else}}radiogroup{{end}}" aria-labelledby="choices-{{$.MessageID}}-{{$q}}"{{if $.PostURL}} aria-describedby="choices-{{$.MessageID}}-{{$q}}-hint"{{end}} data-choices-question>
+        <div class="d-flex flex-wrap align-items-baseline column-gap-2 mb-2">
+          <div class="fw-medium text-break" id="choices-{{$.MessageID}}-{{$q}}" data-choices-text>{{.Text}}</div>
+          {{if $.PostURL}}<div class="small text-secondary" id="choices-{{$.MessageID}}-{{$q}}-hint" data-choices-hint>{{if .Multi}}Pick one or more{{else}}Pick one{{end}}</div>{{end}}
+        </div>
+        {{$off := "circle"}}{{$on := "circle-dot"}}{{if .Multi}}{{$off = "square"}}{{$on = "square-check"}}{{end}}
         <div class="d-flex flex-wrap gap-2">
           {{range $o, $option := .Options}}
           <input type="{{if $question.Multi}}checkbox{{else}}radio{{end}}" class="btn-check" name="{{if $question.Multi}}picks{{else}}pick{{end}}-{{$q}}" value="{{$o}}" id="choices-{{$.MessageID}}-{{$q}}-{{$o}}" autocomplete="off"{{if .Picked}} checked{{end}}>
-          <label class="btn btn-sm btn-outline-primary text-wrap text-break text-start" for="choices-{{$.MessageID}}-{{$q}}-{{$o}}" data-choices-option>{{.Text}}</label>
+          <label class="btn btn-sm btn-outline-primary align-items-start text-wrap text-break text-start" for="choices-{{$.MessageID}}-{{$q}}-{{$o}}" data-choices-option><i class="ti ti-{{$off}} me-1" aria-hidden="true" data-choices-off></i><i class="ti ti-{{$on}} me-1" aria-hidden="true" data-choices-on></i>{{.Text}}</label>
           {{end}}
         </div>
         {{if $.PostURL}}

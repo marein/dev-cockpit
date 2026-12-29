@@ -43,13 +43,8 @@ class AssistantChoices extends HTMLElement {
       this.sync();
       this.queueSave();
     }, { signal });
-    this.form.addEventListener("keydown", (event) => {
-      if (!event.target.matches("textarea")) return;
-      if (isModEnter(event)) {
-        event.preventDefault();
-        void this.send();
-      }
-    }, { signal });
+    this.form.addEventListener("keydown", (event) => this.onKeydown(event), { signal });
+    this.form.addEventListener("keyup", (event) => this.onKeyup(event), { signal });
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
       void this.send();
@@ -75,14 +70,38 @@ class AssistantChoices extends HTMLElement {
   onClick(event) {
     const radio = event.target.closest('input[type="radio"]');
     if (!radio) return;
-    if (this.picked.get(radio.name) === radio.value) {
-      radio.checked = false;
-      this.picked.delete(radio.name);
-    } else {
+    if (this.picked.get(radio.name) !== radio.value) {
       this.picked.set(radio.name, radio.value);
+      return;
     }
+    // Unchecking by script fires no input event, so this syncs and saves itself.
+    radio.checked = false;
+    this.picked.delete(radio.name);
     this.sync();
     this.queueSave();
+  }
+
+  // Enter on an option would submit the form and send answers nobody meant to
+  // send yet. Space on a picked radio clicks it in some browsers only, so both
+  // halves of the key are taken and it is one click in all of them.
+  onKeydown(event) {
+    this.spaced = null;
+    if (isModEnter(event)) {
+      event.preventDefault();
+      void this.send();
+    } else if (event.key === "Enter" && event.target.matches("input")) {
+      event.preventDefault();
+    } else if (event.key === " " && event.target.matches('input[type="radio"]:checked')) {
+      event.preventDefault();
+      this.spaced = event.target;
+    }
+  }
+
+  onKeyup(event) {
+    if (event.key !== " " || !this.spaced) return;
+    event.preventDefault();
+    if (this.spaced === event.target) this.spaced.click();
+    this.spaced = null;
   }
 
   readPicked() {
