@@ -610,9 +610,6 @@ type ProjectsListData struct {
 // value shows none.
 type GettingStarted struct {
 	FirstSteps bool
-	// CoderStarted and AssistantStarted tick their step off.
-	CoderStarted     bool
-	AssistantStarted bool
 	// UsesDefaultLogin says the password or the cookie key is still the
 	// public default, which the panel warns about.
 	UsesDefaultLogin bool

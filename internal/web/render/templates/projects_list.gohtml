@@ -204,8 +204,6 @@
 {{template "app_close.gohtml" .}}
 {{end}}
 
-{{define "getting_started_mark"}}<span class="badge {{if .Done}}bg-success-lt{{else}}bg-primary-lt{{end}} me-2" data-getting-started-mark="{{.Number}}">{{if .Done}}<i class="ti ti-check" aria-hidden="true"></i><span class="visually-hidden">Done: </span>{{else}}{{.Number}}{{end}}</span>{{end}}
-
 {{define "projects_getting_started.gohtml"}}
 <section class="card mb-3" data-getting-started aria-labelledby="getting-started-title">
   <div class="card-header">
@@ -215,23 +213,21 @@
       <button type="submit" class="btn btn-sm btn-ghost-secondary" data-getting-started-hide><i class="ti ti-x me-1" aria-hidden="true"></i>Hide</button>
     </form>
   </div>
-  <ol class="card-body row g-3 list-unstyled mb-0">
-    <li class="col-md-4">
-      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 1 "Done" false)}}Pick a project</div>
-      <div class="text-secondary">A project is a folder in the projects directory. Create an empty one or clone a repository. <a href="/docs#concepts">About projects</a></div>
-      {{if .Projects}}<a href="/projects/new" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="project"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
-    </li>
-    <li class="col-md-4">
-      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 2 "Done" .GettingStarted.CoderStarted)}}Start a coder</div>
-      <div class="text-secondary">A coder is an AI coding CLI, like Claude Code, working in the project. {{if not .Projects}}It needs a project first. {{end}}<a href="/docs#concepts">About coders</a></div>
-      {{if .Projects}}<a href="/coders/new?return=/projects" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="coder"><i class="ti ti-robot me-1" aria-hidden="true"></i>New coder</a>{{end}}
-    </li>
-    <li class="col-md-4">
-      <div class="fw-medium mb-1">{{template "getting_started_mark" (dict "Number" 3 "Done" .GettingStarted.AssistantStarted)}}Hand work to an assistant</div>
-      <div class="text-secondary">An assistant takes a task, starts coders for it and reports when they are done or stuck. <a href="/docs#assistants">About assistants</a></div>
-      <a href="/assistants" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="assistant"><i class="ti ti-sparkles me-1" aria-hidden="true"></i>Open Assistants</a>
-    </li>
-  </ol>
+  <div class="card-body">
+    <ol class="row g-3 list-unstyled mb-0">
+      <li class="col-md-6">
+        <div class="fw-medium mb-1"><span class="badge {{if .Projects}}bg-success-lt{{else}}bg-primary-lt{{end}} me-2" data-getting-started-mark>{{if .Projects}}<i class="ti ti-check" aria-hidden="true"></i><span class="visually-hidden">Done: </span>{{else}}1{{end}}</span>Create or clone a project</div>
+        <div class="text-secondary">A project is a folder in the projects directory, mostly a git repository. <a href="/docs#concepts">About projects</a></div>
+        {{if .Projects}}<a href="/projects/new" class="btn btn-sm btn-outline-primary mt-2" data-getting-started-step="project"><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
+      </li>
+      <li class="col-md-6">
+        <div class="fw-medium mb-1"><span class="badge bg-primary-lt me-2">2</span>Start an assistant</div>
+        <div class="text-secondary">Tell it what you want done. It starts coders for the work and reports when they are done or stuck. <a href="/docs#assistants">About assistants</a></div>
+        <a href="/assistants" class="btn btn-sm btn-primary mt-2" data-getting-started-step="assistant"><i class="ti ti-sparkles me-1" aria-hidden="true"></i>Open Assistants</a>
+      </li>
+    </ol>
+    <div class="text-secondary small mt-3" data-getting-started-direct>Or work directly: start {{if .Projects}}<a href="/coders/new?return=/projects" data-getting-started-step="coder">a coder</a> or <a href="/shells/new?return=/projects" data-getting-started-step="shell">a shell</a>{{else}}a coder or a shell{{end}} on a project.</div>
+  </div>
   {{if .GettingStarted.UsesDefaultLogin}}<div class="card-footer d-flex align-items-start gap-2" data-default-login>
     <i class="ti ti-alert-triangle text-warning mt-1" aria-hidden="true"></i>
     <div>The password or the cookie key is still the public default. Anyone who reaches this address can get in. <a href="/docs#settings">Change the login</a></div>

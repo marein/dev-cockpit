@@ -3,15 +3,15 @@ const path = require("path");
 const L = require("./lib");
 const { assert, BASE } = L;
 
-// Projects shows Getting started above the board until there is both a coder
-// and an assistant: three steps, one of the two ticks its step and keeps them,
-// both end them for good, also after a reload, and so does Hide. The steps
-// carry buttons, the panel warns of the default login (so the instance runs
-// with it), and Create project says what each choice makes. Needs a fresh
-// instance, one no coder or assistant ever ran on, with tests/e2e/fakes first
-// on PATH, and its state directory mounted at the same path as STATE_DIR: the
-// runner takes the getting started mark out of settings.json once to see the
-// panel come back.
+// Projects shows Getting started above the board until there is an assistant:
+// a project, then an assistant, and a line below for a coder or a shell
+// started by hand. A project ticks its step, a coder changes nothing, the
+// first assistant ends the panel for good, also after a reload, and so does
+// Hide. The panel warns of the default login (so the instance runs with it),
+// and Create project says what each choice makes. Needs a fresh instance, one
+// no assistant ever ran on, with tests/e2e/fakes first on PATH, and its state
+// directory mounted at the same path as STATE_DIR: the runner takes the
+// getting started mark out of settings.json once to see the panel come back.
 
 const STATE_DIR = process.env.STATE_DIR;
 const SETTINGS = path.join(STATE_DIR || "", "settings.json");
@@ -35,10 +35,8 @@ function forgetTheMark() {
   fs.writeFileSync(SETTINGS, JSON.stringify(settings));
 }
 
-const ticked = async (page) => page.locator(`${PANEL} [data-getting-started-mark]:has(.ti-check)`)
-  .evaluateAll((marks) => marks.map((mark) => mark.dataset.gettingStartedMark).join());
+const TICK = `${PANEL} [data-getting-started-mark] .ti-check`;
 
-// A stopped coder stays as an inactive one, only a delete takes it away.
 const deleteCoder = (page, url) => page.evaluate(async (path) => {
   const token = document.querySelector('meta[name="csrf-token"]')?.content || "";
   await fetch(`${path}/delete`, { method: "POST", headers: { "X-CSRF-Token": token, Accept: "application/json" } });
@@ -48,28 +46,37 @@ L.runFeature("GETTING-STARTED", async ({ page, run }) => {
   assert(STATE_DIR && fs.existsSync(STATE_DIR), "STATE_DIR names no mounted state directory");
   const coders = [];
   try {
-    await run("a fresh install shows Getting started with three steps over the board", async () => {
+    await run("a fresh install shows Getting started: a project, then an assistant, and the direct way as a line", async () => {
       await openProjects(page);
       await L.dismissUpdate(page);
       assert(await shown(page, PANEL), "no Getting started on a fresh install");
       const steps = await page.locator(`${PANEL} li`).allTextContents();
-      assert(steps.length === 3 && /Pick a project/.test(steps[0]) && /Start a coder/.test(steps[1]) && /Hand work to an assistant/.test(steps[2]), `the steps read ${JSON.stringify(steps)}`);
+      assert(steps.length === 2 && /Create or clone a project/.test(steps[0]) && /Start an assistant/.test(steps[1]), `the steps read ${JSON.stringify(steps)}`);
       const docs = await page.locator(`${PANEL} li`).evaluateAll((items) => items.map((li) => li.querySelector('a[href^="/docs#"]')?.getAttribute("href")));
-      assert(JSON.stringify(docs) === JSON.stringify(["/docs#concepts", "/docs#concepts", "/docs#assistants"]), `the steps lead to ${JSON.stringify(docs)}`);
+      assert(JSON.stringify(docs) === JSON.stringify(["/docs#concepts", "/docs#assistants"]), `the steps lead to ${JSON.stringify(docs)}`);
+      assert(await shown(page, `${PANEL} [data-getting-started-direct]`), "no line for a coder or a shell");
+      assert(await page.locator(`${PANEL} [data-getting-started-direct] a`).count() === 0, "the line offers a coder without a project");
+      assert(await page.locator(TICK).count() === 0, "a step is ticked on a fresh install");
     });
 
-    await run("making a project keeps Getting started", async () => {
+    await run("making a project keeps Getting started and ticks its step, also in an open page", async () => {
+      const open = await page.context().newPage();
+      await openProjects(open);
+      await L.waitUpgraded(open, ["dc-project-list"]);
       await L.createProject(page, PROJECT);
+      await open.waitForSelector(TICK, { timeout: 8000 });
+      await open.close();
       await openProjects(page);
       assert(await shown(page, PANEL), "making a project ended Getting started");
+      assert(await shown(page, TICK), "the project step is not ticked");
     });
 
-    await run("the steps lead on: New project and New coder open their dialogs, Open Assistants its page", async () => {
-      for (const [step, field] of [["project", "project_name"], ["coder", "automatic_approval"]]) {
+    await run("the panel leads on: a project, a coder and a shell open their dialogs, Open Assistants its page", async () => {
+      for (const [step, field] of [["project", "project_name"], ["coder", "automatic_approval"], ["shell", "project"]]) {
         await openProjects(page);
         await L.waitUpgraded(page, ["dc-form-modal"]);
         await page.click(`${PANEL} [data-getting-started-step="${step}"]`);
-        await page.waitForSelector(`.modal.show [name="${field}"]`, { state: "visible", timeout: 8000 });
+        await page.waitForSelector(`.modal.show form[action^="/${step}s"] [name="${field}"]`, { state: "attached", timeout: 8000 });
       }
       await openProjects(page);
       await Promise.all([page.waitForURL(/\/assistants$/, { timeout: 8000 }), page.click(`${PANEL} [data-getting-started-step="assistant"]`)]);
@@ -90,26 +97,11 @@ L.runFeature("GETTING-STARTED", async ({ page, run }) => {
       assert(/Clones/.test(await page.locator("[data-project-source-hint]").textContent()), "a clone is not explained");
     });
 
-    await run("a coder alone keeps Getting started and ticks its step, until it is gone", async () => {
-      const open = await page.context().newPage();
-      await openProjects(open);
-      await L.waitUpgraded(open, ["dc-project-list"]);
-      const url = await L.createSession(page, PROJECT, "dcgs-alone", "claude");
-      coders.push(url);
-      await open.waitForSelector(`${PANEL} [data-getting-started-mark="2"] .ti-check`, { timeout: 8000 });
+    await run("a coder keeps Getting started", async () => {
+      coders.push(await L.createSession(page, PROJECT, "dcgs-alone", "claude"));
       await openProjects(page);
-      assert(await shown(page, PANEL), "a coder alone ended Getting started");
-      assert(await ticked(page) === "2", `the ticked steps are "${await ticked(page)}"`);
-      assert(await shown(page, `${PANEL} [data-getting-started-mark="2"] .ti-check`), "the check is not visible");
+      assert(await shown(page, PANEL), "a coder ended Getting started");
       assert(mark() === undefined, `the settings hold ${mark()}`);
-      await L.stopSession(page, url);
-      await openProjects(page);
-      assert(await ticked(page) === "2", `with an inactive coder the ticked steps are "${await ticked(page)}"`);
-      await deleteCoder(page, url);
-      await open.waitForFunction((panel) => document.querySelector(panel) && !document.querySelector(`${panel} .ti-check`), PANEL, { timeout: 8000 });
-      await open.close();
-      await openProjects(page);
-      assert(await ticked(page) === "", `without a coder the ticked steps are "${await ticked(page)}"`);
     });
 
     await run("Hide ends Getting started for good", async () => {
@@ -121,7 +113,7 @@ L.runFeature("GETTING-STARTED", async ({ page, run }) => {
       assert(mark() === "hidden", `the settings hold ${mark()}`);
     });
 
-    await run("an assistant alone keeps Getting started, a coder beside it ends it, also after a reload", async () => {
+    await run("an assistant ends Getting started, also in an open page and after a reload", async () => {
       forgetTheMark();
       await openProjects(page);
       assert(await shown(page, PANEL), "Getting started did not come back without its mark");
@@ -139,16 +131,10 @@ L.runFeature("GETTING-STARTED", async ({ page, run }) => {
         await start.click();
       }
       await page.waitForFunction((was) => location.href !== was && /\/assistants\/[^/]+$/.test(location.pathname), before, { timeout: 15000 });
-      await open.waitForSelector(`${PANEL} [data-getting-started-mark="3"] .ti-check`, { timeout: 8000 });
-      await openProjects(page);
-      assert(await shown(page, PANEL), "an assistant alone ended Getting started");
-      assert(await ticked(page) === "3", `the ticked steps are "${await ticked(page)}"`);
-      assert(mark() === undefined, `the settings hold ${mark()}`);
-      coders.push(await L.createSession(page, PROJECT, "dcgs-both", "claude"));
       await open.waitForSelector(PANEL, { state: "detached", timeout: 8000 });
       await open.close();
       await openProjects(page);
-      assert(await gone(page), "Getting started stands beside a coder and an assistant");
+      assert(await gone(page), "Getting started stands beside an assistant");
       await page.reload({ waitUntil: "domcontentloaded" });
       assert(await gone(page), "Getting started came back after a reload");
       assert(mark() === "done", `the settings hold ${mark()}`);

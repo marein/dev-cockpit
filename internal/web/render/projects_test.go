@@ -768,7 +768,7 @@ func TestTheGettingStartedPanelFollowsTheFlag(t *testing.T) {
 	data.GettingStarted.FirstSteps = true
 	data.CSRFToken = "tok"
 	out := renderProjects(t, data)
-	for _, want := range []string{"data-getting-started", ">Getting started<", `action="/projects/getting-started"`, `value="tok"`, "Pick a project", "Start a coder", "Hand work to an assistant", `href="/docs#concepts">About projects<`, `href="/docs#concepts">About coders<`, `href="/docs#assistants">About assistants<`, `data-getting-started-step="project"`, `data-getting-started-step="coder"`, `data-getting-started-step="assistant"`} {
+	for _, want := range []string{"data-getting-started", ">Getting started<", `action="/projects/getting-started"`, `value="tok"`, "Create or clone a project", "Start an assistant", "Or work directly: start ", `href="/docs#concepts">About projects<`, `href="/docs#assistants">About assistants<`, `data-getting-started-step="project"`, `data-getting-started-step="assistant"`, `data-getting-started-step="coder"`, `data-getting-started-step="shell"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the panel misses %q", want)
 		}
@@ -776,28 +776,22 @@ func TestTheGettingStartedPanelFollowsTheFlag(t *testing.T) {
 	if strings.Contains(out, "data-default-login") {
 		t.Error("the panel warns of a default login that was changed")
 	}
-	if strings.Contains(out, "ti-check") {
-		t.Error("a step is ticked before anything was started")
+	if strings.Count(out, "Done: ") != 1 {
+		t.Error("the project step is not ticked beside a project")
 	}
-	for _, step := range []struct {
-		coder, assistant bool
-		number           string
-	}{{true, false, "2"}, {false, true, "3"}} {
-		data.GettingStarted.CoderStarted, data.GettingStarted.AssistantStarted = step.coder, step.assistant
-		done := renderProjects(t, data)
-		if strings.Count(done, "Done: ") != 1 || !strings.Contains(done, `data-getting-started-mark="`+step.number+`"><i class="ti ti-check"`) {
-			t.Errorf("step %s alone is not ticked", step.number)
-		}
-	}
-	data.GettingStarted.CoderStarted, data.GettingStarted.AssistantStarted = false, false
 	data.GettingStarted.UsesDefaultLogin = true
 	if out := renderProjects(t, data); !strings.Contains(out, "data-default-login") || !strings.Contains(out, `href="/docs#settings"`) {
 		t.Error("the panel does not warn of the default login")
 	}
 	data.Projects = nil
 	out = renderProjects(t, data)
-	if strings.Contains(out, `data-getting-started-step="coder"`) || strings.Contains(out, `data-getting-started-step="project"`) || !strings.Contains(out, "It needs a project first.") {
-		t.Error("without a project the panel offers a coder or repeats Create project")
+	if strings.Contains(out, "Done: ") || !strings.Contains(out, "start a coder or a shell on a project.") {
+		t.Error("without a project the panel ticks the project step or misses the direct way")
+	}
+	for _, step := range []string{"project", "coder", "shell"} {
+		if strings.Contains(out, `data-getting-started-step="`+step+`"`) {
+			t.Errorf("without a project the panel offers the %s step", step)
+		}
 	}
 }
 

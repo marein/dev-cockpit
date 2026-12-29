@@ -6,27 +6,19 @@ func docsConceptsTopic() DocsTopic {
 		Title: "Concepts",
 		Icon:  "ti-bulb",
 		Lead:  "The parts of the cockpit and the order to use them in.",
-		Intro: `Pick a project, start a coder in it, and hand larger tasks to an assistant. Projects shows these steps as <em>Getting started</em>, each with a button that takes you there, until there is both a coder and an assistant. A check marks the coder or assistant step once it is done. <em>Hide</em> removes them for good.`,
+		Intro: `Create or clone a project, then start an assistant and tell it what you want done. It starts coders for the work and steers them. You can also work directly and start a coder or a shell yourself. Projects shows these steps as <em>Getting started</em> until there is an assistant. <em>Hide</em> removes them for good.`,
 		Items: []DocsItem{
 			{
 				Title: "Project",
 				Desc:  `A folder in the projects directory, mostly a git repository. The plus <i class="ti ti-plus align-text-bottom" aria-hidden="true"></i> over the project list creates one or clones a repository.`,
 			},
 			{
-				Title: "Coder",
-				Desc:  `An AI coding CLI, like Claude Code, Copilot or OpenCode, running in a project in its own terminal. <em>New coder</em> in a project's menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> starts one. With <em>Automatic approval</em> it edits files and runs commands without asking you.`,
-			},
-			{
-				Title: "Worktree",
-				Desc:  `A second folder of the same repository with a branch of its own. Two coders can work on two branches at once. <em>New worktree</em> in a project's Git menu makes one.`,
-			},
-			{
-				Title: "Shell",
-				Desc:  `A plain terminal in a project. <em>New shell</em> in a project's menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> starts one.`,
-			},
-			{
 				Title: "Assistant",
-				Desc:  `A conversation that takes a task, starts coders for it, steers them and reports when they are done or stuck. Several run side by side, each with its own thread. The button on the empty Assistants page starts the first.`,
+				Desc:  `A conversation you give a task in your own words. It reads your projects, starts coders, steers them and reports when they are done or stuck. It can also create projects and set triggers. Several run side by side, each with its own thread. The button on the empty Assistants page starts the first.`,
+			},
+			{
+				Title: "Coder",
+				Desc:  `An AI coding CLI, like Claude Code, Copilot or OpenCode, running in a project in its own terminal. An assistant starts and steers coders for you. To work with one yourself, <em>New coder</em> in a project's menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> starts it. With <em>Automatic approval</em> it edits files and runs commands without asking you.`,
 			},
 			{
 				Title: "Job",
@@ -39,6 +31,14 @@ func docsConceptsTopic() DocsTopic {
 			{
 				Title: "Approval",
 				Desc:  `A question before an assistant or a global trigger does something listed under <a href="/settings/approvals">Settings &rsaquo; Approvals</a>, like deleting a project. It waits until you answer.`,
+			},
+			{
+				Title: "Shell",
+				Desc:  `A plain terminal in a project, for commands you type yourself. An assistant can read it. <em>New shell</em> in a project's menu <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> starts one.`,
+			},
+			{
+				Title: "Worktree",
+				Desc:  `A second folder of the same repository with a branch of its own. Two coders can work on two branches at once. <em>New worktree</em> in a project's Git menu makes one.`,
 			},
 			{
 				Title: "Forge",
