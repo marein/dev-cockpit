@@ -80,10 +80,3 @@
   <span class="progress dc-host-meter-track mt-1" aria-hidden="true"><span class="progress-bar js-host-bar {{hostBarClass .percent}}" {{hostBarStyle .percent}}></span></span>
 </div>
 {{end}}
-
-{{/* The phone's line over the tab bar while the server is critical: the
-     reading that made the Cockpit tab red, in words. The tab's own
-     dc-host-status keeps it live. */}}
-{{define "host_status_alert.gohtml"}}
-<div class="dc-host-alert" role="status" data-host-alert{{if not (hostAlert .Host)}} hidden{{end}}><i class="ti ti-alert-triangle" aria-hidden="true"></i><span data-host-alert-text>{{hostAlert .Host}}</span></div>
-{{end}}

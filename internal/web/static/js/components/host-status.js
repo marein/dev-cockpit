@@ -6,8 +6,7 @@ import { onServerEvent } from "@dc/events";
 // page and sends every one after it on the event stream, on connect and on the
 // stream's own host beat, so this element only paints: the three bars in the
 // status line and the detail rows of the dropup they open, the phone's
-// Cockpit tab icon with the tab bar's line while critical, and the server
-// row of the Cockpit sheet. A meter that carries a value
+// Cockpit tab icon and the server row of the Cockpit sheet. A meter that carries a value
 // and a label gets those written too.
 
 // Mirrors hostinfo.Warn and hostinfo.Crit, the thresholds the first paint uses.
@@ -18,15 +17,6 @@ const TONES = ["bg-green", "bg-yellow", "bg-red"];
 const barClass = (value) => (value >= CRIT ? "bg-red" : value >= WARN ? "bg-yellow" : "bg-green");
 const NAMES = { cpu: "CPU", mem: "RAM", disk: "Disk" };
 const width = (value) => `${Math.max(0, Math.min(100, value))}%`;
-
-// worstReading mirrors render.HostTabLabel: the highest reading and, past the
-// warn threshold, the words for it.
-function worstReading(metrics) {
-  const top = metrics.filter((m) => m.has).reduce((a, m) => (!a || m.value > a.value ? m : a), null);
-  const value = top ? top.value : -1;
-  const label = value >= WARN ? `Server ${value >= CRIT ? "critical" : "busy"}, ${NAMES[top.key]} ${value}%` : "";
-  return { value, label };
-}
 
 class HostStatus extends HTMLElement {
   connectedCallback() {
@@ -80,16 +70,12 @@ class HostStatus extends HTMLElement {
   }
 
   paintWorst(icon, metrics) {
-    const { value, label } = worstReading(metrics);
+    const top = metrics.filter((m) => m.has).reduce((a, m) => (!a || m.value > a.value ? m : a), null);
+    const value = top ? top.value : -1;
     icon.classList.toggle("text-red", value >= CRIT);
     icon.classList.toggle("text-yellow", value >= WARN && value < CRIT);
-    if (label) icon.setAttribute("title", label);
+    if (value >= WARN) icon.setAttribute("title", `Server ${value >= CRIT ? "critical" : "busy"}, ${NAMES[top.key]} ${value}%`);
     else icon.removeAttribute("title");
-    const line = this.closest(".dc-tabbar")?.querySelector("[data-host-alert]");
-    if (line) {
-      line.hidden = value < CRIT;
-      line.querySelector("[data-host-alert-text]").textContent = value < CRIT ? "" : label;
-    }
     labelCockpitTab();
   }
 

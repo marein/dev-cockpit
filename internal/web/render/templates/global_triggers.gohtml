@@ -10,7 +10,7 @@
 {{define "triggers_ctx.gohtml"}}
 {{template "ctx_start.gohtml" (dict "Title" "Global triggers" "KeepScroll" true)}}
 <div class="dc-ctx-tools">
-  <a class="btn btn-sm btn-ghost-primary text-nowrap" href="{{.NewURL}}" aria-label="New global trigger" title="New global trigger" data-global-trigger-new><i class="ti ti-plus me-1" aria-hidden="true"></i>New</a>
+  <a class="btn btn-icon btn-ghost-secondary" href="{{.NewURL}}" aria-label="New global trigger" title="New global trigger" data-global-trigger-new><i class="ti ti-plus" aria-hidden="true"></i></a>
 </div>
 {{template "ctx_body.gohtml"}}
 <dc-global-triggers class="d-block">

@@ -46,7 +46,6 @@
   <link rel="stylesheet" href="{{asset "/css/triggers.css"}}">
   <link rel="stylesheet" href="{{asset "/css/pdf-view.css"}}">
   <link rel="stylesheet" href="{{asset "/css/tooltip.css"}}">
-  <link rel="stylesheet" href="{{asset "/css/host-alert.css"}}">
   <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/lib/addon-fit.min.js"></script>
@@ -563,7 +562,6 @@
        It stands active on the settings, the docs, the costs and the triggers
        pages and on a plugin's page, the areas a phone reaches through its sheet alone. */}}
   <button type="button" class="dc-tabbar-btn{{if or (eq .ActiveTab "settings") (eq .ActiveTab "docs") (eq .ActiveTab "costs") (eq .ActiveTab "triggers") (pluginPageTab .ActiveTab)}} active{{end}}" data-ctx-area="cockpit"{{with .CockpitLabel}} aria-label="{{.}}"{{end}}><span class="dc-news-anchor">{{template "host_status_tab.gohtml" .}}<span class="status-dot status-dot-animated status-blue dc-news-dot{{if not .CockpitNews}} d-none{{end}}" data-cockpit-dot data-unread="{{.UnreadNews}}" data-reviews="{{.BackupReviewCount}}" data-setup="{{.SetupOpen}}" aria-hidden="true"></span></span><span>Cockpit</span></button>
-  {{template "host_status_alert.gohtml" .}}
 </nav>
 {{end}}
 

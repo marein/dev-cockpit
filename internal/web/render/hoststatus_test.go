@@ -250,32 +250,3 @@ func TestCockpitLabelNamesTheServerAndTheNews(t *testing.T) {
 		}
 	}
 }
-
-// A critical server says why in words over the phone's tab bar, a busy or a
-// quiet one says nothing there.
-func TestTheTabBarNamesACriticalServer(t *testing.T) {
-	tmpl := HTMLTemplate(func(p string) string { return p }, "test", "test", nil, nil)
-	for _, tc := range []struct {
-		name string
-		host hostinfo.Stats
-		want string
-	}{
-		{"critical", hostinfo.Stats{HasCPU: true, CPUPercent: 97}, "Server critical, CPU 97%"},
-		{"busy", hostinfo.Stats{HasCPU: true, CPUPercent: 85}, ""},
-		{"quiet", hostinfo.Stats{HasCPU: true, CPUPercent: 10}, ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var out strings.Builder
-			if err := tmpl.ExecuteTemplate(&out, "shell_tabbar.gohtml", Page{User: "admin", Host: tc.host}); err != nil {
-				t.Fatalf("render tab bar: %v", err)
-			}
-			line := cut(t, out.String(), `class="dc-host-alert"`, "</div>")
-			if hidden := strings.Contains(line, "data-host-alert hidden"); hidden != (tc.want == "") {
-				t.Errorf("line hidden %v, want %v: %s", hidden, tc.want == "", line)
-			}
-			if !strings.Contains(line, "<span data-host-alert-text>"+tc.want+"</span>") {
-				t.Errorf("line reads %s, want %q", line, tc.want)
-			}
-		})
-	}
-}
