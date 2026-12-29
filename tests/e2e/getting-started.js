@@ -37,14 +37,9 @@ function forgetTheMark() {
 
 const TICK = `${PANEL} [data-getting-started-mark] .ti-check`;
 
-const deleteCoder = (page, url) => page.evaluate(async (path) => {
-  const token = document.querySelector('meta[name="csrf-token"]')?.content || "";
-  await fetch(`${path}/delete`, { method: "POST", headers: { "X-CSRF-Token": token, Accept: "application/json" } });
-}, new URL(url).pathname);
-
 L.runFeature("GETTING-STARTED", async ({ page, run }) => {
   assert(STATE_DIR && fs.existsSync(STATE_DIR), "STATE_DIR names no mounted state directory");
-  const coders = [];
+  let coder = "";
   try {
     await run("a fresh install shows Getting started: a project, then an assistant, and the direct way as a line", async () => {
       await openProjects(page);
@@ -98,7 +93,7 @@ L.runFeature("GETTING-STARTED", async ({ page, run }) => {
     });
 
     await run("a coder keeps Getting started", async () => {
-      coders.push(await L.createSession(page, PROJECT, "dcgs-alone", "claude"));
+      coder = await L.createSession(page, PROJECT, "dcgs-alone", "claude");
       await openProjects(page);
       assert(await shown(page, PANEL), "a coder ended Getting started");
       assert(mark() === undefined, `the settings hold ${mark()}`);
@@ -140,7 +135,7 @@ L.runFeature("GETTING-STARTED", async ({ page, run }) => {
       assert(mark() === "done", `the settings hold ${mark()}`);
     });
   } finally {
-    for (const url of coders) await deleteCoder(page, url).catch(() => {});
+    if (coder) await L.deleteShell(page, coder).catch(() => {});
     await L.deleteProject(page, PROJECT).catch(() => {});
   }
 });
