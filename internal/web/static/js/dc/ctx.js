@@ -1,6 +1,7 @@
 import { syncAnimations } from "@dc/dom";
 import { PULL } from "@dc/http";
 import { get, set, remove } from "@dc/store";
+import { withoutTip } from "@dc/tooltip";
 
 const MIN_CTX_WIDTH = 200;
 const pageArea = () => document.querySelector(".dc-app")?.dataset.area || "";
@@ -140,7 +141,7 @@ export function swapCtx(doc) {
   if (title && freshTitle && title.innerHTML !== freshTitle.innerHTML) title.replaceChildren(...freshTitle.childNodes);
   const body = ctx.querySelector(".dc-ctx-body");
   const freshBody = fresh.querySelector(".dc-ctx-body");
-  if (!body || !freshBody || body.innerHTML === freshBody.innerHTML) return;
+  if (!body || !freshBody || withoutTip(() => body.innerHTML) === freshBody.innerHTML) return;
   const top = body.scrollTop;
   body.replaceChildren(...freshBody.childNodes);
   body.scrollTop = top;

@@ -73,6 +73,7 @@
         <select class="form-select" id="agent-{{$co.ID}}" name="agent" {{if ne $co.ID $.SelectedCoder}}disabled{{end}}>
           {{range $co.Agents}}<option value="{{.Value}}" {{if eq .Value $co.DefaultAgent}}selected{{end}}>{{.Label}}</option>{{end}}
         </select>
+        <div class="form-hint" data-agent-hint>An agent gives the coder a fixed role with its own instructions. Default starts it without one. <a href="/settings/coders/{{$co.ID}}/agents">Manage agents</a></div>
         {{end}}
       </div>
       {{end}}
@@ -83,8 +84,9 @@
     <div class="row g-3">
       <div class="col-12">
         <label class="form-check">
-          <input class="form-check-input" type="checkbox" name="automatic_approval" {{if .AutomaticApproval}}checked{{end}}>
+          <input class="form-check-input" type="checkbox" name="automatic_approval" aria-describedby="automatic-approval-hint" {{if .AutomaticApproval}}checked{{end}}>
           <span class="form-check-label">Automatic approval</span>
+          <span class="form-check-description" id="automatic-approval-hint">On, the coder edits files and runs commands without asking you. Off, it asks first.</span>
         </label>
       </div>
     </div>

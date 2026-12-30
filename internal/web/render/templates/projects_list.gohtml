@@ -32,6 +32,7 @@
         <div class="dropdown-item-text text-secondary small">Applies to project listings across the app.</div>
       </div>
     </div>
+    {{if not .Access.Guest}}<a href="/projects/new" class="btn btn-sm btn-ghost-primary text-nowrap flex-shrink-0 d-lg-none" data-project-new><i class="ti ti-plus me-1" aria-hidden="true"></i>New project</a>{{end}}
 {{else}}
     <h1 class="dc-work-title flex-fill">Projects</h1>
 {{end}}
@@ -89,20 +90,14 @@
         {{end}}{{end}}
         {{if .GitRepo}}
         {{$editorURL := print "/projects/" .Name "/editor"}}
-        <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" data-git-project-menu data-git-project="{{$projectName}}"{{if not .GitWorktree}} data-git-worktree="/projects/new?create={{urlquery (worktreeChoice .Name)}}"{{end}} data-git-fetch="/projects/{{.Name}}/fetch" data-git-commit="{{$editorURL}}?view=commit" data-git-compare="{{$editorURL}}?view=compare" data-git-forge="/projects/{{.Name}}/forge"{{with .ForgeBadge}}{{with .Retry}}{{if not .Blocked}} data-git-retry="/projects/{{$projectName}}/forge/retry" data-git-retry-label="{{.Label}}" data-git-retry-branch="{{.Branch}}" data-git-retry-head="{{.Head}}" data-git-retry-pipeline="{{.Pipeline}}"{{end}}{{end}}{{end}} aria-label="Git actions for project {{$projectName}}" title="Git">
-          <i class="ti ti-brand-git icon"></i>
-        </button>
+        <span hidden data-git-holder data-git-project="{{$projectName}}"{{if not .GitWorktree}} data-git-worktree="/projects/new?create={{urlquery (worktreeChoice .Name)}}"{{end}} data-git-fetch="/projects/{{.Name}}/fetch" data-git-commit="{{$editorURL}}?view=commit" data-git-compare="{{$editorURL}}?view=compare" data-git-forge="/projects/{{.Name}}/forge"{{with .ForgeBadge}}{{with .Retry}}{{if not .Blocked}} data-git-retry="/projects/{{$projectName}}/forge/retry" data-git-retry-label="{{.Label}}" data-git-retry-branch="{{.Branch}}" data-git-retry-head="{{.Head}}" data-git-retry-pipeline="{{.Pipeline}}"{{end}}{{end}}{{end}}></span>
         {{end}}
-        <a href="/projects/{{.Name}}/editor" class="btn btn-sm btn-icon btn-ghost-secondary" aria-label="Open editor for project {{.Name}}" title="Editor">
-          <i class="ti ti-code icon"></i>
+        <a href="/projects/{{.Name}}/editor" class="btn btn-sm btn-ghost-secondary" aria-label="Open editor for project {{.Name}}">
+          <i class="ti ti-code icon me-1" aria-hidden="true"></i>Editor
         </a>
-        <form method="post" action="/projects/delete" data-project-delete data-ajax-refresh data-confirm="Delete project &quot;{{.Name}}&quot;?"{{with .DeleteNote}} data-confirm-warning="{{.}}"{{end}} data-confirm-kind="delete" data-confirm-button="Delete">
-          <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
-          <input type="hidden" name="project" value="{{.Name}}">
-          <button type="submit" class="btn btn-sm btn-icon btn-ghost-secondary tone-danger" aria-label="Delete project {{.Name}}" title="Delete">
-            <i class="ti ti-trash icon"></i>
-          </button>
-        </form>
+        <button type="button" class="btn btn-sm btn-icon btn-ghost-secondary" data-project-menu data-project-path="{{.Path}}"{{if not .GitWorktree}} data-project-tags-url="/projects/{{.Name}}/tags"{{end}}{{with .DeleteNote}} data-project-delete-note="{{.}}"{{end}} aria-label="Options for project {{.Name}}">
+          <i class="ti ti-dots icon" aria-hidden="true"></i>
+        </button>
         {{end}}
       </div>
     </div>
@@ -110,14 +105,14 @@
     <div data-sessions-body>
       <div class="project-chips mt-2">
       {{if not $delete.Running}}
-      <a href="/coders/new?project={{urlquery .Name}}&amp;return={{urlquery (printf "/projects#project-%s" .Name)}}" class="project-chip project-chip-new" title="Start coder in project {{.Name}}" aria-label="Start coder in project {{.Name}}">
-        <i class="ti ti-robot" aria-hidden="true"></i><i class="ti ti-plus" aria-hidden="true"></i>
+      <a href="/coders/new?project={{urlquery .Name}}&amp;return={{urlquery (printf "/projects#project-%s" .Name)}}" class="project-chip project-chip-new gap-1" aria-label="Start coder in project {{.Name}}">
+        <i class="ti ti-robot" aria-hidden="true"></i>New coder
       </a>
       <form method="post" action="/shells/new" class="project-chip-form">
         <input type="hidden" name="csrf_token" value="{{$.CSRFToken}}">
         <input type="hidden" name="project" value="{{.Path}}">
-        <button type="submit" class="project-chip project-chip-new" title="Start shell in project {{.Name}}" aria-label="Start shell in project {{.Name}}">
-          <i class="ti ti-terminal-2" aria-hidden="true"></i><i class="ti ti-plus" aria-hidden="true"></i>
+        <button type="submit" class="project-chip project-chip-new gap-1" aria-label="Start shell in project {{.Name}}">
+          <i class="ti ti-terminal-2" aria-hidden="true"></i>New shell
         </button>
       </form>
       {{end}}

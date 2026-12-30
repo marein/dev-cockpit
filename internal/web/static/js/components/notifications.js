@@ -369,6 +369,7 @@ function markChanged(ids) {
 // when nobody is looking, which is imperceptible for "coder done" or "command
 // finished" and worth it to stop a phone ringing for a target open on the
 // desktop.
+const EMPTY = "Nothing yet. News of coders, shells and assistants shows up here.";
 const graceDelay = 750;
 
 let shownToastTarget = null;
@@ -446,7 +447,7 @@ class Notifications extends HTMLElement {
     this.badge = this.querySelector(".dc-notify-badge");
     this.menu = this.querySelector(".dc-notify-menu");
     this.list = this.querySelector(".dc-notify-list");
-    if (!this.inline) this.renderEmpty("Nothing yet.");
+    if (!this.inline) this.renderEmpty(EMPTY);
 
     this.listener = (state) => this.apply(state);
     channel.addListener(this.listener, this.getAttribute("read-url"));
@@ -531,7 +532,7 @@ class Notifications extends HTMLElement {
 
   renderList(items) {
     if (!items.length) {
-      this.renderEmpty("Nothing yet.");
+      this.renderEmpty(EMPTY);
       return;
     }
     const shown = this.limit > 0 ? items.slice(0, this.limit) : items;

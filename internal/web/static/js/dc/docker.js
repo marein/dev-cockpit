@@ -4,7 +4,7 @@ import { notifyError, notifySuccess } from "@dc/toast";
 import { openFormModal } from "dc-form-modal";
 
 export function navigate(url) {
-  // A create form opens in its dialog wherever it is asked for, the git menu's
+  // A create form opens in its dialog wherever it is asked for, a row menu's
   // New worktree included; everything else is a navigation.
   if (openFormModal(url)) return;
   if (window.app?.navigate) window.app.navigate(url);

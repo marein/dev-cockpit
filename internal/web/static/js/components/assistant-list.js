@@ -544,7 +544,7 @@ class AssistantList extends HTMLElement {
     if (key !== "t" && key !== "x") return;
     const open = Array.from(document.querySelectorAll(MENUS));
     if (key === "t") {
-      const toggle = this.querySelector(".dc-ctx-head [data-assistant-new-label]");
+      const toggle = this.querySelector("[data-assistant-new-label]");
       if (!toggle?.offsetParent) return;
       const menu = toggle.matches('[data-bs-toggle="dropdown"]') ? toggle.nextElementSibling : null;
       if (open.some((node) => node !== menu)) return;

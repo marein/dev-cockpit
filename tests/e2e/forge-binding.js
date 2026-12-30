@@ -2,7 +2,7 @@ const L = require("./lib");
 const { assert, BASE } = L;
 
 // Forge binding: which forge a project is bound to and how (internal/forge
-// bindings.go). `Forge` in a repository's git menu, on the board row and in
+// bindings.go). `Forge` in a repository's row menu, on the board row and in
 // the list column's row menu, opens the project's forge in the create dialog
 // (dc-form-modal, GET/POST /projects/:name/forge): the binding with its
 // brand, repository path, link and host, then how it binds. From the origin,
@@ -51,12 +51,12 @@ L.runFeature("FORGE-BINDING", async ({ page, run, mobilePage }) => {
   const openBoard = async (p = page) => {
     await p.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
     await L.dismissUpdate(p);
-    await p.waitForSelector(`#project-${project} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+    await p.waitForSelector(`#project-${project} [data-git-holder]`, { state: "attached", timeout: 8000 });
     await L.waitUpgraded(p, ["dc-form-modal", "dc-project-list"]);
   };
 
   const openForge = async (name, p = page) => {
-    await p.click(`#project-${name} [data-git-project-menu]`);
+    await p.click(`#project-${name} [data-project-menu]`);
     await p.waitForSelector(".dc-context-menu", { state: "visible", timeout: 5000 });
     await p.click('.dc-context-menu .dropdown-item:has-text("Forge")');
     await p.waitForSelector(`${DIALOG} [data-project-forge-form]`, { state: "visible", timeout: 8000 });
@@ -183,7 +183,7 @@ L.runFeature("FORGE-BINDING", async ({ page, run, mobilePage }) => {
       await page.waitForSelector(`#project-${worktree}`, { state: "attached", timeout: 8000 });
       const toggle = page.locator(`#project-${project} [data-worktrees-toggle][aria-expanded="false"]`);
       if (await toggle.count()) await toggle.click();
-      await page.waitForSelector(`#project-${worktree} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+      await page.waitForSelector(`#project-${worktree} [data-git-holder]`, { state: "attached", timeout: 8000 });
       await openForge(worktree);
       const d = await dialog();
       assert(d.bound && d.bound.href === "https://gitlab.com/e2e/sub/app", `the worktree's binding reads ${JSON.stringify(d.bound)}`);

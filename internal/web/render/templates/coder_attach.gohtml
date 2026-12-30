@@ -2,6 +2,7 @@
 {{template "app_start.gohtml" .}}
 {{template "terminals_ctx.gohtml" .}}
 {{template "work_start.gohtml" .}}
+{{template "terminals_back.gohtml"}}
 <dc-steered-mark class="d-inline-flex d-lg-none" src="{{.Access.Base}}/coders/{{.Identifier}}/steered" menu>
   {{- template "steered_icon.gohtml" (dict "ID" .Running.Identifier "Coder" .Coder "Launcher" .Launcher "Steered" (index $.Steered .Running.Identifier) "Working" (index $.Working .Running.Identifier) "By" ($.SteeredBy .Running.Identifier)) -}}
 </dc-steered-mark>

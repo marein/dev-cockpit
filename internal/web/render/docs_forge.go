@@ -25,7 +25,7 @@ func docsForgeTopic() DocsTopic {
 			},
 			{
 				Title: "A project's forge",
-				Desc:  `<em>Forge</em> in a repository's git menu shows where the project is bound and links the repository. <em>From the origin</em> binds it by its origin, <em>Set by hand</em> to a host and repository path, <em>Off</em> to no forge. A worktree binds like its main project. The bindings travel in the backup as <em>Forges</em>, an import drops the binding of a project this host does not have.`,
+				Desc:  `<em>Forge</em> in a repository's row menu shows where the project is bound and links the repository. <em>From the origin</em> binds it by its origin, <em>Set by hand</em> to a host and repository path, <em>Off</em> to no forge. A worktree binds like its main project. The bindings travel in the backup as <em>Forges</em>, an import drops the binding of a project this host does not have.`,
 			},
 			{
 				Title: "Change request and pipeline",
@@ -54,7 +54,7 @@ func docsForgeTopic() DocsTopic {
 			},
 			{
 				Title: "Run failed jobs again",
-				Desc:  `<em>Retry failed jobs</em>, on GitHub <em>Re-run failed jobs</em>, in the forge sheet, its <em>Jobs</em> and the git menu of the project's row, and <em>Retry</em>, on GitHub <em>Re-run</em>, on a project card of an assistant run the failed jobs of a failed pipeline again, <em>Retry job</em> in a job's log that job. The forge is read again first: a branch pushed since or a job that ran again is refused. A commit status and a check run of another app cannot run again, the row names them. An assistant retries only once you approve, see Approvals under Assistants.`,
+				Desc:  `<em>Retry failed jobs</em>, on GitHub <em>Re-run failed jobs</em>, in the forge sheet, its <em>Jobs</em> and the menu of the project's row, and <em>Retry</em>, on GitHub <em>Re-run</em>, on a project card of an assistant run the failed jobs of a failed pipeline again, <em>Retry job</em> in a job's log that job. The forge is read again first: a branch pushed since or a job that ran again is refused. A commit status and a check run of another app cannot run again, the row names them. An assistant retries only once you approve, see Approvals under Assistants.`,
 			},
 			{
 				Title: "Open a change request",

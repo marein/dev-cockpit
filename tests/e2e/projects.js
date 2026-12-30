@@ -23,7 +23,8 @@ async function addIdleChips(page, row, n) {
 // delete flows. Custom elements dc-project-list, dc-project-new, dc-form-modal.
 // The create form stands on its own page and in the app wide create dialog,
 // which asks for the same GET with modal=1 and posts to the same path. Routes:
-// GET /projects, GET /projects/new, POST /projects, POST /projects/delete. Rows are
+// GET /projects, GET /projects/new, POST /projects, POST /projects/delete (from a
+// card's options menu). Rows are
 // .list-group-item[data-project-name] with id project-<name>; sessions render
 // as [data-chip] entries inside [data-sessions-body]; running ones never fold,
 // inactive coders past 8 chips fold behind a [data-chips-toggle] chip.
@@ -108,15 +109,15 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
   }, field, { timeout: 10000 });
 
   try {
-    await run("create project shows card with editor link + delete form", async () => {
+    await run("create project shows card with editor link and options menu, no delete button", async () => {
       await L.createProject(page, project);
       const ok = await page.evaluate((p) => {
         const c = [...document.querySelectorAll("[data-project-name]")].find((e) => e.dataset.projectName === p);
         if (!c) return { found: false };
         const s = c.closest('[id^="project-"]') || c;
-        return { found: true, editor: !!s.querySelector('a[href*="/editor"]'), del: !!s.querySelector('form[action="/projects/delete"]') };
+        return { found: true, editor: !!s.querySelector('a[href*="/editor"]'), menu: !!s.querySelector("[data-project-menu]"), del: !!s.querySelector('form[action="/projects/delete"], .ti-trash.icon') };
       }, project);
-      assert(ok.found && ok.editor && ok.del, `card wrong: ${JSON.stringify(ok)}`);
+      assert(ok.found && ok.editor && ok.menu && !ok.del, `card wrong: ${JSON.stringify(ok)}`);
     });
 
     // This self-contained runner creates its project before exercising the list.
@@ -670,7 +671,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       await openCreateForm();
       await page.click("#branch");
       await menuRows("#branch");
-      await page.route("**/fetch", async (route) => { await sleep(900); await route.continue().catch(() => {}); });
+      await page.route("**/fetch", async (route) => { await sleep(2500); await route.continue().catch(() => {}); });
       const restTops = await page.evaluate(() =>
         [...document.querySelectorAll("[data-branch-block], [name=project_name], .card-footer, [data-branch-resync]")]
           .map((el) => el.getBoundingClientRect().top));
@@ -1452,11 +1453,12 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       assert((await L.waitUpgraded(target, ["dc-form-modal"], 8000)).length === 0, "dc-form-modal not upgraded");
       // The create button lives in the list column, which a phone shows as a
       // sheet on demand.
-      if (await target.locator(".dc-tabbar").isVisible()) {
+      const phone = await target.locator(".dc-tabbar").isVisible();
+      if (phone) {
         await target.click('.dc-tabbar button[data-ctx-area="projects"]');
         await target.waitForSelector("dc-ctx-sheet:not([hidden]) a[href='/projects/new']", { timeout: 8000 });
       }
-      await target.click('a[href="/projects/new"]:visible');
+      await target.click(`${phone ? "dc-ctx-sheet " : ""}a[href="/projects/new"]:visible`);
       await target.waitForSelector("[data-form-modal].show form", { timeout: 8000 });
       await sleep(600);
       await target.selectOption('[data-form-modal] select[name="create"]', `worktree:${asker}`);
@@ -1519,16 +1521,21 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       return `typed ${typed} on the phone`;
     });
 
-    // The git menu on a row. The button comes out of the same cheap facts the
-    // branch chip does, so a plain directory has none and a worktree row has no
-    // worktree entry; every destination is rendered onto the button, the fetch
-    // is the one thing that runs here and answers as the row's flash.
+    // The git entries of a row's options menu. They come out of the same cheap
+    // facts the branch chip does, so a plain directory has none and a worktree
+    // row has no worktree entry; every destination is rendered onto a hidden
+    // holder, the fetch is the one thing that runs here and answers as a toast.
+    const GIT = ["New worktree", "Fetch", "Commit changes", "Compare", "Forge"];
+    const holder = (name) => `#project-${name} [data-git-holder]`;
+    const dots = (name) => `#project-${name} [data-project-menu]`;
+    const settled = (name) => page.waitForSelector(`${holder(name)}:not([aria-busy])`, { state: "attached", timeout: 4000 });
     const gitMenu = async (name, label) => {
-      await page.click(`#project-${name} [data-git-project-menu]`);
+      await page.click(dots(name));
       await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 5000 });
       if (label) await page.click(`.dc-context-menu .dropdown-item:has-text("${label}")`);
     };
     const menuLabels = () => page.$$eval(".dc-context-menu .dropdown-item", (els) => els.map((e) => e.textContent.trim()));
+    const gitLabels = async () => (await menuLabels()).filter((l) => GIT.includes(l));
     const closeMenu = async () => {
       await page.keyboard.press("Escape");
       await page.waitForSelector(".dc-context-menu", { state: "detached", timeout: 4000 });
@@ -1539,24 +1546,28 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
 
     await run("git menu: on a repository row, not on a plain directory, no worktree entry on a worktree", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(`#project-${source} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+      await page.waitForSelector(holder(source), { state: "attached", timeout: 8000 });
+      assert((await page.locator(`#project-${source} .btn-list .ti-brand-git`).count()) === 0, "the card still carries a git button");
       await openGroup(source);
-      assert((await page.locator(`#project-${project} [data-git-project-menu]`).count()) === 0, "a plain directory carries a git menu");
+      assert((await page.locator(holder(project)).count()) === 0, "a plain directory carries git facts");
+      await gitMenu(project);
+      assert((await gitLabels()).length === 0, "a plain directory's menu carries git entries");
+      await closeMenu();
       await gitMenu(source);
-      const labels = await menuLabels();
+      const labels = await gitLabels();
       assert(
         JSON.stringify(labels) === JSON.stringify(["New worktree", "Fetch", "Commit changes", "Compare", "Forge"]),
         `the main repository's menu reads ${JSON.stringify(labels)}`,
       );
       await closeMenu();
       await gitMenu(`${source}-wt1`);
-      const worktree = await menuLabels();
+      const worktree = await gitLabels();
       assert(
         JSON.stringify(worktree) === JSON.stringify(["Fetch", "Commit changes", "Compare", "Forge"]),
         `the worktree's menu reads ${JSON.stringify(worktree)}`,
       );
       await closeMenu();
-      // The row's own facts stand untouched beside the button: the branch chip
+      // The row's own facts stand untouched beside the menu: the branch chip
       // and the worktree's link to its main.
       assert(await page.isVisible(`#project-${source} .ti-git-branch`), "the branch chip is gone");
       assert(await page.isVisible(`#project-${source}-wt1 [data-project-worktree] a[href="/projects#project-${source}"]`), "the worktree's link to its main is gone");
@@ -1564,7 +1575,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
 
     await run("git menu: the worktree entry opens the create form with this project as the source", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(`#project-${source} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+      await page.waitForSelector(holder(source), { state: "attached", timeout: 8000 });
       await gitMenu(source, "New worktree");
       // The entry opens the create dialog over the list, with the row's project
       // as the source, so the whole worktree half stands prefilled in it.
@@ -1593,34 +1604,43 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       else distance = `"master" has diverged from "origin/master": ${commits(ahead)} ahead, ${commits(behind)} behind.`;
 
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(`#project-${source} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+      await page.waitForSelector(holder(source), { state: "attached", timeout: 8000 });
       const before = page.url();
       // The row is held across the fetch: a toast reports, the list is never
       // re-rendered, so the node must still be the one on the page afterwards.
       const row = await page.$(`#project-${source}`);
-      await page.route("**/fetch", async (route) => { await sleep(900); await route.continue().catch(() => {}); });
+      await page.route("**/fetch", async (route) => { await sleep(2500); await route.continue().catch(() => {}); });
+      let fetches = 0;
+      const count = (request) => { if (request.url().endsWith("/fetch")) fetches++; };
+      page.on("request", count);
       try {
         await gitMenu(source, "Fetch");
-        // The button says so while the fetch runs: busy, its icon pulsing, and
-        // a second press refused.
-        await page.waitForSelector(`#project-${source} [data-git-project-menu][aria-busy="true"][disabled] .dc-git-working`, { timeout: 4000 });
+        // The dots pulse while the fetch runs, the menu stays usable and a
+        // second Fetch is refused.
+        await page.waitForSelector(`${holder(source)}[aria-busy="true"]`, { state: "attached", timeout: 4000 });
+        await page.waitForSelector(`${dots(source)}:not([disabled]) > .ti-dots.dc-git-working`, { timeout: 4000 });
+        // Past the window in which a press on a just closed menu stays closed.
+        await sleep(500);
+        await gitMenu(source, "Fetch");
         await page.waitForSelector('.dc-toast:has-text("Fetched")', { state: "visible", timeout: 30000 });
       } finally {
         await page.unroute("**/fetch");
+        page.off("request", count);
       }
+      assert(fetches === 1, `${fetches} fetches ran`);
       const text = (await page.textContent('.dc-toast:has-text("Fetched")')).replace(/\s+/g, " ").trim();
       assert(text === `Fetched "${source}". ${distance}`, `the toast reads "${text}", want "Fetched "${source}". ${distance}"`);
       assert(page.url() === before, `the fetch navigated away: ${page.url()}`);
       assert(await row.evaluate((el) => el.isConnected), "the row was re-rendered for a toast");
       assert((await page.locator(`#project-${source} .alert`).count()) === 0, "a flash stands on the row beside the toast");
-      // The button is quiet again.
-      await page.waitForSelector(`#project-${source} [data-git-project-menu]:not([aria-busy]):not([disabled])`, { timeout: 4000 });
+      // The dots are quiet again.
+      await settled(source);
       assert((await page.locator(`#project-${source} .dc-git-working`).count()) === 0, "the icon keeps pulsing after the answer");
     });
 
     await run("git menu: a repository without a remote says so, a failing remote answers in git's words", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      await page.waitForSelector(`#project-${solo} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+      await page.waitForSelector(holder(solo), { state: "attached", timeout: 8000 });
       await gitMenu(solo, "Fetch");
       await page.waitForSelector('.dc-toast:has-text("Nothing to fetch")', { state: "visible", timeout: 20000 });
       const none = (await page.textContent('.dc-toast:has-text("Nothing to fetch")')).replace(/\s+/g, " ").trim();
@@ -1631,7 +1651,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
         await sleep(400);
         await gitMenu(source, "Fetch");
         await page.waitForSelector('.dc-toast:has-text("nonexistent")', { state: "visible", timeout: 30000 });
-        await page.waitForSelector(`#project-${source} [data-git-project-menu]:not([disabled])`, { timeout: 4000 });
+        await settled(source);
         assert((await page.locator(`#project-${source} .dc-git-working`).count()) === 0, "the icon keeps pulsing after a refusal");
         assert((await page.locator(`#project-${source} .alert`).count()) === 0, "a refused fetch put a flash on the row");
       } finally {
@@ -1649,7 +1669,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
         ["Compare", "compare", "[data-editor-revdiff]"],
       ]) {
         await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-        await page.waitForSelector(`#project-${source} [data-git-project-menu]`, { state: "visible", timeout: 8000 });
+        await page.waitForSelector(holder(source), { state: "attached", timeout: 8000 });
         await gitMenu(source, label);
         await page.waitForURL(new RegExp(`/projects/${source}/editor\\?.*view=${view}`), { timeout: 10000 });
         await L.dismissUpdate(page);
@@ -1668,7 +1688,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       const mp = await mobilePage();
       await mp.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
       await L.dismissUpdate(mp);
-      const button = mp.locator(`#project-${source} [data-git-project-menu]`);
+      const button = mp.locator(dots(source));
       await button.waitFor({ state: "visible", timeout: 8000 });
       await button.scrollIntoViewIfNeeded();
       await button.click();
@@ -1689,7 +1709,7 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
       });
       assert(fit.width === 390, `the mobile page is ${fit.width} wide`);
       assert(fit.inside, `the menu leaves the viewport: ${JSON.stringify(fit.menu)}`);
-      assert(fit.rows.length === 5 && fit.rows.every((r) => r.inside), `an entry is cut off: ${JSON.stringify(fit.rows)}`);
+      assert(GIT.every((l) => fit.rows.some((r) => r.label === l)) && fit.rows.every((r) => r.inside), `an entry is cut off: ${JSON.stringify(fit.rows)}`);
       assert(fit.overflow <= 0, `the row sprang the page by ${fit.overflow}px`);
       await mp.keyboard.press("Escape");
       await mp.waitForSelector(".dc-context-menu", { state: "detached", timeout: 4000 });
@@ -1698,8 +1718,8 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
     // The index rows: the list column beside the board and the phone's sheet
     // carry the project's menu behind the three dots at the row's end, on a
     // right click on the desktop and on a touch long press. The entries are
-    // the board's, built out of the attributes the board's git and compose
-    // buttons carry, and the delete asks the board's question with the
+    // the board's, built out of the attributes the board's git holder and
+    // compose button carry, and the delete asks the board's question with the
     // board's note. The column is swapped whole on every terminals event, so
     // the wiring has to be the row's own render: the menu is opened once, a
     // shell is started from within the page, and the fresh rows open it again.
@@ -1919,11 +1939,10 @@ L.runFeature("PROJECTS", async ({ engine, page, run, mobilePage, bag }) => {
 
     await run("a choice made while the create form still loads stays and reshapes the form", () => require("./pick-early").pickedEarly({ page, path: "/projects/new", modules: ["project-select", "project-new"], select: "#create", option: "An existing repository", then: () => page.waitForSelector("#clone_url", { timeout: 8000 }).then(() => {}) }));
 
-    await run("delete project shows a toast and removes the card without a redirect", async () => {
+    await run("delete project from the card's options menu shows a toast and removes the card without a redirect", async () => {
       for (const u of shellUrls.splice(0)) await L.deleteShell(page, u).catch(() => {});
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
-      const btn = await page.evaluateHandle((p) => { const c = [...document.querySelectorAll("[data-project-name]")].find((e) => e.dataset.projectName === p); const s = c.closest('[id^="project-"]') || c; return s.querySelector('form[action="/projects/delete"] [type="submit"], form[action="/projects/delete"] button'); }, project);
-      await btn.asElement().click();
+      await L.askCardDelete(page, project);
       await confirmSwal(page);
       await page.waitForSelector('.dc-toast:has-text("Project")', { state: "visible", timeout: 8000 });
       await page.waitForSelector(`#project-${project}`, { state: "detached", timeout: 10000 });

@@ -309,7 +309,7 @@ func (f ForgeBadge) JobsSummary() string {
 }
 
 // ForgeRetry is a run of failed jobs again that the forge sheet, a job's log
-// and the project row's git menu offer: its label in the forge's words, the
+// and the project row's menu offer: its label in the forge's words, the
 // line under it, the branch and the commit it was read at, the pipeline by
 // its id and the job by its, "" for the jobs that failed the pipeline, and
 // why it cannot run, "" when it can.

@@ -33,6 +33,7 @@ class TerminalDirectionPad extends HTMLElement {
     button.title = this.getAttribute("title") || "Drag toward a direction";
     button.style.overscrollBehavior = "contain";
     button.style.touchAction = "none";
+    button.dataset.ownHold = "";
 
     const icon = document.createElement("i");
     icon.className = `ti ${this.iconClass()}`;

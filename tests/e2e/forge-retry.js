@@ -223,18 +223,19 @@ L.runFeature("FORGE_RETRY", async ({ browser, page, run, mobilePage, bag }) => {
       assert(hostEdit, "the added host has no Edit on the list");
     });
 
-    await run("the project row's git menu runs the failed jobs again, its trigger job on its own, and the badge follows without a reload", async () => {
+    await run("the project row's menu runs the failed jobs again, its trigger job on its own, and the badge follows without a reload", async () => {
       await page.goto(`${BASE}/projects`, { waitUntil: "domcontentloaded" });
       const row = `#project-${project}`;
       await page.waitForFunction((sel) => document.querySelector(`${sel} [data-forge-badge]`)?.dataset.forgePipeline === "failed", row, { timeout: 20000 });
-      const button = page.locator(`${row} [data-git-project-menu]`);
-      const facts = await button.evaluate((b) => ({ retry: b.dataset.gitRetry, label: b.dataset.gitRetryLabel, branch: b.dataset.gitRetryBranch, head: b.dataset.gitRetryHead, pipeline: b.dataset.gitRetryPipeline }));
-      assert(JSON.stringify(facts) === JSON.stringify({ retry: `/projects/${project}/forge/retry`, label: "Retry failed jobs", branch: "feature", head: pushed, pipeline: "12" }), `the git button carries ${JSON.stringify(facts)}`);
+      const holder = page.locator(`${row} [data-git-holder]`);
+      const facts = await holder.evaluate((b) => ({ retry: b.dataset.gitRetry, label: b.dataset.gitRetryLabel, branch: b.dataset.gitRetryBranch, head: b.dataset.gitRetryHead, pipeline: b.dataset.gitRetryPipeline }));
+      assert(JSON.stringify(facts) === JSON.stringify({ retry: `/projects/${project}/forge/retry`, label: "Retry failed jobs", branch: "feature", head: pushed, pipeline: "12" }), `the git holder carries ${JSON.stringify(facts)}`);
       await page.evaluate(() => { window.__forgeRetryMark = 1; });
-      await button.click();
+      await page.click(`${row} [data-project-menu]`);
       await page.waitForSelector(".dc-context-menu", { state: "visible", timeout: 5000 });
       const labels = await page.$$eval(".dc-context-menu .dropdown-item", (els) => els.map((e) => e.textContent.trim()));
-      assert(JSON.stringify(labels) === JSON.stringify(["New worktree", "Fetch", "Commit changes", "Compare", "Retry failed jobs", "Forge"]), `the git menu reads ${JSON.stringify(labels)}`);
+      const git = labels.slice(labels.indexOf("New worktree"), labels.indexOf("Forge") + 1);
+      assert(JSON.stringify(git) === JSON.stringify(["New worktree", "Fetch", "Commit changes", "Compare", "Retry failed jobs", "Forge"]), `the menu reads ${JSON.stringify(labels)}`);
       writes();
       asked();
       await page.click('.dc-context-menu .dropdown-item:has-text("Retry failed jobs")');
@@ -245,7 +246,7 @@ L.runFeature("FORGE_RETRY", async ({ browser, page, run, mobilePage, bag }) => {
       assert(posts.length === 2 && posts.every((r) => r.auth === `Bearer ${TOKEN}` && r.query === ""), `the writes went as ${JSON.stringify(posts)}`);
       await page.waitForFunction((sel) => document.querySelector(`${sel} [data-forge-badge]`)?.dataset.forgePipeline === "running", row, { timeout: 15000 });
       assert(await page.evaluate(() => window.__forgeRetryMark === 1), "the page reloaded");
-      assert(await page.locator(`${row} [data-git-project-menu]`).evaluate((b) => !b.dataset.gitRetry), "a running pipeline still offers its run again");
+      assert(await page.locator(`${row} [data-git-holder]`).evaluate((b) => !b.dataset.gitRetry), "a running pipeline still offers its run again");
       assert(!(await page.content()).includes(TOKEN), "the page shows the token");
     });
 
@@ -545,7 +546,7 @@ L.runFeature("FORGE_RETRY", async ({ browser, page, run, mobilePage, bag }) => {
       const item = page.locator("section#forges .list-group-item", { hasText: /^\s*Run failed jobs again/ });
       assert(await item.count() === 1, "no docs entry for the run of failed jobs again");
       const text = await item.innerText();
-      for (const said of ["Retry failed jobs", "Re-run failed jobs", "git menu of the project's row", "Retry job", "The forge is read again first", "A commit status and a check run of another app cannot run again", "only once you approve"]) {
+      for (const said of ["Retry failed jobs", "Re-run failed jobs", "menu of the project's row", "Retry job", "The forge is read again first", "A commit status and a check run of another app cannot run again", "only once you approve"]) {
         assert(text.includes(said), `the entry lacks "${said}": ${text}`);
       }
       const tokens = await page.locator("section#forges .list-group-item", { hasText: "Tokens and the connection test" }).innerText();

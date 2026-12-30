@@ -19,3 +19,7 @@
   <div class="dc-ctx-resize" data-ctx-resize aria-hidden="true"></div>
 </terminal-tabs>
 {{end}}
+
+{{/* The way back from a terminal to the list of all of them, for the phone
+     and the tablet, where the list stands in a sheet. */}}
+{{define "terminals_back.gohtml"}}<button type="button" class="btn btn-sm btn-ghost-secondary d-lg-none flex-shrink-0 px-1" data-ctx-area="terminals" data-terminals-back><i class="ti ti-chevron-left" aria-hidden="true"></i>Terminals</button>{{end}}

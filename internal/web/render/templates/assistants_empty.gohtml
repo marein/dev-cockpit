@@ -1,5 +1,5 @@
 {{/* What stands where the assistants would, on the page and in the phone's
-     sheet. The sheet has the New button in its head. The dot holds the list
+     sheet. The sheet has New assistant under its head. The dot holds the list
      column's data (Ctx) and whether this is the page (Page). */}}
 {{define "assistants_empty.gohtml"}}
 <div class="dc-empty dc-form-width mx-auto py-3 py-lg-5" data-assistants-empty>
@@ -11,7 +11,7 @@
   {{template "examples.gohtml" .Examples}}
   {{if $.Page}}
   {{template "assistant_new_forms.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "PostURL" .PostURL "CSRFToken" .CSRFToken "Prefix" "assistant-first")}}
-  {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-primary" "Prefix" "assistant-first")}}
+  {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-primary" "Prefix" "assistant-first" "Text" "Start assistant")}}
   {{else}}
   <div>The button above starts one without an example.</div>
   {{end}}

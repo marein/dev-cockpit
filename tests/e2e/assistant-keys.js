@@ -3,7 +3,7 @@ const { assert, sleep, BASE } = L;
 
 // Not a runner of its own: assistant.js runs these. The terminals page's keys
 // on the assistant page, answered by the list column (dc-assistant-list).
-// Ctrl+T and Cmd+T open the column head's new assistant control from the
+// Ctrl+T and Cmd+T open New assistant at the top of the column from the
 // message box with the keyboard on its first coder, Escape hands the box the
 // keyboard back with its words, and Enter starts a new assistant as the
 // control's own click does. Ctrl+Shift+X and Cmd+Shift+X ask the question of
@@ -21,7 +21,7 @@ const QUESTION = "Its thread goes with it. The coders it steers are released and
 function newState(page) {
   return page.evaluate(() => {
     const shown = (node) => Boolean(node) && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
-    const toggle = document.querySelector(".dc-app > .dc-ctx .dc-ctx-head [data-assistant-new-label]");
+    const toggle = document.querySelector(".dc-app > .dc-ctx [data-assistant-new-primary] [data-assistant-new-label]");
     const menu = toggle?.matches('[data-bs-toggle="dropdown"]') ? toggle.nextElementSibling : null;
     const rows = menu ? [...menu.querySelectorAll("[data-assistant-new]")].filter(shown) : [];
     const active = document.activeElement;
@@ -75,7 +75,7 @@ async function keyChecks({ page, run, helpers }) {
     await page.keyboard.type("draft ");
     let st = await newState(page);
     const menuOpen = () => page.waitForFunction(() => {
-      const toggle = document.querySelector(".dc-app > .dc-ctx .dc-ctx-head [data-assistant-new-label]");
+      const toggle = document.querySelector(".dc-app > .dc-ctx [data-assistant-new-primary] [data-assistant-new-label]");
       const menu = toggle?.nextElementSibling;
       return Boolean(menu?.classList.contains("show")) && menu.getClientRects().length > 0;
     }, null, { timeout: 5000 });

@@ -6,6 +6,7 @@ import { appPath, getJSON, pagePath, PULL } from "@dc/http";
 import * as projectSort from "@dc/project-sort";
 import { get, set } from "@dc/store";
 import { narrow, swapBar, tagFilter } from "@dc/tags";
+import { withoutTip } from "@dc/tooltip";
 
 const TITLES = { projects: "Projects", terminals: "Terminals", settings: "Settings", docs: "Docs", assistants: "Assistants", triggers: "Global triggers", cockpit: "Cockpit", news: "Notifications" };
 const SORT_LABELS = { alpha: "Name", active: "Active first", recent: "Recently used" };
@@ -148,7 +149,7 @@ class CtxSheet extends HTMLElement {
     } else {
       const body = current.querySelector(".dc-ctx-body");
       const freshBody = column.querySelector(".dc-ctx-body");
-      if (body && freshBody && body.innerHTML !== freshBody.innerHTML) {
+      if (body && freshBody && withoutTip(() => body.innerHTML) !== freshBody.innerHTML) {
         const top = body.scrollTop;
         body.replaceChildren(...freshBody.childNodes);
         body.scrollTop = top;

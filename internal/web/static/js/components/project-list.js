@@ -10,9 +10,9 @@ import { applyFold } from "@dc/fold";
 import { PULL } from "@dc/http";
 import { menuJustClosed, openMenu, wireRowMenus } from "@dc/contextmenu";
 import { inactiveCoderRenameItem, renameCoder, renameShell } from "@dc/rename";
-import { notifyError } from "@dc/toast";
 import { releaseCoder, steerCoder, steeredByItem } from "@dc/steer";
 import { narrow, swapBar, tagFilter } from "@dc/tags";
+import { withoutTip } from "@dc/tooltip";
 
 const FILTER_KEY = "dc-project-filter";
 const TAGS_KEY = "dc-project-tag-filter";
@@ -22,7 +22,7 @@ const CHIP_LIMIT = 8;
 // it since, the fold and the pressed tags.
 function tagLineShape(line) {
   const chips = Array.from(line.querySelectorAll("[data-tag-toggle]"), (chip) => `${chip.dataset.tagToggle}:${chip.className.replace(/\s*d-none/, "")}:${chip.textContent}`);
-  return `${chips.join("|")}|${line.querySelector("[data-project-tags-edit]")?.outerHTML}`;
+  return `${chips.join("|")}|${withoutTip(() => line.querySelector("[data-project-tags-edit]")?.outerHTML)}`;
 }
 function filterHaystack(card) {
   return [card.dataset.projectName, card.dataset.projectWorktreeOf, card.dataset.projectTags].filter(Boolean).join(" ");
@@ -86,11 +86,11 @@ class ProjectList extends HTMLElement {
         this.openComposeMenu(composeBtn);
         return;
       }
-      const gitBtn = event.target.closest("[data-git-project-menu]");
-      if (gitBtn && this.contains(gitBtn)) {
+      const menuBtn = event.target.closest("[data-project-menu]");
+      if (menuBtn && this.contains(menuBtn)) {
         event.preventDefault();
         if (menuJustClosed()) return;
-        this.openGitMenu(gitBtn);
+        this.openProjectMenu(menuBtn);
         return;
       }
       const main = event.target.closest("[data-chip-main-menu]");
@@ -241,12 +241,11 @@ class ProjectList extends HTMLElement {
     flash(row, this.ac?.signal);
   }
 
-  // Stop/Delete chip forms and project deletion act in place.
+  // Stop/Delete chip forms act in place.
   async onAjaxSubmit(event) {
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
-    const deleteProject = form.dataset.projectDelete !== undefined;
-    if (!deleteProject && form.dataset.ajaxRefresh === undefined) return;
+    if (form.dataset.ajaxRefresh === undefined) return;
     event.preventDefault();
     event.stopPropagation();
     const chip = form.closest("[data-chip]");
@@ -256,22 +255,7 @@ class ProjectList extends HTMLElement {
       return;
     }
     if (form.dataset.confirm && !(await confirmForm(form))) return;
-    if (deleteProject) {
-      await this.deleteProject(form);
-      return;
-    }
     if (chip) await this.actOnChip(chip, form.action, form.querySelector("button"));
-  }
-
-  // The deletion itself is @dc/project-actions', shared with the index row's
-  // menu; the toast says what was started or done.
-  async deleteProject(form) {
-    const name = new FormData(form).get("project");
-    if (typeof name !== "string" || !name) {
-      notifyError("Could not delete the project.");
-      return;
-    }
-    if (await projectActions.deleteProject(name)) this.refreshProjectList();
   }
 
   // The chip actions, offered on right click and on touch long press through
@@ -356,8 +340,18 @@ class ProjectList extends HTMLElement {
     projectActions.openComposeMenu(button, { section: button.closest("[id^='project-']"), signal: this.ac.signal });
   }
 
-  openGitMenu(button) {
-    projectActions.openGitMenu(button, { signal: this.ac.signal });
+  openProjectMenu(button) {
+    const row = button.closest("[data-project-name]");
+    const rect = button.getBoundingClientRect();
+    projectActions.openProjectMenu({
+      name: row.dataset.projectName,
+      path: button.dataset.projectPath,
+      tagsURL: button.dataset.projectTagsUrl,
+      deleteNote: button.dataset.projectDeleteNote,
+      gitHolder: row.querySelector("[data-git-holder]"),
+      gitIcon: button.querySelector(".ti"),
+      composeHolder: row.querySelector("[data-docker-project-menu]"),
+    }, { x: Math.round(rect.right), y: Math.round(rect.bottom), signal: this.ac.signal });
   }
 
   async openContainerShell(info, kind, filter) {
@@ -520,20 +514,20 @@ class ProjectList extends HTMLElement {
         this.revealAlerts([section]);
       }
       // The row's actions are swapped whole: the compose button comes and goes
-      // with the stacks, the delete form's confirm names the containers only
+      // with the stacks, the options button's delete note names the containers only
       // while there are any, and a deletion under way stands in their place.
       // Only when they really moved, though: a chip refresh is frequent, and
       // replacing the buttons under a finger that is already on one is churn
       // for nothing.
       const freshActions = fresh.querySelector(".btn-list");
       const actions = section.querySelector(".btn-list");
-      if (freshActions && actions && freshActions.outerHTML !== actions.outerHTML) {
+      if (freshActions && actions && freshActions.outerHTML !== withoutTip(() => actions.outerHTML)) {
         actions.replaceWith(freshActions);
         syncAnimations(freshActions);
       }
       const freshMeta = fresh.querySelector("[data-project-meta]");
       const meta = section.querySelector("[data-project-meta]");
-      if (freshMeta && meta && freshMeta.outerHTML !== this.staticMeta(meta)) {
+      if (freshMeta && meta && freshMeta.outerHTML !== withoutTip(() => this.staticMeta(meta))) {
         meta.replaceWith(freshMeta);
         syncAnimations(freshMeta);
       }

@@ -113,7 +113,11 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The project row's menu",
-					Desc:  `The three dots <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> on a project row, a right click, or a held finger: open the project or its editor, start a coder or a shell, edit its tags, git and compose actions, delete.`,
+					Desc:  `The three dots <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i> on a project row or card, a right click, or a held finger on the row: open the project or its editor, start a coder or a shell, edit its tags, git and compose actions, delete.`,
+				},
+				{
+					Title: "Tooltips",
+					Desc:  `Point at an icon, focus it with the keyboard or hold a finger on it to see what it does and its shortcut.`,
 				},
 				{
 					Title: "Questions before an action",
@@ -133,11 +137,11 @@ func DocsTopics() []DocsTopic {
 				},
 				{
 					Title: "The terminal chips",
-					Desc:  `A project row lists its coders and shells as chips, running ones first. Every running one always shows; past eight chips the inactive coders fold behind a <em>+N</em> chip.`,
+					Desc:  `<em>New coder</em> and <em>New shell</em> on a project card start one there. Its coders and shells follow as chips, running ones first. Every running one always shows; past eight chips the inactive coders fold behind a <em>+N</em> chip.`,
 				},
 				{
 					Title: "Git from the projects page",
-					Desc:  `A repository row carries a git button <i class="ti ti-brand-git align-text-bottom" aria-hidden="true"></i>. <em>New worktree</em> opens the create form with this project as the source, only on a main repository. <em>Fetch</em> reports in a toast how far the checked out branch stands from its upstream. <em>Commit changes</em> and <em>Compare</em> open the editor on that view; switching the branch, push and pull stay in the editor's git sheet. <em>Forge</em> shows the forge the project is bound to and changes the binding.`,
+					Desc:  `The menu of a repository row, behind its three dots <i class="ti ti-dots align-text-bottom" aria-hidden="true"></i>, carries the git entries. <em>New worktree</em> opens the create form with this project as the source, only on a main repository. <em>Fetch</em> pulses the dots while it runs and reports in a toast how far the checked out branch stands from its upstream. <em>Commit changes</em> and <em>Compare</em> open the editor on that view; switching the branch, push and pull stay in the editor's git sheet. <em>Forge</em> shows the forge the project is bound to and changes the binding.`,
 				},
 				{
 					Title: "Where a repository lives",
@@ -182,6 +186,12 @@ func DocsTopics() []DocsTopic {
 			Icon:  "ti-terminal-2",
 			Lead:  "Switching, splits, and the controls on a terminal page.",
 			Items: []DocsItem{
+				{
+					Title:    "Back to the list",
+					Tag:      "Phone and tablet",
+					TagClass: "bg-blue-lt",
+					Desc:     `<em>Terminals</em> in a terminal's head opens the list of coders and shells.`,
+				},
 				{
 					Title: "Terminal input",
 					Desc:  `Keystrokes go straight through to whatever runs in the terminal.`,

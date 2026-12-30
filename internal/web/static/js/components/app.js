@@ -7,6 +7,7 @@ import { syncAnimations } from "@dc/dom";
 import { measureServerClock } from "@dc/clock";
 import { rowsOf, focusRow, focusFollowsPointer, openedByKeyboard } from "@dc/contextmenu";
 import { openFileLink } from "@dc/termlinks";
+import { installTooltips } from "@dc/tooltip";
 
 // The glue around pe.js: a lazy custom element loader, the loading bar and the
 // pe:* hooks. Every page is server rendered HTML, custom elements enhance it.
@@ -134,10 +135,12 @@ function syncJingle(dom) {
 }
 
 window.app.peInit();
+installTooltips();
 
 // The phone has no list column on the page: [data-ctx-area] (the tab bar's
-// Projects, Terminals, Assistants and Cockpit, the Cockpit sheet's Triggers and
-// the way back in a trigger's head) opens the area's column as a sheet instead. A row in the sheet navigates and the
+// Projects, Terminals, Assistants and Cockpit, the Cockpit sheet's Triggers, the
+// way back in a trigger's head and the Terminals button in a terminal's head)
+// opens the area's column as a sheet instead. A row in the sheet navigates and the
 // sheet closes with it.
 document.addEventListener("click", (event) => {
   const trigger = event.target instanceof Element && event.target.closest("[data-ctx-area]");

@@ -1,7 +1,7 @@
 {{/* The assistant's list column: every assistant that lives, in the order the
-     rows were dragged into, and the control that makes another one in the
-     head. There is no current one and no earlier ones, they all take messages;
-     what tells them apart is the name, what each one holds and what it is
+     rows were dragged into, under the control that makes another one. There
+     is no current one and no earlier ones, they all take messages; what tells
+     them apart is the name, what each one holds and what it is
      doing. The row of the assistant on screen is the marked one, here and in
      the phone's sheet, which is this same column. The column is
      a dc-assistant-list, so it refreshes itself on the assistant event from
@@ -23,10 +23,14 @@
     <div class="dc-ctx-tools">
       <button type="button" class="btn btn-icon btn-ghost-secondary" data-bs-toggle="offcanvas" data-bs-target="#assistant-memory" aria-label="Memory" title="What the assistants know about you" data-assistant-memory-button><i class="ti ti-brain" aria-hidden="true"></i></button>
       {{template "assistant_templates_button.gohtml"}}
-      {{if .Available}}{{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-icon btn-ghost-secondary" "Prefix" .IDPrefix "Key" "Ctrl+T")}}{{end}}
     </div>
     {{end}}
   </div>
+  {{if and .Available (not .Access.Guest)}}
+  <div class="d-grid flex-shrink-0 px-3 py-2 border-bottom" data-assistant-new-primary>
+    {{template "assistant_new_button.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "ContextPercent" 0 "NoRing" true "NewClass" "btn btn-primary w-100" "Prefix" .IDPrefix "Key" "Ctrl+T" "Text" "New assistant")}}
+  </div>
+  {{end}}
   {{template "ctx_filter.gohtml" (dict "Placeholder" "Filter assistants…" "Wide" true)}}
   <div class="dc-ctx-body">
     {{if .Available}}{{template "assistant_new_forms.gohtml" (dict "Coders" .Coders "CoderID" .NewCoderID "PostURL" .PostURL "CSRFToken" .CSRFToken "Prefix" .IDPrefix)}}{{end}}

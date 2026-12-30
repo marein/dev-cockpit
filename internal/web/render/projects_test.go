@@ -65,7 +65,7 @@ func TestProjectRowKeepsTheDeleteFailure(t *testing.T) {
 	if !strings.Contains(out, "permission denied") || !strings.Contains(out, "alert-danger") {
 		t.Fatal("the failed deletion is not on the row")
 	}
-	if !strings.Contains(out, `action="/projects/delete"`) {
+	if !strings.Contains(out, "data-project-menu") {
 		t.Fatal("a failed deletion did not give the row its actions back")
 	}
 	if strings.Contains(out, "data-project-deleting") {
@@ -109,8 +109,27 @@ func TestProjectRowWithoutDeletion(t *testing.T) {
 	if strings.Contains(out, "data-project-deleting") || strings.Contains(out, "alert-danger") {
 		t.Fatal("an untouched row renders deletion state")
 	}
-	if !strings.Contains(out, `action="/projects/delete"`) {
-		t.Fatal("the row lost its delete form")
+	if !strings.Contains(out, "data-project-menu") {
+		t.Fatal("the row lost its options menu")
+	}
+}
+
+// The card names its main actions in words and keeps delete in the options
+// menu alone, one misclick away from nothing.
+func TestTheProjectCardNamesItsActionsAndHidesDelete(t *testing.T) {
+	data := projectsData(nil)
+	data.Projects[0].GitRepo = true
+	out := renderProjects(t, data)
+	for _, want := range []string{">New coder\n", ">New shell\n", ">Editor\n", `aria-label="Options for project app"`, `data-project-path="/tmp/app"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the card misses %q", want)
+		}
+	}
+	if strings.Contains(out, "ti-brand-git icon") || strings.Contains(out, "Git actions for project") {
+		t.Error("the card still carries a git button")
+	}
+	if strings.Contains(out, `action="/projects/delete"`) || strings.Contains(out, "ti-trash icon") {
+		t.Error("the card still carries a delete button")
 	}
 }
 
@@ -536,8 +555,8 @@ func TestCreateFormSaysWhenTheSourceHasNoBranch(t *testing.T) {
 	}
 }
 
-// The git button stands on every repository row and leads where the server
-// says: the create form with this project as the source only on a main
+// Every repository row holds what the git entries of its options menu lead
+// to: the create form with this project as the source only on a main
 // repository, the editor's two views on every repository, and nothing at all
 // on a plain directory.
 func TestProjectRowCarriesTheGitMenuOnARepository(t *testing.T) {
@@ -546,7 +565,7 @@ func TestProjectRowCarriesTheGitMenuOnARepository(t *testing.T) {
 	data.Projects[0].GitBranch = "master"
 	out := renderProjects(t, data)
 	for _, want := range []string{
-		`data-git-project-menu`,
+		`data-git-holder`,
 		`data-git-worktree="/projects/new?create=worktree%3Aapp"`,
 		`data-git-commit="/projects/app/editor?view=commit"`,
 		`data-git-compare="/projects/app/editor?view=compare"`,
@@ -560,11 +579,11 @@ func TestProjectRowCarriesTheGitMenuOnARepository(t *testing.T) {
 	data.Projects[0].GitWorktree = true
 	data.Projects[0].GitWorktreeOf = "main"
 	out = renderProjects(t, data)
-	if !strings.Contains(out, "data-git-project-menu") || strings.Contains(out, "data-git-worktree=") {
+	if !strings.Contains(out, "data-git-holder") || strings.Contains(out, "data-git-worktree=") {
 		t.Fatal("a worktree row must carry the menu without the worktree entry")
 	}
 
-	if out := renderProjects(t, projectsData(nil)); strings.Contains(out, "data-git-project-menu") || strings.Contains(out, "/fetch") {
+	if out := renderProjects(t, projectsData(nil)); strings.Contains(out, "data-git-holder") || strings.Contains(out, "/fetch") {
 		t.Fatal("a plain directory carries a git menu")
 	}
 }
